@@ -14,7 +14,12 @@ from typing import Any
 import yaml
 
 DEFAULTS: dict[str, Any] = {
-    "server": {"bind": "127.0.0.1", "port": 4444, "auth_token": "change-me"},
+    "server": {
+        "bind": "127.0.0.1",
+        "port": 4444,
+        "auth_token": "change-me",
+        "allowed_hosts": [],
+    },
     "uploads": {"dir": "./data/attachments", "max_mb": 25},
     "voice": {"provider": "browser", "whisper_url": "http://127.0.0.1:9000"},
 }
@@ -34,6 +39,10 @@ def load(root: Path) -> dict[str, Any]:
     cfg["server"]["auth_token"] = os.environ.get(
         "TETHER_AUTH_TOKEN", cfg["server"]["auth_token"]
     )
+    if os.environ.get("TETHER_ALLOWED_HOSTS"):
+        cfg["server"]["allowed_hosts"] = [
+            h.strip() for h in os.environ["TETHER_ALLOWED_HOSTS"].split(",") if h
+        ]
     if os.environ.get("TETHER_UPLOAD_DIR"):
         cfg["uploads"]["dir"] = os.environ["TETHER_UPLOAD_DIR"]
     cfg["uploads"]["max_mb"] = int(

@@ -12,6 +12,8 @@ os.environ["TETHER_UPLOAD_DIR"] = os.path.join(_dir, "attachments")
 # Tests are hermetic: ignore any machine config.yaml auth token (auth off here;
 # test_auth drives the gating explicitly via hub.auth_token).
 os.environ["TETHER_AUTH_TOKEN"] = "change-me"
+# The test client sends Host: testserver.
+os.environ["TETHER_ALLOWED_HOSTS"] = "testserver"
 
 
 @pytest.fixture(autouse=True)

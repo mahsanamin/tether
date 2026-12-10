@@ -14,6 +14,11 @@ server:
   # who can reach it can run commands on this machine. Also settable via
   # TETHER_AUTH_TOKEN; routines read the same token automatically.
   auth_token: ""
+  # Host names tether answers to, besides localhost, IP addresses, this machine's
+  # name and Tailscale *.ts.net names (those always work). Add the domain of a
+  # reverse proxy here, e.g. ["tether.example.com"]. Requests for any other name
+  # are refused, which blocks DNS-rebinding attacks from web pages.
+  allowed_hosts: []
 
 uploads:
   dir: "./data/attachments"  # images and voice notes stored at real host paths

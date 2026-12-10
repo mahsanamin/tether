@@ -167,6 +167,11 @@ bash deploy/uninstall.sh   # remove it
 `install.sh` figures out your paths automatically, so there is nothing personal to
 edit by hand.
 
+If you reach tether through a reverse proxy under your own domain, add that domain
+to `server.allowed_hosts` in `config.yaml`. tether refuses requests for host names
+it does not know, so a web page cannot trick your browser into talking to it.
+Localhost, IP addresses, your machine's name and Tailscale names always work.
+
 Once installed, `scripts/tetherctl` is your day-to-day control:
 
 ```bash

@@ -22,3 +22,40 @@ def test_same_site_page_connects():
         ) as ws:
             ws.send_json({"type": "hello", "payload": {}})
             assert ws.receive_json()["type"] == "welcome"
+
+
+def test_rebound_host_is_refused():
+    """DNS rebinding: Origin and Host match, but the host is not tether's."""
+    with TestClient(app) as c:
+        r = c.get("/health", headers={"host": "evil.example:4444"})
+        assert r.status_code == 403
+        with pytest.raises(WebSocketDisconnect):
+            with c.websocket_connect(
+                "/ws/ui",
+                headers={"host": "evil.example", "origin": "http://evil.example"},
+            ):
+                pass
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "127.0.0.1:4444",
+        "localhost:4444",
+        "[::1]:4444",
+        "100.64.1.2",
+        "box.tail1.ts.net",
+    ],
+)
+def test_normal_hosts_are_allowed(host):
+    from server.hosts import host_allowed
+
+    assert host_allowed(host, [])
+
+
+def test_configured_proxy_host_is_allowed():
+    from server.hosts import host_allowed
+
+    assert host_allowed("tether.example.com", ["tether.example.com"])
+    assert host_allowed("a.example.com", ["*.example.com"])
+    assert not host_allowed("example.com.evil.net", ["example.com"])

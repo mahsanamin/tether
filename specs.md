@@ -471,6 +471,11 @@ That is out of scope (see section 12).
   so without this any web page could reach tether on `127.0.0.1` and, with auth
   off, send messages or keystrokes. Routines and connectors send no `Origin`. A
   reverse proxy must pass the original `Host` header through (the usual default).
+- Requests (HTTP and WebSocket) for an unknown host name are refused, which stops
+  DNS rebinding (a hostile domain made to resolve to 127.0.0.1). Always allowed:
+  localhost, IP addresses, this machine's name and `.local` name, and Tailscale
+  `*.ts.net` names. A reverse-proxy domain must be listed in
+  `server.allowed_hosts` (or `TETHER_ALLOWED_HOSTS`).
 - If the chat is exposed through a public reverse-proxy host, put an access list /
   basic auth on it: tether has no per-user auth, so the proxy is the door.
 - Routine clients additionally present their `routine_id`; the server keeps a

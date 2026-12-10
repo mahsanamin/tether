@@ -30,6 +30,7 @@ from fastapi.staticfiles import StaticFiles
 from server import config as config_mod
 from server import uploads
 from server.db import Database
+from server.hosts import TrustedHostGuard
 from server.hub import Hub
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -67,6 +68,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="tether", lifespan=lifespan)
+# Refuse requests for unknown host names (DNS rebinding); see server/hosts.py.
+app.add_middleware(TrustedHostGuard, allowed=CFG["server"].get("allowed_hosts") or [])
 
 
 @app.middleware("http")
