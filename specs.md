@@ -111,6 +111,7 @@ graph TD
 | **SQLite** | Single source of truth for sessions, messages, tasks, and attachment metadata. Survives restarts. |
 | **Attachments on disk** | Image and voice-note bytes stored on the local filesystem; SQLite holds the metadata and path. |
 | **Whisper (optional)** | Optional native speech-to-text, used only when `voice = whisper`. A **media transform** (audio to text), never intent. Off by default; the default voice path transcribes client-side. |
+| **Terminal relay** | Keeps the zellij session list each `tether-term` connector reports and relays terminal bytes between a browser and that connector. Never starts or attaches a session itself. See section 5. |
 | **Claude Routines** | External processes you set up (a `/loop`, an agent, a cron). They connect as Routine clients, claim tasks, read the raw message + media + context, run locally, and report back. tether ships a protocol doc and a reference routine, not the routines themselves. |
 
 ### Tech stack
@@ -194,7 +195,7 @@ Every frame is JSON:
 
 | type | payload | meaning |
 |---|---|---|
-| `welcome` | `{ session_id, sessions[], voice, widgets[], routines }` | accepted, here is your context (`routines` is `{ count, names[] }`) |
+| `welcome` | `{ session_id, sessions[], voice, widgets[], routines, terminals }` | accepted, here is your context (`routines` is `{ count, names[] }`, `terminals` is the `term_machines` list) |
 | `routines` | `{ count, names[] }` | the routines listening right now changed (one registered or left) |
 | `message_appended` | `{ message_id, role, content, attachments[], ts }` | a user or routine message landed in the session |
 | `task_status` | `{ task_id, state, claimed_by? }` | lifecycle update for a task |
@@ -224,6 +225,39 @@ Every frame is JSON:
 host-native routine can open the file directly, with no HTTP fetch and no
 container path translation. Images are read natively by a multimodal routine;
 voice notes carry both the audio and the text `transcript`.
+
+### Terminal relay (`/ws/terminal` and `term_*` frames)
+
+The Terminals view shows zellij sessions from every connected machine. The work is
+done by `tether-term`, a connector process that runs on each machine as the user,
+dials out to `/ws/terminal`, lists its zellij sessions, and attaches to one inside
+a pty when asked. The server never starts, attaches or kills anything: it keeps
+the list each connector reports and relays bytes between a browser and the
+connector that owns the session. Output is base64 text; input is forwarded only
+while the browser has typing switched on, so a session opens view only.
+
+| direction | type | payload | meaning |
+|---|---|---|---|
+| connector to server | `term_register` | `{ token, machine, backend? }` | a connector joins (same token rule as routines) |
+| connector to server | `term_sessions` | `{ sessions[], error? }` | this machine's zellij sessions, each `{ name, tabs[], exited, created }`; `error` when listing failed |
+| connector to server | `term_output` | `{ stream, data }` | bytes from an attached session |
+| connector to server | `term_closed` | `{ stream, reason? }` | the attachment ended |
+| server to connector | `term_registered` | `{ ok }` | registration accepted |
+| server to connector | `term_attach` / `term_detach` | `{ stream, session, cols, rows }` / `{ stream }` | open or close an attachment |
+| server to connector | `term_input` / `term_resize` / `term_typing` | `{ stream, data }` / `{ stream, cols, rows }` / `{ stream, on }` | keys, size, and whether keys are allowed |
+| UI to server | `term_list` | `{}` | ask for the machine list again |
+| UI to server | `term_open` / `term_close` | `{ machine, session, cols, rows }` / `{ stream }` | open a reported session, or close it |
+| UI to server | `term_input` / `term_resize` / `term_typing` | as above | forwarded to the owning connector |
+| server to UI | `term_machines` | `{ machines[] }` | machines and their sessions changed (also in `welcome.terminals`) |
+| server to UI | `term_opened` / `term_output` / `term_closed` | `{ stream, machine, session }` / `{ stream, data }` / `{ stream, reason }` | stream lifecycle and bytes |
+| server to UI | `term_error` | `{ message }` | an open was refused (unknown session, too many open) |
+
+Limits: four open streams per browser, 16K characters per input frame, 256K per
+output frame. A browser can only open a session its machine reported, and only
+the owning connector can write to a stream. One socket registers one machine, and the first frame on
+`/ws/terminal` must be `term_register` within 10 seconds. If a browser falls more
+than 64 output frames behind, its stream is closed so other streams keep moving;
+the connector stops reading a session while its own send queue is full.
 
 ### Task lifecycle
 

@@ -1,6 +1,8 @@
 // tether chat client. One WebSocket, multiple sessions, images, voice notes,
 // live render, auto-reconnect. tether runs no LLM: this just sends and renders.
 
+import { createTerminals } from "./terminals.js?v=14";
+
 const proto = location.protocol === "https:" ? "wss" : "ws";
 
 const messagesEl = document.getElementById("messages");
@@ -53,6 +55,11 @@ const newBtn = document.getElementById("new-session");
 const menuBtn = document.getElementById("menu-btn");
 const sidebar = document.getElementById("sidebar");
 const scrim = document.getElementById("scrim");
+const mainEl = document.getElementById("main");
+const navChats = document.getElementById("nav-chats");
+const navTerms = document.getElementById("nav-terms");
+const chatsPane = document.getElementById("chats-pane");
+const termsPane = document.getElementById("terms-pane");
 
 // Attach a listener only if the element exists. If a stale/cached page is missing
 // a newer control, that one listener is skipped instead of throwing and aborting
@@ -75,6 +82,7 @@ let widgets = [];
 let voiceMode = "browser";
 const userTicks = {}; // task_id -> tick element on the user's message bubble
 let socketOpen = false;
+let view = "chats"; // "chats" or "terminals"
 let routineCount = 0; // routines listening right now, as the server reports it
 let routineGoneTimer = null;
 
@@ -253,7 +261,9 @@ function renderSessions() {
     sessionListEl.appendChild(li);
   }
   const current = sessions.find((s) => s.id === sessionId);
-  sessionTitleEl.textContent = current ? current.title || "tether" : "tether";
+  if (view === "chats") {
+    sessionTitleEl.textContent = current ? current.title || "tether" : "tether";
+  }
 }
 
 function switchSession(sid) {
@@ -1284,6 +1294,42 @@ on(addTapBtn, "click", () => {
   openBuilder(null);
 });
 
+// ---------- views: chats and terminals ----------
+function wsSend(type, payload) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type, payload }));
+  }
+}
+
+const terms = createTerminals({
+  send: wsSend,
+  setTitle: (t) => {
+    if (view === "terminals") sessionTitleEl.textContent = t;
+  },
+  onPicked: closeSidebar,
+});
+
+function setView(next) {
+  if (next === view) return;
+  view = next;
+  const isTerms = view === "terminals";
+  navChats.classList.toggle("active", !isTerms);
+  navTerms.classList.toggle("active", isTerms);
+  navChats.setAttribute("aria-selected", String(!isTerms));
+  navTerms.setAttribute("aria-selected", String(isTerms));
+  chatsPane.hidden = isTerms;
+  termsPane.hidden = !isTerms;
+  mainEl.classList.toggle("terminals", isTerms);
+  if (isTerms) {
+    terms.show();
+  } else {
+    terms.hide();
+    renderSessions();
+  }
+}
+on(navChats, "click", () => setView("chats"));
+on(navTerms, "click", () => setView("terminals"));
+
 // ---------- empty state examples: fill the box, never send on their own ----------
 for (const ex of document.querySelectorAll(".example")) {
   ex.addEventListener("click", () => {
@@ -1311,6 +1357,8 @@ function connect() {
       voiceMode = p.voice || "browser";
       widgets = p.widgets || [];
       setRoutineCount((p.routines && p.routines.count) || 0);
+      terms.setMachines(p.terminals);
+      terms.reopen();
       if (!sessionId) sessionId = p.session_id;
       renderSessions();
       renderWidgets();
@@ -1321,6 +1369,8 @@ function connect() {
     } else if (f.type === "widgets") {
       widgets = p.widgets || [];
       renderWidgets();
+    } else if (typeof f.type === "string" && f.type.startsWith("term_")) {
+      terms.onFrame(f);
     } else if (f.type === "routines") {
       setRoutineCount(p.count || 0);
     } else if (f.type === "help_result") {
@@ -1342,6 +1392,7 @@ function connect() {
 
   ws.addEventListener("close", () => {
     socketOpen = false;
+    terms.reset();
     renderStatus();
     setTimeout(connect, 1500);
   });

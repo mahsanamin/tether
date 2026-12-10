@@ -1,0 +1,371 @@
+"""tether-term: the terminal connector. Run one on each machine whose zellij
+sessions you want to see in tether.
+
+It dials out to tether (so the machine needs no open port and tether holds no SSH
+keys), reports the machine's zellij sessions every few seconds, and when you open
+a session in the browser it runs `zellij attach <session>` in a pseudo-terminal
+and passes the bytes back and forth. tether itself only relays; this process is
+the one that runs commands, as you, on this machine.
+
+    uv run tether-term                       # this machine, local tether
+    uv run tether-term --url ws://HOST:4444/ws/terminal --machine laptop
+
+Sessions open view only. Keystrokes reach the session only after you turn on
+"Type" in the browser, and this connector checks that too.
+
+While a session is open in the browser, zellij draws it at the smaller of the
+attached screens, so a phone shrinks your desk view until you close it there.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import base64
+import contextlib
+import fcntl
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import struct
+import subprocess
+import termios
+from pathlib import Path
+
+import websockets
+
+from cli.tether_connect import TOKEN
+
+DEFAULT_URL = "ws://127.0.0.1:4444/ws/terminal"
+SESSION_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+MACHINE_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+POLL_SECONDS = 3.0
+READ_CHUNK = 16 * 1024
+MAX_STREAMS = 8
+MAX_PENDING_OUTPUT = 32  # output chunks queued per stream before reading pauses
+
+
+def default_machine_name() -> str:
+    name = socket.gethostname().split(".")[0]
+    name = re.sub(r"[^A-Za-z0-9._-]", "-", name)[:64]
+    return name or "machine"
+
+
+# Variables zellij sets inside a session. Inheriting them would make `attach`
+# think it is nested. Others (ZELLIJ_SOCKET_DIR, ZELLIJ_CONFIG_DIR) are kept.
+_IN_SESSION = ("ZELLIJ", "ZELLIJ_SESSION_NAME", "ZELLIJ_PANE_ID")
+
+
+def clean_env() -> dict[str, str]:
+    """The environment for zellij, without the variables of an enclosing session."""
+    env = {k: v for k, v in os.environ.items() if k not in _IN_SESSION}
+    env["TERM"] = "xterm-256color"
+    return env
+
+
+_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def parse_list_sessions(text: str) -> list[dict]:
+    """Parse `zellij list-sessions -n`, one session per line, for example:
+    `work [Created 2h 5m ago] (EXITED - attach to resurrect)`."""
+    out = []
+    for raw in text.splitlines():
+        line = _ANSI.sub("", raw).strip()
+        if not line:
+            continue
+        name = line.split()[0]
+        if not SESSION_RE.match(name):
+            continue
+        created = ""
+        m = re.search(r"\[Created (.+?) ago\]", line)
+        if m:
+            created = m.group(1)
+        out.append({"name": name, "created": created, "exited": "EXITED" in line})
+    return out
+
+
+class Attachment:
+    """One program running in a pseudo-terminal, with its output streamed."""
+
+    def __init__(self, argv: list[str], rows: int, cols: int, env: dict | None):
+        self.master, slave = os.openpty()
+        self._set_size(slave, rows, cols)
+        self.proc = subprocess.Popen(
+            argv,
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            env=env,
+            start_new_session=True,
+            close_fds=True,
+        )
+        os.close(slave)
+        self.typing = False
+        self.closed = False
+
+    @staticmethod
+    def _set_size(fd: int, rows: int, cols: int) -> None:
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+
+    def resize(self, rows: int, cols: int) -> None:
+        if self.closed:
+            return
+        self._set_size(self.master, rows, cols)
+        # The child is not the terminal's foreground process on every platform, so
+        # tell it about the new size directly.
+        try:
+            self.proc.send_signal(signal.SIGWINCH)
+        except ProcessLookupError:
+            pass
+
+    def write(self, data: str) -> None:
+        if self.closed or not self.typing:
+            return  # view only unless Type is on
+        os.write(self.master, data.encode())
+
+    def close(self) -> None:
+        """Detach: SIGHUP makes `zellij attach` leave and the session keeps
+        running."""
+        if self.closed:
+            return
+        self.closed = True
+        try:
+            self.proc.send_signal(signal.SIGHUP)
+        except ProcessLookupError:
+            pass
+        try:
+            self.proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait()
+        try:
+            os.close(self.master)
+        except OSError:
+            pass
+
+
+class Zellij:
+    name = "zellij"
+
+    def __init__(self, binary: str | None = None):
+        self.binary = binary or shutil.which("zellij")
+
+    async def _run(self, *args: str, timeout: float = 5.0) -> str:
+        proc = await asyncio.create_subprocess_exec(
+            self.binary,
+            *args,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+            env=clean_env(),
+        )
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout)
+        except TimeoutError:
+            proc.kill()
+            await proc.wait()
+            return ""
+        return out.decode(errors="replace")
+
+    async def sessions(self) -> tuple[list[dict], str | None]:
+        if not self.binary:
+            return [], "zellij is not installed on this machine"
+        text = await self._run("list-sessions", "-n")
+        sessions = parse_list_sessions(text)
+        for s in sessions[:30]:
+            if s["exited"]:
+                s["tabs"] = []
+                continue
+            tabs = await self._run("-s", s["name"], "action", "query-tab-names")
+            s["tabs"] = [t.strip() for t in tabs.splitlines() if t.strip()][:50]
+        return sessions, None
+
+    def attach(self, session: str, rows: int, cols: int) -> Attachment:
+        return Attachment([self.binary, "attach", session], rows, cols, clean_env())
+
+
+class Connector:
+    def __init__(self, url: str, machine: str, backend: Zellij):
+        self.url = url
+        self.machine = machine
+        self.backend = backend
+        self.streams: dict[str, Attachment] = {}
+        self.senders: dict[str, asyncio.Future] = {}
+        self.known: set[str] = set()
+        self.ws = None
+
+    async def send(self, type_: str, payload: dict) -> None:
+        if self.ws is not None:
+            await self.ws.send(json.dumps({"type": type_, "payload": payload}))
+
+    async def poll_sessions(self) -> None:
+        last = None
+        while True:
+            sessions, err = await self.backend.sessions()
+            self.known = {s["name"] for s in sessions}
+            snapshot = (json.dumps(sessions, sort_keys=True), err)
+            if snapshot != last:
+                await self.send("term_sessions", {"sessions": sessions, "error": err})
+                last = snapshot
+            await asyncio.sleep(POLL_SECONDS)
+
+    def _pump(self, sid: str, att: Attachment) -> None:
+        """Read what the program wrote and send it to tether, in order. When the
+        send queue is full, stop reading until it drains, so a slow link slows
+        the program's output instead of piling up memory here."""
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue = asyncio.Queue(maxsize=MAX_PENDING_OUTPUT)
+        paused = False
+
+        def readable() -> None:
+            nonlocal paused
+            try:
+                data = os.read(att.master, READ_CHUNK)
+            except OSError:
+                data = b""
+            if not data:
+                loop.remove_reader(att.master)
+                if not queue.full():
+                    queue.put_nowait(None)  # tells the sender to finish
+                asyncio.ensure_future(self._ended(sid))
+                return
+            queue.put_nowait(data)
+            if queue.full():
+                loop.remove_reader(att.master)
+                paused = True
+
+        async def sender() -> None:
+            nonlocal paused
+            while True:
+                data = await queue.get()
+                if data is None:
+                    return
+                await self.send(
+                    "term_output",
+                    {"stream": sid, "data": base64.b64encode(data).decode()},
+                )
+                if paused and queue.qsize() <= MAX_PENDING_OUTPUT // 2:
+                    paused = False
+                    if sid in self.streams:
+                        loop.add_reader(att.master, readable)
+
+        self.senders[sid] = asyncio.ensure_future(sender())
+        loop.add_reader(att.master, readable)
+
+    async def _ended(self, sid: str) -> None:
+        att = self.streams.pop(sid, None)
+        task = self.senders.pop(sid, None)
+        if task:
+            # Let the queued output go out before saying the stream ended.
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(task, timeout=5)
+        if att:
+            await asyncio.to_thread(att.close)
+            await self.send("term_closed", {"stream": sid, "reason": "detached"})
+
+    async def _detach(self, sid: str) -> None:
+        att = self.streams.pop(sid, None)
+        task = self.senders.pop(sid, None)
+        if task:
+            task.cancel()
+        if att:
+            try:
+                asyncio.get_running_loop().remove_reader(att.master)
+            except (ValueError, OSError):
+                pass
+            await asyncio.to_thread(att.close)
+
+    async def handle(self, frame: dict) -> None:
+        t = frame.get("type")
+        p = frame.get("payload") or {}
+        sid = str(p.get("stream", ""))
+        if t == "term_attach":
+            session = p.get("session")
+            if (
+                not isinstance(session, str)
+                or not SESSION_RE.match(session)
+                or session not in self.known
+                or len(self.streams) >= MAX_STREAMS
+            ):
+                await self.send(
+                    "term_closed", {"stream": sid, "reason": "could not attach"}
+                )
+                return
+            att = self.backend.attach(
+                session, int(p.get("rows", 30)), int(p.get("cols", 100))
+            )
+            self.streams[sid] = att
+            self._pump(sid, att)
+        elif t == "term_detach":
+            await self._detach(sid)
+        elif t == "term_typing" and sid in self.streams:
+            self.streams[sid].typing = bool(p.get("on"))
+        elif t == "term_input" and sid in self.streams:
+            data = p.get("data")
+            if isinstance(data, str):
+                self.streams[sid].write(data)
+        elif t == "term_resize" and sid in self.streams:
+            self.streams[sid].resize(int(p.get("rows", 30)), int(p.get("cols", 100)))
+
+    async def run_once(self) -> None:
+        async with websockets.connect(self.url, max_size=2**20) as ws:
+            self.ws = ws
+            await self.send(
+                "term_register",
+                {"machine": self.machine, "backend": self.backend.name, "token": TOKEN},
+            )
+            first = json.loads(await ws.recv())
+            if first.get("type") != "term_registered":
+                raise RuntimeError(f"tether refused this connector: {first}")
+            print(f"tether-term: {self.machine} connected to {self.url}", flush=True)
+            poller = asyncio.create_task(self.poll_sessions())
+            try:
+                async for raw in ws:
+                    await self.handle(json.loads(raw))
+            finally:
+                poller.cancel()
+                for sid in list(self.streams):
+                    await self._detach(sid)
+                self.ws = None
+
+    async def run(self) -> None:
+        delay = 1.0
+        while True:
+            try:
+                await self.run_once()
+                delay = 1.0
+            except (OSError, websockets.WebSocketException) as e:
+                print(
+                    f"tether-term: not connected ({e}); retrying in {delay:.0f}s",
+                    flush=True,
+                )
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 30.0)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog="tether-term", description=__doc__.split("\n")[0])
+    ap.add_argument("--url", default=DEFAULT_URL)
+    ap.add_argument(
+        "--machine",
+        default=default_machine_name(),
+        help="name shown in tether (default: this machine's host name)",
+    )
+    ap.add_argument("--zellij", default=None, help="path to the zellij binary")
+    args = ap.parse_args()
+    if not MACHINE_RE.match(args.machine):
+        ap.error("--machine may only use letters, digits, dot, dash and underscore")
+    backend = Zellij(args.zellij)
+    if backend.binary and not Path(backend.binary).exists():
+        ap.error(f"zellij not found at {backend.binary}")
+    try:
+        asyncio.run(Connector(args.url, args.machine, backend).run())
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

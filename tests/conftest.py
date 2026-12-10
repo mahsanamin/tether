@@ -35,4 +35,6 @@ def _fresh_hub():
 
     for d in (hub.ui, hub.routines, hub.routine_ids, hub.caps):
         d.clear()
+    for d in (hub.term.machines, hub.term.by_ws, hub.term.streams):
+        d.clear()
     yield

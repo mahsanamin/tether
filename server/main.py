@@ -385,6 +385,27 @@ async def ws_routine(ws: WebSocket) -> None:
         await hub.routine_disconnect(ws)
 
 
+@app.websocket("/ws/terminal")
+async def ws_terminal(ws: WebSocket) -> None:
+    """A terminal connector (tether-term) on some machine. tether only relays its
+    frames to and from the browser; see server/terminals.py."""
+    await ws.accept()
+    try:
+        # The first frame must be a register, and soon: an idle or unknown
+        # socket is closed rather than left open.
+        data = await asyncio.wait_for(ws.receive_json(), timeout=10)
+        if not isinstance(data, dict) or data.get("type") != "term_register":
+            await ws.close(code=1008)
+            return
+        while True:
+            await hub.term.connector_message(ws, data, hub.term_token_ok)
+            data = await ws.receive_json()
+    except WebSocketDisconnect:
+        await hub.term.connector_disconnect(ws)
+    except Exception:
+        await hub.term.connector_disconnect(ws)
+
+
 # The static UI shell is mounted last so explicit routes win.
 app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
 

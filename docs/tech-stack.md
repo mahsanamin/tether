@@ -18,6 +18,8 @@ between you and Claude routines; the routine is the brain.
 | Storage | SQLite via `aiosqlite`, WAL mode | Single-file, zero-admin, survives restarts; WAL for concurrent writes |
 | Attachments | Files on the local disk + metadata rows in SQLite | Real host paths a native routine can open directly (no container translation) |
 | Frontend | Buildless: HTML + vanilla JS (ES modules) + CSS | No npm, no build step; one WebSocket; light and swappable later |
+| Terminal view | `xterm.js` 5.5 + fit addon, vendored as plain files in `web/vendor/xterm/` | Draws a real terminal in the browser for the Terminals view; vendored so there is still no npm and no build step |
+| Terminal connector | `tether-term` CLI (stdlib `pty` + `websockets` client), talks to `zellij` | A separate process on each machine that lists and attaches zellij sessions; tether only relays its bytes |
 | Voice capture | Browser `MediaRecorder` API | Record voice notes client-side, no server dependency |
 | Voice transcription | Web Speech API (default, client-side) or `faster-whisper` native (optional extra: `uv sync --extra whisper`) | A media transform (audio to text), never intent. Default keeps tether model-free and the default install small |
 | Config | YAML (`pyyaml`) + environment variables | One `config.yaml`; secrets in env only; `TETHER_HOST`/`TETHER_PORT` overrides |

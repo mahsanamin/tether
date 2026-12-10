@@ -30,7 +30,8 @@ tether, it is wrong (see `docs/ai-rules/01-guardrails.md`).
 
 ## Now
 
-> M0 through M8 are built. Next: M9 (UI cleanup) and M10 (terminal sessions).
+> M0 through M10 are built. The open items are in "Later" at the end of this
+> file, each with the reason it is not planned now.
 > Items that were half done are now either closed or moved to "Later" at the end
 > of this file, each with the reason.
 
@@ -254,7 +255,29 @@ tether, it is wrong (see `docs/ai-rules/01-guardrails.md`).
   - Acceptance: screenshots at 1440 px and 390 px, dark and light, show nothing
     cut off and a clear empty state.
 
+## M10 Terminal sessions (zellij)
+
+- [x] **T10.1 Connector.** `tether-term` lists zellij sessions and attaches one
+  in a pty on request, as the user, and dials out to `/ws/terminal`.
+  - Acceptance: parse and view-only attach tests in `tests/test_tether_term.py`;
+    detach leaves the zellij session running.
+- [x] **T10.2 Relay.** The server keeps each machine's session list and relays
+  bytes, with typing off by default and per-browser stream limits.
+  - Acceptance: `tests/test_terminals.py` (grouping, typing gate, unknown session
+    refused, connector leaving closes streams, other machine cannot write, token).
+- [x] **T10.3 Terminals view.** A Terminals tab groups sessions by machine and
+  opens one in xterm.js, with a Type switch and a phone key bar; it detaches when
+  you leave the view or hide the page.
+  - Acceptance: checked in a browser at 1440 px and 390 px against demo sessions.
+- [x] **T10.4 start-work opens tasks in zellij.** Each task gets its own named
+  zellij session (detached pty without zellij, or with `--no-zellij`).
+  - Acceptance: `tests/test_start_work.py`, plus a live run that showed the task
+    session in Terminals with the folder and prompt passed through.
+
 ## Later (moved here from half-done, not planned now)
+
+- **SSH hosts in Terminals.** Machines you can only reach by SSH could show up by
+  running the connector there. Not planned until someone needs it.
 
 - **T3.3 Routine reads an image.** tether's part is done: the routine gets the
   image url and its real host path (`test_image_reaches_routine`). Opening and

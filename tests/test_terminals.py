@@ -1,0 +1,224 @@
+"""Terminal relay: tether carries terminal frames between the browser and a
+connector, and never attaches to anything itself."""
+
+from fastapi.testclient import TestClient
+
+from server.main import app, hub
+
+
+def _register(conn, machine="desk", token=""):
+    conn.send_json(
+        {"type": "term_register", "payload": {"machine": machine, "token": token}}
+    )
+    assert conn.receive_json()["type"] == "term_registered"
+
+
+def _sessions(conn, *names):
+    conn.send_json(
+        {
+            "type": "term_sessions",
+            "payload": {
+                "sessions": [
+                    {"name": n, "tabs": ["main"], "exited": False} for n in names
+                ]
+            },
+        }
+    )
+
+
+def _next(ws, type_):
+    """Read frames until one of the given type (skips unrelated broadcasts)."""
+    for _ in range(10):
+        f = ws.receive_json()
+        if f["type"] == type_:
+            return f
+    raise AssertionError(f"no {type_} frame")
+
+
+def _open(ui, conn, machine="desk", session="work"):
+    ui.send_json(
+        {
+            "type": "term_open",
+            "payload": {"machine": machine, "session": session, "rows": 24, "cols": 80},
+        }
+    )
+    opened = _next(ui, "term_opened")
+    attach = conn.receive_json()
+    assert attach["type"] == "term_attach"
+    assert attach["payload"]["session"] == session
+    assert attach["payload"]["stream"] == opened["payload"]["stream"]
+    assert (attach["payload"]["rows"], attach["payload"]["cols"]) == (24, 80)
+    return opened["payload"]["stream"]
+
+
+def test_sessions_reach_the_browser_grouped_by_machine():
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws/ui") as ui:
+            welcome = ui.receive_json()
+            assert welcome["payload"]["terminals"] == {"machines": []}
+            with client.websocket_connect("/ws/terminal") as conn:
+                _register(conn, "desk")
+                _sessions(conn, "work", "notes")
+                f = _next(ui, "term_machines")
+                while not f["payload"]["machines"][0]["sessions"]:
+                    f = _next(ui, "term_machines")
+                m = f["payload"]["machines"][0]
+                assert m["name"] == "desk"
+                assert [s["name"] for s in m["sessions"]] == ["work", "notes"]
+            # connector leaves: the machine disappears
+            f = _next(ui, "term_machines")
+            assert f["payload"]["machines"] == []
+
+
+def test_output_relays_and_input_needs_type_on():
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws/ui") as ui:
+            ui.receive_json()
+            with client.websocket_connect("/ws/terminal") as conn:
+                _register(conn)
+                _sessions(conn, "work")
+                stream = _open(ui, conn)
+
+                conn.send_json(
+                    {
+                        "type": "term_output",
+                        "payload": {"stream": stream, "data": "aGk="},
+                    }
+                )
+                out = _next(ui, "term_output")
+                assert out["payload"] == {"stream": stream, "data": "aGk="}
+
+                # View only: input is dropped before Type is on. The resize sent
+                # after it is the next thing the connector sees.
+                ui.send_json(
+                    {
+                        "type": "term_input",
+                        "payload": {"stream": stream, "data": "ls\r"},
+                    }
+                )
+                ui.send_json(
+                    {
+                        "type": "term_resize",
+                        "payload": {"stream": stream, "rows": 30, "cols": 90},
+                    }
+                )
+                f = conn.receive_json()
+                assert f["type"] == "term_resize"
+                assert (f["payload"]["rows"], f["payload"]["cols"]) == (30, 90)
+
+                ui.send_json(
+                    {"type": "term_typing", "payload": {"stream": stream, "on": True}}
+                )
+                f = conn.receive_json()
+                assert f["type"] == "term_typing" and f["payload"]["on"] is True
+                ui.send_json(
+                    {
+                        "type": "term_input",
+                        "payload": {"stream": stream, "data": "ls\r"},
+                    }
+                )
+                f = conn.receive_json()
+                assert f["type"] == "term_input"
+                assert f["payload"]["data"] == "ls\r"
+
+                ui.send_json({"type": "term_close", "payload": {"stream": stream}})
+                assert conn.receive_json()["type"] == "term_detach"
+                assert _next(ui, "term_closed")["payload"]["stream"] == stream
+
+
+def test_unknown_session_is_refused_and_nothing_attaches():
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws/ui") as ui:
+            ui.receive_json()
+            with client.websocket_connect("/ws/terminal") as conn:
+                _register(conn)
+                _sessions(conn, "work")
+                ui.send_json(
+                    {
+                        "type": "term_open",
+                        "payload": {"machine": "desk", "session": "not-listed"},
+                    }
+                )
+                assert _next(ui, "term_error")
+                assert not hub.term.streams
+
+
+def test_connector_leaving_closes_its_streams():
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws/ui") as ui:
+            ui.receive_json()
+            with client.websocket_connect("/ws/terminal") as conn:
+                _register(conn)
+                _sessions(conn, "work")
+                stream = _open(ui, conn)
+            closed = _next(ui, "term_closed")
+            assert closed["payload"]["stream"] == stream
+            assert not hub.term.streams
+
+
+def test_another_machine_cannot_write_to_a_stream():
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws/ui") as ui:
+            ui.receive_json()
+            with client.websocket_connect("/ws/terminal") as conn:
+                _register(conn, "desk")
+                _sessions(conn, "work")
+                stream = _open(ui, conn)
+                with client.websocket_connect("/ws/terminal") as other:
+                    _register(other, "laptop")
+                    other.send_json(
+                        {
+                            "type": "term_output",
+                            "payload": {"stream": stream, "data": "ZXZpbA=="},
+                        }
+                    )
+                    # the real machine's output is the only one that arrives
+                    conn.send_json(
+                        {
+                            "type": "term_output",
+                            "payload": {"stream": stream, "data": "b2s="},
+                        }
+                    )
+                    assert _next(ui, "term_output")["payload"]["data"] == "b2s="
+
+
+def test_connector_needs_the_token_when_auth_is_on():
+    with TestClient(app) as client:
+        hub.auth_token = "s3cret"
+        try:
+            with client.websocket_connect("/ws/terminal") as conn:
+                conn.send_json(
+                    {
+                        "type": "term_register",
+                        "payload": {"machine": "desk", "token": "wrong"},
+                    }
+                )
+                f = conn.receive_json()
+                assert f["type"] == "error" and f["payload"]["code"] == "unauthorized"
+            assert "desk" not in hub.term.machines
+            with client.websocket_connect("/ws/terminal") as conn:
+                _register(conn, "desk", token="s3cret")
+                assert "desk" in hub.term.machines
+        finally:
+            hub.auth_token = "change-me"
+
+
+def test_one_socket_cannot_register_two_machines():
+    """A second register on the same connector socket is refused, so a machine
+    cannot linger after its connector leaves."""
+    with TestClient(app) as c, c.websocket_connect("/ws/terminal") as ws:
+        ws.send_json({"type": "term_register", "payload": {"machine": "box-a"}})
+        assert ws.receive_json()["type"] == "term_registered"
+        ws.send_json({"type": "term_register", "payload": {"machine": "box-b"}})
+        assert ws.receive_json()["payload"]["code"] == "already_registered"
+        assert set(hub.term.machines) == {"box-a"}
+
+
+def test_terminal_socket_must_register_first():
+    import pytest
+    from starlette.websockets import WebSocketDisconnect
+
+    with TestClient(app) as c, c.websocket_connect("/ws/terminal") as ws:
+        ws.send_json({"type": "term_sessions", "payload": {"sessions": []}})
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_json()

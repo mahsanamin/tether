@@ -180,6 +180,33 @@ scripts/tetherctl --help            # everything else (start, stop, routine, ...
 Frontend edits under `web/` need no restart at all: just reload the client (the
 `?v=` bump in `index.html` busts the cache).
 
+## Terminals: your zellij sessions in the browser
+
+If you use [zellij](https://zellij.dev), the **Terminals** tab lists the running
+sessions on every machine that runs the connector, grouped by machine, and opens
+any of them as a real terminal in the browser. It opens **view only**; press
+**Type** to send keys. On a phone, a small key bar adds Esc, Tab, Ctrl-C and the
+arrows.
+
+Start the connector on each machine whose sessions you want to see:
+
+```bash
+uv run tether-term                                         # same machine as tether
+uv run tether-term --url ws://HOST:4444/ws/terminal        # another machine
+```
+
+`deploy/install.sh` sets it up as a background service when zellij is installed
+(`scripts/tetherctl logs term` to see it). tether itself never starts or attaches
+anything: the connector does that, as you, and tether only passes the bytes along.
+
+One thing to know: zellij draws a session at the size of its smallest attached
+screen. While a session is open on your phone, your desk view of it shrinks too,
+and it goes back to full size when you close it in tether.
+
+The start-work routine uses this: each task it starts gets its own named zellij
+session, so you can watch Claude work from your phone and jump in at your desk
+with `zellij attach <name>`.
+
 ## A tiny glossary
 
 - **Claude**: the AI assistant that does the actual work on your computer.
@@ -189,6 +216,8 @@ Frontend edits under `web/` need no restart at all: just reload the client (the
   are fixed and others you fill in when you tap it (like a ticket number).
 - **Tailscale**: a private network just for your own devices, so only you can
   reach tether.
+- **zellij**: a terminal workspace that keeps your terminal sessions running in
+  the background, so you can leave and come back to them.
 
 ## The one rule that keeps it simple and safe
 

@@ -22,6 +22,7 @@ whisper = [
 [project.scripts]
 tether = "server.main:run"
 tether-connect = "cli.tether_connect:main"
+tether-term = "cli.tether_term:main"
 
 [dependency-groups]
 dev = [

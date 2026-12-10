@@ -21,6 +21,7 @@ upstream of a full Claude routine only loses fidelity.
 | Media transcoding for transport/display: speech-to-text, image thumbnails. **Transcription only, never interpretation.** | Any model that interprets intent, decides, routes, classifies, summarizes for meaning, or answers |
 | A chat log / transcript + attachments in SQLite and on disk | Learned memory: preferences, skills, self-improvement |
 | Operations on its own state (DB, files it stores, serving, routing frames) | Acting on the environment: shell, files outside its store, browser, email, work-doing API calls |
+| Relaying a terminal byte stream between the browser and a `tether-term` connector, and showing the session list the connector reports | Starting, attaching, or killing terminal sessions from the server process, or reading or acting on the bytes it relays |
 
 ## The watchpoint: no intent model, ever
 

@@ -315,6 +315,7 @@ a:focus-visible {
 }
 
 .title {
+  flex: 1 1 auto;
   font-weight: 600;
   font-size: 15.5px;
   min-width: 0;
@@ -978,6 +979,254 @@ a:focus-visible {
   color: #fff;
 }
 
+/* ---------- sidebar panes ---------- */
+.pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  flex: 1;
+  min-height: 0;
+}
+
+/* ---------- terminals ---------- */
+.term-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.term-machine {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 10px 4px;
+  font-size: 12px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--muted);
+}
+
+.term-machine:first-child {
+  padding-top: 2px;
+}
+
+.term-count {
+  font-weight: 500;
+}
+
+.term-item {
+  display: flex;
+  flex-direction: column;
+  padding: 7px 10px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.term-item:hover {
+  background: var(--surface-2);
+}
+
+.term-item.active {
+  background: var(--surface-3);
+}
+
+.term-item-name {
+  font-family: var(--mono);
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.term-item-sub,
+.term-none {
+  font-size: 12.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.term-none {
+  padding: 4px 10px;
+  white-space: normal;
+}
+
+.term-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+#main.terminals .messages,
+#main.terminals .empty,
+#main.terminals .dir-picker:not(#widget-builder):not(#widget-run),
+#main.terminals .widgets-bar,
+#main.terminals .composer,
+#main.terminals .status-pill {
+  display: none !important;
+}
+
+.term-empty {
+  max-width: 620px;
+  margin: 0 auto;
+  padding: 6vh var(--sp-5) var(--sp-5);
+  overflow-y: auto;
+}
+
+.term-empty h2 {
+  margin: 0 0 var(--sp-2);
+  font-size: 22px;
+  font-weight: 650;
+  text-align: center;
+}
+
+.term-empty p {
+  color: var(--muted);
+  margin: 0 0 var(--sp-4);
+  text-align: center;
+}
+
+.term-empty code {
+  font-size: 12.5px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+
+.term-empty .hint {
+  font-size: 13px;
+  text-align: left;
+  line-height: 1.7;
+}
+
+.term-pick {
+  flex: none;
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+/* the sidebar already lists sessions on wide screens */
+@media (min-width: 721px) {
+  .term-pick {
+    display: none;
+  }
+}
+
+.term-open {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.term-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.term-label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.term-name {
+  font-family: var(--mono);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.term-note {
+  color: var(--muted);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.term-btn {
+  flex: 0 0 auto;
+  padding: 6px var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  font-size: 13.5px;
+  font-weight: 550;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.term-btn:hover {
+  background: var(--surface-2);
+}
+
+.term-btn.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.term-screen {
+  flex: 1;
+  min-height: 0;
+  background: #0b0d11;
+  padding: 6px 0 0 8px;
+}
+
+.term-screen .xterm {
+  height: 100%;
+}
+
+.term-keys {
+  display: flex;
+  gap: 6px;
+  padding: 6px var(--sp-2);
+  padding-bottom: max(6px, env(safe-area-inset-bottom));
+  overflow-x: auto;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.term-keys button {
+  flex: 0 0 auto;
+  min-width: 44px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* keys are for touch screens; a keyboard already has them */
+@media (hover: hover) and (pointer: fine) {
+  .term-keys {
+    display: none !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1032,6 +1281,12 @@ a:focus-visible {
   }
   .empty {
     padding-top: 5vh;
+  }
+  .term-bar {
+    padding: var(--sp-2) var(--sp-3);
+  }
+  .term-note {
+    display: none;
   }
   .session-del {
     opacity: 1;

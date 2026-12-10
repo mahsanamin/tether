@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Install tether as durable launchd user agents: the server and the shell routine.
+# Install tether as durable launchd user agents: the server, the shell routine,
+# and (when zellij is installed) the terminal connector.
 # After this, tether runs 24/7 on its own, independent of any terminal or Claude
 # Code session, and survives logout/reboot. Re-run any time to reload new code.
 #
@@ -29,6 +30,13 @@ fi
 # commands you expose in the chat resolve. launchd otherwise gives a bare PATH.
 AGENT_PATH="$(dirname "$UV"):$PATH"
 
+# The terminal connector only makes sense where zellij is installed.
+if command -v zellij >/dev/null 2>&1; then
+  AGENTS+=(com.tether.term)
+else
+  echo "zellij not found on PATH: skipping the terminal connector (com.tether.term)."
+fi
+
 mkdir -p "$LA"
 
 # Render each template into LaunchAgents with the real values filled in.
@@ -40,6 +48,7 @@ done
 # Stop any session-tethered instances so launchd can bind :4444 and own the stack.
 pkill -f "uv run tether" 2>/dev/null || true
 pkill -f "shell_routine.py" 2>/dev/null || true
+pkill -f "tether-term" 2>/dev/null || true
 sleep 1
 
 # Reload cleanly (unload an older copy first, ignore "not loaded").
@@ -54,4 +63,4 @@ launchctl list | grep -i tether || echo "(none listed yet; check the logs below)
 echo "== health =="
 curl -fsS -m 4 http://127.0.0.1:4444/health || echo "(server not answering yet; tail $REPO/tether.err.log)"
 echo
-echo "logs: $REPO/tether.{out,err}.log  and  $REPO/routine.{out,err}.log"
+echo "logs: $REPO/tether.{out,err}.log, $REPO/routine.{out,err}.log and $REPO/term.{out,err}.log"

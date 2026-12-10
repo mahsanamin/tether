@@ -1,6 +1,10 @@
 """start-work routine: type a task in the chat and it starts a Claude Code session
-on this machine for that task, which you then pick up in the Claude app (Remote
-Control) or in Claude Code. No shell, no '$' prefix, no quoting, just a task.
+on this machine for that task. No shell, no '$' prefix, no quoting, just a task.
+
+When zellij is installed, the session opens in its own named zellij session, so
+you can watch it under Terminals in tether (with tether-term running) and attach
+at your desk with `zellij attach <name>`. Without zellij (or with --no-zellij) it
+runs detached and you pick it up in the Claude app (Remote Control).
 
 tether still executes nothing itself; this routine launches the session via a
 launcher command of your choice (--launcher): any command on your PATH invoked as
@@ -20,10 +24,76 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+import re
+import secrets
+import shutil
 import subprocess
+import tempfile
 import threading
 
 from cli.tether_connect import DEFAULT_URL, done, fail, next_task, reply
+from cli.tether_term import clean_env
+
+
+def session_name(prompt: str) -> str:
+    """A short, readable, unique zellij session name for a task."""
+    words = re.findall(r"[a-z0-9]+", prompt.lower())[:4]
+    slug = "-".join(words)[:30].strip("-") or "task"
+    return f"task-{slug}-{secrets.token_hex(2)}"
+
+
+def kdl_string(s: str) -> str:
+    """Quote a value for a KDL layout file."""
+    out = (
+        s.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t")
+    )
+    return f'"{out}"'
+
+
+def build_layout(launcher: str, work_dir: str, prompt: str) -> str:
+    """One tab running `<launcher> <dir> [prompt]`, with zellij's usual bars."""
+    args = " ".join(kdl_string(a) for a in [work_dir, prompt] if a)
+    return f"""layout {{
+    default_tab_template {{
+        pane size=1 borderless=true {{
+            plugin location="zellij:tab-bar"
+        }}
+        children
+        pane size=2 borderless=true {{
+            plugin location="zellij:status-bar"
+        }}
+    }}
+    tab name="task" cwd={kdl_string(work_dir)} {{
+        pane command={kdl_string(launcher)} {{
+            args {args}
+        }}
+    }}
+}}
+"""
+
+
+def launch_in_zellij(zellij: str, name: str, layout: str) -> None:
+    """Create a background zellij session from the layout. The command in the
+    layout starts even with no client attached."""
+    with tempfile.NamedTemporaryFile("w", suffix=".kdl", delete=False) as f:
+        f.write(layout)
+        path = f.name
+    try:
+        r = subprocess.run(
+            [zellij, "--layout", path, "attach", "--create-background", name],
+            env=clean_env(),
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        if r.returncode != 0:
+            raise RuntimeError((r.stderr or r.stdout).strip()[:300] or "zellij failed")
+    finally:
+        os.unlink(path)
 
 
 def launch_detached_pty(argv: list[str]) -> int:
@@ -56,7 +126,9 @@ def launch_detached_pty(argv: list[str]) -> int:
     return proc.pid
 
 
-async def run_one(url: str, task: dict, default_dir: str, launcher: str) -> None:
+async def run_one(
+    url: str, task: dict, default_dir: str, launcher: str, zellij: str | None = None
+) -> None:
     task_id = task["task_id"]
     text = (task.get("text") or "").strip()
     if not text:
@@ -81,6 +153,27 @@ async def run_one(url: str, task: dict, default_dir: str, launcher: str) -> None
         )
         return
 
+    if zellij:
+        name = session_name(prompt)
+        try:
+            await asyncio.to_thread(
+                launch_in_zellij, zellij, name, build_layout(launcher, work_dir, prompt)
+            )
+        except Exception as e:  # noqa: BLE001
+            await fail(url, task_id, f"could not start the zellij session: {e}")
+            return
+        seeded = f" for: {prompt}" if prompt else ""
+        await reply(
+            url,
+            task_id,
+            f"Started a Claude Code session in {work_dir}{seeded}\n\n"
+            f"It runs in the zellij session `{name}`. Watch it in tether under "
+            "Terminals (with tether-term running on this machine), or attach at "
+            f"your desk with `zellij attach {name}`.",
+        )
+        await done(url, task_id)
+        return
+
     argv = [launcher, work_dir]
     if prompt:
         argv.append(prompt)
@@ -98,14 +191,17 @@ async def run_one(url: str, task: dict, default_dir: str, launcher: str) -> None
         await fail(url, task_id, f"could not start session: {e}")
 
 
-async def main(url: str, default_dir: str, launcher: str) -> None:
+async def main(
+    url: str, default_dir: str, launcher: str, zellij: str | None = None
+) -> None:
+    where = f"zellij sessions ({zellij})" if zellij else "detached sessions"
     print(
         f"start-work routine connected to {url}; default dir {default_dir}, "
-        f"launcher {launcher}. Type a task to open a Claude Code session."
+        f"launcher {launcher}, {where}. Type a task to open a Claude Code session."
     )
     while True:
         task = await next_task(url, name="start-work")
-        await run_one(url, task, default_dir, launcher)
+        await run_one(url, task, default_dir, launcher, zellij)
 
 
 if __name__ == "__main__":
@@ -119,5 +215,11 @@ if __name__ == "__main__":
         default="claude-session",
         help="session launcher command, invoked as <launcher> <dir> <prompt>",
     )
+    ap.add_argument(
+        "--no-zellij",
+        action="store_true",
+        help="run sessions detached instead of in a zellij session",
+    )
     args = ap.parse_args()
-    asyncio.run(main(args.url, os.path.expanduser(args.dir), args.launcher))
+    zellij = None if args.no_zellij else shutil.which("zellij")
+    asyncio.run(main(args.url, os.path.expanduser(args.dir), args.launcher, zellij))

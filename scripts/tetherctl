@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tetherctl: one command to start, stop, restart, inspect, and tail the tether
-# launchd agents (the server and the shell routine). It is a thin wrapper around
+# launchd agents (the server, the shell routine, the terminal connector). It is a thin wrapper around
 # launchctl, so it never thinks or acts on messages: it only manages the two OS
 # services that deploy/install.sh sets up. Nothing here touches tether's message
 # store or interprets intent.
@@ -16,6 +16,7 @@ UID_="$(id -u)"
 
 SERVER_LABEL="com.tether.server"
 ROUTINE_LABEL="com.tether.routine"
+TERM_LABEL="com.tether.term"
 
 # Health port: read it from config.yaml if present, else the documented default.
 # The `|| true` keeps a missing config.yaml from tripping `set -e`/pipefail.
@@ -23,14 +24,22 @@ PORT="$({ sed -n 's/^[[:space:]]*port:[[:space:]]*\([0-9]\{1,\}\).*/\1/p' \
   "$REPO/config.yaml" 2>/dev/null || true; } | head -1)"
 [ -z "${PORT:-}" ] && PORT=4444
 
-# Map a friendly target (server|routine|all) to launchd labels.
+# Map a friendly target (server|routine|term|all) to launchd labels. "all"
+# includes the terminal connector only when it is installed.
 labels_for() {
   case "${1:-all}" in
     server) echo "$SERVER_LABEL" ;;
     routine) echo "$ROUTINE_LABEL" ;;
-    all | "") echo "$SERVER_LABEL $ROUTINE_LABEL" ;;
+    term) echo "$TERM_LABEL" ;;
+    all | "")
+      if [ -f "$LA/$TERM_LABEL.plist" ]; then
+        echo "$SERVER_LABEL $ROUTINE_LABEL $TERM_LABEL"
+      else
+        echo "$SERVER_LABEL $ROUTINE_LABEL"
+      fi
+      ;;
     *)
-      echo "unknown target '$1' (use: server | routine | all)" >&2
+      echo "unknown target '$1' (use: server | routine | term | all)" >&2
       exit 2
       ;;
   esac
@@ -94,13 +103,14 @@ cmd_logs() {
   local target="server" follow="-f"
   for a in "$@"; do
     case "$a" in
-      server | routine) target="$a" ;;
+      server | routine | term) target="$a" ;;
       -f) follow="-f" ;;
       --no-follow) follow="" ;;
     esac
   done
   local base="$REPO/tether"
   [ "$target" = "routine" ] && base="$REPO/routine"
+  [ "$target" = "term" ] && base="$REPO/term"
   echo "== $target logs ($base.{out,err}.log) =="
   # shellcheck disable=SC2086
   tail -n 40 $follow "$base.out.log" "$base.err.log"
@@ -108,20 +118,20 @@ cmd_logs() {
 
 usage() {
   cat <<EOF
-tetherctl: manage the tether launchd agents (server + routine)
+tetherctl: manage the tether launchd agents (server, routine, terminal connector)
 
 Usage: tetherctl <command> [target]
-  target is one of: server | routine | all   (default: all)
+  target is one of: server | routine | term | all   (default: all)
 
 Commands:
   start [target]      Load and start the agent(s)
   stop [target]       Unload and stop the agent(s)
   restart [target]    Bounce running agent(s) in place (picks up new code)
-  reload              Re-render plists + reload both (deploy/install.sh; use
+  reload              Re-render plists + reload all (deploy/install.sh; use
                       after plist/PATH/command-dir changes)
   status              Show loaded agents and server health
   health              Curl the /health endpoint
-  logs [server|routine] [--no-follow]
+  logs [server|routine|term] [--no-follow]
                       Tail an agent's out/err logs (follows by default)
   help, --help        Show this help
 

@@ -7,13 +7,14 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>tether</title>
-    <meta name="app-version" content="13" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=13" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=13" />
-    <link rel="manifest" href="/manifest.webmanifest?v=13" />
+    <meta name="app-version" content="14" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=14" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=14" />
+    <link rel="manifest" href="/manifest.webmanifest?v=14" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/style.css?v=13" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=14" />
+    <link rel="stylesheet" href="/style.css?v=14" />
   </head>
   <body>
     <div id="layout">
@@ -22,9 +23,18 @@
           <img class="logo" src="/icon.svg" width="22" height="22" alt="" />
           <span class="brand">tether</span>
         </div>
-        <button id="new-session" class="new-btn" type="button">+ New chat</button>
-        <input id="session-search" class="search" type="text" placeholder="Search chats..." />
-        <ul id="session-list" class="session-list"></ul>
+        <div class="nav" role="tablist" aria-label="View">
+          <button id="nav-chats" class="nav-btn active" type="button" role="tab" aria-selected="true">Chats</button>
+          <button id="nav-terms" class="nav-btn" type="button" role="tab" aria-selected="false">Terminals</button>
+        </div>
+        <div id="chats-pane" class="pane">
+          <button id="new-session" class="new-btn" type="button">+ New chat</button>
+          <input id="session-search" class="search" type="text" placeholder="Search chats..." />
+          <ul id="session-list" class="session-list"></ul>
+        </div>
+        <div id="terms-pane" class="pane" hidden>
+          <ul id="term-list" class="term-list" aria-label="Terminal sessions"></ul>
+        </div>
       </aside>
 
       <div id="scrim"></div>
@@ -43,6 +53,36 @@
             </div>
           </div>
         </header>
+        <section id="term-view" class="term-view" hidden>
+          <div id="term-empty" class="term-empty">
+            <h2>Your terminal sessions</h2>
+            <p>
+              Open a zellij session from any connected machine and watch it here. It
+              opens view only; switch on <strong>Type</strong> to send keys.
+            </p>
+            <ul id="term-pick" class="term-list term-pick" aria-label="Terminal sessions"></ul>
+            <p class="hint">
+              To add a machine, run the connector on it:
+              <code>uv run tether-term</code>
+              (add <code>--url ws://HOST:4444/ws/terminal</code> when tether runs on
+              another machine). While a session is open here, zellij draws it at
+              the smaller screen size, so close it here to get your desk view back
+              to full size.
+            </p>
+          </div>
+          <div id="term-open" class="term-open" hidden>
+            <div class="term-bar">
+              <div class="term-label">
+                <span id="term-name" class="term-name"></span>
+                <span id="term-note" class="term-note"></span>
+              </div>
+              <button id="term-type" class="term-btn" type="button" aria-pressed="false">Type</button>
+              <button id="term-close" class="term-btn" type="button">Close</button>
+            </div>
+            <div id="term-screen" class="term-screen"></div>
+            <div id="term-keys" class="term-keys" hidden></div>
+          </div>
+        </section>
         <div id="messages" class="messages"></div>
         <div id="empty" class="empty" hidden>
           <h2>Message your machine</h2>
@@ -165,6 +205,8 @@
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script type="module" src="/app.js?v=13"></script>
+    <script src="/vendor/xterm/xterm.js?v=14"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=14"></script>
+    <script type="module" src="/app.js?v=14"></script>
   </body>
 </html>

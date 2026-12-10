@@ -43,6 +43,30 @@ CLAIM_RESULT = "claim_result"
 REVOKE = "revoke"
 
 
+# terminals (see server/terminals.py). tether only relays these; a connector on
+# each machine does the attaching.
+# connector -> server
+TERM_REGISTER = "term_register"
+TERM_SESSIONS = "term_sessions"
+TERM_OUTPUT = "term_output"  # also server -> UI
+TERM_CLOSED = "term_closed"  # also server -> UI
+# server -> connector
+TERM_REGISTERED = "term_registered"
+TERM_ATTACH = "term_attach"
+TERM_DETACH = "term_detach"
+# UI -> server (input, resize and typing are also passed on to the connector)
+TERM_LIST = "term_list"
+TERM_OPEN = "term_open"
+TERM_CLOSE = "term_close"
+TERM_INPUT = "term_input"
+TERM_RESIZE = "term_resize"
+TERM_TYPING = "term_typing"
+# server -> UI
+TERM_MACHINES = "term_machines"
+TERM_OPENED = "term_opened"
+TERM_ERROR = "term_error"
+
+
 def now_iso() -> str:
     return datetime.now(UTC).isoformat()
 

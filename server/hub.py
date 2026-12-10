@@ -18,6 +18,7 @@ from fastapi import WebSocket
 
 from server import protocol as P
 from server.db import Database
+from server.terminals import TermRelay
 
 # A command the widget builder may probe with `<command> --help`. Restricted to a
 # bare name or path so the probe is exactly that and cannot smuggle shell syntax
@@ -41,6 +42,8 @@ class Hub:
         self.claim_timeout = int(os.environ.get("TETHER_CLAIM_TIMEOUT", "300"))
         self.auth_token = ""  # set by main; default/empty means open access
         self.voice_provider = "browser"  # set by main from config
+        # Terminal relay: shares the UI sockets and the send helper.
+        self.term = TermRelay(self._send, lambda: list(self.ui.keys()))
 
     # ---- send helpers ----
     async def _send(self, ws: WebSocket, frame: dict[str, Any]) -> None:
@@ -188,6 +191,7 @@ class Hub:
                     "voice": self.voice_provider,
                     "widgets": widgets,
                     "routines": self._routines_payload(),
+                    "terminals": self.term.machines_payload(),
                 },
                 session["id"],
             ),
@@ -235,6 +239,9 @@ class Hub:
                 self.ui[ws] = sid
             return
         if type_ == P.PING:
+            return
+        if isinstance(type_, str) and type_.startswith("term_"):
+            await self.term.ui_message(ws, type_, payload)
             return
         if type_ == P.CANCEL:
             await self._cancel_task(payload.get("task_id"))
@@ -292,6 +299,11 @@ class Hub:
 
     async def ui_disconnect(self, ws: WebSocket) -> None:
         self.ui.pop(ws, None)
+        await self.term.ui_disconnect(ws)
+
+    # ---- terminal connector side ----
+    def term_token_ok(self, token: Any) -> bool:
+        return not self._auth_required() or token == self.auth_token
 
     # ---- routine side ----
     async def routine_connect(self, ws: WebSocket) -> None:

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  launchd user agent for the terminal connector (tether-term). It lists this
+  machine's zellij sessions for tether's Terminals view and attaches to one when
+  you open it in the browser. tether itself never attaches; this process does,
+  as you.
+
+  deploy/install.sh installs it only when zellij is on your PATH. Like the routine,
+  it reads config.yaml's auth_token when TETHER_TOKEN is unset.
+
+  This file is a TEMPLATE. __UV__, __REPO__ and __PATH__ are filled in by
+  deploy/install.sh.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.tether.term</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>__UV__</string>
+    <string>run</string>
+    <string>tether-term</string>
+  </array>
+
+  <!-- The real PATH, so the connector finds zellij (often /opt/homebrew/bin). -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__PATH__</string>
+  </dict>
+
+  <key>WorkingDirectory</key>
+  <string>__REPO__</string>
+
+  <key>RunAtLoad</key>
+  <true/>
+
+  <!-- The connector reconnects on its own when the server bounces; KeepAlive is a
+       backstop if it ever exits. -->
+  <key>KeepAlive</key>
+  <true/>
+
+  <key>ThrottleInterval</key>
+  <integer>5</integer>
+
+  <key>StandardOutPath</key>
+  <string>__REPO__/term.out.log</string>
+
+  <key>StandardErrorPath</key>
+  <string>__REPO__/term.err.log</string>
+</dict>
+</plist>
