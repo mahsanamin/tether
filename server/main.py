@@ -12,6 +12,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlparse
 
 from fastapi import (
     FastAPI,
@@ -359,8 +360,22 @@ async def get_attachment(attachment_id: str):
     )
 
 
+def _cross_site(ws: WebSocket) -> bool:
+    """True when a browser page from another site opened this socket. Browsers do
+    not apply the same-origin rule to WebSockets, so without this any web page
+    you visit could talk to tether on 127.0.0.1. Browsers always send Origin;
+    routines and connectors send none, and are let through to the token check."""
+    origin = ws.headers.get("origin")
+    if not origin:
+        return False
+    return urlparse(origin).netloc.lower() != (ws.headers.get("host") or "").lower()
+
+
 @app.websocket("/ws/ui")
 async def ws_ui(ws: WebSocket) -> None:
+    if _cross_site(ws):
+        await ws.close(code=1008)
+        return
     await hub.ui_connect(ws)
     try:
         while True:
@@ -374,6 +389,9 @@ async def ws_ui(ws: WebSocket) -> None:
 
 @app.websocket("/ws/routine")
 async def ws_routine(ws: WebSocket) -> None:
+    if _cross_site(ws):
+        await ws.close(code=1008)
+        return
     await hub.routine_connect(ws)
     try:
         while True:
@@ -389,6 +407,9 @@ async def ws_routine(ws: WebSocket) -> None:
 async def ws_terminal(ws: WebSocket) -> None:
     """A terminal connector (tether-term) on some machine. tether only relays its
     frames to and from the browser; see server/terminals.py."""
+    if _cross_site(ws):
+        await ws.close(code=1008)
+        return
     await ws.accept()
     try:
         # The first frame must be a register, and soon: an idle or unknown

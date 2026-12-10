@@ -465,6 +465,12 @@ That is out of scope (see section 12).
   `127.0.0.1`; it is never directly on a public address.
 - A single **shared `auth_token`** is required on every WebSocket connect (UI and
   Routine). Missing/wrong token means the connection is rejected.
+- Every WebSocket (UI, routine, terminal) refuses a browser page from another
+  site: when an `Origin` header is present, its host must match the `Host` the
+  request was sent to. Browsers do not apply the same-origin rule to WebSockets,
+  so without this any web page could reach tether on `127.0.0.1` and, with auth
+  off, send messages or keystrokes. Routines and connectors send no `Origin`. A
+  reverse proxy must pass the original `Host` header through (the usual default).
 - If the chat is exposed through a public reverse-proxy host, put an access list /
   basic auth on it: tether has no per-user auth, so the proxy is the door.
 - Routine clients additionally present their `routine_id`; the server keeps a
