@@ -1,7 +1,7 @@
 [project]
 name = "tether"
 version = "0.0.1"
-description = "A private, always-on web command box that brokers commands to local Claude routines."
+description = "Text your own computer from anywhere: a private chat line to the Claude routines on your machine."
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",
@@ -10,6 +10,12 @@ dependencies = [
     "pyyaml>=6.0",
     "websockets>=12",
     "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+# Server-side speech-to-text, only for voice.provider = whisper.
+# Install with: uv sync --extra whisper
+whisper = [
     "faster-whisper>=1.2.1",
 ]
 

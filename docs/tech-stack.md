@@ -19,7 +19,7 @@ between you and Claude routines; the routine is the brain.
 | Attachments | Files on the local disk + metadata rows in SQLite | Real host paths a native routine can open directly (no container translation) |
 | Frontend | Buildless: HTML + vanilla JS (ES modules) + CSS | No npm, no build step; one WebSocket; light and swappable later |
 | Voice capture | Browser `MediaRecorder` API | Record voice notes client-side, no server dependency |
-| Voice transcription | Web Speech API (default, client-side) or `faster-whisper` native (optional) | A media transform (audio to text), never intent. Default keeps tether model-free |
+| Voice transcription | Web Speech API (default, client-side) or `faster-whisper` native (optional extra: `uv sync --extra whisper`) | A media transform (audio to text), never intent. Default keeps tether model-free and the default install small |
 | Config | YAML (`pyyaml`) + environment variables | One `config.yaml`; secrets in env only; `TETHER_HOST`/`TETHER_PORT` overrides |
 | Always-on | `launchd` user agent (macOS) | Native autostart + restart; lighter than a daemonized container |
 | Reachability | Reverse proxy (Nginx Proxy Manager) and/or Tailscale | tether binds `127.0.0.1`; proxy/tailnet provides private remote access |

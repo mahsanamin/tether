@@ -3,7 +3,7 @@
 tether just stores and serves bytes. Transcription is a media transform (audio
 to text), never interpretation, and is off by default in favour of client-side
 Web Speech. Server-side Whisper is enabled with `voice = whisper` and requires
-`uv add faster-whisper`.
+the optional extra: `uv sync --extra whisper`.
 """
 
 from __future__ import annotations

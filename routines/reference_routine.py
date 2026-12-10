@@ -1,4 +1,4 @@
-"""Minimal reference routine: echoes each task back, proving the round trip.
+"""Minimal reference routine: answers each task once, proving the round trip.
 
 Run it on the same machine as tether:
     uv run python routines/reference_routine.py [--url ws://127.0.0.1:4444/ws/routine]
@@ -13,16 +13,24 @@ from __future__ import annotations
 import argparse
 import asyncio
 
-from cli.tether_connect import DEFAULT_URL, done, next_task
+from cli.tether_connect import DEFAULT_URL, done, next_task, reply
 
 
 async def main(url: str) -> None:
     print(f"reference routine connected to {url}; waiting for tasks...")
     while True:
         task = await next_task(url, name="reference")
-        # Acknowledge only (claim + done) so the chat shows delivery ticks, not an
-        # echo. A real Claude routine replaces this with `reply` + `done`.
-        print(f"got task {task.get('task_id')}: {task.get('text', '')!r}")
+        # Reply once so a first-time user sees the round trip work. A real Claude
+        # routine replaces this with the actual work, then `reply` + `done`.
+        text = (task.get("text") or "").strip()
+        print(f"got task {task.get('task_id')}: {text!r}")
+        await reply(
+            url,
+            task["task_id"],
+            f"Your machine got this message: {text or '(media)'}\n\n"
+            "This is the reference routine, which only answers to prove the line "
+            "works. Run a real routine (see README) to have Claude do the work.",
+        )
         await done(url, task["task_id"])
 
 

@@ -117,7 +117,16 @@ Everyone else simply cannot get to the door.
 If you ever put it somewhere more public, you turn on a password (a "token"). For
 a private-road setup, you do not need one.
 
+One thing to know: the background service that `install.sh` sets up runs the
+**shell routine**, which runs whatever you send as a command on your Mac. That is
+the point (it is how a message becomes real work), but it also means anyone who
+can reach tether can run commands as you. Keep it on your private network, or set
+a token.
+
 ## What you need
+
+Works on **macOS** today (it uses `launchd` to stay running). Linux would need a
+`systemd` unit instead, which is not written yet.
 
 - A **Mac that stays on** (your always-on computer).
 - **Claude** on that Mac (you use the Claude you already pay for, not a separate
@@ -132,6 +141,20 @@ Try it out (runs in your terminal, stops when you close it):
 uv sync          # one-time setup: gets Python and the bits it needs
 uv run tether    # then open http://127.0.0.1:4444 in a browser
 ```
+
+In a second terminal, start the reference routine so your first message gets an
+answer:
+
+```bash
+uv run python routines/reference_routine.py
+```
+
+Send "hello" from the browser and the routine replies. Once that works, swap in a
+real routine (the shell routine, the start-work routine, or your own Claude loop).
+
+Voice notes are transcribed in the browser by default, so nothing extra is
+installed. If you want transcription on the server instead, install the optional
+extra with `uv sync --extra whisper` and set `voice.provider: whisper`.
 
 Keep it running for real (installs it as a background service that survives
 restarts and is not tied to any window):
@@ -159,12 +182,12 @@ Frontend edits under `web/` need no restart at all: just reload the client (the
 
 ## A tiny glossary
 
-- **Claude** — the AI assistant that does the actual work on your computer.
-- **Routine** — Claude (or a small script) running on your machine, waiting for
+- **Claude**: the AI assistant that does the actual work on your computer.
+- **Routine**: Claude (or a small script) running on your machine, waiting for
   your messages and handling them. tether talks to it; it does the work.
-- **Tap / Widget** — a saved button for something you do often, where some details
+- **Tap / Widget**: a saved button for something you do often, where some details
   are fixed and others you fill in when you tap it (like a ticket number).
-- **Tailscale** — a private network just for your own devices, so only you can
+- **Tailscale**: a private network just for your own devices, so only you can
   reach tether.
 
 ## The one rule that keeps it simple and safe
@@ -175,7 +198,7 @@ nothing more.
 
 ## For the curious (the other docs)
 
-- `specs.md` — the detailed design (architecture, protocol, data model).
-- `ROUTINE_PROTOCOL.md` — how a routine talks to tether.
-- `task-sequence.md` — the build steps, done one at a time.
-- `docs/` — the tech choices and the coding rules.
+- `specs.md`: the detailed design (architecture, protocol, data model).
+- `ROUTINE_PROTOCOL.md`: how a routine talks to tether.
+- `task-sequence.md`: the build steps, done one at a time.
+- `docs/`: the tech choices and the coding rules.

@@ -411,7 +411,7 @@ Claude routines. Native wins on every axis that matters here:
 - Routines and tether talk over flat `localhost` with no container network
   boundary, which keeps the real-time WebSocket path simple and direct.
 - **Shared host filesystem.** tether stores attachments at real host paths, and
-  any path you reference in chat (`/Volumes/...`) resolves identically for a
+  any path you reference in chat (`~/projects/...`) resolves identically for a
   routine on the same machine. A container would hide files behind volume mounts
   and path translation, making them harder for the routine to find.
 - An optional local model (Ollama, or Whisper for voice) needs the Mac GPU, which

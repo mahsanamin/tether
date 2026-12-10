@@ -55,6 +55,14 @@ def validate(cfg: dict[str, Any], upload_dir: Path) -> list[str]:
             "trusted network (Tailscale / an NPM Access List); otherwise set a "
             "token (config.yaml server.auth_token or TETHER_AUTH_TOKEN)."
         )
+    if cfg["voice"]["provider"] == "whisper":
+        import importlib.util
+
+        if importlib.util.find_spec("faster_whisper") is None:
+            warnings.append(
+                "voice.provider is whisper but faster-whisper is not installed, so "
+                "voice notes will have no transcript. Run: uv sync --extra whisper"
+            )
     try:
         upload_dir.mkdir(parents=True, exist_ok=True)
     except Exception as e:

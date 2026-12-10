@@ -30,11 +30,9 @@ tether, it is wrong (see `docs/ai-rules/01-guardrails.md`).
 
 ## Now
 
-> All milestones built (M0 through M8). Server + reference routine run as
-> background processes; for true 24/7 run `launchctl load` (T0.3). Deferred,
-> needing your hands or a tool: true Web Push (T8.5), PNG home-screen icons
-> (T8.6), server-side Whisper model (T4.3), and wiring a real Claude routine in
-> place of the echo reference routine.
+> M0 through M8 are built. Next: M9 (UI cleanup) and M10 (terminal sessions).
+> Items that were half done are now either closed or moved to "Later" at the end
+> of this file, each with the reason.
 
 ---
 
@@ -55,13 +53,14 @@ tether, it is wrong (see `docs/ai-rules/01-guardrails.md`).
     the browser shows the empty shell; the SQLite file exists after boot.
   - Done: verified live; tests in `tests/test_health.py` cover both.
 
-- [~] **T0.3 Always-on service.**
+- [x] **T0.3 Always-on service.**
   - Deliver: `deploy/com.tether.server.plist` (launchd user agent) + load command
     in `README.md`.
   - Acceptance: loading the plist starts tether on login and restarts on crash;
     `GET /health` reachable without manually running `uv run`.
   - Done: plist created (`RunAtLoad` + `KeepAlive`), binds loopback default,
-    load/unload commands documented. Pending: operator runs `launchctl load`.
+    load/unload commands documented. `deploy/install.sh` now installs and loads
+    both agents, and `scripts/tetherctl` controls them.
 
 ## M1 Walking skeleton (text message to a hand-wired routine and back)
 
@@ -145,13 +144,6 @@ tether, it is wrong (see `docs/ai-rules/01-guardrails.md`).
   - Acceptance: an image sent in chat shows as a thumbnail and the routine
     receives its url and real path.
 
-- [~] **T3.3 Routine reads an image.**
-  - Done: the routine receives the image url + real host path (verified by
-    `test_image_reaches_routine`). Actually opening/describing it is a real
-    routine's job; the echo reference routine does not read image bytes.
-  - Deliver: reference routine reads an image attachment from its real path.
-  - Acceptance: the reference routine can open and describe a sent image.
-
 ## M4 Voice notes
 
 - [x] **T4.1 Record + upload + playback.**
@@ -164,15 +156,6 @@ tether, it is wrong (see `docs/ai-rules/01-guardrails.md`).
     the transcript is stored on the attachment. tether runs no model.
   - Acceptance: a spoken note arrives with a text transcript and tether made no
     model call.
-
-- [~] **T4.3 Optional server-side Whisper.**
-  - Done: code path present (`server/uploads.transcribe_audio`, config-gated by
-    `voice = whisper`). Needs `uv add faster-whisper` to actually run; off by
-    default. Not exercised live (no model installed).
-  - Deliver: `voice = whisper` transcribes the uploaded audio with a local Whisper
-    process (a media transform only, never intent); config-switched.
-  - Acceptance: with `voice = whisper`, audio is transcribed server-side; with
-    `voice = none`, audio is stored without a transcript.
 
 - [x] **T4.4 Transcript reaches the routine.**
   - Deliver: `task_available` audio attachments carry the `transcript`.
@@ -256,14 +239,17 @@ tether, it is wrong (see `docs/ai-rules/01-guardrails.md`).
   - Acceptance: a `/status` view shows connected routines, in-flight tasks, last
     error.
 
-- [~] **T8.5 (optional) Web Push for mobile alerts.**
-  - Done: in-tab/background Notifications fire when a routine reply arrives while
-    the tab is hidden (permission requested on first send).
-  - Deferred: true Web Push (server push when the tab is closed) needs VAPID keys
-    + a push subscription; not implemented.
+## Later (moved here from half-done, not planned now)
 
-- [~] **T8.6 App icon set + PWA manifest.**
-  - Done: `manifest.webmanifest` (SVG icon, any/maskable), favicon + apple-touch,
-    theme-color, and a service worker (`sw.js`) so it installs as a PWA.
-  - Deferred: rasterizing `icon.svg` to PNG home-screen sizes (180/192/512) needs
-    an image tool not available in the buildless setup.
+- **T3.3 Routine reads an image.** tether's part is done: the routine gets the
+  image url and its real host path (`test_image_reaches_routine`). Opening and
+  describing the image is the routine's job (Claude does it), so the reference
+  routine will not grow that.
+- **T4.3 Optional server-side Whisper.** The code path is there and is now an
+  optional extra (`uv sync --extra whisper`). Not tested live with a model
+  downloaded, so it stays here until someone runs it end to end.
+- **T8.5 Web Push.** Notifications already fire while the tab is open in the
+  background. Real push with the tab closed needs VAPID keys and a push
+  subscription, which is more setup than a private tool needs today.
+- **T8.6 PNG home-screen icons.** The SVG icon and manifest work. PNG sizes
+  (180/192/512) help some older phones only.
