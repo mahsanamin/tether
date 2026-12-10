@@ -187,10 +187,21 @@ class Hub:
                     "sessions": sessions,
                     "voice": self.voice_provider,
                     "widgets": widgets,
+                    "routines": self._routines_payload(),
                 },
                 session["id"],
             ),
         )
+
+    def _routines_payload(self) -> dict[str, Any]:
+        return {"count": len(self.routines), "names": sorted(self.routines)}
+
+    async def broadcast_routines(self) -> None:
+        """Tell every UI client how many routines are listening (after a change),
+        so the page can say whether a message will be picked up."""
+        f = P.frame(P.ROUTINES, self._routines_payload())
+        for ws in list(self.ui.keys()):
+            await self._send(ws, f)
 
     async def broadcast_widgets(self) -> None:
         """Push the widget list to every UI client (after a change)."""
@@ -313,6 +324,7 @@ class Hub:
             for task in await self.db.get_ready_tasks():  # replay (gap B)
                 await self._send(ws, await self._task_available_frame(task))
             await self.db.upsert_routine(rid, name, json.dumps(caps))
+            await self.broadcast_routines()
             return
 
         if type_ == P.CLAIM:
@@ -406,8 +418,12 @@ class Hub:
         # which fits the connector model where routines connect only briefly.
         rid = self.routine_ids.pop(ws, None)
         if rid:
-            self.routines.pop(rid, None)
-            self.caps.pop(rid, None)
+            # Only drop the entry if it still points at this socket: a routine that
+            # reconnected under the same id must not be removed by its old socket.
+            if self.routines.get(rid) is ws:
+                self.routines.pop(rid, None)
+                self.caps.pop(rid, None)
+            await self.broadcast_routines()
 
     async def _cancel_task(self, task_id: str | None) -> None:
         if not task_id:

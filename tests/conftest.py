@@ -24,3 +24,15 @@ def _fresh_db():
         except FileNotFoundError:
             pass
     yield
+
+
+@pytest.fixture(autouse=True)
+def _fresh_hub():
+    """Forget sockets left on the shared hub by an earlier test. Each TestClient
+    runs its own event loop, so a socket kept from a finished test would make a
+    later broadcast wait forever on a loop that no longer runs."""
+    from server.main import hub
+
+    for d in (hub.ui, hub.routines, hub.routine_ids, hub.caps):
+        d.clear()
+    yield

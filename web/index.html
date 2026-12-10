@@ -7,15 +7,15 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>tether</title>
-    <meta name="app-version" content="12" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=12" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=12" />
-    <link rel="manifest" href="/manifest.webmanifest?v=12" />
-    <meta name="theme-color" content="#060a08" />
-    <link rel="stylesheet" href="/style.css?v=12" />
+    <meta name="app-version" content="13" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=13" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=13" />
+    <link rel="manifest" href="/manifest.webmanifest?v=13" />
+    <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
+    <link rel="stylesheet" href="/style.css?v=13" />
   </head>
   <body>
-    <canvas id="matrix" aria-hidden="true"></canvas>
     <div id="layout">
       <aside id="sidebar">
         <div class="sidebar-head">
@@ -31,12 +31,40 @@
 
       <main id="main">
         <header class="topbar">
-          <button id="menu-btn" class="icon-btn" type="button" aria-label="Chats">&#9776;</button>
-          <span id="session-title" class="brand">tether</span>
-          <button id="reload-btn" class="icon-btn" type="button" aria-label="Reload app" title="Reload">&#8635;</button>
-          <span id="status-dot" class="status-dot" title="connection"></span>
+          <button id="menu-btn" class="icon-btn" type="button" aria-label="Open the chat list">&#9776;</button>
+          <span id="session-title" class="title">tether</span>
+          <span id="status-pill" class="status-pill offline" role="status">Connecting</span>
+          <div class="more">
+            <button id="more-btn" class="icon-btn" type="button" aria-label="More" aria-haspopup="true" aria-expanded="false">&#8943;</button>
+            <div id="more-menu" class="more-menu" role="menu" hidden>
+              <button id="add-tap-btn" type="button" role="menuitem">Add a tap</button>
+              <a href="/status.html" role="menuitem" target="_blank" rel="noopener">Status page</a>
+              <button id="reload-btn" type="button" role="menuitem">Reload the app</button>
+            </div>
+          </div>
         </header>
         <div id="messages" class="messages"></div>
+        <div id="empty" class="empty" hidden>
+          <h2>Message your machine</h2>
+          <p>
+            What you send here goes to the routine running on your computer. It does
+            the work and replies in this chat.
+          </p>
+          <div id="no-routine" class="notice" hidden>
+            <strong>No routine is listening right now.</strong>
+            Start one on your computer, for example:
+            <code>uv run python routines/<wbr />reference_routine.py</code>
+          </div>
+          <div class="examples" aria-label="Example messages">
+            <button type="button" class="example">Run the tests in ~/projects/api and tell me if they pass</button>
+            <button type="button" class="example">What changed on main today?</button>
+            <button type="button" class="example">Summarize the last error in the server log</button>
+          </div>
+          <p class="hint">
+            Tips: type <code>/d</code> to pick a folder, <code>/c</code> to pick a
+            command. Save things you send often as taps from the &#8943; menu.
+          </p>
+        </div>
         <div id="dir-picker" class="dir-picker" hidden>
           <div class="dir-head">
             <input
@@ -81,7 +109,7 @@
               type="text"
               spellcheck="false"
               autocomplete="off"
-              placeholder="Widget name  (e.g. Deploy staging)"
+              placeholder="Tap name  (e.g. Deploy staging)"
             />
             <button id="wb-close" class="icon-btn" type="button" aria-label="Close">&times;</button>
           </div>
@@ -107,7 +135,7 @@
           ></textarea>
           <div class="dir-foot">
             <span class="dir-hint">Read parameters runs <code>&lt;command&gt; --help</code> on the host via your routine</span>
-            <button id="wb-save" class="send-btn" type="button">Save widget</button>
+            <button id="wb-save" class="send-btn" type="button">Save tap</button>
           </div>
         </div>
         <div id="widget-run" class="dir-picker" hidden>
@@ -121,14 +149,15 @@
             <button id="wr-run" class="send-btn" type="button">Run</button>
           </div>
         </div>
-        <div class="widgets-bar">
-          <button id="widget-add" class="widget-add" type="button" title="Add a widget">+ Add</button>
+        <div id="widgets-bar" class="widgets-bar" hidden>
+          <span class="widgets-label">Taps</span>
           <div id="widgets" class="widgets"></div>
+          <button id="widget-add" class="widget-add" type="button" title="Add a tap" aria-label="Add a tap">+</button>
         </div>
         <form id="composer" class="composer">
           <button id="attach-btn" class="icon-btn" type="button" aria-label="Attach image">&#128206;</button>
           <button id="mic-btn" class="icon-btn" type="button" aria-label="Voice note">&#127908;</button>
-          <textarea id="command" rows="1" placeholder="Type a message... (Enter to send, Shift+Enter for a new line)" autocomplete="off" spellcheck="false"></textarea>
+          <textarea id="command" rows="1" placeholder="Message your machine" aria-label="Message" title="Enter sends, Shift+Enter adds a line" autocomplete="off" spellcheck="false"></textarea>
           <button id="stop-btn" class="send-btn stop" type="button" hidden>Stop</button>
           <button type="submit" class="send-btn">Send</button>
         </form>
@@ -136,7 +165,6 @@
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script type="module" src="/matrix.js?v=12"></script>
-    <script type="module" src="/app.js?v=12"></script>
+    <script type="module" src="/app.js?v=13"></script>
   </body>
 </html>

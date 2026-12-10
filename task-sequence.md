@@ -239,6 +239,21 @@ tether, it is wrong (see `docs/ai-rules/01-guardrails.md`).
   - Acceptance: a `/status` view shows connected routines, in-flight tasks, last
     error.
 
+## M9 UI cleanup
+
+- [x] **T9.1 Readable, calm interface.**
+  - Done: system sans font for the interface and monospace only for code, paths
+    and terminals; dark and light themes follow the system setting; the matrix
+    background is gone. The top bar has a status pill ("Routine ready", "Routine
+    working", "No routine listening", "Reconnecting") and a menu (add a tap,
+    status page, reload). An empty chat explains what tether does, offers example
+    messages, and shows how to start a routine when none is listening. The taps
+    row has a label and only shows when taps exist.
+  - Server: the welcome frame carries `routines` and a `routines` frame is sent
+    when one registers or leaves (`test_routine_presence_reaches_ui`).
+  - Acceptance: screenshots at 1440 px and 390 px, dark and light, show nothing
+    cut off and a clear empty state.
+
 ## Later (moved here from half-done, not planned now)
 
 - **T3.3 Routine reads an image.** tether's part is done: the routine gets the

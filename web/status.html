@@ -6,27 +6,41 @@
     <title>tether status</title>
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <style>
+      :root {
+        color-scheme: dark light;
+        --bg: #0f1115;
+        --surface: #161920;
+        --border: #2a303c;
+        --text: #e6e8ec;
+        --muted: #8b93a3;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #f7f8fa;
+          --surface: #ffffff;
+          --border: #dde1e7;
+          --text: #1b1f24;
+          --muted: #667085;
+        }
+      }
       body {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        background: #000600;
-        color: #4dff88;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial,
+          sans-serif;
+        background: var(--bg);
+        color: var(--text);
         margin: 0;
         padding: 20px;
         min-height: 100vh;
-        text-shadow: 0 0 2px rgba(0, 255, 102, 0.22);
       }
       h1 {
         font-size: 18px;
         margin: 0 0 8px;
-        color: #00ff66;
-        text-shadow: 0 0 8px rgba(0, 255, 102, 0.5);
-        letter-spacing: 1px;
       }
       .card {
-        background: rgba(2, 22, 12, 0.82);
-        border: 1px solid #0f5a32;
-        border-radius: 8px;
-        padding: 12px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 12px 14px;
         margin: 10px 0;
       }
       .row {
@@ -34,7 +48,7 @@
         padding: 3px 0;
       }
       .muted {
-        color: #2f9e5f;
+        color: var(--muted);
       }
     </style>
   </head>

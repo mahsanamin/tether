@@ -99,6 +99,7 @@ def test_help_probe_routes_to_builder_not_chat():
                     }
                 )
                 assert rt.receive_json()["type"] == "registered"
+                assert ui.receive_json()["type"] == "routines"
 
                 ui.send_json({"type": "help_request", "payload": {"command": "mytool"}})
 

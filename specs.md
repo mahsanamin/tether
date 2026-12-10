@@ -194,7 +194,8 @@ Every frame is JSON:
 
 | type | payload | meaning |
 |---|---|---|
-| `welcome` | `{ session_id, sessions[] }` | accepted, here is your context |
+| `welcome` | `{ session_id, sessions[], voice, widgets[], routines }` | accepted, here is your context (`routines` is `{ count, names[] }`) |
+| `routines` | `{ count, names[] }` | the routines listening right now changed (one registered or left) |
 | `message_appended` | `{ message_id, role, content, attachments[], ts }` | a user or routine message landed in the session |
 | `task_status` | `{ task_id, state, claimed_by? }` | lifecycle update for a task |
 | `error` | `{ code, message }` | rejected frame or server error |

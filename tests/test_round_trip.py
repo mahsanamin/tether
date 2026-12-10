@@ -20,6 +20,11 @@ def test_round_trip():
                 )
                 assert rt.receive_json()["type"] == "registered"
 
+                # the page learns a routine is listening
+                presence = ui.receive_json()
+                assert presence["type"] == "routines"
+                assert presence["payload"]["count"] == 1
+
                 ui.send_json({"type": "user_message", "payload": {"text": "hello"}})
 
                 # UI echoes the user's own message first
@@ -75,3 +80,28 @@ def test_pending_task_replayed_to_late_routine():
                 ta = rt.receive_json()  # replayed task
                 assert ta["type"] == "task_available"
                 assert ta["payload"]["text"] == "do it"
+
+
+def test_routine_presence_reaches_ui():
+    """The welcome says how many routines listen; register and leave update it."""
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws/ui") as ui:
+            welcome = ui.receive_json()
+            # Other tests may leave routines registered on the shared hub, so
+            # count relative to what the welcome reported.
+            before = welcome["payload"]["routines"]["count"]
+            with client.websocket_connect("/ws/routine") as rt:
+                rt.send_json(
+                    {
+                        "type": "register",
+                        "payload": {"routine_id": "p", "name": "p", "capabilities": []},
+                    }
+                )
+                assert rt.receive_json()["type"] == "registered"
+                f = ui.receive_json()
+                assert f["type"] == "routines"
+                assert f["payload"]["count"] == before + 1
+                assert "p" in f["payload"]["names"]
+            f = ui.receive_json()
+            assert f["type"] == "routines"
+            assert f["payload"]["count"] == before

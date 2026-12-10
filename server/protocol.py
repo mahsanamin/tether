@@ -26,6 +26,7 @@ TASK_STATUS = "task_status"
 SESSIONS = "sessions"
 WIDGETS = "widgets"
 HELP_RESULT = "help_result"
+ROUTINES = "routines"  # how many routines are listening right now
 ERROR = "error"
 
 # routine client -> server

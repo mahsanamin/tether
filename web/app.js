@@ -9,8 +9,14 @@ const input = document.getElementById("command");
 const sessionListEl = document.getElementById("session-list");
 const sessionTitleEl = document.getElementById("session-title");
 const searchEl = document.getElementById("session-search");
-const statusDot = document.getElementById("status-dot");
+const statusPill = document.getElementById("status-pill");
 const reloadBtn = document.getElementById("reload-btn");
+const moreBtn = document.getElementById("more-btn");
+const moreMenu = document.getElementById("more-menu");
+const addTapBtn = document.getElementById("add-tap-btn");
+const emptyEl = document.getElementById("empty");
+const noRoutineEl = document.getElementById("no-routine");
+const widgetsBar = document.getElementById("widgets-bar");
 const fileInput = document.getElementById("file-input");
 const attachBtn = document.getElementById("attach-btn");
 const micBtn = document.getElementById("mic-btn");
@@ -68,6 +74,57 @@ let allCommands = null;
 let widgets = [];
 let voiceMode = "browser";
 const userTicks = {}; // task_id -> tick element on the user's message bubble
+let socketOpen = false;
+let routineCount = 0; // routines listening right now, as the server reports it
+let routineGoneTimer = null;
+
+// ---------- status pill + empty state ----------
+// A routine built on tether-connect drops its socket while it works on a task and
+// reconnects after, so "none listening" is shown only after a short grace period.
+function renderStatus() {
+  let cls = "offline";
+  let text = "Reconnecting";
+  if (socketOpen) {
+    if (routineCount > 0) {
+      cls = "ready";
+      text = "Routine ready";
+    } else if (currentTaskId) {
+      cls = "working";
+      text = "Routine working";
+    } else if (routineGoneTimer) {
+      cls = "ready";
+      text = "Routine ready";
+    } else {
+      cls = "offline";
+      text = "No routine listening";
+    }
+  }
+  statusPill.className = `status-pill ${cls}`;
+  statusPill.textContent = text;
+  renderEmpty();
+}
+
+function setRoutineCount(n) {
+  const was = routineCount;
+  routineCount = n;
+  clearTimeout(routineGoneTimer);
+  routineGoneTimer = null;
+  if (was > 0 && n === 0) {
+    routineGoneTimer = setTimeout(() => {
+      routineGoneTimer = null;
+      renderStatus();
+    }, 4000);
+  }
+  renderStatus();
+}
+
+function renderEmpty() {
+  if (!emptyEl) return;
+  emptyEl.hidden = messagesEl.childElementCount > 0;
+  if (noRoutineEl) {
+    noRoutineEl.hidden = !socketOpen || routineCount > 0 || !!routineGoneTimer;
+  }
+}
 
 // ---------- rendering ----------
 function appendInline(parent, text) {
@@ -157,6 +214,7 @@ function addMessage(role, content, attachments, taskId) {
   }
   messagesEl.appendChild(el);
   messagesEl.scrollTop = messagesEl.scrollHeight;
+  renderEmpty();
   maybeNotify(role, content);
 }
 
@@ -214,6 +272,7 @@ async function hydrate(sid) {
     const msgs = await res.json();
     messagesEl.replaceChildren();
     for (const m of msgs) addMessage(m.role, m.content, m.attachments, m.task_id);
+    renderEmpty();
   } catch (e) {
     /* live frames still arrive */
   }
@@ -395,12 +454,13 @@ function sendWidget(command) {
 }
 
 async function deleteWidget(id) {
-  if (!confirm("Delete this widget?")) return;
+  if (!confirm("Delete this tap?")) return;
   await fetch(`/api/widgets/${id}`, { method: "DELETE", headers: widgetHeaders() });
 }
 
 function renderWidgets() {
   widgetsEl.replaceChildren();
+  if (widgetsBar) widgetsBar.hidden = widgets.length === 0;
   for (const w of widgets) {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -419,7 +479,7 @@ function renderWidgets() {
     const edit = document.createElement("span");
     edit.className = "we";
     edit.textContent = "✎";
-    edit.title = "Edit widget";
+    edit.title = "Edit tap";
     edit.addEventListener("click", (e) => {
       e.stopPropagation();
       openBuilder(w);
@@ -427,7 +487,7 @@ function renderWidgets() {
     const del = document.createElement("span");
     del.className = "wx";
     del.textContent = "×";
-    del.title = "Delete widget";
+    del.title = "Delete tap";
     del.addEventListener("click", (e) => {
       e.stopPropagation();
       deleteWidget(w.id);
@@ -436,7 +496,7 @@ function renderWidgets() {
     btn.addEventListener("click", () => runWidget(w));
     widgetsEl.appendChild(btn);
   }
-  // the "+ Add" button is static markup (pinned, always visible), wired below.
+  // the "+" add button is static markup at the end of the bar, wired below.
 }
 
 renderWidgets();
@@ -951,6 +1011,7 @@ function handleTaskStatus(p) {
     currentTaskId = null;
     stopBtn.hidden = true;
   }
+  renderStatus();
   const tick = userTicks[p.task_id];
   if (tick) {
     if (p.state === "ready") {
@@ -1199,15 +1260,46 @@ document.addEventListener("keydown", (e) => {
     closeCmdPicker();
     closeBuilder();
     closeRunDialog();
+    closeMore();
   }
 });
+
+// ---------- more menu (top bar) ----------
+function closeMore() {
+  if (!moreMenu) return;
+  moreMenu.hidden = true;
+  if (moreBtn) moreBtn.setAttribute("aria-expanded", "false");
+}
+on(moreBtn, "click", (e) => {
+  e.stopPropagation();
+  const open = moreMenu.hidden;
+  moreMenu.hidden = !open;
+  moreBtn.setAttribute("aria-expanded", String(open));
+});
+document.addEventListener("click", (e) => {
+  if (moreMenu && !moreMenu.hidden && !moreMenu.contains(e.target)) closeMore();
+});
+on(addTapBtn, "click", () => {
+  closeMore();
+  openBuilder(null);
+});
+
+// ---------- empty state examples: fill the box, never send on their own ----------
+for (const ex of document.querySelectorAll(".example")) {
+  ex.addEventListener("click", () => {
+    input.value = ex.textContent.trim();
+    autogrow();
+    input.focus();
+  });
+}
 
 // ---------- websocket ----------
 function connect() {
   ws = new WebSocket(`${proto}://${location.host}/ws/ui`);
 
   ws.addEventListener("open", () => {
-    statusDot.classList.add("online");
+    socketOpen = true;
+    renderStatus();
     ws.send(JSON.stringify({ type: "hello", payload: { token } }));
   });
 
@@ -1218,6 +1310,7 @@ function connect() {
       sessions = p.sessions || [];
       voiceMode = p.voice || "browser";
       widgets = p.widgets || [];
+      setRoutineCount((p.routines && p.routines.count) || 0);
       if (!sessionId) sessionId = p.session_id;
       renderSessions();
       renderWidgets();
@@ -1228,6 +1321,8 @@ function connect() {
     } else if (f.type === "widgets") {
       widgets = p.widgets || [];
       renderWidgets();
+    } else if (f.type === "routines") {
+      setRoutineCount(p.count || 0);
     } else if (f.type === "help_result") {
       onHelpResult(p);
     } else if (f.type === "message_appended") {
@@ -1246,7 +1341,8 @@ function connect() {
   });
 
   ws.addEventListener("close", () => {
-    statusDot.classList.remove("online");
+    socketOpen = false;
+    renderStatus();
     setTimeout(connect, 1500);
   });
 }
@@ -1255,7 +1351,7 @@ connect();
 
 // ---------- reload / self-update (for the installed PWA, which has no browser
 // chrome and so no pull-to-refresh) ----------
-// Manual: a reload button in the top bar.
+// Manual: "Reload the app" in the top bar's menu.
 on(reloadBtn, "click", () => location.reload());
 
 // Automatic: when the app is brought back to the foreground, check whether the

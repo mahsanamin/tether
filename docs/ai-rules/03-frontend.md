@@ -35,3 +35,17 @@ vanilla JS (ES modules) + CSS, served as static assets by the backend.
 
 - Plain, readable CSS. Mobile-friendly layout (usable on a phone over Tailscale).
 - No em dashes or en dashes in UI copy or comments.
+
+## Look at it before it ships
+
+Passing tests do not prove a screen looks right. Before committing a change to
+`web/`, render the screens it touches and look at them:
+
+- Desktop at 1440 px wide, and a phone at 390 px wide, in both the dark and the
+  light theme.
+- Headless Chrome will not make a window narrower than 500 px, so a
+  `--window-size=390,...` screenshot is really 500 px wide. For the phone check,
+  load the page inside a 390 px wide `<iframe>` and screenshot that.
+- Check that nothing is cut off, no text wraps where it should sit on one line,
+  and every screen (including empty and offline states) says what it is and what
+  to do.
