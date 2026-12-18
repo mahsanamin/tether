@@ -4,13 +4,10 @@ Read this first, every session, before any work.
 
 ## What tether is
 
-A private, always-on **bridge**. You send a message (text, voice note, or image)
-from any device, and a Claude routine on the machine picks it up, does the work,
-and reports back into the same chat, live. tether runs **no LLM**: it hands the
-routine the raw message + media + context, and the routine extracts intent.
-
-**tether is transport + presentation. The brain and the hands live in the
-routines. tether never thinks and never acts.** This one line is the contract.
+A private control panel for Zellij sessions and remote tasks. The server
+relays terminal streams and delivers messages to external routines. The
+connector attaches to Zellij. Routines can run commands or launch tools.
+The server runs no LLM and does not decide what a task means.
 
 ## The non-negotiable guardrail
 

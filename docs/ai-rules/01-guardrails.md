@@ -1,12 +1,8 @@
 # 01 Architecture guardrails (always apply, non-negotiable)
 
-tether's job is **transport + presentation**. The brain and the hands live in the
-Claude routines. This is the whole contract. See `specs.md` sections 14 and 15.
-
-tether runs **no LLM of its own**. It stores and streams messages and media, and
-hands the routine the **raw message + media + context**; the routine extracts
-intent. An earlier "normalizer" model was removed on purpose: a weak model
-upstream of a full Claude routine only loses fidelity.
+The server transports and displays messages, media and terminal streams.
+Routines interpret requests and do the work. The connector attaches to
+Zellij. The server runs no LLM. See `specs.md` sections 14 and 15.
 
 ## The litmus test for any change
 

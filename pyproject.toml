@@ -1,7 +1,7 @@
 [project]
 name = "tether"
 version = "0.0.1"
-description = "Text your own computer from anywhere: a private chat line to the Claude routines on your machine."
+description = "A self-hosted web app for accessing your Zellij sessions from any browser."
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",
