@@ -42,7 +42,7 @@ See the [setup guide](README.md) for a first connection and the
 - No multi-user accounts / RBAC (single trusted operator over Tailscale).
 - No persistent message broker or distributed deployment.
 - No agent orchestration logic. tether does not decide which routine does what;
-  routines self-select by capability and by claiming.
+  the first successful claim wins.
 
 ---
 
@@ -103,9 +103,9 @@ Pinned in [`docs/tech-stack.md`](./docs/tech-stack.md). In short:
   `uv`. **No LLM library** in tether.
 - **Frontend:** Buildless. Plain HTML/CSS/JS served as static assets, one
   WebSocket connection, the browser MediaRecorder API for voice notes, no npm and
-  no build step. Swappable for Preact/htmx later without touching the contract.
+  no build step.
 - **Run model:** Native process, **not Docker**. One command via `uv`, kept alive
-  as a `launchd` user service on the always-on machine. See section 8 for the why.
+  as a `launchd` user service on the always-on machine. See section 8.
 
 ---
 
@@ -178,6 +178,9 @@ Every frame is JSON:
 | `error` | `{ code, message }` | rejected frame or server error |
 
 ### Routine client to server
+
+When authentication is enabled, every routine frame needs `payload.token`,
+including claims, replies, status updates and heartbeats.
 
 | type | payload | meaning |
 |---|---|---|
@@ -296,7 +299,7 @@ keeps history and live streaming on one path. Session titles are derived cheaply
 
 ---
 
-## 7. Messages, media, and full intent (tether runs no LLM)
+## 7. Messages and media
 
 The routine decides how to handle the message and which inputs it supports.
 
@@ -335,33 +338,17 @@ on). Selecting a folder inserts its absolute host path into the message, so a
 routine on the same machine can act on the exact path you picked. `/c` is the
 same idea for executable names on PATH (`GET /api/commands`).
 
-### Widgets
+### Taps
 
-Clickable buttons that fire a predefined command. Define one (name + command,
-e.g. "Deploy staging" -> `./deploy.sh staging`); it is
-stored server-side (`/api/widgets`, so it syncs across your devices) and clicking
-it sends that command into the chat. Define as many as you like. tether still
-runs nothing itself; the message goes to whichever routine is connected.
+The API calls Taps `widgets`. The server stores command templates and
+parameters at `/api/widgets` and broadcasts updates to connected browsers.
+The browser shell-quotes field values, substitutes them for `{{key}}`
+placeholders and sends the result as a chat message. A template without
+fields sends immediately.
 
-The builder fills the command from the program's own `--help`: you type a command
-name and "Read parameters", and the options and positionals render as a form to
-fill. Because tether must never execute anything, the `--help` run rides the task
-queue like any other command (a `help` task: the connected routine runs
-`<command> --help`), and tether relays the text back over a `help_result` frame to
-the builder only, never into the chat thread. The server only accepts a bare
-command name for the probe (no shell syntax), and the browser does the parsing.
-The full command stays editable, so an imperfectly-parsed `--help` is never a dead
-end.
-
-Some parameters can be baked in and others left to fill at click time. In the
-builder, mark a field "ask on click" and it becomes a `{{key}}` placeholder in the
-saved command, with its current value kept as the click-time default. The widget
-then stores its command template plus a `params` list (`{key, label, default}`,
-held in a `widgets.params` JSON column). Clicking such a widget opens a small form
-for just those inputs (e.g. ticket, branch), shows a live preview of the exact
-command, and on submit substitutes the values (shell-quoted) and sends it. tether
-only stores the template and params; the browser does the substitution, so tether
-still never interprets or assembles anything.
+**Read parameters** queues a help task for a bare command name. A compatible
+routine runs the command with `--help`. The server relays `help_result` to
+the builder, where the browser parses the options into editable fields.
 
 ## 8. Configuration
 
@@ -399,7 +386,7 @@ a command runner. Do not load the templates directly.
 
 ## 10. Milestones
 
-[Task sequence](task-sequence.md) records the implementation and deferred work.
+[Task sequence](task-sequence.md) records completed milestones.
 
 ## 11. Repository layout
 

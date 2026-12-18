@@ -92,7 +92,7 @@ tether-connect done <task_id>        # mark completed
 tether-connect fail <task_id> WHY    # mark failed (surfaces in the chat)
 ```
 
-A routine loop is then trivial:
+A routine can process one task at a time.
 
 1. `task=$(tether-connect next)` and parse the JSON (`task_id`, `text`, `context`).
 2. Process the text, attachments and context your routine supports.
@@ -103,8 +103,9 @@ echoes the text to confirm delivery).
 
 ## Running commands from the chat (the shell routine)
 
-tether never runs commands itself (the guardrail). To run commands from the chat
-window, run a routine that executes them and replies with the output:
+**This grants command execution as your account.** Only connect the shell
+to a private server with trusted users. Review pending tasks first. Choose
+one of these commands. A prefix can prevent mistakes but cannot restrict access.
 
 ```bash
 uv run python routines/shell_routine.py            # every message is run as a command
@@ -114,8 +115,6 @@ uv run python routines/shell_routine.py --prefix '$ '   # only messages starting
 Then typing `echo hello && whoami` in the chat returns the output in a code
 block, in the same thread.
 
-DANGER: this is arbitrary remote command execution on your machine. Only run it
-on a private network with access limited to trusted operators.
 Each message runs with a real terminal (pty) in a fresh shell (so `cd` does not
 persist; use `cd /x && cmd`). Quick commands return their output. A command that
 keeps running past the grace period detaches. Chat shows initial output only.
