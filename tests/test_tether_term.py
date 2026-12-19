@@ -44,3 +44,49 @@ def test_attachment_is_view_only_until_typing_is_on():
     finally:
         att.close()
     assert att.proc.poll() is not None
+
+
+def test_proxy_login_requires_tls_and_never_follows_redirects(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock, Mock
+
+    import pytest
+    from websockets.datastructures import Headers
+    from websockets.exceptions import InvalidStatus
+    from websockets.http11 import Response
+
+    from cli import tether_term as t
+
+    headers = Headers({"WWW-Authenticate": 'Basic realm="Private"'})
+    challenge = InvalidStatus(Response(401, "Unauthorized", headers))
+    redirect = InvalidStatus(
+        Response(302, "Found", Headers({"Location": "wss://other"}))
+    )
+    username = Mock(return_value="desk")
+    monkeypatch.setattr("builtins.input", username)
+    monkeypatch.setattr(t.getpass, "getpass", lambda _: "example")
+    monkeypatch.setattr(t.sys.stdin, "isatty", lambda: True)
+
+    async def check():
+        for scheme in ["ws", "wss"]:
+            connector = t.Connector(
+                f"{scheme}://example.test/ws/terminal", "studio", t.Zellij()
+            )
+            connector.run_once = AsyncMock(side_effect=challenge)
+            with pytest.raises(SystemExit):
+                await connector._connect()
+            if scheme == "ws":
+                username.assert_not_called()
+                assert connector.proxy_auth is None
+            else:
+                username.assert_called_once()
+                assert connector.proxy_auth == t.build_authorization_basic(
+                    "desk", "example"
+                )
+                assert connector.run_once.await_count == 2
+                assert (
+                    t.DirectConnection(connector.url).process_redirect(redirect)
+                    is redirect
+                )
+
+    asyncio.run(check())

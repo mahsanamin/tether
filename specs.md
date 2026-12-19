@@ -7,11 +7,11 @@
 > coding session must follow live in [`docs/ai-rules/`](./docs/ai-rules/).
 
 Tether is a self-hosted control panel for one trusted operator. The browser
-uses two independent paths through the server.
+opens on Sessions. The legacy routine path requires explicit opt-in.
 
 - **Terminals** opens existing Zellij sessions through a connector on each
   machine. A terminal session belongs to the machine running Zellij.
-- **Chat and Taps** create tasks for external routines. A chat session is a
+- **Legacy Chat and Taps** create tasks for external routines. A chat session is a
   stored thread. Selecting a terminal does not select a routine.
 
 See the [setup guide](README.md) for a first connection and the
@@ -171,7 +171,7 @@ Every frame is JSON:
 
 | type | payload | meaning |
 |---|---|---|
-| `welcome` | `{ session_id, sessions[], voice, widgets[], routines, terminals }` | accepted, here is your context (`routines` is `{ count, names[] }`, `terminals` is the `term_machines` list) |
+| `welcome` | `{ legacy, terminals }` plus `session_id, sessions[], voice, widgets[], routines` in legacy mode | accepted, here is your context (`routines` is `{ count, names[] }`, `terminals` is the `term_machines` list) |
 | `routines` | `{ count, names[] }` | the routines listening right now changed (one registered or left) |
 | `message_appended` | `{ message_id, role, content, attachments[], ts }` | a user or routine message landed in the session |
 | `task_status` | `{ task_id, state, claimed_by? }` | lifecycle update for a task |
@@ -227,6 +227,8 @@ while the browser has typing switched on, so a session opens view only.
 | UI to server | `term_list` | `{}` | ask for the machine list again |
 | UI to server | `term_open` / `term_close` | `{ machine, session, cols, rows }` / `{ stream }` | open a reported session, or close it |
 | UI to server | `term_input` / `term_resize` / `term_typing` | as above | forwarded to the owning connector |
+| connector to server | `term_prompts` | `{ prompts[] }` | [Git editor](docs/needs-input.md) snapshot for live panes |
+| UI to server to connector | `term_answer` | `{ machine, session, pane, generation, answer }` | one answer for a current prompt |
 | server to UI | `term_machines` | `{ machines[] }` | machines and their sessions changed (also in `welcome.terminals`) |
 | server to UI | `term_opened` / `term_output` / `term_closed` | `{ stream, machine, session }` / `{ stream, data }` / `{ stream, reason }` | stream lifecycle and bytes |
 | server to UI | `term_error` | `{ message }` | an open was refused (unknown session, too many open) |

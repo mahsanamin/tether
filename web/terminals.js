@@ -1,3 +1,4 @@
+import { createPrompts } from "./prompts.js?v=16";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. View only until "Type" is switched on.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -100,7 +101,7 @@ export function createTerminals({ send, setTitle, onPicked }) {
 
   function updateSetup() {
     document.getElementById("connection").textContent = !online
-      ? "Connecting to Tether…" : machines.length ? "All connected computers" : "Connect the computer where you run Zellij.";
+      ? "Connecting to Tether…" : machines.length ? `${machines.length} computer${machines.length === 1 ? "" : "s"} connected` : "Connect the computer where you run Zellij.";
     if (!waiting) return;
     const m = machines.find(m => m.name === waiting);
     if (!online) status.textContent = "Connection lost. Rechecking…";
@@ -113,14 +114,19 @@ export function createTerminals({ send, setTitle, onPicked }) {
   }
 
   // ---------- list ----------
+  const panels = new Map(listEls.map(el => [el, createPrompts(el, send, (machine, session, pane) => {
+    open(machine, session, pane);
+    if (onPicked) onPicked();
+  })]));
   function renderList() {
     updateSetup();
     for (const el of listEls) {
-      el.replaceChildren();
+      panels.get(el)(machines);
+      while (el.childElementCount > 1) el.lastElementChild.remove();
       if (!machines.length) {
         const li = document.createElement("li");
         li.className = "term-none";
-        li.textContent = "No machines connected yet.";
+        li.textContent = online ? "Your sessions will appear here once a computer connects." : "Waiting for the server…";
         el.appendChild(li);
         continue;
       }
@@ -131,7 +137,7 @@ export function createTerminals({ send, setTitle, onPicked }) {
         name.textContent = m.name;
         const count = document.createElement("span");
         count.className = "term-count";
-        count.textContent = m.error ? "" : String(m.sessions.length);
+        count.textContent = m.error ? "Unavailable" : m.sessions.length + (m.sessions.length === 1 ? " session" : " sessions");
         head.append(name, count);
         el.appendChild(head);
         if (m.error) {
@@ -156,16 +162,18 @@ export function createTerminals({ send, setTitle, onPicked }) {
           }
           const n = document.createElement("span");
           n.className = "term-item-name";
-          n.textContent = `${s.name} · ${m.name}`;
+          n.textContent = s.name;
+          button.setAttribute("aria-label", `Open ${s.name} on ${m.name}`);
           const sub = document.createElement("span");
           sub.className = "term-item-sub";
           if (s.exited) {
-            sub.textContent = "exited, opening it brings it back";
+            sub.textContent = "Exited · Open to resume";
+            button.classList.add("exited");
           } else {
             const tabs = s.tabs || [];
             sub.textContent = tabs.length
-              ? `${tabs.length} tab${tabs.length === 1 ? "" : "s"}: ${tabs.join(", ")}`
-              : "running";
+              ? `${tabs.join("  ·  ")}`
+              : "Running";
           }
           button.append(n, sub);
           li.append(button);
@@ -242,15 +250,15 @@ export function createTerminals({ send, setTitle, onPicked }) {
     openEl.hidden = !isOpen;
   }
 
-  function open(machine, session) {
+  function open(machine, session, pane) {
     if (current && current.stream) send("term_close", { stream: current.stream });
     current = { machine, session, stream: null };
-    lastOpen = { machine, session };
+    lastOpen = { machine, session, pane };
     showOpen(true);
     ensureTerm();
     term.reset();
     setTyping(false);
-    nameEl.textContent = `${session} · ${machine}`;
+    nameEl.textContent = `${session} · ${machine}` + (pane ? " · Select pane " + pane : "");
     typeBtn.disabled = true;
     setTitle(`${session} on ${machine}`);
     fit.fit();
@@ -321,7 +329,7 @@ export function createTerminals({ send, setTitle, onPicked }) {
     if (document.hidden) {
       if (current) close(false);
     } else if (lastOpen && !current) {
-      open(lastOpen.machine, lastOpen.session);
+      open(lastOpen.machine, lastOpen.session, lastOpen.pane);
     }
   });
 
@@ -356,7 +364,7 @@ export function createTerminals({ send, setTitle, onPicked }) {
       renderList();
     },
     reopen() {
-      if (active && !document.hidden && lastOpen) open(lastOpen.machine, lastOpen.session);
+      if (active && !document.hidden && lastOpen) open(lastOpen.machine, lastOpen.session, lastOpen.pane);
     },
   };
 }

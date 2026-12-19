@@ -21,7 +21,7 @@ Browser speech services and external routines may send data to their providers.
 
 ## Connect a phone and a second computer
 
-For one computer and a phone, follow steps 1 and 2, then open **Terminals**.
+For one computer and a phone, follow steps 1 and 2, then open **Sessions**.
 Use one server. Each additional computer connects **out** to that server.
 There is no SSH login form in the browser.
 
@@ -41,19 +41,23 @@ There is no SSH login form in the browser.
    uv run tether-term --machine laptop --url wss://tether.example.com/ws/terminal
    ```
 
-4. **On the phone**, open **Terminals**. Look for **studio** and **laptop**.
+4. **On the phone**, open **Sessions**. Look for **studio** and **laptop**.
    Pick the machine first, even if both sessions have the same name.
 
 If a machine is missing, check the connector output, address, token and proxy.
 Use a distinct name for each machine. If the machine appears with no sessions,
 run `zellij list-sessions` there as the connector user. Running the full
-installer on the second machine would start another server and a shell routine.
+installer on the second machine would start another server. If the HTTPS proxy
+uses Basic authentication, the connector asks for the proxy username and password
+in the terminal. Keep credentials out of the URL. The proxy login is separate
+from the optional Tether token.
 
 ## Run in the background on macOS
 
-Only use the installer if you want the **shell routine**. It replaces matching
-foreground processes and installs launchd user agents for the server, shell
-routine and, when Zellij is on PATH, the local terminal connector.
+The installer loads the server and, when Zellij is on PATH, the local
+connector. Stop foreground instances first. For an existing installation,
+see [migration](terminal-migration.md) before switching. The installer
+leaves existing routine agents alone.
 
 ```sh
 bash deploy/install.sh

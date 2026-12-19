@@ -1,7 +1,7 @@
 // tether chat client. One WebSocket, multiple sessions, images, voice notes,
 // live render, auto-reconnect. tether runs no LLM: this just sends and renders.
 
-import { createTerminals } from "./terminals.js?v=15";
+import { createTerminals } from "./terminals.js?v=16";
 
 const proto = location.protocol === "https:" ? "wss" : "ws";
 
@@ -93,7 +93,10 @@ function renderStatus() {
   let cls = "offline";
   let text = "Reconnecting";
   if (socketOpen) {
-    if (routineCount > 0) {
+    if (view === "terminals") {
+      cls = "ready";
+      text = "Connected";
+    } else if (routineCount > 0) {
       cls = "ready";
       text = "Routine ready";
     } else if (currentTaskId) {
@@ -1313,6 +1316,7 @@ function setView(next) {
   if (next === "chats" && document.body.classList.contains("terminal-only")) return;
   if (next === view) return;
   view = next;
+  renderStatus();
   const isTerms = view === "terminals";
   navChats.classList.toggle("active", !isTerms);
   navTerms.classList.toggle("active", isTerms);

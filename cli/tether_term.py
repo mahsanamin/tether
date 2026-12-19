@@ -24,6 +24,7 @@ import asyncio
 import base64
 import contextlib
 import fcntl
+import getpass
 import json
 import os
 import re
@@ -32,12 +33,17 @@ import signal
 import socket
 import struct
 import subprocess
+import sys
 import termios
 from pathlib import Path
 
 import websockets
+from websockets.exceptions import InvalidStatus
+from websockets.headers import build_authorization_basic
 
+from cli.prompt_socket import PromptSocket, check_directory
 from cli.tether_connect import TOKEN
+from server import protocol as P
 
 DEFAULT_URL = "ws://127.0.0.1:4444/ws/terminal"
 SESSION_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
@@ -187,15 +193,24 @@ class Zellij:
         return Attachment([self.binary, "attach", session], rows, cols, clean_env())
 
 
+class DirectConnection(websockets.connect):
+    """Never follow a redirect with the user's proxy credentials."""
+
+    def process_redirect(self, exc: Exception) -> Exception:
+        return exc
+
+
 class Connector:
     def __init__(self, url: str, machine: str, backend: Zellij):
         self.url = url
+        self.proxy_auth: str | None = None
         self.machine = machine
         self.backend = backend
         self.streams: dict[str, Attachment] = {}
         self.senders: dict[str, asyncio.Future] = {}
         self.known: set[str] = set()
         self.ws = None
+        self.prompts = None
 
     async def send(self, type_: str, payload: dict) -> None:
         if self.ws is not None:
@@ -206,6 +221,9 @@ class Connector:
         while True:
             sessions, err = await self.backend.sessions()
             self.known = {s["name"] for s in sessions}
+            if self.prompts:
+                live = {s["name"] for s in sessions if not s.get("exited")}
+                self.prompts.retire_missing(live)
             snapshot = (json.dumps(sessions, sort_keys=True), err)
             if snapshot != last:
                 await self.send("term_sessions", {"sessions": sessions, "error": err})
@@ -282,7 +300,9 @@ class Connector:
         t = frame.get("type")
         p = frame.get("payload") or {}
         sid = str(p.get("stream", ""))
-        if t == "term_attach":
+        if t == P.TERM_ANSWER and self.prompts:
+            self.prompts.answer(p)
+        elif t == "term_attach":
             session = p.get("session")
             if (
                 not isinstance(session, str)
@@ -311,11 +331,21 @@ class Connector:
             self.streams[sid].resize(int(p.get("rows", 30)), int(p.get("cols", 100)))
 
     async def run_once(self) -> None:
-        async with websockets.connect(self.url, max_size=2**20) as ws:
-            self.ws = ws
-            await self.send(
-                "term_register",
-                {"machine": self.machine, "backend": self.backend.name, "token": TOKEN},
+        headers = {"Authorization": self.proxy_auth} if self.proxy_auth else None
+        async with DirectConnection(
+            self.url, max_size=2**20, additional_headers=headers
+        ) as ws:
+            await ws.send(
+                json.dumps(
+                    {
+                        "type": P.TERM_REGISTER,
+                        "payload": {
+                            "machine": self.machine,
+                            "backend": self.backend.name,
+                            "token": TOKEN,
+                        },
+                    }
+                )
             )
             first = json.loads(await ws.recv())
             if first.get("payload", {}).get("code") == "machine_name_taken":
@@ -324,22 +354,67 @@ class Connector:
             if first.get("type") != "term_registered":
                 raise RuntimeError(f"tether refused this connector: {first}")
             print(f"tether-term: {self.machine} connected to {self.url}", flush=True)
+            self.ws = ws
+            if self.prompts:
+                await self.prompts.publish()
             poller = asyncio.create_task(self.poll_sessions())
             try:
                 async for raw in ws:
                     await self.handle(json.loads(raw))
             finally:
+                self.ws = None
+                self.known.clear()
                 poller.cancel()
+                if self.prompts:
+                    self.prompts.disconnect()
                 for sid in list(self.streams):
                     await self._detach(sid)
-                self.ws = None
 
-    async def run(self) -> None:
+    async def run(self, path: Path | None = None) -> None:
+        if not path:
+            await self._connect()
+            return
+        check_directory(path)
+        self.prompts = PromptSocket(self)
+        # Bind explicitly: never unlink another connector's socket on startup.
+        with socket.socket(socket.AF_UNIX) as listener:
+            listener.bind(str(path))
+            try:
+                async with await asyncio.start_unix_server(
+                    self.prompts.receive, sock=listener, limit=1024
+                ):
+                    await self._connect()
+            finally:
+                path.unlink(missing_ok=True)
+
+    async def _connect(self) -> None:
         delay = 1.0
         while True:
             try:
                 await self.run_once()
                 delay = 1.0
+            except InvalidStatus as exc:
+                response = exc.response
+                if response.status_code != 401:
+                    raise
+                challenge = response.headers.get("WWW-Authenticate", "")
+                if not (
+                    self.url.startswith("wss://")
+                    and challenge.lower().startswith("basic ")
+                    and sys.stdin.isatty()
+                ):
+                    raise SystemExit(
+                        "Proxy login requires wss:// and an interactive terminal."
+                    ) from None
+                if self.proxy_auth:
+                    raise SystemExit(
+                        "Proxy login rejected. Check the username and password."
+                    ) from None
+                username = input(f"Proxy username for {self.url}: ")
+                self.proxy_auth = build_authorization_basic(
+                    username, getpass.getpass("Proxy password: ")
+                )
+                continue
             except (OSError, websockets.WebSocketException) as e:
                 print(
                     f"tether-term: not connected ({e}); retrying in {delay:.0f}s",
@@ -358,6 +433,7 @@ def main() -> None:
         help="name shown in tether (default: this machine's host name)",
     )
     ap.add_argument("--zellij", default=None, help="path to the zellij binary")
+    ap.add_argument("--input-socket", type=Path, help="opt in to Git editor prompts")
     args = ap.parse_args()
     if not MACHINE_RE.match(args.machine):
         ap.error("--machine may only use letters, digits, dot, dash and underscore")
@@ -365,7 +441,7 @@ def main() -> None:
     if backend.binary and not Path(backend.binary).exists():
         ap.error(f"zellij not found at {backend.binary}")
     try:
-        asyncio.run(Connector(args.url, args.machine, backend).run())
+        asyncio.run(Connector(args.url, args.machine, backend).run(args.input_socket))
     except KeyboardInterrupt:
         pass
 

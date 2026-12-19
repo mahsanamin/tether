@@ -1,5 +1,7 @@
 # tether routine protocol
 
+These routines require [legacy mode](docs/terminal-migration.md). Fresh installs disable them.
+
 How a routine talks to tether. tether is a pure bridge: it hands you the raw user
 message + recent context, you do the work, you send a reply. tether runs no LLM
 and never interprets the message.
