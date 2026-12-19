@@ -1,7 +1,7 @@
 // tether chat client. One WebSocket, multiple sessions, images, voice notes,
 // live render, auto-reconnect. tether runs no LLM: this just sends and renders.
 
-import { createTerminals } from "./terminals.js?v=14";
+import { createTerminals } from "./terminals.js?v=15";
 
 const proto = location.protocol === "https:" ? "wss" : "ws";
 
@@ -1310,6 +1310,7 @@ const terms = createTerminals({
 });
 
 function setView(next) {
+  if (next === "chats" && document.body.classList.contains("terminal-only")) return;
   if (next === view) return;
   view = next;
   const isTerms = view === "terminals";
@@ -1353,12 +1354,15 @@ function connect() {
     const f = JSON.parse(ev.data);
     const p = f.payload || {};
     if (f.type === "welcome") {
+      document.body.classList.toggle("terminal-only", !p.legacy);
+      if (!p.legacy) setView("terminals");
+      terms.setMachines(p.terminals);
+      terms.reopen();
+      if (!p.legacy) return;
       sessions = p.sessions || [];
       voiceMode = p.voice || "browser";
       widgets = p.widgets || [];
       setRoutineCount((p.routines && p.routines.count) || 0);
-      terms.setMachines(p.terminals);
-      terms.reopen();
       if (!sessionId) sessionId = p.session_id;
       renderSessions();
       renderWidgets();
@@ -1398,6 +1402,7 @@ function connect() {
   });
 }
 
+setView("terminals");
 connect();
 
 // ---------- reload / self-update (for the installed PWA, which has no browser

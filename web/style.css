@@ -1022,9 +1022,14 @@ a:focus-visible {
 }
 
 .term-item {
+  background: transparent;
+  border: 0;
   display: flex;
   flex-direction: column;
-  padding: 7px 10px;
+  padding: 12px 10px;
+  width: 100%;
+  text-align: left;
+  gap: 4px;
   border-radius: var(--r-sm);
   cursor: pointer;
   min-width: 0;
@@ -1077,7 +1082,8 @@ a:focus-visible {
 }
 
 .term-empty {
-  max-width: 620px;
+  width: 100%;
+  max-width: 760px;
   margin: 0 auto;
   padding: 6vh var(--sp-5) var(--sp-5);
   overflow-y: auto;
@@ -1117,13 +1123,6 @@ a:focus-visible {
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--surface);
-}
-
-/* the sidebar already lists sessions on wide screens */
-@media (min-width: 721px) {
-  .term-pick {
-    display: none;
-  }
 }
 
 .term-open {
@@ -1285,9 +1284,7 @@ a:focus-visible {
   .term-bar {
     padding: var(--sp-2) var(--sp-3);
   }
-  .term-note {
-    display: none;
-  }
+
   .session-del {
     opacity: 1;
   }
@@ -1295,4 +1292,54 @@ a:focus-visible {
   .widget .we {
     display: inline;
   }
+}
+
+.terminal-only #sidebar,
+.terminal-only #menu-btn,
+.terminal-only #add-tap-btn,
+.terminal-only .more-menu a {
+  display: none;
+}
+.session-head, #machine-form {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
+}
+.session-head h2 { margin: 0; }
+#connect-machine {
+  background: var(--accent);
+  color: var(--accent-ink);
+  padding: 10px 14px;
+}
+#setup {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: var(--sp-4);
+  margin-bottom: var(--sp-4);
+  overflow-wrap: anywhere;
+}
+#setup p, #connection { text-align: left; }
+#setup h3 { margin: 0 0 var(--sp-3); }
+#machine, #connector-command {
+  display: block;
+  padding: 10px;
+  max-width: 100%;
+  margin: 6px 0;
+}
+#copy-command { margin-bottom: var(--sp-3); white-space: normal; }
+#setup-status { color: var(--accent-strong); }
+.term-pick .term-item-name, .term-pick .term-item-sub, .term-label > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.term-pick .term-item-name { font-size: 16px; }
+.term-label { flex-direction: column; gap: 2px; }
+@media (max-width: 520px) {
+  .term-bar { flex-wrap: wrap; }
+  .term-label { flex-basis: 100%; }
+  .term-btn { min-height: 40px; }
 }

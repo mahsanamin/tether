@@ -7,16 +7,16 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>tether</title>
-    <meta name="app-version" content="14" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=14" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=14" />
-    <link rel="manifest" href="/manifest.webmanifest?v=14" />
+    <meta name="app-version" content="15" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=15" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=15" />
+    <link rel="manifest" href="/manifest.webmanifest?v=15" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=14" />
-    <link rel="stylesheet" href="/style.css?v=14" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=15" />
+    <link rel="stylesheet" href="/style.css?v=15" />
   </head>
-  <body>
+  <body class="terminal-only">
     <div id="layout">
       <aside id="sidebar">
         <div class="sidebar-head">
@@ -39,9 +39,9 @@
 
       <div id="scrim"></div>
 
-      <main id="main">
+      <main id="main" class="terminals">
         <header class="topbar">
-          <button id="menu-btn" class="icon-btn" type="button" aria-label="Open the chat list">&#9776;</button>
+          <button id="menu-btn" class="icon-btn" type="button" aria-label="Open navigation">&#9776;</button>
           <span id="session-title" class="title">tether</span>
           <span id="status-pill" class="status-pill offline" role="status">Connecting</span>
           <div class="more">
@@ -55,20 +55,32 @@
         </header>
         <section id="term-view" class="term-view" hidden>
           <div id="term-empty" class="term-empty">
-            <h2>Your terminal sessions</h2>
-            <p>
-              Open a zellij session from any connected machine and watch it here. It
-              opens view only; switch on <strong>Type</strong> to send keys.
-            </p>
+            <div class="session-head">
+              <h2>Sessions</h2>
+              <button class="term-btn" id="connect-machine" aria-expanded="false" aria-controls="setup">Connect a computer</button>
+            </div>
+            <p id="connection" role="status">Connecting to Tether…</p>
+            <section id="setup" hidden>
+              <h3>On the computer running Zellij</h3>
+              <p>Open a terminal in your Tether checkout with uv and Zellij on PATH. Use a private network that can reach this server.</p>
+              <form id="machine-form">
+                <label>Unique computer name
+                  <input id="machine" required maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,63}" placeholder="studio" autocapitalize="none" />
+                </label>
+                <button class="term-btn">Show command</button>
+              </form>
+              <p id="loopback" hidden>This address only works on the server itself. For another computer, reopen Tether at its reachable private address.</p>
+              <div id="instructions" hidden>
+                <p>If authentication is enabled, set <code>TETHER_TOKEN</code> privately in that terminal to match the server token. Keep it out of the command.</p>
+                <p>Run this command and leave it running.</p>
+                <code id="connector-command"></code>
+                <button class="term-btn" id="copy-command">Copy command</button>
+                <p>Still waiting? Check the connector output. For connection errors check the address, port, firewall and WebSocket proxy. For unauthorized access check the token and restart the connector.</p>
+              </div>
+              <strong id="setup-status" role="status"></strong>
+            </section>
             <ul id="term-pick" class="term-list term-pick" aria-label="Terminal sessions"></ul>
-            <p class="hint">
-              To add a machine, run the connector on it:
-              <code>uv run tether-term</code>
-              (add <code>--url ws://HOST:4444/ws/terminal</code> when tether runs on
-              another machine). While a session is open here, zellij draws it at
-              the smaller screen size, so close it here to get your desk view back
-              to full size.
-            </p>
+            <p class="hint">Sessions open view-only. Enable typing to send keys to that session. Detach leaves the process running at your desk.</p>
           </div>
           <div id="term-open" class="term-open" hidden>
             <div class="term-bar">
@@ -76,8 +88,8 @@
                 <span id="term-name" class="term-name"></span>
                 <span id="term-note" class="term-note"></span>
               </div>
-              <button id="term-type" class="term-btn" type="button" aria-pressed="false">Type</button>
-              <button id="term-close" class="term-btn" type="button">Close</button>
+              <button id="term-type" class="term-btn" type="button" aria-pressed="false">Enable typing</button>
+              <button id="term-close" class="term-btn" type="button">Detach</button>
             </div>
             <div id="term-screen" class="term-screen"></div>
             <div id="term-keys" class="term-keys" hidden></div>
@@ -205,8 +217,8 @@
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=14"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=14"></script>
-    <script type="module" src="/app.js?v=14"></script>
+    <script src="/vendor/xterm/xterm.js?v=15"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=15"></script>
+    <script type="module" src="/app.js?v=15"></script>
   </body>
 </html>
