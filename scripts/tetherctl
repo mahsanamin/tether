@@ -25,7 +25,7 @@ PORT="$({ sed -n 's/^[[:space:]]*port:[[:space:]]*\([0-9]\{1,\}\).*/\1/p' \
 [ -z "${PORT:-}" ] && PORT=4444
 
 # Map a friendly target (server|routine|term|all) to launchd labels. "all"
-# includes the terminal connector only when it is installed.
+# includes the installed connector. Always target the shell routine explicitly.
 labels_for() {
   case "${1:-all}" in
     server) echo "$SERVER_LABEL" ;;
@@ -33,9 +33,9 @@ labels_for() {
     term) echo "$TERM_LABEL" ;;
     all | "")
       if [ -f "$LA/$TERM_LABEL.plist" ]; then
-        echo "$SERVER_LABEL $ROUTINE_LABEL $TERM_LABEL"
+        echo "$SERVER_LABEL $TERM_LABEL"
       else
-        echo "$SERVER_LABEL $ROUTINE_LABEL"
+        echo "$SERVER_LABEL"
       fi
       ;;
     *)

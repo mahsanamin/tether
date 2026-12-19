@@ -318,6 +318,9 @@ class Connector:
                 {"machine": self.machine, "backend": self.backend.name, "token": TOKEN},
             )
             first = json.loads(await ws.recv())
+            if first.get("payload", {}).get("code") == "machine_name_taken":
+                # A stale socket can briefly outlive a network interruption.
+                raise ConnectionError("name in use, choose a unique --machine")
             if first.get("type") != "term_registered":
                 raise RuntimeError(f"tether refused this connector: {first}")
             print(f"tether-term: {self.machine} connected to {self.url}", flush=True)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install tether as durable launchd user agents: the server, the shell routine,
+# Install tether as durable launchd user agents: the server, an optional shell routine,
 # and (when zellij is installed) the terminal connector.
 # After this, tether runs 24/7 on its own, independent of any terminal or Claude
 # Code session, and survives logout/reboot. Re-run any time to reload new code.
@@ -16,7 +16,15 @@ set -euo pipefail
 # Repo root = the parent of this script's directory, resolved to an absolute path.
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LA="$HOME/Library/LaunchAgents"
-AGENTS=(com.tether.server com.tether.routine)
+AGENTS=(com.tether.server)
+case "${1:-}" in
+  --with-shell) AGENTS+=(com.tether.routine) ;;
+  "")
+    if [ -f "$LA/com.tether.routine.plist" ]; then
+      echo "Existing shell agent left unchanged. See docs/terminal-migration.md before enabling routines." >&2
+    fi ;;
+  *) echo "Usage: bash deploy/install.sh [--with-shell]" >&2; exit 2 ;;
+esac
 
 # Locate uv; fall back to the common install location.
 UV="$(command -v uv || true)"
@@ -44,12 +52,6 @@ for a in "${AGENTS[@]}"; do
   sed -e "s|__UV__|$UV|g" -e "s|__REPO__|$REPO|g" -e "s|__PATH__|$AGENT_PATH|g" \
     "$REPO/deploy/$a.plist" > "$LA/$a.plist"
 done
-
-# Stop any session-tethered instances so launchd can bind :4444 and own the stack.
-pkill -f "uv run tether" 2>/dev/null || true
-pkill -f "shell_routine.py" 2>/dev/null || true
-pkill -f "tether-term" 2>/dev/null || true
-sleep 1
 
 # Reload cleanly (unload an older copy first, ignore "not loaded").
 for a in "${AGENTS[@]}"; do

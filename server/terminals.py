@@ -50,6 +50,7 @@ class Machine:
     backend: str = "zellij"
     sessions: list[dict[str, Any]] = field(default_factory=list)
     error: str | None = None
+    reported: bool = False
 
 
 @dataclass
@@ -113,6 +114,7 @@ class TermRelay:
                     "backend": m.backend,
                     "sessions": m.sessions,
                     "error": m.error,
+                    "reported": m.reported,
                 }
                 for m in sorted(self.machines.values(), key=lambda m: m.name.lower())
             ]
@@ -168,10 +170,10 @@ class TermRelay:
                 await self._send(ws, P.frame(P.ERROR, {"code": "bad_machine_name"}))
                 await ws.close()
                 return
-            old = self.machines.get(name)
-            if old and old.ws is not ws:
-                # A machine reconnected: the old socket's streams are gone.
-                await self._drop_machine(old.ws, "the machine reconnected")
+            if name in self.machines:
+                await self._send(ws, P.frame(P.ERROR, {"code": "machine_name_taken"}))
+                await ws.close()
+                return
             self.machines[name] = Machine(
                 name=name, ws=ws, backend=str(p.get("backend") or "zellij")[:20]
             )
@@ -186,6 +188,7 @@ class TermRelay:
         m = self.machines[name]
 
         if type_ == P.TERM_SESSIONS:
+            m.reported = True
             m.sessions = _clean_sessions(p.get("sessions"))
             err = p.get("error")
             m.error = str(err)[:300] if err else None
@@ -291,7 +294,7 @@ class TermRelay:
         if not m:
             return
         if type_ == P.TERM_TYPING:
-            st.typing = bool(p.get("on"))
+            st.typing = p.get("on") is True
             await self._send(
                 m.ws, P.frame(P.TERM_TYPING, {"stream": st.id, "on": st.typing})
             )

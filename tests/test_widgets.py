@@ -1,8 +1,11 @@
 """Widgets: clickable predefined-command buttons, stored server-side."""
 
+import pytest
 from fastapi.testclient import TestClient
 
 from server.main import app
+
+pytestmark = pytest.mark.usefixtures("legacy")
 
 
 def test_widget_crud():

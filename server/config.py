@@ -19,6 +19,7 @@ DEFAULTS: dict[str, Any] = {
         "port": 4444,
         "auth_token": "change-me",
         "allowed_hosts": [],
+        "legacy_routines": False,
     },
     "uploads": {"dir": "./data/attachments", "max_mb": 25},
     "voice": {"provider": "browser", "whisper_url": "http://127.0.0.1:9000"},

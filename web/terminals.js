@@ -46,8 +46,75 @@ export function createTerminals({ send, setTitle, onPicked }) {
   let lastSize = "";
   let resizeTimer = null;
 
+  const setup = document.getElementById("setup");
+  const connect = document.getElementById("connect-machine");
+  const machine = document.getElementById("machine");
+  const command = document.getElementById("connector-command");
+  const instructions = document.getElementById("instructions");
+  const status = document.getElementById("setup-status");
+  const copy = document.getElementById("copy-command");
+  let waiting = "";
+  let online = false;
+  const endpoint = new URL("/ws/terminal", location.origin);
+  endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  document.getElementById("loopback").hidden =
+    !/^(localhost$|127\.|\[::1\]$|0\.0\.0\.0$)/i.test(location.hostname);
+
+  connect.onclick = () => {
+    setup.hidden = !setup.hidden;
+    connect.setAttribute("aria-expanded", String(!setup.hidden));
+    if (!setup.hidden) machine.focus();
+  };
+  machine.oninput = () => {
+    waiting = "";
+    instructions.hidden = true;
+    status.textContent = "";
+    copy.textContent = "Copy command";
+  };
+  document.getElementById("machine-form").onsubmit = (event) => {
+    event.preventDefault();
+    machine.oninput();
+    if (!online) {
+      status.textContent = "Reconnect to Tether before choosing a name.";
+    } else if (machines.some(m => m.name === machine.value)) {
+      status.textContent = "Already connected. Choose a different name.";
+    } else if (/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(machine.value) &&
+               /^[a-zA-Z0-9.:[\]_-]+$/.test(endpoint.host)) {
+      waiting = machine.value;
+      command.textContent = `uv run tether-term --machine ${waiting} --url '${endpoint.href}'`;
+      instructions.hidden = false;
+      updateSetup();
+    } else {
+      status.textContent = "Check the computer name and server address.";
+    }
+  };
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(command.textContent);
+      copy.textContent = "Copied";
+    } catch {
+      copy.textContent = "Select the command to copy manually";
+      window.getSelection().selectAllChildren(command);
+    }
+  };
+
+  function updateSetup() {
+    document.getElementById("connection").textContent = !online
+      ? "Connecting to Tether…" : machines.length ? "All connected computers" : "Connect the computer where you run Zellij.";
+    if (!waiting) return;
+    const m = machines.find(m => m.name === waiting);
+    if (!online) status.textContent = "Connection lost. Rechecking…";
+    else if (!m) status.textContent = `Waiting for ${waiting}…`;
+    else if (!m.reported) status.textContent = `${waiting} connected. Checking sessions…`;
+    else if (m.error) status.textContent = `${waiting} connected. ${m.error}`;
+    else status.textContent = m.sessions.length
+      ? `${waiting} connected. Open a session below to view it.`
+      : `${waiting} connected. In another terminal on ${waiting}, run zellij --session demo`;
+  }
+
   // ---------- list ----------
   function renderList() {
+    updateSetup();
     for (const el of listEls) {
       el.replaceChildren();
       if (!machines.length) {
@@ -74,21 +141,22 @@ export function createTerminals({ send, setTitle, onPicked }) {
           el.appendChild(li);
           continue;
         }
-        if (!m.sessions.length) {
+        if (m.reported && !m.sessions.length) {
           const li = document.createElement("li");
           li.className = "term-none";
-          li.textContent = "No zellij sessions running.";
+          li.textContent = "Start a session here with zellij --session demo.";
           el.appendChild(li);
         }
         for (const s of m.sessions) {
           const li = document.createElement("li");
-          li.className = "term-item";
+          const button = document.createElement("button");
+          button.className = "term-item";
           if (current && current.machine === m.name && current.session === s.name) {
-            li.classList.add("active");
+            button.classList.add("active");
           }
           const n = document.createElement("span");
           n.className = "term-item-name";
-          n.textContent = s.name;
+          n.textContent = `${s.name} · ${m.name}`;
           const sub = document.createElement("span");
           sub.className = "term-item-sub";
           if (s.exited) {
@@ -99,9 +167,10 @@ export function createTerminals({ send, setTitle, onPicked }) {
               ? `${tabs.length} tab${tabs.length === 1 ? "" : "s"}: ${tabs.join(", ")}`
               : "running";
           }
-          li.append(n, sub);
+          button.append(n, sub);
+          li.append(button);
           li.title = `${s.name} on ${m.name}`;
-          li.addEventListener("click", () => {
+          button.addEventListener("click", () => {
             open(m.name, s.name);
             if (onPicked) onPicked();
           });
@@ -154,11 +223,11 @@ export function createTerminals({ send, setTitle, onPicked }) {
   function setTyping(on) {
     typing = on;
     typeBtn.setAttribute("aria-pressed", String(on));
-    typeBtn.textContent = on ? "Typing on" : "Type";
+    typeBtn.textContent = on ? "Typing on" : "Enable typing";
     typeBtn.classList.toggle("on", on);
     keysEl.hidden = !on;
     if (current) {
-      noteEl.textContent = `on ${current.machine}, ${on ? "typing goes to the session" : "view only"}`;
+      noteEl.textContent = on ? "Keys go to this session" : "View only";
     }
     if (term) term.options.disableStdin = !on;
     if (current && current.stream) {
@@ -181,8 +250,8 @@ export function createTerminals({ send, setTitle, onPicked }) {
     ensureTerm();
     term.reset();
     setTyping(false);
-    nameEl.textContent = session;
-    noteEl.textContent = `on ${machine}, view only`;
+    nameEl.textContent = `${session} · ${machine}`;
+    typeBtn.disabled = true;
     setTitle(`${session} on ${machine}`);
     fit.fit();
     lastSize = `${term.rows}x${term.cols}`;
@@ -207,8 +276,9 @@ export function createTerminals({ send, setTitle, onPicked }) {
       machines = p.machines || [];
       renderList();
     } else if (f.type === "term_opened") {
-      if (current && !current.stream && current.session === p.session) {
+      if (current && !current.stream && current.machine === p.machine && current.session === p.session) {
         current.stream = p.stream;
+        typeBtn.disabled = false;
       } else {
         send("term_close", { stream: p.stream }); // a stale open: let it go
       }
@@ -219,8 +289,9 @@ export function createTerminals({ send, setTitle, onPicked }) {
     } else if (f.type === "term_closed") {
       if (current && current.stream === p.stream) {
         current.stream = null;
-        noteEl.textContent = `on ${current.machine}, closed (${p.reason || "ended"})`;
-        if (typing) setTyping(false);
+        setTyping(false);
+        typeBtn.disabled = true;
+        noteEl.textContent = `Closed (${p.reason || "ended"})`;
       }
     } else if (f.type === "term_error") {
       noteEl.textContent = p.message || "Could not open that session.";
@@ -257,6 +328,7 @@ export function createTerminals({ send, setTitle, onPicked }) {
   return {
     onFrame,
     setMachines(payload) {
+      online = true;
       machines = (payload && payload.machines) || [];
       renderList();
     },
@@ -275,10 +347,16 @@ export function createTerminals({ send, setTitle, onPicked }) {
     },
     // The socket dropped: every stream is gone on the server side.
     reset() {
-      if (current) current.stream = null;
+      online = false;
+      machines = [];
+      if (current) {
+        current.stream = null;
+        close(false);
+      }
+      renderList();
     },
     reopen() {
-      if (active && lastOpen) open(lastOpen.machine, lastOpen.session);
+      if (active && !document.hidden && lastOpen) open(lastOpen.machine, lastOpen.session);
     },
   };
 }

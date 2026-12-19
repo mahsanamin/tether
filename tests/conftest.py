@@ -16,6 +16,13 @@ os.environ["TETHER_AUTH_TOKEN"] = "change-me"
 os.environ["TETHER_ALLOWED_HOSTS"] = "testserver"
 
 
+@pytest.fixture
+def legacy(monkeypatch):
+    from server.main import hub
+
+    monkeypatch.setattr(hub, "legacy", True)
+
+
 @pytest.fixture(autouse=True)
 def _fresh_db():
     """Remove the db before each test so state never leaks between tests."""
