@@ -1,3 +1,4 @@
+import { createPrompts } from "./prompts.js";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. View only until "Type" is switched on.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -47,9 +48,14 @@ export function createTerminals({ send, setTitle, onPicked }) {
   let resizeTimer = null;
 
   // ---------- list ----------
+  const panels = new Map(listEls.map(el => [el, createPrompts(el, send, (machine, session, pane) => {
+    open(machine, session, pane);
+    if (onPicked) onPicked();
+  })]));
   function renderList() {
     for (const el of listEls) {
-      el.replaceChildren();
+      panels.get(el)(machines);
+      while (el.childElementCount > 1) el.lastElementChild.remove();
       if (!machines.length) {
         const li = document.createElement("li");
         li.className = "term-none";
@@ -173,15 +179,15 @@ export function createTerminals({ send, setTitle, onPicked }) {
     openEl.hidden = !isOpen;
   }
 
-  function open(machine, session) {
+  function open(machine, session, pane) {
     if (current && current.stream) send("term_close", { stream: current.stream });
     current = { machine, session, stream: null };
-    lastOpen = { machine, session };
+    lastOpen = { machine, session, pane };
     showOpen(true);
     ensureTerm();
     term.reset();
     setTyping(false);
-    nameEl.textContent = session;
+    nameEl.textContent = pane ? session + " · Select pane " + pane : session;
     noteEl.textContent = `on ${machine}, view only`;
     setTitle(`${session} on ${machine}`);
     fit.fit();
@@ -207,7 +213,7 @@ export function createTerminals({ send, setTitle, onPicked }) {
       machines = p.machines || [];
       renderList();
     } else if (f.type === "term_opened") {
-      if (current && !current.stream && current.session === p.session) {
+      if (current && !current.stream && current.machine === p.machine && current.session === p.session) {
         current.stream = p.stream;
       } else {
         send("term_close", { stream: p.stream }); // a stale open: let it go
@@ -250,7 +256,7 @@ export function createTerminals({ send, setTitle, onPicked }) {
     if (document.hidden) {
       if (current) close(false);
     } else if (lastOpen && !current) {
-      open(lastOpen.machine, lastOpen.session);
+      open(lastOpen.machine, lastOpen.session, lastOpen.pane);
     }
   });
 
@@ -276,9 +282,11 @@ export function createTerminals({ send, setTitle, onPicked }) {
     // The socket dropped: every stream is gone on the server side.
     reset() {
       if (current) current.stream = null;
+      machines = [];
+      renderList();
     },
     reopen() {
-      if (active && lastOpen) open(lastOpen.machine, lastOpen.session);
+      if (active && lastOpen) open(lastOpen.machine, lastOpen.session, lastOpen.pane);
     },
   };
 }
