@@ -31,6 +31,7 @@ import re
 import shutil
 import signal
 import socket
+import stat
 import struct
 import subprocess
 import sys
@@ -191,6 +192,32 @@ class Zellij:
 
     def attach(self, session: str, rows: int, cols: int) -> Attachment:
         return Attachment([self.binary, "attach", session], rows, cols, clean_env())
+
+
+def bind_prompt_socket(listener: socket.socket, path: Path) -> None:
+    """A stopped launch agent can leave a stale socket in its private directory."""
+    # Serialize concurrent restarts. Never replace a file, symlink or live listener.
+    with path.with_name(path.name + ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            existing = path.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            if not stat.S_ISSOCK(existing.st_mode) or existing.st_uid != os.getuid():
+                raise FileExistsError(path)
+            with socket.socket(socket.AF_UNIX) as check:
+                check.settimeout(1)
+                try:
+                    check.connect(str(path))
+                except ConnectionRefusedError:
+                    if path.lstat().st_ino != existing.st_ino:
+                        raise FileExistsError(path) from None
+                    path.unlink()
+                else:
+                    raise FileExistsError(f"Connector already using {path}")
+        listener.bind(str(path))
+        listener.listen()
 
 
 class DirectConnection(websockets.connect):
@@ -376,9 +403,8 @@ class Connector:
             return
         check_directory(path)
         self.prompts = PromptSocket(self)
-        # Bind explicitly: never unlink another connector's socket on startup.
         with socket.socket(socket.AF_UNIX) as listener:
-            listener.bind(str(path))
+            bind_prompt_socket(listener, path)
             try:
                 async with await asyncio.start_unix_server(
                     self.prompts.receive, sock=listener, limit=1024

@@ -263,3 +263,24 @@ def test_connector_listener_sends_only_to_the_waiting_editor():
 
     with tempfile.TemporaryDirectory(dir="/tmp") as directory:
         asyncio.run(asyncio.wait_for(check(Path(directory) / "editor"), 5))
+
+
+def test_connector_restart_only_replaces_stale_socket():
+    from cli.tether_term import bind_prompt_socket
+
+    with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+        path = Path(directory) / "editor"
+        with socket.socket(socket.AF_UNIX) as original:
+            bind_prompt_socket(original, path)
+            with socket.socket(socket.AF_UNIX) as other:
+                with pytest.raises(FileExistsError):
+                    bind_prompt_socket(other, path)
+        with socket.socket(socket.AF_UNIX) as restarted:
+            bind_prompt_socket(restarted, path)
+            assert path.is_socket()
+        path.unlink()
+        path.write_text("keep")
+        with socket.socket(socket.AF_UNIX) as other:
+            with pytest.raises(FileExistsError):
+                bind_prompt_socket(other, path)
+        assert path.read_text() == "keep"

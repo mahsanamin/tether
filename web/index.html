@@ -7,14 +7,14 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>tether</title>
-    <meta name="app-version" content="16" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=16" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=16" />
-    <link rel="manifest" href="/manifest.webmanifest?v=16" />
+    <meta name="app-version" content="17" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=17" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=17" />
+    <link rel="manifest" href="/manifest.webmanifest?v=17" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=16" />
-    <link rel="stylesheet" href="/style.css?v=16" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=17" />
+    <link rel="stylesheet" href="/style.css?v=17" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -79,8 +79,14 @@
               </div>
               <strong id="setup-status" role="status"></strong>
             </section>
+            <input type="search" id="find-session" aria-label="Find a session, tab or computer" placeholder="Find a session, tab or computer" autocomplete="off" spellcheck="false" />
             <ul id="term-pick" class="term-list term-pick" aria-label="Terminal sessions"></ul>
-            <p class="hint">Sessions open view-only. Enable typing to send keys to that session. Detach leaves the process running at your desk.</p>
+            <p class="hint">Open a session to watch. Enable typing to reply. Detach to leave it running.</p>
+            <details class="prompt-help">
+              <summary>Which questions appear in Needs input?</summary>
+              <p id="input-coverage"></p>
+              <p>Only the optional Tether Git editor sends questions here. For Claude, Codex and other programs, open the session and answer in the terminal.</p>
+            </details>
           </div>
           <div id="term-open" class="term-open" hidden>
             <div class="term-bar">
@@ -217,8 +223,8 @@
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=16"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=16"></script>
-    <script type="module" src="/app.js?v=16"></script>
+    <script src="/vendor/xterm/xterm.js?v=17"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=17"></script>
+    <script type="module" src="/app.js?v=17"></script>
   </body>
 </html>

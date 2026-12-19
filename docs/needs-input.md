@@ -9,7 +9,7 @@ mkdir -m 700 "$HOME/.tether-input"
 uv run tether-term --machine desk --input-socket "$HOME/.tether-input/git.sock"
 ```
 
-For a remote server add the usual `--url` argument. Use a private directory owned by your user. If the connector was killed, check that the old process has stopped before removing a leftover socket.
+For a remote server add the usual `--url` argument. Use a private directory owned by your user. The connector recovers a stale socket after a restart and refuses to replace a live one.
 
 From the Zellij pane with the staged changes, point the following command at the absolute path of that checkout's virtual environment. This opts in **one commit**. Review the staged changes first.
 

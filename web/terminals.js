@@ -118,7 +118,16 @@ export function createTerminals({ send, setTitle, onPicked }) {
     open(machine, session, pane);
     if (onPicked) onPicked();
   })]));
+  const search = document.getElementById("find-session");
+  const coverage = document.getElementById("input-coverage");
+  search.addEventListener("input", renderList);
   function renderList() {
+    const monitored = machines.filter(m => m.monitored).map(m => m.name);
+    coverage.textContent = monitored.length
+      ? "Git editor connections enabled on " + monitored.join(", ") + "."
+      : "No connected computer has Git editor monitoring enabled.";
+    search.hidden = !machines.length;
+    const query = search.value.trim().toLowerCase();
     updateSetup();
     for (const el of listEls) {
       panels.get(el)(machines);
@@ -130,14 +139,21 @@ export function createTerminals({ send, setTitle, onPicked }) {
         el.appendChild(li);
         continue;
       }
+      const filter = el.id === "term-pick" && query;
+      let found = 0;
       for (const m of machines) {
+        const sessions = filter ? m.sessions.filter(s =>
+          [m.name, s.name, ...(s.tabs || [])].some(part => part.toLowerCase().includes(query))
+        ) : m.sessions;
+        if (filter && !sessions.length) continue;
+        found += sessions.length;
         const head = document.createElement("li");
         head.className = "term-machine";
         const name = document.createElement("span");
         name.textContent = m.name;
         const count = document.createElement("span");
         count.className = "term-count";
-        count.textContent = m.error ? "Unavailable" : m.sessions.length + (m.sessions.length === 1 ? " session" : " sessions");
+        count.textContent = m.error ? "Unavailable" : sessions.length + (sessions.length === 1 ? " session" : " sessions");
         head.append(name, count);
         el.appendChild(head);
         if (m.error) {
@@ -153,7 +169,7 @@ export function createTerminals({ send, setTitle, onPicked }) {
           li.textContent = "Start a session here with zellij --session demo.";
           el.appendChild(li);
         }
-        for (const s of m.sessions) {
+        for (const s of sessions) {
           const li = document.createElement("li");
           const button = document.createElement("button");
           button.className = "term-item";
@@ -170,7 +186,9 @@ export function createTerminals({ send, setTitle, onPicked }) {
             sub.textContent = "Exited · Open to resume";
             button.classList.add("exited");
           } else {
-            const tabs = s.tabs || [];
+            const tabs = [...(s.tabs || [])];
+            if (filter) tabs.sort((a, b) =>
+              Number(b.toLowerCase().includes(query)) - Number(a.toLowerCase().includes(query)));
             sub.textContent = tabs.length
               ? `${tabs.join("  ·  ")}`
               : "Running";
@@ -184,6 +202,12 @@ export function createTerminals({ send, setTitle, onPicked }) {
           });
           el.appendChild(li);
         }
+      }
+      if (filter && !found) {
+        const empty = document.createElement("li");
+        empty.className = "term-none";
+        empty.textContent = "No matching sessions. Try a different name.";
+        el.append(empty);
       }
     }
   }

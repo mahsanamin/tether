@@ -1387,3 +1387,16 @@ body:not(.terminal-only) .wordmark {display:none}
  .question {padding:12px}
  .term-pick .term-item {padding:12px;column-gap:10px}
 }
+
+#find-session {
+  display:block; width:100%; color:var(--text); font:16px var(--font);
+  border:1px solid var(--border); background:var(--surface);
+  padding:12px 16px; border-radius:12px; margin-bottom:8px;
+}
+#find-session:focus {outline:2px solid var(--accent)}
+.term-pick .term-none {padding:12px 0}
+.questions {margin-top:14px}
+.questions>.term-none {padding:0}
+.prompt-help {font-size:13px;color:var(--muted);line-height:1.55;overflow-wrap:anywhere}
+.prompt-help summary {cursor:pointer;color:var(--accent-strong);font-weight:600}
+.prompt-help p {text-align:left;margin:8px 0}
