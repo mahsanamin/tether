@@ -1,10 +1,10 @@
 /* tether UI.
    A calm chat tool: system sans font for the interface, monospace only for code,
-   paths and terminals. Dark and light themes follow the system setting. One green
+   paths and terminals. The system theme is the initial setting. One green
    accent (tether's brand color) is used only for primary actions and state. */
 
 :root {
-  color-scheme: dark light;
+  color-scheme: dark;
 
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
     Arial, sans-serif;
@@ -45,8 +45,8 @@
   accent-color: var(--accent);
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
+:root[data-theme="light"] {
+    color-scheme: light;
     --bg: #f7f8fa;
     --surface: #ffffff;
     --surface-2: #f1f3f6;
@@ -66,7 +66,6 @@
 
     --shadow-modal: 0 24px 70px rgba(15, 23, 42, 0.18);
     --shadow-menu: 0 10px 30px rgba(15, 23, 42, 0.14);
-  }
 }
 
 * {

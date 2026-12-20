@@ -273,3 +273,33 @@ def test_question_survives_restart_and_reply_resumes(tmp_path):
             assert ui.room["agents"][0]["question"] is None
 
     asyncio.run(check())
+
+
+def test_terminal_shortcut_is_scoped_persistent_and_does_not_launch(tmp_path):
+    async def check():
+        path = tmp_path / "rooms.db"
+        async with peers(path) as (hub, ui, other, connector):
+            ids = await setup(hub, ui)
+            hub.term.machines["box"].sessions = [
+                dict(name="code", exited=False),
+                dict(name="old", exited=True),
+                dict(name="room-0123456789abcdef", exited=False),
+            ]
+            for name in ["foreign", "old", "room-0123456789abcdef"]:
+                await hub.ui_message(
+                    ui, request("room_agent_terminal", **ids, terminal=name)
+                )
+                assert ui.frames[-1]["type"] == "room_error"
+            await hub.ui_message(
+                ui, request("room_agent_terminal", **ids, terminal="code")
+            )
+            assert other.room["agents"][0]["terminal"] == "code"
+            assert not connector.frames
+        async with peers(path) as (hub, ui, other, connector):
+            await hub.ui_message(ui, dict(type="rooms_list"))
+            assert ui.room["agents"][0]["terminal"] == "code"
+            del hub.term.machines["box"]
+            await hub.ui_message(ui, request("room_agent_terminal", **ids, terminal=""))
+            assert ui.room["agents"][0]["terminal"] is None
+
+    asyncio.run(check())

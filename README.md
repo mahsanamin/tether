@@ -1,14 +1,19 @@
 # Tether
 
-**A private coding room for your agents and terminals.**
+**One room for your coding agents and live terminals.**
 
-Open a room for a project, ask a coding agent to review a change, then
-bring in a second agent for another opinion. Each agent works on the
-computer and in the folder you choose. From your phone or laptop you can
-reply to questions, watch a run, or open a live Zellij terminal.
+Ask `@Reviewer` to find a bug. Ask `@Tester` for a regression test.
+Answer their questions from your phone and open the project's terminal
+to run the test yourself.
 
-Tether is self-hosted for one trusted operator. You bring the computers
-and signed-in coding tools. Terminal access works without an AI account.
+Tether is a self-hosted workspace for one person. Each agent runs on a
+computer you choose, in a folder you allow. Bring your own signed-in CLI.
+You can also use terminals alone without an AI account.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/room-dark.png">
+  <img alt="A Tether room with two agents discussing a checkout bug and its test" src="docs/room-light.png">
+</picture>
 
 ## Try it on one Mac
 
@@ -35,9 +40,12 @@ uv run tether-term --machine studio --project app="$PWD"
 
 Use **Needs input** to answer flagged agent questions and [Git editor prompts](docs/needs-input.md).
 Use **View progress** during a run to watch the agent. For an interactive
-shell, start `zellij --session demo` on the computer, then open it under
-**Terminals** or in the room's agent panel. Enable typing to send keys.
-Detach to leave it running.
+shell, start `zellij --session demo` on the computer. Choose **Link terminal**
+on an agent and select **demo**. Open that shortcut and enable typing
+to send keys. **← Room** returns to the conversation. The shell stays live.
+
+Choose **System**, **Light** or **Dark** next to the Tether logo.
+On a phone, open the navigation menu first.
 
 ## Add another computer
 

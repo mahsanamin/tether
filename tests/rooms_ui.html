@@ -29,7 +29,12 @@ async function check(width, theme) {
   for (const sheet of doc.styleSheets) for (const rule of sheet.cssRules) {
     if (rule.media?.mediaText.includes("prefers-color-scheme")) rule.media.mediaText = theme === "light" ? "all" : "not all";
   }
-  doc.documentElement.style.colorScheme = theme;
+  const appearance = doc.getElementById("appearance");
+  for (const mode of ["dark","light",theme]) {
+    appearance.value = mode;
+    appearance.dispatchEvent(new w.Event("change"));
+    assert(doc.documentElement.dataset.theme === mode, "appearance");
+  }
   let socket;
   const sent = [];
   w.WebSocket = class extends w.EventTarget {
@@ -104,6 +109,10 @@ async function check(width, theme) {
   click("room-submit");
   assert(el("form-error").textContent.includes("unique"), "case-insensitive names");
   click("room-cancel");
+  const portraits = Array.from(el("agents").querySelectorAll(".portrait svg"));
+  assert(portraits.length === 2 && portraits[0].outerHTML !== portraits[1].outerHTML, "distinct portraits");
+  el("agents").querySelectorAll(".address-agent")[1].click();
+  assert(el("recipient").value === "2", "address by name");
   fill("draft","@missing check");
   assert(el("room-send").disabled,"unknown mention");
   fill("draft","@Reviewer follow up");
@@ -128,8 +137,20 @@ async function check(width, theme) {
   ack();
   agent.state = "idle";
   state();
-  el("agents").querySelector("button").click();
+  el("agents").querySelector(".actions button").click();
   assert(last().type === "term_open" && last().payload.session === "code","live");
+  click("return-room");
+  assert(!el("rooms-view").hidden,"back to room");
+  assert(el("history").querySelector(".portrait svg"), "agent portrait");
+  el("agents").querySelector(".attach").click();
+  el("link-session").value = "code";
+  click("save-link");
+  assert(last().type === "room_agent_terminal" && last().payload.terminal === "code","link");
+  ack();
+  agent.terminal = "code";
+  state();
+  el("agents").querySelector(".terminal-link").click();
+  assert(last().type === "term_open" && last().payload.session === "code","shortcut");
   click("term-close");
   click("nav-machines");
   fits();
@@ -157,7 +178,10 @@ async function check(width, theme) {
   agent.question = null;
   state();
   click("nav-rooms");
-  assert(el("room-session").options.length === 1, "room terminal");
+  el("agents").querySelector(".attach").click();
+  click("unlink");
+  assert(last().type === "room_agent_terminal" && last().payload.terminal === "", "unlink");
+  ack();
   machine.prompts = [{session:"code",pane:"1",generation:3,question:"Proceed?",choices:["Yes"]}];
   receive("term_machines",{machines:[machine]});
   click("input-shortcut");

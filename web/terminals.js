@@ -310,7 +310,9 @@ export function createTerminals({ send, setTitle, onPicked }) {
     } else if (f.type === "term_opened") {
       if (current && !current.stream && current.machine === p.machine && current.session === p.session) {
         current.stream = p.stream;
-        typeBtn.disabled = false;
+        const monitor = /^room-[a-f0-9]{16}$/.test(current.session);
+        typeBtn.disabled = monitor;
+        if (monitor) noteEl.textContent = "Agent progress · view only";
       } else {
         send("term_close", { stream: p.stream }); // a stale open: let it go
       }

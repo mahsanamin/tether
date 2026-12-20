@@ -38,6 +38,44 @@ export function directed(agents, selected, raw) {
   return { agent, text };
 }
 
+// Original geometric portraits. Only the local palette and geometry enter the SVG.
+function portrait(agent, roster) {
+  const badge = node("span", null, "portrait");
+  badge.setAttribute("aria-hidden", "true");
+  if (!agent) {
+    badge.textContent = "You";
+    badge.classList.add("self");
+    return badge;
+  }
+  let seed = 17;
+  for (const c of agent.name) seed = (seed * 31 + c.codePointAt(0)) >>> 0;
+  const colors = ["#6955c3", "#187868", "#aa5426", "#346abd", "#aa4276", "#407884"];
+  // Agents are appended in creation order, so an existing identity stays stable.
+  const slot = roster.indexOf(agent);
+  const color = colors[slot % colors.length];
+  const shape = ["M9 12L7 5L15 10H25L33 5L31 12", "M20 12V5M16 5H24", "M13 12L10 6M27 12L30 6"][(seed + slot) % 3];
+  const eyes = ["M14 19v3m12-3v3", "M12 21l3-2 2 2m6 0 2-2 3 2", "M13 20h3m9 0h2"][Math.floor(seed / 7) % 3];
+  badge.innerHTML = `<svg viewBox="0 0 40 40" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <rect width="40" height="40" rx="13" fill="${color}"/>
+    <path d="${shape}" stroke="white" stroke-width="2.5"/>
+    <rect x="5" y="10" width="30" height="22" rx="${5 + seed % 7}" fill="#fafafa"/>
+    <rect x="8" y="14" width="24" height="13" rx="6" fill="#1d2434"/>
+    <path d="${eyes}" stroke="#9afbe3" stroke-width="2.5"/>
+    <path d="M18 29h4" stroke="${color}" stroke-width="1.6"/>
+  </svg>`;
+  return badge;
+}
+
+function prose(text) {
+  const block = node("div", null, "prose");
+  for (const piece of text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g)) {
+    if (/^`[^`\n]+`$/.test(piece)) block.append(node("code", piece.slice(1, -1)));
+    else if (/^\*\*[^*\n]+\*\*$/.test(piece)) block.append(node("strong", piece.slice(2, -2)));
+    else block.append(piece);
+  }
+  return block;
+}
+
 function message(m, agents) {
   const item = node("article", null, "turn");
   const by = node("div", null, "byline");
@@ -46,14 +84,15 @@ function message(m, agents) {
   time.title = new Date(m.at).toLocaleString();
   const to = m.author === "You" && agents.find(a => a.id === m.agent_id);
   by.append(node("strong", to ? "You → @" + to.name : m.author), time);
-  item.append(by);
+  const author = agents.find(a => a.id === m.agent_id || a.name === m.author);
+  item.append(portrait(m.author === "You" ? null : author, agents), by);
   const parts = m.text.split("```");
   parts.forEach((part, i) => {
     if (i % 2) {
       const pre = node("pre");
       pre.append(node("code", part.replace(/^[\w+.-]*\r?\n/, "")));
       item.append(pre);
-    } else if (part.trim()) item.append(node("div", part.trim(), "prose"));
+    } else if (part.trim()) item.append(prose(part.trim()));
   });
   return item;
 }
@@ -222,7 +261,7 @@ export function createRooms(send, navigate, openLive) {
     el("room-send").disabled = locked() || !!error || blocked;
     el("draft-note").textContent = !online() ? "Offline. Draft kept in this tab."
       : blocked ? "@" + agent.name + " is " + status(agent) + "."
-      : draft.value.trim() ? error || "Sending to @" + agent.name : "Only the selected agent will reply.";
+      : draft.value.trim() ? error || "" : "";
     return agent;
   }
   draft.oninput = recipient.onchange = () => { save(); compose(); };
@@ -246,9 +285,23 @@ export function createRooms(send, navigate, openLive) {
     const card = node("article", null, "agent-card");
     const head = node("div", null, "room-row");
     const state = status(a);
-    head.append(node("strong", "@" + a.name), node("span", state, "state " + state));
-    card.append(head, node("small", [a.provider, a.model, a.permission].filter(Boolean).join(" · ")),
-      node("small", a.machine + " / " + a.project));
+    const identity = node("div", null, "identity");
+    const address = button("@" + a.name, () => {
+      draft.value = draft.value.replace(/^@\S+\s*/, "");
+      recipient.value = a.id;
+      el("toggle-agents").setAttribute("aria-expanded", "false");
+      save();
+      compose();
+      draft.focus();
+    }, "address-agent");
+    address.title = "Message @" + a.name;
+    const label = a.provider === "codex" ? "Codex" : a.provider === "claude" ? "Claude" : a.provider;
+    identity.append(address, node("small", label + " · " + a.project));
+    head.append(portrait(a, room().agents), identity, node("span", state === "question" ? "Needs input" : state, "state " + state));
+    const details = node("details", null, "agent-details");
+    details.append(node("summary", a.permission === "workspace-write" ? "Can edit" : "Read only"),
+      node("small", a.machine + " · " + (a.model || "Default model")));
+    card.append(head, details);
     if (a.error) card.append(node("div", a.error, "agent-error"));
     const actions = node("div", null, "actions");
     if (a.session) {
@@ -256,6 +309,17 @@ export function createRooms(send, navigate, openLive) {
       live.disabled = !online() || state === "offline";
       actions.append(live);
     }
+    if (a.terminal) {
+      const exists = terminals(a).some(s => s.name === a.terminal);
+      const shortcut = button("›_ " + a.terminal + (exists ? "" : " · Offline"),
+        () => openLive(a.machine, a.terminal), "terminal-link");
+      shortcut.disabled = !exists || !online();
+      shortcut.title = a.machine + " / " + a.terminal;
+      actions.append(shortcut);
+    }
+    const attach = button(a.terminal ? "Change" : "Link terminal", () => link(a), "attach");
+    attach.disabled = locked();
+    actions.append(attach);
     const start = state === "stopped";
     const control = button(start ? "Start" : "Stop", () => request(start ? "room_agent_start" : "room_agent_stop",
       { room_id: selected, agent_id: a.id }));
@@ -285,22 +349,50 @@ export function createRooms(send, navigate, openLive) {
     historyKey = key;
     history.dataset.room = r.id;
     if (r.messages.length) history.replaceChildren(...r.messages.map(m => message(m, r.agents)));
-    else if (r.agents.length) empty(history, "Start a conversation", "Choose an agent below or type @name before your message.");
+    else if (r.agents.length) empty(history, "Start a conversation", "Choose an agent or type @name.");
     else if (available().length) empty(history, "Add your first agent", "Choose a machine, project and provider. Agents start when you message them.", "Add agent", el("add-agent").onclick);
     else empty(history, "Connect an agent", "Allow a project on a machine with a supported provider, then come back to add an agent.", "Set up a machine", () => navigate("machines"));
     history.scrollTop = bottom ? history.scrollHeight : top;
   }
-  function sessions(r) {
-    const select = el("room-session");
-    const entries = machines.filter(m => r?.agents.some(a => a.machine === m.name))
-      .flatMap(m => m.sessions.filter(s => !/^room-[a-f0-9]{16}$/.test(s.name))
-        .map(s => [JSON.stringify([m.name, s.name]), m.name + " / " + s.name]));
-    el("room-sessions").hidden = !entries.length;
-    if (select.dataset.entries === JSON.stringify(entries)) return;
-    select.dataset.entries = JSON.stringify(entries);
-    options(select, entries, select.value);
-    el("open-session").onclick = () => { if (select.value) openLive(...JSON.parse(select.value)); };
+  const picker = el("terminal-picker"), linkSelect = el("link-session");
+  let linking;
+  function terminals(a) {
+    const machine = machines.find(m => m.name === a.machine);
+    return (machine?.sessions || []).filter(s => !s.exited && !/^room-[a-f0-9]{16}$/.test(s.name));
   }
+  function refreshLinks() {
+    if (!linking) return;
+    const a = room()?.agents.find(agent => agent.id === linking);
+    if (!a) return picker.close();
+    const list = terminals(a);
+    const previous = linkSelect.value;
+    options(linkSelect, [["", "Choose a session"], ...list.map(s => [s.name, s.name])], previous);
+    el("save-link").disabled = locked() || !list.length;
+    el("unlink").hidden = !a.terminal;
+    el("unlink").disabled = locked();
+    el("link-note").textContent = list.length
+      ? "A shortcut only. Messages still go to the agent."
+      : "No live sessions. Start Zellij on " + a.machine + " first.";
+  }
+  function link(a) {
+    linking = a.id;
+    el("link-heading").textContent = "Terminal for @" + a.name;
+    el("link-machine").textContent = a.machine;
+    linkSelect.replaceChildren();
+    refreshLinks();
+    linkSelect.value = a.terminal || "";
+    picker.showModal();
+  }
+  function saveLink(terminal) {
+    if (locked()) return;
+    request("room_agent_terminal", { room_id: selected, agent_id: linking, terminal });
+    picker.close();
+  }
+  el("link-form").onsubmit = e => { e.preventDefault(); saveLink(linkSelect.value); };
+  el("unlink").onclick = () => saveLink("");
+  el("cancel-link").onclick = () => picker.close();
+  picker.onclose = () => { linking = null; };
+
   function render() {
     feedback();
     const r = room();
@@ -317,10 +409,10 @@ export function createRooms(send, navigate, openLive) {
     el("room-empty").hidden = !!r;
     if (!r) {
       if (!ready || selected) empty(el("room-empty"), "Waiting for rooms", "Your rooms will appear when Tether syncs.");
-      else empty(el("room-empty"), "Create your first room", "Keep a project conversation in one place. Add agents and choose who gets each message.", "Create room", el("new-room").onclick);
+      else empty(el("room-empty"), "Create your first room", "Bring your agents and terminals together for one project.", "Create room", el("new-room").onclick);
       return;
     }
-    sessions(r);
+    if (picker.open) refreshLinks();
     el("room-name").textContent = r.title;
     el("toggle-agents").textContent = "Agents (" + r.agents.length + ")";
     el("agents").replaceChildren(...r.agents.map(agentCard));
@@ -341,6 +433,7 @@ export function createRooms(send, navigate, openLive) {
       count++;
       const card = node("article", null, "room-card");
       card.append(node("strong", r.title + " / @" + a.name), button("Open room", () => select(r.id, a.id)));
+      card.prepend(portrait(a, r.agents));
       if (a.question) {
         card.append(node("p", a.question));
         const reply = node("textarea");
@@ -369,10 +462,10 @@ export function createRooms(send, navigate, openLive) {
   }
   function updateMachines(payload) {
     const next = payload?.machines || [];
-    const changed = JSON.stringify(machines.map(m => [m.name, m.projects, m.providers, m.error, m.prompts]))
-      !== JSON.stringify(next.map(m => [m.name, m.projects, m.providers, m.error, m.prompts]));
+    const changed = JSON.stringify(machines.map(m => [m.name, m.projects, m.providers, m.error, m.prompts, m.sessions.map(s => [s.name, s.exited])]))
+      !== JSON.stringify(next.map(m => [m.name, m.projects, m.providers, m.error, m.prompts, m.sessions.map(s => [s.name, s.exited])]));
     machines = next;
-    sessions(room());
+    if (picker.open) refreshLinks();
     prompts(machines);
     el("machines").replaceChildren(...machines.map(m => {
       const card = node("article", null, "room-card");

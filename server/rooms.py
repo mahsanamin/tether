@@ -23,6 +23,7 @@ ACTIONS = (
     "room_create",
     "room_rename",
     "room_agent_add",
+    "room_agent_terminal",
     "room_agent_start",
     "room_agent_stop",
     "room_send",
@@ -218,6 +219,23 @@ class Rooms:
             return room, None
         agent = find(agents, data.get("agent_id"), "agent")
         aid = ack["agent_id"] = agent["id"]
+        if kind == "room_agent_terminal":
+            session = field(data, "terminal", 128, "")
+            if "terminal" not in data:
+                raise Invalid("Choose a terminal")
+            if session:
+                machine = self.hub.term.machines.get(agent["machine"])
+                if (
+                    not machine
+                    or re.fullmatch(r"room-[a-f0-9]{16}", session)
+                    or not any(
+                        s["name"] == session and not s["exited"]
+                        for s in machine.sessions
+                    )
+                ):
+                    raise Invalid("Terminal unavailable on this machine")
+            agent["terminal"] = session or None
+            return room, None
         run = self.runs.get(aid)
         if kind == "room_agent_stop":
             agent.update(state="stopped", session=None, error=None, question=None)

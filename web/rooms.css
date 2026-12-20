@@ -95,5 +95,41 @@
 #workspace .room-head button {flex:none}
 #waiting textarea {display:block;width:100%;padding:10px;margin:10px 0;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font:inherit;border-radius:10px}
 .state.question {color:var(--accent-strong);font-weight:600}
-#room-sessions {border-top:1px solid var(--border-soft);padding-top:18px;display:grid;gap:10px;font-size:14px;font-weight:600}
-#room-session {width:100%}
+#appearance {margin-left:auto;border:1px solid var(--border);background:var(--surface-2);padding:6px 8px;border-radius:8px;color:var(--text);font:500 13px var(--font)}
+.portrait {display:inline-grid;place-items:center;flex:none;width:36px;height:36px;border-radius:12px;background:var(--accent-soft);color:var(--accent-strong);font-weight:700}
+.portrait svg {width:100%;height:100%}
+.turn {display:grid;grid-template-columns:36px minmax(0,1fr);gap:3px 12px;padding:12px 0}
+.turn .portrait {grid-row:1 / span 2}
+.turn>:not(.portrait) {grid-column:2}
+.turn .byline {margin:0}
+.turn pre {margin:5px 0}
+.prose code {font: .9em var(--mono);background:var(--surface-3);border-radius:4px;padding:2px 4px}
+.identity {flex:1;min-width:0}
+.identity small {margin-top:3px}
+.agent-card {padding:16px 0;margin-top:0}
+#agents {margin-top:14px}
+.agent-details {margin:6px 0 0 46px;font-size:12px;color:var(--muted)}
+summary {cursor:pointer}
+.agent-card .actions {gap:6px}
+#workspace .actions .terminal-link {color:var(--accent-strong);background:var(--accent-soft);border-color:transparent;overflow-wrap:anywhere}
+#workspace .actions .attach {color:var(--accent-strong)}
+#draft-note:empty {display:none}
+#workspace #recipient {background:var(--surface-2);border:0}
+.setup-guide {padding:16px 0;border-top:1px solid var(--border)}
+.setup-guide summary {font-weight:600}
+#terminal-picker {width:min(92vw,390px);padding:22px;border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-modal)}
+#terminal-picker::backdrop {background:#060b1380}
+#terminal-picker h2 {font-size:18px;margin:0 0 16px}
+#terminal-picker select {width:100%;margin-top:8px}
+#terminal-picker #unlink {margin-right:auto;color:var(--danger)}
+#terminal-picker .actions {justify-content:flex-end}
+#return-room {white-space:nowrap}
+@media(max-width:720px){
+  .turn {grid-template-columns:28px minmax(0,1fr);column-gap:9px}
+  .turn .portrait {width:28px;height:28px;border-radius:9px}
+  #return-room:not([hidden]) ~ #status-pill {display:none}
+  #terminal-picker button {min-height:42px}
+}
+#workspace .agent-card button.address-agent {font:650 15px var(--font);padding:0;border:0;text-align:left;overflow-wrap:anywhere;background:none}
+#workspace .agent-card button.address-agent:hover {color:var(--accent-strong);text-decoration:underline}
+.portrait.self {font-size:11px}
