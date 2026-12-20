@@ -18,6 +18,7 @@ from fastapi import WebSocket
 
 from server import protocol as P
 from server.db import Database
+from server.rooms import Rooms
 from server.terminals import TermRelay
 
 # A command the widget builder may probe with `<command> --help`. Restricted to a
@@ -45,6 +46,7 @@ class Hub:
         self.voice_provider = "browser"  # set by main from config
         # Terminal relay: shares the UI sockets and the send helper.
         self.term = TermRelay(self._send, lambda: list(self.ui.keys()))
+        self.rooms = Rooms(self)
 
     # ---- send helpers ----
     async def _send(self, ws: WebSocket, frame: dict[str, Any]) -> None:
@@ -246,6 +248,9 @@ class Hub:
         if self._auth_required() and ws not in self.ui:
             return  # ignore everything until admitted
         if type_ == P.PING:
+            return
+        if isinstance(type_, str) and type_.startswith(("room_", "rooms_")):
+            await self.rooms.ui_message(ws, type_, payload)
             return
         if isinstance(type_, str) and type_.startswith("term_"):
             await self.term.ui_message(ws, type_, payload)

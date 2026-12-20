@@ -7,26 +7,34 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>tether</title>
-    <meta name="app-version" content="17" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=17" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=17" />
-    <link rel="manifest" href="/manifest.webmanifest?v=17" />
+    <meta name="app-version" content="18" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=18" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=18" />
+    <link rel="manifest" href="/manifest.webmanifest?v=18" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=17" />
-    <link rel="stylesheet" href="/style.css?v=17" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=18" />
+    <link rel="stylesheet" href="/style.css?v=18" />
+    <link rel="stylesheet" href="/rooms.css?v=18" />
   </head>
   <body class="terminal-only">
     <div id="layout">
       <aside id="sidebar">
         <div class="sidebar-head">
           <img class="logo" src="/icon.svg" width="22" height="22" alt="" />
-          <span class="brand">tether</span>
+          <span class="brand">Tether</span>
         </div>
         <div class="nav" role="tablist" aria-label="View">
-          <button id="nav-chats" class="nav-btn active" type="button" role="tab" aria-selected="true">Chats</button>
+          <button id="nav-rooms" class="nav-btn" role="tab">Rooms</button>
           <button id="nav-terms" class="nav-btn" type="button" role="tab" aria-selected="false">Terminals</button>
+          <button id="nav-machines" class="nav-btn" role="tab">Machines</button>
+          <button id="nav-input" class="nav-btn" role="tab">Needs input <span id="input-count"></span></button>
+          <button id="nav-chats" class="nav-btn active" type="button" role="tab" aria-selected="true">Chats</button>
         </div>
+        <section id="room-pane">
+          <button id="new-room">+ New room</button>
+          <div id="room-list"></div>
+        </section>
         <div id="chats-pane" class="pane">
           <button id="new-session" class="new-btn" type="button">+ New chat</button>
           <input id="session-search" class="search" type="text" placeholder="Search chats..." />
@@ -42,8 +50,9 @@
       <main id="main" class="terminals">
         <header class="topbar">
           <button id="menu-btn" class="icon-btn" type="button" aria-label="Open navigation">&#9776;</button>
-          <span class="wordmark"><span aria-hidden="true">›_</span> Tether</span>
+
           <span id="session-title" class="title">tether</span>
+          <button id="input-shortcut" hidden></button>
           <span id="status-pill" class="status-pill offline" role="status">Connecting</span>
           <div class="more">
             <button id="more-btn" class="icon-btn" type="button" aria-label="More" aria-haspopup="true" aria-expanded="false">&#8943;</button>
@@ -54,6 +63,74 @@
             </div>
           </div>
         </header>
+        <section id="workspace">
+          <div id="room-feedback" role="status" hidden></div>
+          <section id="rooms-view">
+            <div id="room-empty"></div>
+            <div id="room-detail" hidden>
+              <div class="room-head">
+                <h2 id="room-name"></h2>
+                <button id="rename-room">Rename</button>
+                <button id="toggle-agents" aria-expanded="false" aria-controls="roster">Agents</button>
+              </div>
+              <div class="room-body">
+                <div class="conversation">
+                  <div id="history" role="log" aria-label="Conversation"></div>
+                  <form id="room-compose" hidden>
+                    <textarea id="draft" rows="2" placeholder="Write a message or start with @name" aria-label="Message agent"></textarea>
+                    <div class="room-row">
+                      <select id="recipient" aria-label="Send to"></select>
+                      <button class="primary" id="room-send">Send ↑</button>
+                    </div>
+                    <div id="draft-note" role="status"></div>
+                  </form>
+                </div>
+                <aside id="roster">
+                  <div class="room-row"><strong>Agents</strong><button id="add-agent">+ Add agent</button></div>
+                  <div id="agents"></div>
+                  <div id="room-sessions" hidden>
+                    <label for="room-session">Live terminals on these machines</label>
+                    <select id="room-session"></select>
+                    <button id="open-session">Open terminal</button>
+                  </div>
+                </aside>
+              </div>
+            </div>
+          </section>
+          <section class="room-page" id="machines-view" hidden>
+            <div class="room-row"><h2>Machines</h2><button id="connect-from-rooms">Connect a computer</button></div>
+            <div id="machines"></div>
+            <h3>Enable agents</h3>
+            <p>Run a connector with an allowed project. Replace NAME with an alias and use the full folder path. Repeat --project for each folder.</p>
+            <pre>tether-term --project NAME=/absolute/path</pre>
+            <p>For SSH, install Tether and Zellij on the remote host. First verify that ssh HOST works with a key. Run the bridge beside your Tether server.</p>
+            <pre>tether-ssh HOST --machine NAME --project NAME=/absolute/remote/path</pre>
+            <p>Install and sign in to Codex or Claude Code on the agent machine. For a checkout, prefix commands with uv run. A listed provider can still need sign-in.</p>
+          </section>
+          <section class="room-page" id="input-view" hidden>
+            <h2>Needs input</h2>
+            <p id="attention-note"></p>
+            <div id="waiting"></div>
+            <ul id="git-input" class="term-list"></ul>
+          </section>
+        </section>
+        <dialog id="room-modal" aria-labelledby="modal-heading">
+          <form id="room-form">
+            <h2 id="modal-heading"></h2>
+            <label id="title-field">Room title<input name="title" required placeholder="Release planning" /></label>
+            <fieldset id="agent-fields">
+              <label>Agent name<input name="name" required maxlength="32" pattern="[a-zA-Z0-9_\-]+" placeholder="reviewer" autocapitalize="none" /></label>
+              <label>Machine<select name="machine" required></select></label>
+              <label>Project<select name="project" required></select></label>
+              <label>Provider<select name="provider" required></select></label>
+              <label>Model (optional)<input name="model" placeholder="Provider default" /></label>
+              <label>Permission<select name="permission"><option value="read-only">Read only</option><option value="workspace-write">Workspace write</option></select></label>
+              <small>Starts on your first message. Recent room messages go to this provider. Workspace write lets the agent edit files. Use trusted projects only.</small>
+            </fieldset>
+            <div id="form-error" role="alert"></div>
+            <div class="room-row"><button type="button" id="room-cancel">Cancel</button><button class="primary" id="room-submit"></button></div>
+          </form>
+        </dialog>
         <section id="term-view" class="term-view" hidden>
           <div id="term-empty" class="term-empty">
             <div class="session-head">
@@ -223,8 +300,8 @@
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=17"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=17"></script>
-    <script type="module" src="/app.js?v=17"></script>
+    <script src="/vendor/xterm/xterm.js?v=18"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=18"></script>
+    <script type="module" src="/app.js?v=18"></script>
   </body>
 </html>

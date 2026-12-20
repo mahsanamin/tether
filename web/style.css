@@ -1293,8 +1293,7 @@ a:focus-visible {
   }
 }
 
-.terminal-only #sidebar,
-.terminal-only #menu-btn,
+.terminal-only #nav-chats,
 .terminal-only #add-tap-btn,
 .terminal-only .more-menu a {
   display: none;
@@ -1344,11 +1343,6 @@ a:focus-visible {
 }
 
 /* Session overview */
-.wordmark { display:flex;align-items:center;gap:9px;font-weight:700;font-size:17px;letter-spacing:-.5px }
-.wordmark span { background:#126847;color:white;font:700 18px/28px var(--mono);border-radius:8px;width:30px;text-align:center }
-body:not(.terminal-only) .wordmark {display:none}
-.terminal-only .title {color:var(--muted);font-size:13px;font-weight:500}
-.terminal-only .topbar {padding-inline:max(20px, calc((100% - 888px)/2));gap:16px}
 .term-empty {max-width:936px;padding-top:clamp(24px,5vh,56px)}
 .session-head {margin-bottom:24px}
 .session-head h2 {font-size:30px;letter-spacing:-1px;text-align:left;margin-bottom:4px}
@@ -1379,8 +1373,6 @@ body:not(.terminal-only) .wordmark {display:none}
 #machine {background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:16px}
 @media(max-width:600px){
  .term-empty {padding:24px 16px}
- .terminal-only .topbar {padding-inline:16px;gap:8px}
- .terminal-only .title {visibility:hidden}
  .session-head h2 {font-size:24px}
  .session-head {margin-bottom:12px}
  #connect-machine {padding:8px 10px;font-size:13px}

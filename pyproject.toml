@@ -1,14 +1,14 @@
 [project]
 name = "tether"
 version = "0.0.1"
-description = "A self-hosted web app for accessing your Zellij sessions from any browser."
+description = "Self-hosted coding rooms with local and SSH agents and live Zellij terminals."
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",
     "aiosqlite>=0.20",
     "pyyaml>=6.0",
-    "websockets>=12",
+    "websockets>=15",
     "python-multipart>=0.0.9",
 ]
 
@@ -23,6 +23,7 @@ whisper = [
 tether = "server.main:run"
 tether-connect = "cli.tether_connect:main"
 tether-term = "cli.tether_term:main"
+tether-ssh = "cli.ssh:main"
 
 [dependency-groups]
 dev = [

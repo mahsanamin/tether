@@ -4,7 +4,8 @@ The pinned, authoritative list of technologies for tether. The rules in
 `docs/ai-rules/` apply only to what is listed here. Do not introduce a dependency
 or tool that is not on this list without first updating this file and saying why.
 
-The server relays terminal streams and delivers tasks to external routines.
+The server stores rooms and relays turns and terminal streams. Connectors
+launch opted-in coding CLIs. Legacy routines are optional.
 
 ## Decided
 
@@ -17,6 +18,8 @@ The server relays terminal streams and delivers tasks to external routines.
 | Storage | SQLite via `aiosqlite`, WAL mode | Single-file, zero-admin, survives restarts; WAL for concurrent writes |
 | Attachments | Files on the local disk + metadata rows in SQLite | Real host paths a native routine can open directly (no container translation) |
 | Frontend | Buildless: HTML + vanilla JS (ES modules) + CSS | No npm, no build step; one WebSocket; light and swappable later |
+| Rooms | SQLite, WebSockets, Codex CLI or Claude Code | Keep provider credentials and execution on the chosen computer |
+| Remote connector | OpenSSH with verified host keys | Reach a machine without storing keys on the server |
 | Terminal view | `xterm.js` 5.5 + fit addon, vendored as plain files in `web/vendor/xterm/` | Draws a real terminal in the browser for the Terminals view; vendored so there is still no npm and no build step |
 | Terminal connector | `tether-term` CLI (stdlib `pty` + `websockets` client), talks to `zellij` | A separate process on each machine that lists and attaches zellij sessions; tether only relays its bytes |
 | Voice capture | Browser `MediaRecorder` API | Record voice notes client-side, no server dependency |

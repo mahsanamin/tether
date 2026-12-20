@@ -7,8 +7,9 @@
 > coding session must follow live in [`docs/ai-rules/`](./docs/ai-rules/).
 
 Tether is a self-hosted control panel for one trusted operator. The browser
-opens on Sessions. The legacy routine path requires explicit opt-in.
+opens on Rooms. The legacy routine path requires explicit opt-in.
 
+- **[Rooms](docs/rooms.md)** stores named conversations. The server forwards each turn to one agent on a connector. Only the connector launches the coding CLI.
 - **Terminals** opens existing Zellij sessions through a connector on each
   machine. A terminal session belongs to the machine running Zellij.
 - **Legacy Chat and Taps** create tasks for external routines. A chat session is a

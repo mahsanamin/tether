@@ -1,6 +1,6 @@
-# Moving to terminal-only Tether
+# Moving to Rooms and Terminals
 
-New and upgraded servers start in terminal-only mode unless you explicitly enable legacy routines. Chat, Taps, uploads, history APIs and routine connections are disabled. Existing chats, attachments, widgets and pending tasks stay in place. The server leaves stalled and ready tasks alone.
+New and upgraded servers open Rooms and Terminals unless you explicitly enable legacy routines. Chat, Taps, uploads, history APIs and routine connections are disabled. Existing chats, attachments, widgets and pending tasks stay in place. The server leaves stalled and ready tasks alone.
 
 ## Upgrade an existing install
 

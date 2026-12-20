@@ -426,12 +426,26 @@ async def ws_terminal(ws: WebSocket) -> None:
             await ws.close(code=1008)
             return
         while True:
-            await hub.term.connector_message(ws, data, hub.term_token_ok)
+            if not isinstance(data, dict):
+                await ws.close(code=1008)
+                return
+            if data.get("type") == "room_event":
+                payload = data.get("payload")
+                if ws in hub.term.by_ws and isinstance(payload, dict):
+                    await hub.rooms.event(ws, payload)
+            else:
+                await hub.term.connector_message(ws, data, hub.term_token_ok)
+                if ws not in hub.term.by_ws:
+                    return
             data = await ws.receive_json()
-    except WebSocketDisconnect:
-        await hub.term.connector_disconnect(ws)
-    except Exception:
-        await hub.term.connector_disconnect(ws)
+    except (WebSocketDisconnect, TimeoutError, ValueError):
+        pass
+    finally:
+        if ws in hub.term.by_ws:
+            try:
+                await hub.rooms.disconnect(ws)
+            finally:
+                await hub.term.connector_disconnect(ws)
 
 
 # The static UI shell is mounted last so explicit routes win.

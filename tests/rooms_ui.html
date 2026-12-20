@@ -1,0 +1,193 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Rooms UI checks</title>
+<!-- Serve the repository locally and open /tests/rooms_ui.html. No server credentials required. -->
+<style>
+body {font:16px system-ui;background:#aaa;margin:8px}
+iframe {border:0;height:800px;display:block;transform-origin:top left}
+#cases {display:flex;gap:10px}
+</style>
+<div id="result">Running…</div>
+<div id="cases"></div>
+<script type="module">
+const result = document.querySelector("#result");
+const source = await (await fetch("/web/index.html")).text();
+const assert = (ok, label) => { if (!ok) throw Error(label); };
+async function check(width, theme) {
+  const frame = document.createElement("iframe");
+  frame.width = width;
+  const scaled = width > 400 ? 0.55 : 0.83;
+  frame.style.transform = "scale(" + scaled + ")";
+  const box = document.createElement("div");
+  box.style.width = width * scaled + "px";
+  box.append(frame);
+  document.querySelector("#cases").append(box);
+  const loaded = new Promise(resolve => frame.onload = resolve);
+  frame.srcdoc = source.replaceAll('="/', '="/web/').replace(/<script type="module"[^>]*><\/script>/, "");
+  await loaded;
+  const w = frame.contentWindow, doc = frame.contentDocument;
+  for (const sheet of doc.styleSheets) for (const rule of sheet.cssRules) {
+    if (rule.media?.mediaText.includes("prefers-color-scheme")) rule.media.mediaText = theme === "light" ? "all" : "not all";
+  }
+  doc.documentElement.style.colorScheme = theme;
+  let socket;
+  const sent = [];
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      super();
+      socket = this;
+      queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
+    }
+    send(data) { sent.push(JSON.parse(data)); }
+  };
+  const script = doc.createElement("script");
+  script.type = "module";
+  script.src = "/web/app.js";
+  const started = new Promise(resolve => script.onload = resolve);
+  doc.body.append(script);
+  await started;
+  const receive = (type, payload) => socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload})}));
+  const last = () => sent.at(-1);
+  const el = id => doc.getElementById(id);
+  const click = id => el(id).click();
+  const fill = (id, value) => {
+    el(id).value = value;
+    el(id).dispatchEvent(new w.Event("input"));
+  };
+  const fits = () => assert(doc.documentElement.scrollWidth === width, "viewport overflow");
+  const machine = {name:"studio",sessions:[{name:"code",tabs:[]}],providers:["codex"],projects:["demo"],prompts:[]};
+  const welcome = () => receive("welcome",{legacy:false,terminals:{machines:[machine]}});
+  welcome();
+  assert(last().type === "rooms_list", "initial sync");
+  receive("rooms_state",{rooms:[]});
+  fits();
+  click("new-room");
+  el("room-form").elements.title.value = "Release planning";
+  click("room-submit");
+  const ack = () => receive("room_ack",{request_id:last().payload.request_id,room_id:"a"});
+  assert(last().type === "room_create","create");
+  ack();
+  const room = {id:"a",title:"Release planning",messages:[],agents:[]};
+  const state = () => receive("rooms_state",{rooms:[room,{id:"b",title:"Testing",agents:[],messages:[]}]});
+  state();
+  click("rename-room");
+  el("room-form").elements.title.value = "Release";
+  click("room-submit");
+  assert(last().type === "room_rename","rename");
+  ack();
+  receive("term_machines",{machines:[{...machine,projects:[]}]});
+  click("add-agent");
+  assert(!el("machines-view").hidden, "setup for machines without allowed projects");
+  click("nav-rooms");
+  receive("term_machines",{machines:[machine]});
+  click("add-agent");
+  receive("term_machines",{machines:[{...machine,projects:["different"]}]});
+  assert(!el("room-form").elements.machine.value, "no silent project switch");
+  click("room-cancel");
+  receive("term_machines",{machines:[machine]});
+  click("add-agent");
+  el("room-form").elements.name.value = "reviewer";
+  click("room-submit");
+  const req = last();
+  assert(req.type === "room_agent_add" && req.payload.permission === "read-only" && req.payload.project === "demo","add");
+  ack();
+  const agent = {...req.payload,id:"1",session:"code",state:"idle"};
+  room.agents = [agent,{...agent,name:"builder",id:"2",state:"working"}];
+  room.messages = [{author:"You",text:"Check the latest changes before release.",at:new Date().toISOString()},
+    {author:"reviewer",text:"Tests passed.\n```js\n<img src=x>\n```",at:new Date().toISOString()}];
+  state();
+  assert(!el("history").querySelector("img") && el("history").querySelector("code"),"safe code");
+  click("add-agent");
+  el("room-form").elements.name.value = "REVIEWER";
+  click("room-submit");
+  assert(el("form-error").textContent.includes("unique"), "case-insensitive names");
+  click("room-cancel");
+  fill("draft","@missing check");
+  assert(el("room-send").disabled,"unknown mention");
+  fill("draft","@Reviewer follow up");
+  el("recipient").value = "2";
+  click("room-send");
+  const msg = last();
+  assert(msg.payload.agent_id === "1" && msg.payload.text === "follow up","directed");
+  receive("room_error",{request_id:msg.payload.request_id,message:"Try again"});
+  assert(el("draft").value === "@Reviewer follow up","draft on failure");
+  click("room-send");
+  ack();
+  assert(!el("draft").value,"ack");
+  if (width === 390) click("toggle-agents");
+  const action = () => el("agents").querySelector(".actions").lastChild.click();
+  action();
+  assert(last().type === "room_agent_stop","stop");
+  ack();
+  agent.state = "stopped";
+  state();
+  action();
+  assert(last().type === "room_agent_start","start");
+  ack();
+  agent.state = "idle";
+  state();
+  el("agents").querySelector("button").click();
+  assert(last().type === "term_open" && last().payload.session === "code","live");
+  click("term-close");
+  click("nav-machines");
+  fits();
+  click("connect-from-rooms");
+  assert(!el("setup").hidden,"connect");
+  fill("find-session","missing");
+  assert(!el("term-pick").querySelector(".term-item"), "search filters sessions");
+  fill("find-session","code");
+  assert(el("term-pick").querySelector(".term-item"), "search finds sessions");
+  agent.state = "waiting";
+  state();
+  assert(el("input-count").textContent === "1", "waiting attention");
+  agent.state = "idle";
+  state();
+  agent.state = "question";
+  agent.question = "Choose a theme";
+  state();
+  click("nav-input");
+  const reply = el("waiting").querySelector("textarea");
+  reply.value = "Dark";
+  el("waiting").querySelector("button.primary").click();
+  assert(last().type === "room_send" && last().payload.agent_id === "1" && last().payload.text === "Dark", "answer a question");
+  ack();
+  agent.state = "idle";
+  agent.question = null;
+  state();
+  click("nav-rooms");
+  assert(el("room-session").options.length === 1, "room terminal");
+  machine.prompts = [{session:"code",pane:"1",generation:3,question:"Proceed?",choices:["Yes"]}];
+  receive("term_machines",{machines:[machine]});
+  click("input-shortcut");
+  el("git-input").querySelector("button").click();
+  assert(last().type === "term_answer","Git prompt");
+  click("nav-rooms");
+  if (width === 390) click("toggle-agents");
+  fill("draft","next");
+  el("room-list").lastChild.click();
+  assert(!el("draft").value,"separate drafts");
+  el("room-list").firstChild.click();
+  click("room-send");
+  const pending = last();
+  assert(pending.type === "room_send" && pending.payload.text === "next","draft restored");
+  assert(sent.every(f => f.type !== "term_input"), "no injected keys");
+  socket.dispatchEvent(new w.Event("close"));
+  assert(el("room-send").disabled,"offline");
+  fits();
+  await new Promise(resolve => setTimeout(resolve,1700));
+  welcome();
+  state();
+  assert(last().type === "rooms_list","no replay");
+  el("room-feedback").querySelector("button").click();
+  assert(last().payload.request_id === pending.payload.request_id,"idempotent retry");
+  ack();
+  fits();
+}
+try {
+  const theme = location.search === "?dark" ? "dark" : "light";
+  await Promise.all([390,1440].map(width => check(width,theme)));
+  result.textContent = "PASS · 390 and 1440 · " + theme;
+} catch (e) { result.textContent = e + " " + e.stack; }
+</script>

@@ -56,7 +56,7 @@ export function createTerminals({ send, setTitle, onPicked }) {
   const copy = document.getElementById("copy-command");
   let waiting = "";
   let online = false;
-  const endpoint = new URL("/ws/terminal", location.origin);
+  const endpoint = new URL("/ws/terminal", document.baseURI);
   endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
   document.getElementById("loopback").hidden =
     !/^(localhost$|127\.|\[::1\]$|0\.0\.0\.0$)/i.test(location.hostname);
@@ -358,6 +358,7 @@ export function createTerminals({ send, setTitle, onPicked }) {
   });
 
   return {
+    open,
     onFrame,
     setMachines(payload) {
       online = true;
@@ -374,7 +375,7 @@ export function createTerminals({ send, setTitle, onPicked }) {
     hide() {
       active = false;
       // Leaving the view detaches, so other screens get their full size back.
-      if (current) close(false);
+      if (current) close(true);
       view.hidden = true;
     },
     // The socket dropped: every stream is gone on the server side.

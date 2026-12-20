@@ -1,0 +1,53 @@
+# Rooms and SSH
+
+A room stores a named conversation and its agents. A connector starts
+a coding CLI only when you send a message. Use a separate room for each
+trust boundary. Providers can receive recent messages from other agents
+in the same room, even across machines.
+
+## Connect a project
+
+Run the connector as the user who can run Zellij and the signed-in CLI.
+Use the same Tether version on both sides. Omit all project flags for
+terminal access alone.
+
+```sh
+uv run tether-term --machine studio --project api=/work/api --project site=/work/site
+```
+
+**Machines** lists installed providers and project aliases. Discovery
+checks for executables, so check login and model availability on the host
+if a turn fails. Use current Codex CLI with sandboxed exec or Claude Code
+with restricted mode. Custom shell wrappers are skipped. Set
+`TETHER_PROVIDERS=codex` or `TETHER_PROVIDERS=claude` on the connector
+to offer only that provider. Codex runs without user config and custom
+exec policy rules to avoid inheriting local integrations and grants.
+
+## Reach a computer over SSH
+
+First connect normally and verify the host key. Configure key-based
+login and any nonstandard port in OpenSSH. Install Zellij, Tether and the
+coding CLI on the remote host. Check the non-interactive SSH PATH.
+Start the bridge beside the server and leave it running.
+
+```sh
+uv run tether-ssh user@host --machine lab --project api=/work/api \
+  --remote-bin /opt/tether/.venv/bin/tether-term
+```
+
+Omit the last option if tether-term is on the remote PATH. The bridge
+uses strict host checking, disables agent and port forwarding, and
+authenticates to Tether locally. The remote connector uses standard
+input and output. Keep shell startup messages off standard output.
+
+## What a turn does
+
+- Pick one agent or start a message with its @name. Each agent has its own provider session. Tether sends up to 12 recent messages, each limited to 2,000 characters. The room retains the latest 100 messages in SQLite. Provider transcripts can last longer.
+- Read only is the default. Codex uses its sandbox without interactive approvals. Claude uses restricted file tools and adds Edit and Write for workspace write. Use separate OS accounts for stronger isolation. Keep credentials out of messages.
+- **View progress** opens a temporary display. It closes when the turn ends. Interactive Zellij sessions on those machines are available separately in the room. Typing goes to the selected terminal only.
+- An agent can flag a question by starting its final reply with `[NEEDS_INPUT]`. Answer it under **Needs input** to send a follow-up. Ordinary questions remain in the conversation. This does not approve CLI permissions or detect arbitrary shell prompts.
+- **Stop** requests cancellation and disables new messages until **Start**. Changes already made can remain on disk. A dropped browser connection leaves a run alone. An interrupted connector run is never automatically replayed. Check the project before retrying.
+
+Use one server process per database. Run the server and connectors on
+trusted machines. Treat the SQLite database, its backups, and provider
+transcripts as private.

@@ -228,7 +228,13 @@ class DirectConnection(websockets.connect):
 
 
 class Connector:
-    def __init__(self, url: str, machine: str, backend: Zellij):
+    def __init__(
+        self,
+        url: str,
+        machine: str,
+        backend: Zellij,
+        projects: dict[str, Path] | None = None,
+    ):
         self.url = url
         self.proxy_auth: str | None = None
         self.machine = machine
@@ -238,6 +244,12 @@ class Connector:
         self.known: set[str] = set()
         self.ws = None
         self.prompts = None
+        self.projects = projects or {}
+        self.runner = None
+        if self.projects:
+            from cli.room_runner import RoomRunner
+
+            self.runner = RoomRunner(self.projects, self.send)
 
     async def send(self, type_: str, payload: dict) -> None:
         if self.ws is not None:
@@ -327,7 +339,9 @@ class Connector:
         t = frame.get("type")
         p = frame.get("payload") or {}
         sid = str(p.get("stream", ""))
-        if t == P.TERM_ANSWER and self.prompts:
+        if t in ("room_run", "room_cancel") and self.runner:
+            await self.runner.handle(frame)
+        elif t == P.TERM_ANSWER and self.prompts:
             self.prompts.answer(p)
         elif t == "term_attach":
             session = p.get("session")
@@ -362,40 +376,51 @@ class Connector:
         async with DirectConnection(
             self.url, max_size=2**20, additional_headers=headers
         ) as ws:
-            await ws.send(
-                json.dumps(
-                    {
-                        "type": P.TERM_REGISTER,
-                        "payload": {
-                            "machine": self.machine,
-                            "backend": self.backend.name,
-                            "token": TOKEN,
-                        },
-                    }
-                )
+            await self.serve(ws)
+
+    async def serve(self, ws, *, stdio: bool = False) -> None:
+        await ws.send(
+            json.dumps(
+                {
+                    "type": P.TERM_REGISTER,
+                    "payload": {
+                        "machine": self.machine,
+                        "backend": self.backend.name,
+                        "token": "" if stdio else TOKEN,
+                        "projects": list(self.projects),
+                        "providers": self.runner.providers if self.runner else [],
+                    },
+                }
             )
-            first = json.loads(await ws.recv())
-            if first.get("payload", {}).get("code") == "machine_name_taken":
-                # A stale socket can briefly outlive a network interruption.
-                raise ConnectionError("name in use, choose a unique --machine")
-            if first.get("type") != "term_registered":
-                raise RuntimeError(f"tether refused this connector: {first}")
-            print(f"tether-term: {self.machine} connected to {self.url}", flush=True)
-            self.ws = ws
+        )
+        first = json.loads(await ws.recv())
+        if first.get("payload", {}).get("code") == "machine_name_taken":
+            # A stale socket can briefly outlive a network interruption.
+            raise ConnectionError("name in use, choose a unique --machine")
+        if first.get("type") != "term_registered":
+            raise RuntimeError(f"tether refused this connector: {first}")
+        print(
+            f"tether-term: {self.machine} connected to {self.url}",
+            flush=True,
+            file=sys.stderr,
+        )
+        self.ws = ws
+        if self.prompts:
+            await self.prompts.publish()
+        poller = asyncio.create_task(self.poll_sessions())
+        try:
+            async for raw in ws:
+                await self.handle(json.loads(raw))
+        finally:
+            self.ws = None
+            self.known.clear()
+            poller.cancel()
+            if self.runner:
+                await self.runner.disconnect()
             if self.prompts:
-                await self.prompts.publish()
-            poller = asyncio.create_task(self.poll_sessions())
-            try:
-                async for raw in ws:
-                    await self.handle(json.loads(raw))
-            finally:
-                self.ws = None
-                self.known.clear()
-                poller.cancel()
-                if self.prompts:
-                    self.prompts.disconnect()
-                for sid in list(self.streams):
-                    await self._detach(sid)
+                self.prompts.disconnect()
+            for sid in list(self.streams):
+                await self._detach(sid)
 
     async def run(self, path: Path | None = None) -> None:
         if not path:
@@ -450,6 +475,23 @@ class Connector:
             delay = min(delay * 2, 30.0)
 
 
+def project_paths(values: list[str]) -> dict[str, Path]:
+    projects = {}
+    for value in values:
+        alias, _, raw = value.partition("=")
+        path = Path(raw).expanduser()
+        if (
+            not MACHINE_RE.fullmatch(alias)
+            or alias in projects
+            or not path.is_absolute()
+            or not path.is_dir()
+            or len(projects) >= 100
+        ):
+            raise ValueError("Use unique --project NAME=/absolute/directory entries")
+        projects[alias] = path.resolve(strict=True)
+    return projects
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="tether-term", description=__doc__.split("\n")[0])
     ap.add_argument("--url", default=DEFAULT_URL)
@@ -460,6 +502,14 @@ def main() -> None:
     )
     ap.add_argument("--zellij", default=None, help="path to the zellij binary")
     ap.add_argument("--input-socket", type=Path, help="opt in to Git editor prompts")
+    ap.add_argument(
+        "--project",
+        action="append",
+        default=[],
+        metavar="NAME=/path",
+        help="Allow room agents in this directory (repeatable)",
+    )
+    ap.add_argument("--stdio", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
     if not MACHINE_RE.match(args.machine):
         ap.error("--machine may only use letters, digits, dot, dash and underscore")
@@ -467,7 +517,17 @@ def main() -> None:
     if backend.binary and not Path(backend.binary).exists():
         ap.error(f"zellij not found at {backend.binary}")
     try:
-        asyncio.run(Connector(args.url, args.machine, backend).run(args.input_socket))
+        connector = Connector(
+            args.url, args.machine, backend, project_paths(args.project)
+        )
+        if args.stdio:
+            from cli.ssh import remote
+
+            asyncio.run(remote(connector))
+        else:
+            asyncio.run(connector.run(args.input_socket))
+    except (ValueError, OSError) as exc:
+        ap.error(str(exc))
     except KeyboardInterrupt:
         pass
 

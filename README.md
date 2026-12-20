@@ -1,43 +1,53 @@
 # Tether
 
-**Pick up a running terminal from your phone.**
+**A private coding room for your agents and terminals.**
 
-Open Tether to see your Zellij sessions across computers. Check a build,
-enable typing to answer a prompt, then detach. The process keeps running
-at your desk. Sessions open view-only. No AI account is required.
+Open a room for a project, ask a coding agent to review a change, then
+bring in a second agent for another opinion. Each agent works on the
+computer and in the folder you choose. From your phone or laptop you can
+reply to questions, watch a run, or open a live Zellij terminal.
 
-**Needs input** shows questions from the [optional Git editor](docs/needs-input.md).
-For other tools, open the live session to read and answer prompts.
+Tether is self-hosted for one trusted operator. You bring the computers
+and signed-in coding tools. Terminal access works without an AI account.
 
 ## Try it on one Mac
 
-You need [uv](https://docs.astral.sh/uv/), [Zellij](https://zellij.dev/) and
-a checkout of this repo. Start with a live Zellij session. If you need one,
-run `zellij --session demo` in a separate terminal and leave it open.
-
-From the checkout, start the server on loopback.
+Install [uv](https://docs.astral.sh/uv/) and [Zellij](https://zellij.dev/).
+For Rooms, install and sign in to a current Codex CLI or Claude Code
+on the same computer. From this checkout, start the server.
 
 ```sh
 uv sync
 uv run tether
 ```
 
-In another terminal, from the same checkout and as the same user, start
-the connector that lists and opens your sessions.
+In another terminal in this checkout, start a connector. Choose a trusted
+project. This example uses the checkout itself.
 
 ```sh
-uv run tether-term --machine studio
+uv run tether-term --machine studio --project app="$PWD"
 ```
 
-1. Open [Tether locally](http://127.0.0.1:4444). Look under **studio**.
-2. Choose the demo session. Check that you can see the output from your desk.
-3. At a shell prompt, select **Enable typing**, enter `pwd` and press Enter.
-   Choose **Detach** and reopen the session. Typing starts off again.
+1. Open [Tether locally](http://127.0.0.1:4444). Choose **New room** and name it.
+2. Choose **Add agent**, call it `reader`, select **studio** and **app**, and leave permission on **Read only**.
+3. Send `@reader What does this project do? Read the README first.`
+4. Add a second agent or continue the conversation. Each message goes to one agent. Recent room history goes with it.
 
-Keep both processes running. Use **Connect a computer** to add another host.
-[Set up phone access](docs/setup.md) through a private HTTPS proxy.
-Restrict the entire service to trusted users. Anyone with terminal access
-can type as you.
+Use **Needs input** to answer flagged agent questions and [Git editor prompts](docs/needs-input.md).
+Use **View progress** during a run to watch the agent. For an interactive
+shell, start `zellij --session demo` on the computer, then open it under
+**Terminals** or in the room's agent panel. Enable typing to send keys.
+Detach to leave it running.
+
+## Add another computer
+
+Open **Machines** for setup. Run a connector there, or use a verified SSH
+host from the server computer. See [Rooms and SSH](docs/rooms.md) and
+[private phone access](docs/setup.md).
+
+**Protect every route with a private network or authenticated HTTPS proxy.**
+Anyone with access can type as you and request agent edits. Project aliases
+choose a working directory. They do not isolate an operating system account.
 
 ## Upgrading
 

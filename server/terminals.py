@@ -52,6 +52,9 @@ class Machine:
     sessions: list[dict[str, Any]] = field(default_factory=list)
     error: str | None = None
     reported: bool = False
+    projects: list[str] = field(default_factory=list)
+    providers: list[str] = field(default_factory=list)
+    transport: str = "local"
     prompts: list[dict] | None = None
 
     def visible(self) -> list[dict]:
@@ -121,6 +124,9 @@ class TermRelay:
                     "sessions": m.sessions,
                     "error": m.error,
                     "reported": m.reported,
+                    "projects": m.projects,
+                    "providers": m.providers,
+                    "transport": m.transport,
                     "prompts": m.visible(),
                     "monitored": m.prompts is not None,
                 }
@@ -164,6 +170,8 @@ class TermRelay:
     ) -> None:
         type_ = data.get("type")
         p = data.get("payload") or {}
+        if not isinstance(p, dict):
+            return
         if type_ == P.TERM_REGISTER:
             name = p.get("machine")
             if ws in self.by_ws:
@@ -182,8 +190,24 @@ class TermRelay:
                 await self._send(ws, P.frame(P.ERROR, {"code": "machine_name_taken"}))
                 await ws.close()
                 return
+            projects, providers = p.get("projects"), p.get("providers")
             self.machines[name] = Machine(
-                name=name, ws=ws, backend=str(p.get("backend") or "zellij")[:20]
+                name=name,
+                ws=ws,
+                backend=str(p.get("backend") or "zellij")[:20],
+                projects=sorted(
+                    {
+                        v
+                        for v in projects[:100]
+                        if isinstance(v, str) and MACHINE_RE.fullmatch(v)
+                    }
+                )
+                if isinstance(projects, list)
+                else [],
+                providers=[v for v in ("codex", "claude", "opencode") if v in providers]
+                if isinstance(providers, list)
+                else [],
+                transport="ssh" if p.get("transport") == "ssh" else "local",
             )
             self.by_ws[ws] = name
             await self._send(ws, P.frame(P.TERM_REGISTERED, {"ok": True}))
