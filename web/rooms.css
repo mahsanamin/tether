@@ -133,3 +133,18 @@ summary {cursor:pointer}
 #workspace .agent-card button.address-agent {font:650 15px var(--font);padding:0;border:0;text-align:left;overflow-wrap:anywhere;background:none}
 #workspace .agent-card button.address-agent:hover {color:var(--accent-strong);text-decoration:underline}
 .portrait.self {font-size:11px}
+#machine-form,#ssh-options,#project-options {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:14px}
+#machine-form label {min-width:0;text-align:left;font-weight:550;font-size:14px}
+#machine-form :is(input:not([type=checkbox]),select) {display:block;width:100%;margin:6px 0 0;border:1px solid var(--border);padding:10px;border-radius:9px;font-size:16px;background:var(--bg);color:var(--text)}
+.setup-wide {grid-column:1/-1}
+#machine-form p {margin:0;font-size:14px}
+#show-command {justify-self:start;background:#116e4b;color:white}
+#waiting .room-card {gap:12px}
+#waiting .room-card .primary {justify-self:end}
+#waiting .prose {max-height:30vh;overflow:auto;line-height:1.5}
+#machines-view #setup {margin-top:18px}
+#machines-view #setup h3 {margin:0}
+#machines-view #machine-form {margin-top:12px}
+#machines-view #connector-command {background:var(--surface-2);white-space:pre-wrap;border-radius:8px;overflow-wrap:anywhere}
+#machines-view #connect-ssh {margin-top:10px;color:var(--accent-strong)}
+#machines-view #show-command {background:#116e4b;color:white}

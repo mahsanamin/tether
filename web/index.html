@@ -7,16 +7,16 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=19"></script>
-    <meta name="app-version" content="19" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=19" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=19" />
-    <link rel="manifest" href="/manifest.webmanifest?v=19" />
+    <script src="/appearance.js?v=20"></script>
+    <meta name="app-version" content="20" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=20" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=20" />
+    <link rel="manifest" href="/manifest.webmanifest?v=20" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=19" />
-    <link rel="stylesheet" href="/style.css?v=19" />
-    <link rel="stylesheet" href="/rooms.css?v=19" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=20" />
+    <link rel="stylesheet" href="/style.css?v=20" />
+    <link rel="stylesheet" href="/rooms.css?v=20" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -102,14 +102,40 @@
           </section>
           <section class="room-page" id="machines-view" hidden>
             <div class="room-row"><h2>Machines</h2><button id="connect-from-rooms">Connect a computer</button></div>
+            <button id="connect-ssh">Connect over SSH</button>
+            <section id="setup" hidden>
+              <div class="room-row"><h3>New connection</h3><button id="cancel-setup">Close</button></div>
+              <form id="machine-form" autocomplete="off">
+                <label>Connection
+                  <select id="method"><option value="direct">Direct connector</option><option value="ssh">SSH bridge</option></select>
+                </label>
+                <label>Computer name
+                  <input id="machine" required maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,63}" placeholder="studio" autocapitalize="none" />
+                </label>
+                <div class="setup-wide" id="ssh-options" hidden>
+                  <label>Verified SSH host<input id="ssh-host" placeholder="user@host or alias" autocapitalize="none" disabled required></label>
+                  <label>Remote connector (optional)<input id="ssh-bin" placeholder="/opt/tether/.venv/bin/tether-term" autocapitalize="none" disabled></label>
+                </div>
+                <p id="where" class="setup-wide">Run from the Tether checkout on the computer with Zellij and uv.</p>
+                <label class="setup-wide"><input type="checkbox" id="with-project"> Enable coding agents</label>
+                <div id="project-options" class="setup-wide" hidden>
+                  <label>Project name<input id="project-name" placeholder="app" maxlength="64" disabled required autocapitalize="none"></label>
+                  <label>Folder on that computer<input id="project-path" placeholder="/work/app" disabled required autocapitalize="none"></label>
+                  <p class="setup-wide">Use a trusted folder. Sign in to Codex or Claude Code on that computer.</p>
+                </div>
+                <button class="term-btn" id="show-command">Show command</button>
+              </form>
+              <p id="loopback" hidden>This address only works on the server itself. For another computer, reopen Tether at its reachable private address.</p>
+              <div id="instructions" hidden>
+                <p>If the proxy asks for a login, enter it when prompted in the terminal. If Tether also requires a server token, set <code>TETHER_TOKEN</code> privately in that terminal to match the server token. Keep it out of the command.</p>
+
+                <code id="connector-command"></code>
+                <button class="term-btn" id="copy-command">Copy command</button>
+
+              </div>
+              <strong id="setup-status" role="status"></strong>
+            </section>
             <div id="machines"></div>
-            <details class="setup-guide"><summary>Connect a project</summary>
-            <p>Run on the agent machine. Repeat --project for each folder.</p>
-            <pre>tether-term --project NAME=/absolute/path</pre>
-            </details><details class="setup-guide"><summary>Connect over SSH</summary>
-            <p>For SSH, install Tether and Zellij on the remote host. First verify that ssh HOST works with a key. Run the bridge beside your Tether server.</p>
-            <pre>tether-ssh HOST --machine NAME --project NAME=/absolute/remote/path</pre>
-            </details><p>Sign in to Codex or Claude Code on the agent machine. From a checkout, prefix commands with <code>uv run</code>.</p>
           </section>
           <section class="room-page" id="input-view" hidden>
             <h2>Needs input</h2>
@@ -152,34 +178,15 @@
           <div id="term-empty" class="term-empty">
             <div class="session-head">
               <div><h2>Sessions</h2><p id="connection" role="status">Connecting to Tether…</p></div>
-              <button class="term-btn" id="connect-machine" aria-expanded="false" aria-controls="setup">Connect a computer</button>
+              <button class="term-btn" id="connect-machine">Connect a computer</button>
             </div>
-            <section id="setup" hidden>
-              <h3>On the computer running Zellij</h3>
-              <p>Install uv and Zellij. Open the Tether project folder in a terminal on that computer, then give it a name below.</p>
-              <form id="machine-form">
-                <label>Unique computer name
-                  <input id="machine" required maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,63}" placeholder="studio" autocapitalize="none" />
-                </label>
-                <button class="term-btn">Show command</button>
-              </form>
-              <p id="loopback" hidden>This address only works on the server itself. For another computer, reopen Tether at its reachable private address.</p>
-              <div id="instructions" hidden>
-                <p>If the proxy asks for a login, enter it when prompted in the terminal. If Tether also requires a server token, set <code>TETHER_TOKEN</code> privately in that terminal to match the server token. Keep it out of the command.</p>
-                <p>Run this command and leave it running.</p>
-                <code id="connector-command"></code>
-                <button class="term-btn" id="copy-command">Copy command</button>
-                <p>If the computer stays offline, check the private network, server address and login.</p>
-              </div>
-              <strong id="setup-status" role="status"></strong>
-            </section>
             <input type="search" id="find-session" aria-label="Find a session, tab or computer" placeholder="Find a session, tab or computer" autocomplete="off" spellcheck="false" />
             <ul id="term-pick" class="term-list term-pick" aria-label="Terminal sessions"></ul>
             <p class="hint">Open a session to watch. Enable typing to reply. Detach to leave it running.</p>
             <details class="prompt-help">
               <summary>Which questions appear in Needs input?</summary>
               <p id="input-coverage"></p>
-              <p>Only the optional Tether Git editor sends questions here. For Claude, Codex and other programs, open the session and answer in the terminal.</p>
+              <p>Needs input collects flagged room questions and opted-in Git prompts. For other programs, open the session and answer in the terminal.</p>
             </details>
           </div>
           <div id="term-open" class="term-open" hidden>
@@ -317,8 +324,8 @@
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=19"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=19"></script>
-    <script type="module" src="/app.js?v=19"></script>
+    <script src="/vendor/xterm/xterm.js?v=20"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=20"></script>
+    <script type="module" src="/app.js?v=20"></script>
   </body>
 </html>

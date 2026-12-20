@@ -1,8 +1,8 @@
-import { createRooms } from "./rooms.js?v=19";
+import { createRooms } from "./rooms.js?v=20";
 // tether chat client. One WebSocket, multiple sessions, images, voice notes,
 // live render, auto-reconnect. tether runs no LLM: this just sends and renders.
 
-import { createTerminals } from "./terminals.js?v=19";
+import { createTerminals } from "./terminals.js?v=20";
 
 const proto = location.protocol === "https:" ? "wss" : "ws";
 

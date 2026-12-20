@@ -1,4 +1,12 @@
-# Needs input for Git commits
+# Needs input
+
+Open **Needs input** to see flagged room questions and Git editor prompts.
+A room reply resumes that agent and becomes part of the conversation.
+Tether checks the question identifier before dispatch, so an old card
+cannot answer a newer question. Unsent replies stay in the current tab.
+Never enter credentials or other secrets here.
+
+## Git commits
 
 Opt in on each trusted computer. Use a protected Tether connection and a unique machine name. Anyone with UI access can answer a public prompt. The local socket trusts processes running as your user.
 

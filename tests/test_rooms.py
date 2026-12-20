@@ -268,9 +268,34 @@ def test_question_survives_restart_and_reply_resumes(tmp_path):
         async with peers(path) as (hub, ui, other, connector):
             await hub.ui_message(ui, dict(type="rooms_list"))
             assert ui.room["agents"][0]["question"] == "Dark or light?"
-            await hub.ui_message(ui, request("room_send", **ids, text="Dark"))
+            qid = ui.room["agents"][0]["question_id"]
+            await hub.ui_message(
+                ui, request("room_answer", **ids, question_id="expired", text="Dark")
+            )
+            assert ui.frames[-1]["type"] == "room_error"
+            assert not connector.frames
+            await hub.ui_message(
+                ui, request("room_answer", **ids, question_id=qid, text="Dark")
+            )
             assert connector.last("room_run")["resume_id"] == "session"
             assert ui.room["agents"][0]["question"] is None
+            run = connector.last("room_run")
+            await hub.rooms.event(
+                connector,
+                dict(
+                    agent_id=ids["agent_id"],
+                    run_id=run["run_id"],
+                    state="idle",
+                    needs_input=True,
+                    text="Dark or light?",
+                ),
+            )
+            assert ui.room["agents"][0]["question_id"] != qid
+            await hub.ui_message(
+                other, request("room_answer", **ids, question_id=qid, text="Light")
+            )
+            assert other.frames[-1]["type"] == "room_error"
+            assert connector.last("room_run") == run
 
     asyncio.run(check())
 

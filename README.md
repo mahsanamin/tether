@@ -49,8 +49,9 @@ On a phone, open the navigation menu first.
 
 ## Add another computer
 
-Open **Machines** for setup. Run a connector there, or use a verified SSH
-host from the server computer. See [Rooms and SSH](docs/rooms.md) and
+In **Machines**, choose **Connect a computer** or **Connect over SSH**.
+Select **Enable coding agents** to include a trusted project. Tether builds
+a command you run on the indicated computer and waits for it to connect. See [Rooms and SSH](docs/rooms.md) and
 [private phone access](docs/setup.md).
 
 **Protect every route with a private network or authenticated HTTPS proxy.**

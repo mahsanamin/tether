@@ -27,6 +27,7 @@ ACTIONS = (
     "room_agent_start",
     "room_agent_stop",
     "room_send",
+    "room_answer",
 )
 HISTORY = 100
 
@@ -130,6 +131,9 @@ class Rooms:
         self.rooms = [json.loads(row[0]) for row in rows]
         for room in self.rooms:
             for agent in room["agents"]:
+                if agent["state"] == "question" and not agent.get("question_id"):
+                    agent["question_id"] = str(uuid4())
+                    await self._save(room)
                 if agent["state"] in ACTIVE:
                     agent.update(state="error", session=None, error="Run interrupted")
                     await self._save(room)
@@ -238,7 +242,13 @@ class Rooms:
             return room, None
         run = self.runs.get(aid)
         if kind == "room_agent_stop":
-            agent.update(state="stopped", session=None, error=None, question=None)
+            agent.update(
+                state="stopped",
+                session=None,
+                error=None,
+                question=None,
+                question_id=None,
+            )
             if run:
                 return room, (
                     run.ws,
@@ -253,6 +263,11 @@ class Rooms:
             return room, None
         if agent["state"] == "stopped":
             raise Invalid("Start the agent first")
+        if kind == "room_answer":
+            if agent["state"] != "question" or field(
+                data, "question_id", 36
+            ) != agent.get("question_id"):
+                raise Invalid("This question has changed. Check Needs input.")
         text = field(data, "text", 32768)
         context = [
             dict(author=m["author"], text=m["text"][:2000])
@@ -270,7 +285,9 @@ class Rooms:
             context=context,
         )
         append(room, agent, "You", text)
-        agent.update(state="working", session=None, error=None, question=None)
+        agent.update(
+            state="working", session=None, error=None, question=None, question_id=None
+        )
         return room, (ws, P.frame("room_run", payload))
 
     async def ui_message(self, ws: WebSocket, kind: str, data: Data) -> None:
@@ -387,7 +404,11 @@ class Rooms:
                 if isinstance(text, str) and text.strip() and len(text) <= 65536:
                     append(room, agent, agent["name"], text)
                     if payload.get("needs_input") is True:
-                        agent.update(state="question", question=text)
+                        agent.update(
+                            state="question",
+                            question=text,
+                            question_id=room["messages"][-1]["id"],
+                        )
                 else:
                     agent.update(state="error", error="Invalid agent response")
             elif state == "error":

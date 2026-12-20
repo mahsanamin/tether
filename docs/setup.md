@@ -21,9 +21,18 @@ Browser speech services and external routines may send data to their providers.
 
 ## Connect a phone and a second computer
 
-For one computer and a phone, follow steps 1 and 2, then open **Sessions**.
+For one computer and a phone, follow steps 1 and 2, then open **Terminals**.
 Use one server. Each additional computer connects **out** to that server.
-There is no SSH login form in the browser.
+For a direct connection choose **Machines → Connect a computer**.
+For a verified SSH host choose **Connect over SSH** and follow the
+[SSH guide](rooms.md#reach-a-computer-over-ssh). The browser builds
+the command locally. Credentials stay out of the form.
+
+Select **Enable coding agents** to add a project name and the absolute
+folder path on the agent computer. **Show command** uses the current
+server address. Run it from the indicated checkout and leave it running.
+Check that the project and provider appear under **Machines**. A registered
+connector can still need a CLI login.
 
 1. **On the server**, make the loopback service at `127.0.0.1:4444` reachable
    through a private HTTPS reverse proxy on your trusted network. Forward
@@ -41,7 +50,7 @@ There is no SSH login form in the browser.
    uv run tether-term --machine laptop --url wss://tether.example.com/ws/terminal
    ```
 
-4. **On the phone**, open **Sessions**. Look for **studio** and **laptop**.
+4. **On the phone**, open **Terminals**. Look for **studio** and **laptop**.
    Pick the machine first, even if both sessions have the same name.
 
 If a machine is missing, check the connector output, address, token and proxy.

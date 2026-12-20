@@ -47,8 +47,6 @@ export function createTerminals({ send, setTitle, onPicked }) {
   let lastSize = "";
   let resizeTimer = null;
 
-  const setup = document.getElementById("setup");
-  const connect = document.getElementById("connect-machine");
   const machine = document.getElementById("machine");
   const command = document.getElementById("connector-command");
   const instructions = document.getElementById("instructions");
@@ -61,32 +59,51 @@ export function createTerminals({ send, setTitle, onPicked }) {
   document.getElementById("loopback").hidden =
     !/^(localhost$|127\.|\[::1\]$|0\.0\.0\.0$)/i.test(location.hostname);
 
-  connect.onclick = () => {
-    setup.hidden = !setup.hidden;
-    connect.setAttribute("aria-expanded", String(!setup.hidden));
-    if (!setup.hidden) machine.focus();
-  };
-  machine.oninput = () => {
+  const field = id => document.getElementById(id);
+  const method = field("method"), project = field("with-project");
+  const form = field("machine-form");
+  function invalidate() {
     waiting = "";
+    command.textContent = "";
     instructions.hidden = true;
     status.textContent = "";
     copy.textContent = "Copy command";
-  };
-  document.getElementById("machine-form").onsubmit = (event) => {
+    const ssh = method.value === "ssh";
+    for (const [id, enabled] of [["ssh-options", ssh], ["project-options", project.checked]]) {
+      const group = field(id);
+      group.hidden = !enabled;
+      for (const input of group.querySelectorAll("input")) input.disabled = !enabled;
+    }
+    field("where").textContent = ssh
+      ? "Run from the server’s Tether checkout. Verify key-based SSH first. Install Tether and Zellij on the remote host."
+      : "Run from the Tether checkout on the computer with Zellij and uv.";
+  }
+  form.oninput = invalidate;
+  // POSIX shell literals, including an embedded apostrophe.
+  const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+  const absolute = path => path.startsWith("/") && !/[\p{C}]/u.test(path);
+  form.onsubmit = event => {
     event.preventDefault();
-    machine.oninput();
-    if (!online) {
-      status.textContent = "Reconnect to Tether before choosing a name.";
-    } else if (machines.some(m => m.name === machine.value)) {
-      status.textContent = "Already connected. Choose a different name.";
-    } else if (/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(machine.value) &&
-               /^[a-zA-Z0-9.:[\]_-]+$/.test(endpoint.host)) {
+    invalidate();
+    const ssh = method.value === "ssh";
+    const host = field("ssh-host").value, binary = field("ssh-bin").value;
+    const alias = field("project-name").value, path = field("project-path").value;
+    const name = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+    if (!online) status.textContent = "Reconnect to Tether before choosing a name.";
+    else if (machines.some(m => m.name === machine.value)) status.textContent = "Already connected. Choose a different name.";
+    else if (!name.test(machine.value) || !/^[a-zA-Z0-9.:[\]_-]+$/.test(endpoint.host)) status.textContent = "Check the computer name and server address.";
+    else if (ssh && !/^(?:[\w][\w.-]*@)?[\w][\w.-]*$/.test(host)) status.textContent = "Use an SSH alias or user@host.";
+    else if (ssh && binary && !absolute(binary)) status.textContent = "Enter an absolute remote connector path.";
+    else if (project.checked && (!name.test(alias) || !absolute(path))) status.textContent = "Use a short project name and an absolute folder path.";
+    else {
       waiting = machine.value;
-      command.textContent = `uv run tether-term --machine ${waiting} --url '${endpoint.href}'`;
+      const args = ["uv run", ssh ? "tether-ssh " + host : "tether-term", "--machine", waiting, "--url", quote(endpoint.href)];
+      if (ssh && binary) args.push("--remote-bin", quote(binary));
+      if (project.checked) args.push("--project", quote(alias + "=" + path));
+      command.textContent = args.join(" ");
       instructions.hidden = false;
       updateSetup();
-    } else {
-      status.textContent = "Check the computer name and server address.";
+      command.scrollIntoView({block: "nearest"});
     }
   };
   copy.onclick = async () => {
@@ -108,8 +125,12 @@ export function createTerminals({ send, setTitle, onPicked }) {
     else if (!m) status.textContent = `Waiting for ${waiting}…`;
     else if (!m.reported) status.textContent = `${waiting} connected. Checking sessions…`;
     else if (m.error) status.textContent = `${waiting} connected. ${m.error}`;
+    else if ((m.transport === "ssh") !== (method.value === "ssh")) status.textContent = "That name connected using another method.";
+    else if (project.checked && !m.projects?.includes(field("project-name").value)) status.textContent = "Connected, but the requested project is missing.";
+    else if (project.checked && !m.providers?.length) status.textContent = "Connected. Check the coding CLI installation on that computer.";
+    else if (project.checked) status.textContent = waiting + " connected. Open Rooms to add an agent.";
     else status.textContent = m.sessions.length
-      ? `${waiting} connected. Open a session below to view it.`
+      ? `${waiting} connected. Open Terminals to view a session.`
       : `${waiting} connected. In another terminal on ${waiting}, run zellij --session demo`;
   }
 

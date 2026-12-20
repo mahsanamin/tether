@@ -170,8 +170,8 @@ export function createRooms(send, navigate, openLive) {
     if (!pending || p.request_id !== pending.payload.request_id) return;
     if (type === "room_error") return finish(p.message || "Request failed. Try again.");
     const { type: action, payload, raw } = pending;
+    if (action === "room_answer") answers.delete(payload.question_id);
     if (action === "room_send") {
-      answers.delete(payload.agent_id);
       const saved = drafts.get(payload.room_id);
       if (saved?.text === raw) saved.text = "";
       if (selected === payload.room_id && draft.value === raw) draft.value = "";
@@ -244,10 +244,19 @@ export function createRooms(send, navigate, openLive) {
     b.setAttribute("aria-expanded", String(b.getAttribute("aria-expanded") !== "true"));
   };
   el("input-shortcut").onclick = () => navigate("input");
-  el("connect-from-rooms").onclick = () => {
-    navigate("terminals");
-    if (el("setup").hidden) el("connect-machine").click();
-    else el("machine").focus();
+  function setup(method) {
+    navigate("machines");
+    el("setup").hidden = false;
+    el("method").value = method;
+    el("method").dispatchEvent(new Event("input", { bubbles: true }));
+    el("machine").focus();
+  }
+  el("connect-from-rooms").onclick = () => setup("direct");
+  el("connect-machine").onclick = () => setup("direct");
+  el("connect-ssh").onclick = () => setup("ssh");
+  el("cancel-setup").onclick = () => {
+    el("setup").hidden = true;
+    el("connect-from-rooms").focus();
   };
 
   function status(a) {
@@ -396,6 +405,7 @@ export function createRooms(send, navigate, openLive) {
   function render() {
     feedback();
     const r = room();
+    attention();
     for (const id of ["new-room", "rename-room", "add-agent"]) el(id).disabled = locked();
     el("room-list").replaceChildren(...rooms.map(item => {
       const b = button(item.title, () => select(item.id));
@@ -425,6 +435,10 @@ export function createRooms(send, navigate, openLive) {
 
   function attention() {
     const list = el("waiting");
+    if (online()) {
+      const visible = new Set(rooms.flatMap(r => r.agents.map(a => a.question_id)));
+      for (const key of answers.keys()) if (!visible.has(key)) answers.delete(key);
+    }
     const focus = list.contains(document.activeElement) ? document.activeElement : null;
     list.replaceChildren();
     let count = machines.reduce((n, m) => n + (m.prompts?.length || 0), 0);
@@ -432,20 +446,32 @@ export function createRooms(send, navigate, openLive) {
       if (!["waiting", "question"].includes(a.state)) continue;
       count++;
       const card = node("article", null, "room-card");
-      card.append(node("strong", r.title + " / @" + a.name), button("Open room", () => select(r.id, a.id)));
-      card.prepend(portrait(a, r.agents));
+      const head = node("div", null, "room-row");
+      const label = node("div", null, "identity");
+      label.append(node("strong", "@" + a.name), node("small", r.title + " · " + a.machine));
+      head.append(portrait(a, r.agents), label, button("Open room", () => select(r.id, a.id)));
+      card.append(head);
       if (a.question) {
-        card.append(node("p", a.question));
+        card.append(prose(a.question));
         const reply = node("textarea");
-        reply.dataset.agent = a.id;
+        reply.dataset.question = a.question_id;
+        reply.setAttribute("aria-label", "Reply to @" + a.name + " in " + r.title);
+        reply.maxLength = 32768;
         reply.placeholder = "Reply to @" + a.name;
-        reply.value = answers.get(a.id) || "";
-        reply.oninput = () => answers.set(a.id, reply.value);
+        reply.value = answers.get(a.question_id) || "";
         const answer = button("Reply", () => {
-          if (!locked() && reply.value.trim()) request("room_send", {room_id:r.id,agent_id:a.id,text:reply.value.trim()});
+          if (!locked() && reply.isConnected && reply.value.trim()) {
+            request("room_answer", {room_id:r.id,agent_id:a.id,question_id:a.question_id,text:reply.value.trim()});
+          }
         }, "primary");
+        const enabled = () => {
+          answer.disabled = !a.question_id || status(a) === "offline" || !reply.value.trim() || locked();
+        };
+        reply.oninput = () => { answers.set(a.question_id, reply.value); enabled(); };
+        if (status(a) === "offline") answer.textContent = "Machine offline";
+        enabled();
         card.append(reply, answer);
-        if (focus?.dataset.agent === a.id) queueMicrotask(() => {
+        if (focus && focus.dataset.question === a.question_id) queueMicrotask(() => {
           reply.focus();
           reply.setSelectionRange(focus.selectionStart, focus.selectionEnd);
         });
@@ -457,7 +483,7 @@ export function createRooms(send, navigate, openLive) {
     el("input-shortcut").hidden = !count || view === "input";
     el("input-shortcut").textContent = count + " need" + (count === 1 ? "s" : "") + " input";
     el("attention-note").textContent = !online() ? "Waiting for a connection." : count
-      ? "Reply to agent questions and Git prompts here."
+      ? ""
       : "Nothing needs your input. Agent questions and Git editor prompts appear here.";
   }
   function updateMachines(payload) {
@@ -485,7 +511,7 @@ export function createRooms(send, navigate, openLive) {
         el("form-error").textContent = "Machine availability changed. Select a machine again.";
       }
     }
-    if (changed) { attention(); render(); }
+    if (changed) render();
   }
   return {
     show(next) {
@@ -493,7 +519,6 @@ export function createRooms(send, navigate, openLive) {
       el("workspace").hidden = ["chats", "terminals"].includes(next);
       for (const id of ["rooms", "machines", "input"]) el(id + "-view").hidden = next !== id;
       el("room-pane").hidden = next !== "rooms";
-      attention();
       render();
     },
     welcome(payload) {
@@ -514,7 +539,6 @@ export function createRooms(send, navigate, openLive) {
           try { last = sessionStorage.getItem("tether-room"); } catch {}
           selected = rooms.find(r => r.id === last)?.id || rooms.at(-1).id;
         }
-        attention();
         render();
       } else if (type === "room_ack" || type === "room_error") response(type, p);
     },
