@@ -213,3 +213,22 @@ def test_machine_can_offer_only_configured_providers(tmp_path, monkeypatch):
     monkeypatch.setattr(rooms.shutil, "which", lambda name: name)
     monkeypatch.setattr(rooms, "_provider", lambda name: name)
     assert rooms.RoomRunner({"demo": tmp_path}, None).providers == ["codex"]
+
+
+def test_skip_obsolete_provider_earlier_in_path(tmp_path, monkeypatch):
+    dirs = [tmp_path / "old", tmp_path / "new"]
+    for directory in dirs:
+        directory.mkdir()
+        binary = directory / "codex"
+        binary.write_bytes(b"\x7fELF")
+        binary.chmod(0o700)
+    monkeypatch.setenv("PATH", os.pathsep.join(map(str, dirs)))
+
+    def help_text(command, **kwargs):
+        assert command[1:] == ["exec", "--help"]
+        if command[0] == str(dirs[0] / "codex"):
+            return b"--sandbox"
+        return b"--ignore-user-config --ignore-rules --sandbox --json"
+
+    monkeypatch.setattr(rooms.subprocess, "check_output", help_text)
+    assert rooms._provider("codex") == str(dirs[1] / "codex")

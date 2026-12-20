@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
 from collections import deque
@@ -19,7 +20,7 @@ _UUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 
 def _provider(name: str) -> str | None:
     # Skip shell/profile wrappers. Also allow the official npm launchers.
-    for directory in os.get_exec_path():
+    for directory in dict.fromkeys(os.get_exec_path()):
         if not os.path.isabs(directory):
             continue
         binary = Path(directory, name)
@@ -28,16 +29,32 @@ def _provider(name: str) -> str | None:
         try:
             with binary.open("rb") as stream:
                 header = stream.read(128)
-            if header.startswith(
+            native = header.startswith(
                 (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
-            ):
-                return str(binary)
+            )
             package = (
                 "@openai/codex/" if name == "codex" else "@anthropic-ai/claude-code/"
             )
-            if b"node" in header.split(b"\n")[0] and package in str(binary.resolve()):
+            npm = b"node" in header.split(b"\n")[0] and package in str(binary.resolve())
+            if not native and not npm:
+                continue
+            # A stale package manager install can shadow a supported CLI.
+            args = ["exec", "--help"] if name == "codex" else ["--help"]
+            flags = (
+                (b"--ignore-user-config", b"--ignore-rules", b"--sandbox", b"--json")
+                if name == "codex"
+                else (b"--restricted", b"--strict-mcp-config", b"--tools")
+            )
+            help_text = subprocess.check_output(
+                [str(binary), *args],
+                timeout=5,
+                env=_env(),
+                stdin=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            if all(flag in help_text for flag in flags):
                 return str(binary)
-        except OSError:
+        except (OSError, subprocess.SubprocessError):
             continue
     return None
 

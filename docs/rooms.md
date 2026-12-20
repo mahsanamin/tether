@@ -16,7 +16,7 @@ uv run tether-term --machine studio --project api=/work/api --project site=/work
 ```
 
 **Machines** lists installed providers and project aliases. Discovery
-checks for executables, so check login and model availability on the host
+checks for supported CLI flags, so check login and model availability on the host
 if a turn fails. Use current Codex CLI with sandboxed exec or Claude Code
 with restricted mode. Custom shell wrappers are skipped. Set
 `TETHER_PROVIDERS=codex` or `TETHER_PROVIDERS=claude` on the connector
