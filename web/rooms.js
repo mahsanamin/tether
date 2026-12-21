@@ -96,6 +96,7 @@ function prose(text) {
 
 function message(m, agents) {
   const item = node("article", null, "turn");
+  if (m.id) item.dataset.message = m.id;
   const by = node("div", null, "byline");
   const time = node("time", new Date(m.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
   time.dateTime = m.at;
@@ -657,6 +658,7 @@ export function createRooms(send, navigate, openLive) {
     }));
     el("room-detail").hidden = !r;
     el("room-empty").hidden = !!r;
+    questions(r);
     if (!r) {
       if (!ready || selected) empty(el("room-empty"), "Waiting for rooms", "Your rooms will appear when Tether syncs.");
       else empty(el("room-empty"), "Create your first room", "Bring your agents and terminals together for one project.", "Create room", el("new-room").onclick);
@@ -674,13 +676,106 @@ export function createRooms(send, navigate, openLive) {
     if (view === "rooms") conversation(r);
   }
 
+  // The one way to answer a flagged question. The room card and Needs input
+  // both use it, so a reply typed in either is the same draft.
+  function replyBox(r, a, focus) {
+    const reply = node("textarea");
+    reply.dataset.question = a.question_id;
+    reply.setAttribute("aria-label", "Reply to @" + a.name + " in " + r.title);
+    reply.maxLength = 32768;
+    reply.placeholder = "Reply to @" + a.name;
+    reply.value = answers.get(a.question_id) || "";
+    const answer = button("Reply", () => {
+      if (!locked() && reply.isConnected && reply.value.trim()) {
+        request("room_answer", {room_id:r.id,agent_id:a.id,question_id:a.question_id,text:reply.value.trim()});
+      }
+    }, "primary");
+    const enabled = () => {
+      answer.disabled = !a.question_id || status(a) === "offline" || !reply.value.trim() || locked();
+    };
+    reply.enable = enabled;
+    // Copy the text into the other box without redrawing the one being typed in.
+    reply.oninput = () => {
+      answers.set(a.question_id, reply.value);
+      enabled();
+      for (const other of document.querySelectorAll("textarea[data-question]")) {
+        if (other !== reply && other.dataset.question === a.question_id) {
+          other.value = reply.value;
+          other.enable?.();
+        }
+      }
+    };
+    if (status(a) === "offline") answer.textContent = "Machine offline";
+    enabled();
+    if (focus && focus.dataset.question === a.question_id) queueMicrotask(() => {
+      reply.focus();
+      reply.setSelectionRange(focus.selectionStart, focus.selectionEnd);
+    });
+    return [reply, answer];
+  }
+  function focused(box) {
+    const active = document.activeElement;
+    return box.contains(active) && active.dataset.question ? active : null;
+  }
+  function waiting(r) {
+    const order = new Map(r.messages.map((m, i) => [m.id, i]));
+    const at = a => order.get(a.question_id) ?? Infinity;
+    return r.agents.filter(a => a.state === "question" && a.question).sort((x, y) => at(x) - at(y));
+  }
+  // Questions in the open room, docked above the message box. A card is
+  // rebuilt from room state, so it leaves as soon as its question is not current.
+  const narrow = matchMedia("(max-width: 720px)"), expanded = new Set();
+  let questionsKey;
+  narrow.addEventListener?.("change", () => render());
+  function questions(r) {
+    const box = el("room-questions");
+    const list = online() && r ? waiting(r) : [];
+    for (const id of expanded) if (!list.some(a => a.question_id === id)) expanded.delete(id);
+    // Skip unchanged redraws so a phone keyboard and caret stay put while typing.
+    const key = JSON.stringify([r?.id, list.map(a => [a.id, a.name, a.question_id, a.question, status(a)]),
+      locked(), narrow.matches, r?.agents.map(a => a.id)]);
+    if (key === questionsKey) return;
+    questionsKey = key;
+    const focus = focused(box), top = box.scrollTop;
+    box.replaceChildren(...list.map(a => {
+      const card = node("details", null, "question-card");
+      card.open = !narrow.matches || expanded.has(a.question_id);
+      card.ontoggle = () => {
+        if (!narrow.matches) return;
+        if (card.open) expanded.add(a.question_id);
+        else expanded.delete(a.question_id);
+      };
+      const words = a.question.replace(/\s+/g, " ").trim();
+      const summary = node("summary");
+      summary.append(node("strong", "@" + a.name + " needs input"), node("span", words, "question-preview"));
+      const head = node("div", null, "room-row");
+      const label = node("div", null, "identity");
+      label.append(node("strong", "@" + a.name), node("small", "Needs input"));
+      const jump = button("See in chat", () => {
+        const turn = [...history.querySelectorAll(".turn")].find(t => t.dataset.message === a.question_id);
+        if (!turn) return;
+        turn.scrollIntoView({ block: "center", behavior: "smooth" });
+        turn.classList.remove("flash");
+        void turn.offsetWidth;
+        turn.classList.add("flash");
+      }, "see-in-chat");
+      head.append(portrait(a, r.agents), label, jump);
+      const [reply, answer] = replyBox(r, a, focus);
+      const actions = node("div", null, "actions");
+      actions.append(answer);
+      card.append(summary, head, prose(a.question), reply, actions);
+      return card;
+    }));
+    box.hidden = !list.length;
+    box.scrollTop = top;
+  }
   function attention() {
     const list = el("waiting");
     if (online()) {
       const visible = new Set(rooms.flatMap(r => r.agents.map(a => a.question_id)));
       for (const key of answers.keys()) if (!visible.has(key)) answers.delete(key);
     }
-    const focus = list.contains(document.activeElement) ? document.activeElement : null;
+    const focus = focused(list);
     list.replaceChildren();
     let count = machines.reduce((n, m) => n + (m.prompts?.length || 0), 0);
     if (online()) for (const r of rooms) for (const a of r.agents) {
@@ -692,31 +787,7 @@ export function createRooms(send, navigate, openLive) {
       label.append(node("strong", "@" + a.name), node("small", r.title + " · " + a.machine));
       head.append(portrait(a, r.agents), label, button("Open room", () => select(r.id, a.id)));
       card.append(head);
-      if (a.question) {
-        card.append(prose(a.question));
-        const reply = node("textarea");
-        reply.dataset.question = a.question_id;
-        reply.setAttribute("aria-label", "Reply to @" + a.name + " in " + r.title);
-        reply.maxLength = 32768;
-        reply.placeholder = "Reply to @" + a.name;
-        reply.value = answers.get(a.question_id) || "";
-        const answer = button("Reply", () => {
-          if (!locked() && reply.isConnected && reply.value.trim()) {
-            request("room_answer", {room_id:r.id,agent_id:a.id,question_id:a.question_id,text:reply.value.trim()});
-          }
-        }, "primary");
-        const enabled = () => {
-          answer.disabled = !a.question_id || status(a) === "offline" || !reply.value.trim() || locked();
-        };
-        reply.oninput = () => { answers.set(a.question_id, reply.value); enabled(); };
-        if (status(a) === "offline") answer.textContent = "Machine offline";
-        enabled();
-        card.append(reply, answer);
-        if (focus && focus.dataset.question === a.question_id) queueMicrotask(() => {
-          reply.focus();
-          reply.setSelectionRange(focus.selectionStart, focus.selectionEnd);
-        });
-      }
+      if (a.question) card.append(prose(a.question), ...replyBox(r, a, focus));
       if (a.session) card.append(button("View progress", () => openLive(a.machine, a.session)));
       list.append(card);
     }

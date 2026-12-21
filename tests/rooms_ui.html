@@ -316,6 +316,75 @@ async function check(width, theme) {
   assert(el("draft").value === "Keep this separate","room draft preserved");
   state();
   click("nav-rooms");
+  // A flagged question is docked above the message box in its room.
+  const qbox = el("room-questions"), earlier = room.messages.slice();
+  const qcard = () => qbox.querySelector(".question-card");
+  const cardReply = () => qcard().querySelector("textarea");
+  const tabReply = id => [...el("waiting").querySelectorAll("textarea")].find(t => t.dataset.question === id);
+  const asked = (id, text, who = agent) => {
+    room.messages.push({id,author:who.name,agent_id:who.id,text,at:new Date().toISOString()});
+    Object.assign(who, {state:"question",question_id:id,question:text});
+  };
+  assert(qbox.hidden && !qbox.childElementCount, "no card without a question");
+  asked("q3", "Which port should the preview use? " + "Context line. ".repeat(80) + "END-OF-QUESTION");
+  state();
+  assert(!qbox.hidden && qcard().textContent.includes("END-OF-QUESTION") && qcard().textContent.includes("@reviewer"), "card shows the full question");
+  assert(qbox.getBoundingClientRect().height <= doc.querySelector(".conversation").getBoundingClientRect().height * 0.4 + 1, "questions take at most 40 percent");
+  assert(qcard().open === (width > 720), "narrow card starts collapsed");
+  if (width <= 720) {
+    const line = qcard().querySelector("summary");
+    assert(line.textContent.includes("@reviewer needs input") && qcard().querySelector(".question-preview").textContent.startsWith("Which port"), "collapsed line");
+    assert(qcard().getBoundingClientRect().height < 70, "collapsed card is one line");
+    const send = el("room-send").getBoundingClientRect();
+    assert(send.height > 0 && send.bottom <= w.innerHeight && el("draft").getBoundingClientRect().height > 0, "message box and Send stay visible");
+    fits();
+    line.click();
+    await new Promise(resolve => setTimeout(resolve));
+    state();
+    assert(qcard().open, "card expands on tap and stays open");
+  }
+  const typed = cardReply();
+  typed.focus();
+  for (const ch of "808") {
+    typed.setRangeText(ch, typed.selectionStart, typed.selectionEnd, "end");
+    typed.dispatchEvent(new w.Event("input"));
+  }
+  assert(doc.activeElement === typed && typed.isConnected && typed.selectionStart === 3, "typing keeps focus and caret");
+  assert(tabReply("q3").value === "808", "card draft shows in Needs input");
+  state();
+  assert(doc.activeElement === typed && typed.isConnected && typed.selectionStart === 3, "room update keeps the box being typed in");
+  click("nav-input");
+  tabReply("q3").value = "8080";
+  tabReply("q3").dispatchEvent(new w.Event("input"));
+  click("nav-rooms");
+  assert(cardReply().value === "8080", "Needs input draft shows in the card");
+  qcard().querySelector(".see-in-chat").click();
+  assert([...el("history").querySelectorAll(".turn")].find(t => t.dataset.message === "q3")?.classList.contains("flash"), "see in chat");
+  qcard().querySelector("button.primary").click();
+  assert(last().type === "room_answer" && last().payload.question_id === "q3" && last().payload.agent_id === "1" && last().payload.text === "8080", "card reply sends room_answer");
+  receive("room_error",{request_id:last().payload.request_id,code:"invalid",message:"This question has changed. Check Needs input."});
+  assert(el("room-feedback").textContent.includes("This question has changed") && cardReply().value === "8080", "refused reply keeps its text");
+  const answered = sent.length;
+  qcard().querySelector("button.primary").click();
+  assert(sent.length === answered + 1 && last().type === "room_answer", "retry the reply");
+  ack();
+  Object.assign(agent, {state:"idle",question:null,question_id:null});
+  state();
+  assert(qbox.hidden && !qcard() && !tabReply("q3"), "card and Needs input entry leave with the question");
+  const builder = room.agents[1];
+  asked("q5", "Builder asks first", builder);
+  asked("q6", "Reviewer asks second");
+  state();
+  const order = [...qbox.querySelectorAll(".question-card")].map(c => c.querySelector(".identity strong").textContent);
+  assert(order.join() === "@builder,@reviewer", "oldest question first");
+  agent.state = "working";
+  state();
+  assert(qbox.querySelectorAll(".question-card").length === 1, "card leaves when the state leaves question");
+  Object.assign(agent, {state:"idle",question:null,question_id:null});
+  Object.assign(builder, {state:"working",question:null,question_id:null});
+  room.messages = earlier;
+  state();
+  assert(qbox.hidden, "no cards left");
   action("Change pin").click();
   assert(el("link-session").value === "shell" && el("save-link").textContent === "Change pin", "current pin");
   el("link-session").value = "code";

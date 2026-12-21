@@ -163,3 +163,29 @@ summary {cursor:pointer}
 #machines-view #connector-command {background:var(--surface-2);white-space:pre-wrap;border-radius:8px;overflow-wrap:anywhere}
 #machines-view #connect-ssh {margin-top:10px;color:var(--accent-strong)}
 #machines-view #show-command {background:#116e4b;color:white}
+#room-questions {flex:none;max-height:40%;overflow:auto;display:grid;gap:8px;margin:8px max(18px,calc((100% - 720px)/2)) 0;overscroll-behavior:contain}
+#room-questions[hidden] {display:none}
+.question-card {background:var(--surface);border:1px solid var(--accent-line);border-left:4px solid var(--warn);border-radius:14px;padding:12px 14px;min-width:0}
+.question-card>summary {display:none}
+.question-card .room-row {gap:10px}
+.question-card .identity strong {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#workspace .question-card .see-in-chat {flex:none;font-size:13px;padding:6px 10px;color:var(--accent-strong)}
+.question-card>.prose {margin:10px 0 0;max-height:min(30dvh,16em);overflow:auto;line-height:1.5}
+.question-card textarea {display:block;width:100%;min-height:44px;max-height:20dvh;resize:vertical;padding:10px;margin:10px 0 0;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font:inherit;font-size:16px;border-radius:10px}
+.question-card .actions {justify-content:flex-end;margin-top:8px}
+.turn.flash {animation:question-flash 1.6s ease-out}
+@keyframes question-flash {from {background:var(--accent-soft)} to {background:transparent}}
+@media(max-width:720px) {
+  #room-questions {margin:6px 10px 0}
+  .question-card {padding:8px 12px}
+  .question-card>summary {display:flex;align-items:baseline;gap:8px;min-height:32px;list-style:none;min-width:0}
+  .question-card>summary::-webkit-details-marker {display:none}
+  .question-card>summary::after {content:"▾";margin-left:auto;color:var(--muted);flex:none}
+  .question-card[open]>summary::after {content:"▴"}
+  .question-card>summary strong {flex:none;white-space:nowrap}
+  .question-preview {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:14px}
+  .question-card[open] .question-preview {display:none}
+  .question-card .room-row :is(.portrait,.identity) {display:none}
+  .question-card .room-row {justify-content:flex-end}
+}
+@media (prefers-reduced-motion: reduce) {.turn.flash {animation:none}}
