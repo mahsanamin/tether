@@ -44,6 +44,10 @@ shell, start `zellij --session demo` on the computer. Choose **Link terminal**
 on an agent and select **demo**. Open that shortcut and enable typing
 to send keys. **← Room** returns to the conversation. The shell stays live.
 
+Picked the wrong project? Remove the agent and add it again with the
+right folder. Its earlier messages stay in the room. [Managing rooms](docs/rooms.md#manage-a-room)
+explains what happens when you delete a conversation.
+
 Choose **System**, **Light** or **Dark** next to the Tether logo.
 On a phone, open the navigation menu first.
 

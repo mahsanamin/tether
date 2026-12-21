@@ -7,16 +7,16 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=21"></script>
+    <script src="/appearance.js?v=22"></script>
     <meta name="app-version" content="21" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=21" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=21" />
-    <link rel="manifest" href="/manifest.webmanifest?v=21" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=22" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=22" />
+    <link rel="manifest" href="/manifest.webmanifest?v=22" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=21" />
-    <link rel="stylesheet" href="/style.css?v=21" />
-    <link rel="stylesheet" href="/rooms.css?v=21" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=22" />
+    <link rel="stylesheet" href="/style.css?v=22" />
+    <link rel="stylesheet" href="/rooms.css?v=22" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -78,6 +78,7 @@
               <div class="room-head">
                 <h2 id="room-name"></h2>
                 <button id="rename-room">Rename</button>
+                <button id="delete-room" class="danger">Delete room</button>
                 <button id="toggle-agents" aria-expanded="false" aria-controls="roster">Agents</button>
               </div>
               <div class="room-body">
@@ -170,6 +171,7 @@
               <label>Permission<select name="permission"><option value="read-only">Read only</option><option value="workspace-write">Workspace write</option></select></label>
               <small>Starts on your first message. Recent room messages go to this provider. Workspace write lets the agent edit files. Use trusted projects only.</small>
             </fieldset>
+            <p id="room-consequences" hidden></p>
             <div id="form-error" role="alert"></div>
             <div class="room-row"><button type="button" id="room-cancel">Cancel</button><button class="primary" id="room-submit"></button></div>
           </form>
@@ -324,8 +326,8 @@
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=21"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=21"></script>
-    <script type="module" src="/app.js?v=21"></script>
+    <script src="/vendor/xterm/xterm.js?v=22"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=22"></script>
+    <script type="module" src="/app.js?v=22"></script>
   </body>
 </html>

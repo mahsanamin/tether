@@ -43,7 +43,7 @@
 .waiting {color:var(--warn)}
 .agent-error,.state.error,#form-error {color:var(--danger)}
 .actions {margin-top:12px;flex-wrap:wrap}
-#workspace .actions button,#workspace #rename-room {font-size:13px;padding:6px 10px}
+#workspace .actions button,#workspace #rename-room,#workspace #delete-room {font-size:13px;padding:6px 10px}
 #room-empty,#history {display:flex;flex-direction:column;overflow:auto;flex:1;padding:24px max(22px,calc((100% - 720px)/2))}
 .room-intro {margin:auto;text-align:center;max-width:400px;padding:24px 0}
 .room-mark {background:var(--accent-soft);color:var(--accent-strong);width:56px;border-radius:17px;font:600 30px/56px var(--mono);margin:0 auto 20px;transform:rotate(-6deg)}
@@ -64,6 +64,8 @@
 .room-card {background:var(--surface);border:1px solid var(--border);border-radius:14px;margin:16px 0;padding:18px;display:grid;gap:6px}
 #room-feedback {padding:10px 18px;background:var(--surface-2);font-size:14px;flex-wrap:wrap}
 #room-modal {width:min(430px,94vw);padding:24px;box-shadow:var(--shadow-modal);border-radius:18px;max-height:92dvh}
+#workspace button.danger,#room-modal button.danger {color:var(--danger)}
+#room-consequences {line-height:1.5;margin:14px 0}
 #room-modal::backdrop {background:#060b1380}
 #room-modal fieldset {border:0;padding:0;margin:0;min-width:0}
 #room-modal label {display:grid;gap:5px;margin:12px 0}
@@ -77,7 +79,9 @@
 @media(max-width:720px) {
   #sidebar {padding-top:max(18px,env(safe-area-inset-top))}
   .room-head {padding:10px 12px;gap:6px}
-  #workspace #room-name {font-size:18px}
+  .room-head {flex-wrap:wrap}
+  #workspace #room-name {font-size:18px;flex-basis:100%}
+  #workspace #toggle-agents {margin-left:auto}
   #workspace #toggle-agents {font-size:13px;padding:6px 9px;white-space:nowrap}
   #room-compose {margin:6px 10px max(10px,env(safe-area-inset-bottom));padding:10px}
   #history,.room-page {padding:16px}

@@ -450,3 +450,132 @@ def test_hung_write_cannot_dispatch_twice(tmp_path, monkeypatch):
             assert other.room["agents"][0]["state"] == "unconfirmed"
 
     asyncio.run(check())
+
+
+def test_remove_reuse_and_delete_across_clients_and_restart(tmp_path: Path) -> None:
+    async def check() -> None:
+        path = tmp_path / "db"
+        async with peers(path) as (hub, ui, other, connector):
+            ids = await setup(hub, ui)
+            room_id = ids["room_id"]
+            send = request("room_send", **ids, text="Hello")
+            await hub.ui_message(ui, send)
+            sent = ui.last("room_ack")
+            run = connector.last("room_run")
+            await hub.rooms.event(connector, {**run, "state": "idle", "text": "Hi"})
+            history = ui.room["messages"]
+            assert [m["author"] for m in history] == ["You", "Blue"]
+            assert all(m["agent_id"] == ids["agent_id"] for m in history)
+            remove = request("room_agent_remove", **ids)
+            await hub.ui_message(other, remove)
+            removed = other.last("room_ack")
+            assert removed == remove["payload"]
+            assert ui.room == other.room and ui.room["agents"] == []
+            await hub.ui_message(ui, request("room_agent_add", room_id=room_id, **ADD))
+            replacement = ui.room["agents"][0]
+            assert replacement["id"] != ids["agent_id"]
+            await hub.ui_message(ui, request("room_agent_remove", **ids))
+            assert ui.last("room_error")["message"] == "Unknown agent"
+            assert ui.room["messages"] == history
+            assert len(connector.frames) == 1
+
+        async with peers(path) as (hub, ui, other, connector):
+            await hub.ui_message(ui, request("rooms_list"))
+            assert ui.room["messages"] == history
+            assert ui.room["agents"] == [replacement]
+            await hub.ui_message(other, request("room_create", title="Keep"))
+            keep = other.last("rooms_state")["rooms"][1]
+            delete = request("room_delete", room_id=room_id)
+            await asyncio.gather(
+                hub.ui_message(ui, delete), hub.ui_message(other, delete)
+            )
+            assert ui.last("room_ack") == other.last("room_ack") == delete["payload"]
+            for client in (ui, other):
+                assert client.last("rooms_state") == {"rooms": [keep]}
+            for stale in (
+                request("room_delete", room_id=room_id),
+                request("room_send", **ids, text="Late"),
+            ):
+                await hub.ui_message(other, stale)
+                assert other.last("room_error")["message"] == "Unknown room"
+            assert not connector.frames
+
+        async with peers(path) as (hub, ui, other, connector):
+            for frame, ack in (
+                (send, sent),
+                (remove, removed),
+                (delete, delete["payload"]),
+            ):
+                await hub.ui_message(other, frame)
+                assert other.frames[-1]["type"] == "room_ack"
+                assert other.frames[-1]["payload"] == ack
+            await hub.ui_message(ui, request("rooms_list"))
+            assert ui.last("rooms_state") == {"rooms": [keep]}
+            assert not connector.frames
+
+    asyncio.run(check())
+
+
+async def assert_management_blocked(hub: Hub, ui: Socket, ids: dict) -> None:
+    before = len(ui.frames)
+    for frame in (
+        request("room_agent_remove", **ids),
+        request("room_delete", room_id=ids["room_id"]),
+    ):
+        await hub.ui_message(ui, frame)
+        assert ui.frames[-1]["type"] == "room_error"
+        assert ui.last("room_error")["request_id"] == frame["payload"]["request_id"]
+        assert "Stop" in ui.last("room_error")["message"]
+    assert len(ui.frames) == before + 2
+
+
+def test_management_requires_stop_for_runs_and_questions(tmp_path: Path) -> None:
+    async def check() -> None:
+        path = tmp_path / "db"
+        async with peers(path) as (hub, ui, other, connector):
+            ids = await setup(hub, ui)
+            await hub.ui_message(ui, request("room_send", **ids, text="Go"))
+            run = connector.last("room_run")
+            await assert_management_blocked(hub, other, ids)
+            await hub.rooms.event(connector, {**run, "state": "waiting"})
+            await assert_management_blocked(hub, other, ids)
+            # A tracked run alone must also protect an apparently idle agent.
+            hub.rooms.rooms[0]["agents"][0]["state"] = "idle"
+            await assert_management_blocked(hub, other, ids)
+            await hub.rooms.event(
+                connector, {**run, "state": "idle", "text": "OK?", "needs_input": True}
+            )
+            assert not hub.rooms.runs
+            await assert_management_blocked(hub, other, ids)
+            assert len(connector.frames) == 1
+
+        async with peers(path) as (hub, ui, other, connector):
+            await assert_management_blocked(hub, ui, ids)
+            blocked = request("room_delete", room_id=ids["room_id"])
+            await hub.ui_message(ui, blocked)
+            error = ui.frames[-1]
+            await hub.ui_message(other, request("room_agent_stop", **ids))
+            await hub.ui_message(other, blocked)
+            assert other.frames[-1] == error and error["type"] == "room_error"
+            await hub.ui_message(ui, request("room_agent_remove", **ids))
+            assert other.room["agents"] == []
+            assert not connector.frames
+
+    asyncio.run(check())
+
+
+def test_unconfirmed_blocks_management_after_restart(tmp_path: Path) -> None:
+    async def check() -> None:
+        path = tmp_path / "db"
+        async with peers(path) as (hub, ui, other, connector):
+            ids = await setup(hub, ui)
+            await timed_out_run(hub, ui, connector, ids)
+            await assert_management_blocked(hub, other, ids)
+        async with peers(path) as (hub, ui, other, connector):
+            await assert_management_blocked(hub, other, ids)
+            await hub.ui_message(ui, request("room_agent_stop", **ids))
+            await hub.ui_message(ui, request("room_delete", room_id=ids["room_id"]))
+            assert other.last("rooms_state") == {"rooms": []}
+            assert not connector.frames
+
+    asyncio.run(check())

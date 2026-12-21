@@ -82,10 +82,13 @@ function message(m, agents) {
   const time = node("time", new Date(m.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
   time.dateTime = m.at;
   time.title = new Date(m.at).toLocaleString();
-  const to = m.author === "You" && agents.find(a => a.id === m.agent_id);
-  by.append(node("strong", to ? "You → @" + to.name : m.author), time);
-  const author = agents.find(a => a.id === m.agent_id || a.name === m.author);
-  item.append(portrait(m.author === "You" ? null : author, agents), by);
+  const agent = agents.find(a => a.id === m.agent_id);
+  const self = m.author === "You";
+  const label = self && agent ? "You → @" + agent.name
+    : self && m.agent_id ? "You → removed agent"
+    : !self && !agent ? m.author + " (removed)" : m.author;
+  by.append(node("strong", label), time);
+  item.append(self || agent ? portrait(self ? null : agent, agents) : node("span", "–", "portrait"), by);
   const parts = m.text.split("```");
   parts.forEach((part, i) => {
     if (i % 2) {
@@ -124,6 +127,10 @@ export function createRooms(send, navigate, openLive) {
     render();
   }
 
+  let removal;
+  function mustStop(a) {
+    return ["working", "waiting", "question", "unconfirmed"].includes(a.state);
+  }
   function feedback() {
     const box = el("room-feedback");
     box.replaceChildren();
@@ -138,8 +145,13 @@ export function createRooms(send, navigate, openLive) {
       box.append(node("span", failure), button("Dismiss", () => finish()));
     }
     box.hidden = !box.childElementCount;
-    el("room-submit").disabled = locked() || (operation === "room_agent_add" && !available().length);
-    el("form-error").textContent = modal.open ? status || (pending ? "Waiting for confirmation…" : failure || "") : "";
+    const target = removal && room()?.agents.find(a => a.id === removal.id);
+    const deleting = operation === "room_delete";
+    if (modal.open && ((removal && !target) || (deleting && room()?.title !== removalTitle))) modal.close();
+    const blocked = deleting ? room()?.agents.some(mustStop) : target && mustStop(target);
+    const warning = blocked ? "Stop active agents first, including any awaiting input or confirmation." : "";
+    el("room-submit").disabled = locked() || !!blocked || (operation === "room_agent_add" && !available().length);
+    el("form-error").textContent = modal.open ? status || (pending ? "Waiting for confirmation…" : failure || warning) : "";
   }
   function finish(error) {
     clearTimeout(timer);
@@ -199,17 +211,28 @@ export function createRooms(send, navigate, openLive) {
     choices();
   }
   fields.machine.onchange = choices;
-  function edit(type) {
+  let removalTitle;
+  function edit(type, agent) {
     if (locked()) return;
     if (type === "room_agent_add" && !available().length) return navigate("machines");
     operation = type;
     failure = "";
     form.reset();
     const adding = type === "room_agent_add";
-    const label = adding ? "Add agent" : type === "room_create" ? "Create room" : "Rename room";
-    el("modal-heading").textContent = label;
+    removal = agent;
+    removalTitle = room()?.title;
+    const destructive = !!agent || type === "room_delete";
+    const label = agent ? "Remove agent" : destructive ? "Delete room" : adding ? "Add agent" : type === "room_create" ? "Create room" : "Rename room";
+    el("modal-heading").textContent = destructive
+      ? (agent ? "Remove @" + agent.name + " from “" : "Delete “") + removalTitle + "”?" : label;
+    const note = el("room-consequences");
+    note.hidden = !destructive;
+    note.textContent = agent
+      ? "Messages keep their original author. The agent name can be reused. Processes, files and terminals stay untouched."
+      : "This permanently deletes the room, its agents and all its messages from Tether. Processes, files and terminals stay untouched.";
+    el("room-submit").className = destructive ? "danger" : "primary";
     el("room-submit").textContent = label;
-    el("title-field").hidden = fields.title.disabled = adding;
+    el("title-field").hidden = fields.title.disabled = adding || destructive;
     el("agent-fields").hidden = el("agent-fields").disabled = !adding;
     if (type === "room_rename") fields.title.value = room().title;
     if (adding) {
@@ -218,10 +241,13 @@ export function createRooms(send, navigate, openLive) {
     }
     modal.showModal();
     feedback();
-    (adding ? fields.name : fields.title).focus();
+    (destructive ? el("room-cancel") : adding ? fields.name : fields.title).focus();
   }
   form.onsubmit = event => {
     event.preventDefault();
+    if (!modal.open || el("room-submit").disabled) return;
+    if (operation === "room_delete") return request(operation, { room_id: selected });
+    if (removal) return request(operation, { room_id: selected, agent_id: removal.id });
     const data = Object.fromEntries(new FormData(form));
     if (operation !== "room_create") data.room_id = selected;
     if (operation === "room_agent_add") {
@@ -241,6 +267,7 @@ export function createRooms(send, navigate, openLive) {
   };
   el("room-cancel").onclick = () => modal.close();
   el("new-room").onclick = () => edit("room_create");
+  el("delete-room").onclick = () => edit("room_delete");
   el("rename-room").onclick = () => edit("room_rename");
   el("add-agent").onclick = () => edit("room_agent_add");
   el("toggle-agents").onclick = e => {
@@ -269,6 +296,11 @@ export function createRooms(send, navigate, openLive) {
     return a.state === "offline" ? "error" : a.state;
   }
   function compose() {
+    if (draft.value && !recipient.value) {
+      el("room-send").disabled = true;
+      el("draft-note").textContent = "Recipient removed. Choose an agent to send this draft.";
+      return;
+    }
     const { agent, error } = directed(room()?.agents || [], recipient.value, draft.value);
     if (agent && draft.value.trim().startsWith("@")) recipient.value = agent.id;
     const blocked = agent && !["idle", "error", "question"].includes(status(agent));
@@ -279,7 +311,15 @@ export function createRooms(send, navigate, openLive) {
       : draft.value.trim() ? error || "" : "";
     return agent;
   }
-  draft.oninput = recipient.onchange = () => { save(); compose(); };
+  draft.oninput = () => { compose(); save(); };
+  recipient.onchange = () => {
+    if (recipient.options[0]?.value === "" && recipient.value) {
+      recipient.remove(0);
+      draft.value = draft.value.replace(/^\s*@\S+\s*/, "");
+    }
+    compose();
+    save();
+  };
   draft.onkeydown = e => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) {
       e.preventDefault();
@@ -339,7 +379,9 @@ export function createRooms(send, navigate, openLive) {
     const control = button(start ? "Start" : "Stop", () => request(start ? "room_agent_start" : "room_agent_stop",
       { room_id: selected, agent_id: a.id }));
     control.disabled = locked() || state === "offline";
-    actions.append(control);
+    const remove = button("Remove", () => edit("room_agent_remove", a), "danger remove-agent");
+    remove.disabled = locked();
+    actions.append(remove, control);
     card.append(actions);
     return card;
   }
@@ -356,7 +398,7 @@ export function createRooms(send, navigate, openLive) {
   }
   function conversation(r) {
     const key = r.messages.length
-      ? JSON.stringify([r.id, r.messages])
+      ? JSON.stringify([r.id, r.agents.map(a => a.id), r.messages])
       : JSON.stringify([r.id, r.agents.length, !!available().length, locked()]);
     if (key === historyKey) return;
     const bottom = history.dataset.room !== r.id || history.scrollHeight - history.scrollTop - history.clientHeight < 64;
@@ -412,7 +454,7 @@ export function createRooms(send, navigate, openLive) {
     feedback();
     const r = room();
     attention();
-    for (const id of ["new-room", "rename-room", "add-agent"]) el(id).disabled = locked();
+    for (const id of ["new-room", "rename-room", "delete-room", "add-agent"]) el(id).disabled = locked();
     el("room-list").replaceChildren(...rooms.map(item => {
       const b = button(item.title, () => select(item.id));
       b.setAttribute("aria-current", String(item === r));
@@ -434,7 +476,12 @@ export function createRooms(send, navigate, openLive) {
     el("agents").replaceChildren(...r.agents.map(agentCard));
     el("add-agent").textContent = available().length ? "+ Add agent" : "Set up machine";
     el("room-compose").hidden = !r.agents.length;
-    options(recipient, r.agents.map(a => [a.id, "@" + a.name + " · " + (status(a))]), drafts.get(selected)?.to);
+    const to = drafts.get(selected)?.to;
+    const recipients = r.agents.map(a => [a.id, "@" + a.name + " · " + status(a)]);
+    // A replacement can reuse a name, but never inherits the previous agent's draft.
+    if (draft.value && !r.agents.some(a => a.id === to)) recipients.unshift(["", "Choose agent"]);
+    options(recipient, recipients, to);
+    if (!recipient.value && recipients.length) recipient.options[0].disabled = true;
     compose();
     if (view === "rooms") conversation(r);
   }
@@ -540,10 +587,21 @@ export function createRooms(send, navigate, openLive) {
       if (type === "rooms_state") {
         rooms = p.rooms;
         ready = true;
-        if (!room() && rooms.length) {
+        const ids = new Set(rooms.map(r => r.id));
+        for (const id of drafts.keys()) if (!ids.has(id)) drafts.delete(id);
+        if (!room()) {
+          if (operation !== "room_create") modal.close();
+          picker.close();
+          el("toggle-agents").setAttribute("aria-expanded", "false");
           let last;
           try { last = sessionStorage.getItem("tether-room"); } catch {}
-          selected = rooms.find(r => r.id === last)?.id || rooms.at(-1).id;
+          selected = rooms.find(r => r.id === last)?.id || rooms.at(-1)?.id;
+          draft.value = drafts.get(selected)?.text || "";
+          if (!selected) {
+            history.replaceChildren();
+            historyKey = undefined;
+            recipient.replaceChildren();
+          }
         }
         render();
       } else if (type === "room_ack" || type === "room_error") response(type, p);

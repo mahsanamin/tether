@@ -52,6 +52,23 @@ Linking a session sends no keys and does not move the coding CLI into
 that shell. Click the agent name to address a message. Open the linked
 session to work in the terminal. Choose **← Room** to return.
 
+## Manage a room
+
+- **Remove** on an agent card keeps the conversation. You can reuse the name, but the new agent starts a fresh provider session and receives recent room history.
+- **Delete room** removes the room, its agents and its messages from Tether. There is no undo.
+
+If a draft was addressed to a removed agent, choose a recipient again
+before sending. Reusing the name does not redirect the draft.
+
+Check the name in the confirmation before continuing. Both actions leave
+project files, terminal sessions, provider transcripts and backups alone.
+Tether retains request receipts to prevent duplicate operations.
+
+Wait for active turns to finish and answer pending questions first. You
+can also choose **Stop** to abandon a turn or question. If delivery was
+unconfirmed, check the computer before removing the agent. A disconnected
+process may still be running.
+
 ## What a turn does
 
 - Pick one agent or start a message with its @name. Each agent has its own provider session. Tether sends up to 12 recent messages, each limited to 2,000 characters. The room retains the latest 100 messages in SQLite. Provider transcripts can last longer.

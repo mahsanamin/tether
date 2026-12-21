@@ -149,6 +149,10 @@ broadcasts changes to connected browsers. Provider resume IDs stay private.
 - `room_agent_add` selects a named agent on a connector and project.
   `room_agent_terminal` pins or clears a Zellij shortcut.
   `room_agent_stop` and `room_agent_start` control availability.
+- `room_agent_remove` takes `room_id` and `agent_id` and preserves prior messages.
+  `room_delete` takes `room_id` and removes the room with its message history.
+  Both reject active turns, pending questions and unconfirmed delivery.
+  Replaying a request ID returns its saved receipt even after deletion.
 - `room_send` targets one agent. `room_answer` also checks the question ID.
   A mutation carries a request UUID and receives `room_ack` or `room_error`.
 - The server sends `room_run` or `room_cancel` to the chosen connector.

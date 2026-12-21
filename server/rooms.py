@@ -26,6 +26,8 @@ ACTIVE = ("working", "waiting")
 ACTIONS = (
     "room_create",
     "room_rename",
+    "room_delete",
+    "room_agent_remove",
     "room_agent_add",
     "room_agent_terminal",
     "room_agent_start",
@@ -161,6 +163,19 @@ class Rooms:
         )
         await conn.commit()
 
+    async def _delete(self, room: Data, reply: Data) -> None:
+        # Replace the snapshot with its receipt in one statement. Other users
+        # of the shared connection can commit between separate statements.
+        conn = self.hub.db.conn
+        cursor = await conn.execute(
+            "UPDATE room_records SET kind='receipt', id=?, body=?"
+            " WHERE kind='room' AND id=?",
+            (reply["payload"]["request_id"], json.dumps(reply), room["id"]),
+        )
+        if cursor.rowcount != 1:
+            raise RuntimeError("Missing room snapshot")
+        await conn.commit()
+
     async def _publish(self, target: WebSocket | None = None) -> None:
         rooms = [
             {
@@ -195,6 +210,13 @@ class Rooms:
             raise Invalid("Project or provider unavailable")
         return machine.ws
 
+    def _require_inactive(self, agent: Data) -> None:
+        if (
+            agent["state"] in (*ACTIVE, "question", "unconfirmed")
+            or agent["id"] in self.runs
+        ):
+            raise Invalid(f"Stop {agent['name']} first")
+
     def _change(self, kind: str, data: Data, ack: Data) -> tuple[Data, Dispatch | None]:
         if kind not in ACTIONS:
             raise Invalid("Unknown room request")
@@ -215,6 +237,12 @@ class Rooms:
         }
         ack["room_id"] = room["id"]
         agents = room["agents"]
+        if kind == "room_delete":
+            for agent in agents:
+                self._require_inactive(agent)
+            if any(run.room_id == room["id"] for run in self.runs.values()):
+                raise Invalid("Stop active runs first")
+            return room, None
         if kind == "room_rename":
             room["title"] = field(data, "title", 160).strip()
             return room, None
@@ -228,6 +256,10 @@ class Rooms:
             return room, None
         agent = find(agents, data.get("agent_id"), "agent")
         aid = ack["agent_id"] = agent["id"]
+        if kind == "room_agent_remove":
+            self._require_inactive(agent)
+            agents.remove(agent)
+            return room, None
         if kind == "room_agent_terminal":
             session = field(data, "terminal", 128, "")
             if "terminal" not in data:
@@ -340,11 +372,15 @@ class Rooms:
                 await self._save(None, reply)
                 await self._send(ws, reply)
                 return
-            await self._save(room, reply)
-            if kind == "room_create":
-                self.rooms.append(room)
+            if kind == "room_delete":
+                await self._delete(room, reply)
+                self.rooms.remove(room)
             else:
-                find(self.rooms, room["id"], "room").update(room)
+                await self._save(room, reply)
+                if kind == "room_create":
+                    self.rooms.append(room)
+                else:
+                    find(self.rooms, room["id"], "room").update(room)
             if kind == "room_agent_stop":
                 self.runs.pop(ack["agent_id"], None)
             await self._send(ws, reply)

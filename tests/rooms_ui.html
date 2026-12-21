@@ -100,8 +100,8 @@ async function check(width, theme) {
   ack();
   const agent = {...req.payload,id:"1",session:"code",state:"idle"};
   room.agents = [agent,{...agent,name:"builder",id:"2",state:"working"}];
-  room.messages = [{author:"You",text:"Check the latest changes before release.",at:new Date().toISOString()},
-    {author:"reviewer",text:"Tests passed.\n```js\n<img src=x>\n```",at:new Date().toISOString()}];
+  room.messages = [{author:"You",agent_id:"1",text:"Check the latest changes before release.",at:new Date().toISOString()},
+    {author:"reviewer",agent_id:"1",text:"Tests passed.\n```js\n<img src=x>\n```",at:new Date().toISOString()}];
   state();
   assert(!el("history").querySelector("img") && el("history").querySelector("code"),"safe code");
   click("add-agent");
@@ -282,6 +282,74 @@ async function check(width, theme) {
   el("room-feedback").querySelector("button").click();
   assert(last().payload.request_id === pending.payload.request_id,"idempotent retry");
   ack();
+  fits();
+
+  const other = {id:"b",title:"Testing",agents:[{...agent,id:"3"}],messages:[]};
+  const sync = (...rooms) => receive("rooms_state",{rooms});
+  sync(room, other);
+  el("room-list").lastChild.click();
+  fill("draft","Testing only");
+  el("room-list").firstChild.click();
+  if (width === 390) click("toggle-agents");
+  const remove = () => el("agents").querySelector(".remove-agent");
+  const checkButton = b => {
+    const rect = b.getBoundingClientRect();
+    assert(rect.width && rect.left >= 0 && rect.right <= width, "visible " + b.textContent);
+  };
+  checkButton(remove());
+  checkButton(el("delete-room"));
+  fill("draft","@reviewer private request");
+  const count = sent.length;
+  click("delete-room");
+  assert(el("room-submit").disabled && el("form-error").textContent.includes("Stop"), "working blocks deletion");
+  click("room-cancel");
+  remove().click();
+  assert(el("modal-heading").textContent.includes("@reviewer") &&
+    el("room-consequences").textContent.includes("Messages") && doc.activeElement === el("room-cancel"), "confirm removal");
+  click("room-cancel");
+  assert(sent.length === count && !el("room-modal").open, "cancel keeps agent");
+  remove().click();
+  for (const state of ["working","waiting","question","unconfirmed"]) {
+    agent.state = state;
+    sync(room, other);
+    assert(el("room-submit").disabled, state + " blocks removal");
+  }
+  agent.state = "idle";
+  sync(room, other);
+  click("room-submit");
+  assert(last().type === "room_agent_remove" && last().payload.room_id === "a" &&
+    last().payload.agent_id === "1" && last().payload.request_id, "remove agent");
+  ack();
+  room.agents = [{...agent,id:"4"}];
+  sync(room, other);
+  assert(!el("recipient").value && el("room-send").disabled && el("draft").value === "@reviewer private request",
+    "a reused name cannot inherit a draft");
+  el("recipient").value = "4";
+  el("recipient").dispatchEvent(new Event("change"));
+  assert(el("draft").value === "private request" && !el("room-send").disabled, "explicitly reassign draft");
+  const oldTurn = el("history").querySelectorAll(".turn")[1];
+  assert(oldTurn.textContent.includes("reviewer (removed)") && !oldTurn.querySelector("svg") &&
+    !el("history").textContent.includes("You → @reviewer"), "reused name keeps original attribution");
+  fill("draft","Release only");
+  click("delete-room");
+  assert(el("modal-heading").textContent.includes(room.title) &&
+    el("room-consequences").textContent.includes("all its messages"), "confirm room deletion");
+  checkButton(el("room-submit"));
+  click("room-cancel");
+  assert(sent.length === count + 1 && el("draft").value === "Release only", "cancel keeps room");
+  click("delete-room");
+  sync(other);
+  assert(!el("room-modal").open && el("room-name").textContent === other.title &&
+    el("draft").value === "Testing only", "remote deletion restores fallback draft and closes confirmation");
+  click("delete-room");
+  click("room-submit");
+  const deletion = last();
+  assert(deletion.type === "room_delete" && deletion.payload.room_id === "b" && deletion.payload.request_id, "delete room");
+  sync();
+  receive("room_ack",{request_id:deletion.payload.request_id,room_id:"b"});
+  assert(!el("room-empty").hidden && !el("draft").value && !el("history").childElementCount, "last room deleted");
+  sync({...other,id:"c"});
+  assert(!el("draft").value && el("room-send").disabled, "fresh room has no stale draft");
   fits();
 }
 try {
