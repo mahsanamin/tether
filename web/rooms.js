@@ -182,6 +182,65 @@ export function createRooms(send, navigate, openLive) {
     render();
   }
 
+  // Unread counts are kept per browser: room id to the id of the last message
+  // seen. Ids only, never text. Without localStorage they live in memory.
+  const READ = "tether-last-read";
+  let lastRead = {};
+  function stored() {
+    try { return JSON.parse(localStorage.getItem(READ)) || {}; } catch { return {}; }
+  }
+  // Two tabs share storage, so keep whichever id is later in the room. An id
+  // the room no longer has (trimmed history) counts as the earlier one.
+  function later(r, a, b) {
+    const at = id => r.messages.findIndex(m => m.id === id);
+    return at(b) > at(a) ? b : a;
+  }
+  // A room seen for the first time counts as read, so a new browser does not
+  // show every old message as unread. Pruning drops rooms that are gone.
+  function merged(prune) {
+    const saved = stored(), next = prune ? {} : { ...saved, ...lastRead };
+    for (const r of rooms) {
+      const ids = [saved[r.id], lastRead[r.id]].filter(id => id !== undefined);
+      next[r.id] = ids.length ? ids.reduce((a, b) => later(r, a, b)) : r.messages.at(-1)?.id || "";
+    }
+    return next;
+  }
+  function keep(prune) {
+    lastRead = merged(prune);
+    const text = JSON.stringify(lastRead);
+    try { if (localStorage.getItem(READ) !== text) localStorage.setItem(READ, text); } catch {}
+  }
+  // The open room is read while the Rooms view is on screen.
+  const reading = r => !!r && r === room() && view === "rooms" && !document.hidden;
+  function markRead(r) {
+    if (!reading(r)) return;
+    const id = r.messages.at(-1)?.id || "";
+    if (lastRead[r.id] !== id) {
+      lastRead[r.id] = id;
+      keep(false);
+    }
+  }
+  function unread(r) {
+    if (reading(r)) return 0;
+    const from = r.messages.findIndex(m => m.id === lastRead[r.id]);
+    return r.messages.slice(from + 1).filter(m => m.author !== "You").length;
+  }
+  const capped = n => n > 99 ? "99+" : String(n);
+  // Newest activity first. Rooms without messages follow, newest created first
+  // (the server lists rooms in creation order). Only room data sets the order.
+  function ordered() {
+    const at = r => r.messages.at(-1)?.at || "";
+    return rooms.map((r, i) => [r, i])
+      .sort(([a, i], [b, j]) => at(a) === at(b) ? j - i : at(a) < at(b) ? 1 : -1)
+      .map(([r]) => r);
+  }
+  addEventListener("storage", e => {
+    if (e.key !== READ && e.key !== null) return;
+    lastRead = merged(false);
+    render();
+  });
+  document.addEventListener("visibilitychange", () => render());
+
   let removal;
   function mustStop(a) {
     return ["working", "waiting", "question", "unconfirmed"].includes(a.state);
@@ -749,14 +808,28 @@ export function createRooms(send, navigate, openLive) {
     const r = room();
     attention();
     for (const id of ["new-room", "rename-room", "delete-room", "add-agent"]) el(id).disabled = locked();
-    el("room-list").replaceChildren(...rooms.map(item => {
-      const b = button(item.title, () => select(item.id));
+    markRead(r);
+    const roomList = el("room-list"), had = roomList.contains(document.activeElement) && document.activeElement.dataset.room;
+    let total = 0;
+    roomList.replaceChildren(...ordered().map(item => {
+      const b = button("", () => select(item.id));
+      b.dataset.room = item.id;
       b.setAttribute("aria-current", String(item === r));
+      b.append(node("span", item.title, "room-title"));
       const active = item.agents.filter(a => a.state === "working").length;
-      if (active && online()) b.append(node("small", active + " working"));
-      else if (item.agents.some(a => a.state === "question")) b.append(node("small", "Needs input"));
+      const label = active && online() ? active + " working"
+        : item.agents.some(a => a.state === "question") ? "Needs input" : "";
+      if (label) b.append(node("small", label));
+      const count = unread(item);
+      total += count;
+      if (count) {
+        b.append(node("span", capped(count), "unread"));
+        b.setAttribute("aria-label", [item.title, label, count + " unread"].filter(Boolean).join(", "));
+      }
       return b;
     }));
+    if (had) [...roomList.children].find(b => b.dataset.room === had)?.focus();
+    document.title = total ? "(" + capped(total) + ") Tether" : "Tether";
     el("room-detail").hidden = !r;
     el("room-empty").hidden = !!r;
     questions(r);
@@ -980,6 +1053,7 @@ export function createRooms(send, navigate, openLive) {
       if (type === "rooms_state") {
         rooms = p.rooms;
         ready = true;
+        keep(true);
         const ids = new Set(rooms.map(r => r.id));
         for (const id of drafts.keys()) if (!ids.has(id)) drafts.delete(id);
         // Only text written before its recipient was removed stays blocked.

@@ -44,11 +44,32 @@ async function check(width, theme) {
     vv.dispatchEvent(new w.Event("resize"));
     vv.dispatchEvent(new w.Event("scroll"));
   };
-  // One rendered frame, so resize observers run. Hidden frames may not paint.
-  const tick = () => new Promise(resolve => {
-    w.requestAnimationFrame(() => setTimeout(resolve));
-    setTimeout(resolve, 100);
+  // Wait for one real rendering update. Scroll events, animation frames and
+  // resize observers all run in it, in that order, so the task queued from the
+  // frame callback runs after the app's observers. Never resolve on a timer
+  // instead: a slow cold load would then read layout before the frame. A tab
+  // in the background renders no frames, so say that rather than hang.
+  const tick = () => new Promise((resolve, reject) => {
+    const stuck = setTimeout(() => reject(Error("no rendered frame, keep this tab visible")), 10000);
+    w.requestAnimationFrame(() => setTimeout(() => { clearTimeout(stuck); resolve(); }));
   });
+  // Frames of one page share localStorage, so each frame gets its own. In the
+  // 720 px frame the read positions cannot be stored at all. (The sign-in
+  // token, outside Rooms, still needs storage, so only that key fails.)
+  const storageOn = width !== 720, store = new Map();
+  const refuse = k => {
+    if (!storageOn && k === "tether-last-read") throw new w.DOMException("Storage disabled", "SecurityError");
+  };
+  const storage = {
+    getItem: k => { refuse(k); return store.has(k) ? store.get(k) : null; },
+    setItem: (k, v) => { refuse(k); store.set(k, String(v)); },
+    removeItem: k => store.delete(k),
+  };
+  Object.defineProperty(w, "localStorage", {configurable:true, get: () => storage});
+  // Page visibility is set by the checks, not by where this window is.
+  let pageHidden = false;
+  Object.defineProperty(doc, "hidden", {configurable:true, get: () => pageHidden});
+  const readMap = () => JSON.parse(store.get("tether-last-read") || "{}");
   let socket;
   const sent = [];
   w.WebSocket = class extends w.EventTarget {
@@ -731,6 +752,101 @@ async function check(width, theme) {
   sync({...other,id:"c"});
   assert(!el("draft").value && el("room-send").disabled, "fresh room has no stale draft");
   fits();
+  {
+    // Room order and unread counts.
+    const t0 = Date.parse("2026-01-01T00:00:00Z");
+    const msg = (id, author, min) => ({id, author, agent_id:"1", text:"Message " + id, at:new Date(t0 + min * 60000).toISOString()});
+    const idle = {...agent, id:"1", state:"idle"};
+    const x = {id:"x", title:"Oldest", agents:[idle], messages:[msg("x1", "reviewer", 1)]};
+    const y = {id:"y", title:"Middle", agents:[idle], messages:[msg("y1", "reviewer", 2)]};
+    const z = {id:"z", title:"Newest", agents:[idle], messages:[msg("z1", "reviewer", 3)]};
+    const e = {id:"e", title:"Empty early", agents:[], messages:[]};
+    const f = {id:"f", title:"Empty late", agents:[], messages:[]};
+    const all = () => sync(x, y, z, e, f);
+    const rows = () => [...el("room-list").children];
+    const row = id => rows().find(b => b.dataset.room === id);
+    const titles = () => rows().map(b => b.querySelector(".room-title").textContent).join();
+    const badge = id => row(id).querySelector(".unread")?.textContent || "";
+    const badges = () => rows().map(b => b.querySelector(".unread")?.textContent || "").join("");
+    all();
+    assert(titles() === "Newest,Middle,Oldest,Empty late,Empty early", "newest activity first, then newest created");
+    assert(!badges() && doc.title === "Tether", "a browser seeing rooms for the first time shows no unread counts");
+    if (storageOn) assert(Object.keys(readMap()).sort().join() === "e,f,x,y,z", "deleted rooms leave no entry");
+    x.messages.push(msg("x2", "reviewer", 4));
+    all();
+    assert(titles().startsWith("Oldest,Newest,Middle") && badge("x") === "1", "new message moves the room to the top, unread");
+    assert(doc.title === "(1) Tether", "title shows the total");
+    x.messages.push(msg("x3", "You", 5));
+    all();
+    assert(badge("x") === "1", "your own message is not unread");
+    row("y").focus();
+    z.messages.push(msg("z2", "reviewer", 6));
+    all();
+    assert(titles().startsWith("Newest,Oldest") && doc.activeElement === row("y"), "focus stays on its room when the list reorders");
+    row("y").dispatchEvent(new w.MouseEvent("mouseover", {bubbles:true}));
+    assert(titles().startsWith("Newest,Oldest"), "hover does not reorder");
+    assert(doc.title === "(2) Tether", "title adds up every room");
+    row("x").click();
+    assert(!badge("x") && badge("z") === "1" && doc.title === "(1) Tether", "opening a room clears its count");
+    if (storageOn) assert(readMap().x === "x3", "read position stored as an id");
+    if (storageOn) assert(!JSON.stringify(readMap()).includes("Message"), "no message text stored");
+    x.messages.push(msg("x4", "reviewer", 7));
+    all();
+    assert(!badge("x"), "a message in the open, visible room is read");
+    pageHidden = true;
+    doc.dispatchEvent(new w.Event("visibilitychange"));
+    x.messages.push(msg("x5", "reviewer", 8));
+    all();
+    assert(badge("x") === "1" && doc.title === "(2) Tether", "a message while the page is hidden is unread");
+    pageHidden = false;
+    doc.dispatchEvent(new w.Event("visibilitychange"));
+    assert(!badge("x") && doc.title === "(1) Tether", "showing the page reads the open room");
+    if (storageOn) assert(readMap().x === "x5", "read position saved when shown");
+    click("nav-machines");
+    x.messages.push(msg("x6", "reviewer", 9));
+    all();
+    assert(badge("x") === "1", "the open room counts while another view is shown");
+    click("nav-rooms");
+    assert(!badge("x"), "back in Rooms the open room is read");
+    for (let i = 0; i < 120; i++) y.messages.push(msg("ym" + i, "reviewer", 10 + i / 1000));
+    all();
+    assert(badge("y") === "99+" && doc.title === "(99+) Tether", "counts above 99 are capped");
+    if (storageOn) {
+      // Another tab read room y.
+      const read = (map, ...events) => {
+        store.set("tether-last-read", JSON.stringify(map));
+        for (const key of events) w.dispatchEvent(new w.StorageEvent("storage", {key}));
+      };
+      read({...readMap(), y:y.messages.at(-1).id}, "tether-last-read");
+      assert(!badge("y") && doc.title === "(1) Tether", "reading in another tab clears the count here");
+      // An older tab writes an older id for y: this tab keeps the later one.
+      read({...readMap(), y:"y1"}, "tether-last-read");
+      assert(!badge("y"), "an older id from another tab does not bring a count back");
+      // Another tab read z. This tab still thinks z is unread and writes
+      // before it hears about that: the later id stays.
+      assert(badge("z") === "1" && readMap().z === "z1", "z unread here");
+      read({...readMap(), z:"z2"});
+      x.messages.push(msg("x7", "reviewer", 20));
+      all();
+      assert(readMap().x === "x7" && readMap().z === "z2", "an older tab never overwrites a newer id");
+    }
+    // A long title truncates and the badges stay visible on one line.
+    y.title = "A very long room title that cannot fit in the sidebar on a phone at all";
+    y.agents = [{...idle, state:"working"}];
+    y.messages.push(msg("y2", "reviewer", 21));
+    all();
+    const long = row("y"), name = long.querySelector(".room-title"), box = long.getBoundingClientRect();
+    assert(name.scrollWidth > name.clientWidth, "long title truncates");
+    for (const part of [long.querySelector("small"), long.querySelector(".unread")]) {
+      const r = part.getBoundingClientRect();
+      assert(r.width > 0 && r.left >= box.left && r.right <= box.right + 0.5, "badge visible: " + part.textContent);
+    }
+    assert(Math.round(box.height) === Math.round(row("z").getBoundingClientRect().height), "badges keep the row height");
+    fits();
+    sync(x);
+    assert(doc.title === "Tether", "title clears when nothing is unread");
+    if (storageOn) assert(Object.keys(readMap()).join() === "x", "deleted rooms are removed from storage");
+  }
 }
 try {
   const theme = location.search === "?dark" ? "dark" : "light";
@@ -738,4 +854,5 @@ try {
   await Promise.all(widths.map(width => check(width,theme)));
   result.textContent = "PASS · " + widths.join(", ") + " · " + theme;
 } catch (e) { result.textContent = e + " " + e.stack; }
+document.title = result.textContent.slice(0, 120);
 </script>
