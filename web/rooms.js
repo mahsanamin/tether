@@ -88,7 +88,7 @@ function message(m, agents) {
     : self && m.agent_id ? "You → removed agent"
     : !self && !agent ? m.author + " (removed)" : m.author;
   by.append(node("strong", label), time);
-  item.append(self || agent ? portrait(self ? null : agent, agents) : node("span", "–", "portrait"), by);
+  item.append(self || agent ? portrait(self ? null : agent, agents) : node("span", "?", "portrait"), by);
   const parts = m.text.split("```");
   parts.forEach((part, i) => {
     if (i % 2) {
