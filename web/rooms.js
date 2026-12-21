@@ -355,6 +355,7 @@ export function createRooms(send, navigate, openLive) {
     return ["idle", "error", "question"].includes(status(a));
   }
   function compose() {
+    grow();
     const agents = room()?.agents || [];
     const orphan = orphaned();
     const result = orphan ? {} : directed(agents, recipient()?.id, draft.value);
@@ -589,7 +590,10 @@ export function createRooms(send, navigate, openLive) {
       ? JSON.stringify([r.id, r.agents.map(a => a.id), r.messages])
       : JSON.stringify([r.id, r.agents.length, !!available().length, locked()]);
     if (key === historyKey) return;
-    const bottom = history.dataset.room !== r.id || history.scrollHeight - history.scrollTop - history.clientHeight < 64;
+    const same = history.dataset.room === r.id;
+    const bottom = !same || stick || atBottom();
+    const grew = same && r.messages.length > seen;
+    seen = r.messages.length;
     const top = history.scrollTop;
     historyKey = key;
     history.dataset.room = r.id;
@@ -598,7 +602,31 @@ export function createRooms(send, navigate, openLive) {
     else if (available().length) empty(history, "Add your first agent", "Choose a machine, project and provider. Agents start when you message them.", "Add agent", el("add-agent").onclick);
     else empty(history, "Connect an agent", "Allow a project on a machine with a supported provider, then come back to add an agent.", "Set up a machine", () => navigate("machines"));
     history.scrollTop = bottom ? history.scrollHeight : top;
+    stick = bottom;
+    if (bottom) newer.hidden = true;
+    else if (grew) newer.hidden = false;
   }
+  // Follow the newest message only while the reader is at the bottom. A
+  // resize (phone keyboard, growing message box) must not leave it behind.
+  const newer = el("new-messages");
+  let stick = true, seen = 0;
+  function atBottom() {
+    return history.scrollHeight - history.scrollTop - history.clientHeight < 64;
+  }
+  function toBottom() {
+    history.scrollTop = history.scrollHeight;
+    stick = true;
+    newer.hidden = true;
+  }
+  history.addEventListener("scroll", () => {
+    if (!history.clientHeight) return;
+    stick = atBottom();
+    if (stick) newer.hidden = true;
+  }, { passive: true });
+  newer.onclick = toBottom;
+  if (window.ResizeObserver) new ResizeObserver(() => {
+    if (stick && history.clientHeight) history.scrollTop = history.scrollHeight;
+  }).observe(history);
   const picker = el("terminal-picker"), linkSelect = el("link-session");
   let linking;
   function terminals(a) {
@@ -726,7 +754,38 @@ export function createRooms(send, navigate, openLive) {
   // rebuilt from room state, so it leaves as soon as its question is not current.
   const narrow = matchMedia("(max-width: 720px)"), expanded = new Set();
   let questionsKey;
-  narrow.addEventListener?.("change", () => render());
+  narrow.addEventListener?.("change", () => {
+    fit();
+    render();
+  });
+  // On a phone the keyboard shrinks the visual viewport, not the layout one.
+  // Size the open room to what is visible, and drop it all when leaving.
+  const viewport = window.visualViewport, root = document.documentElement;
+  function fit() {
+    if (!narrow.matches || view !== "rooms") {
+      for (const name of ["--room-height", "--room-top"]) root.style.removeProperty(name);
+      delete root.dataset.roomView;
+      delete root.dataset.keyboard;
+      return;
+    }
+    root.dataset.roomView = "";
+    // Leave pinch zoom to the browser. A keyboard changes height, not scale.
+    if (!viewport || Math.abs(viewport.scale - 1) > 0.01) return;
+    root.style.setProperty("--room-height", viewport.height + "px");
+    root.style.setProperty("--room-top", viewport.offsetTop + "px");
+    root.toggleAttribute("data-keyboard", root.clientHeight - viewport.height > 120);
+  }
+  viewport?.addEventListener("resize", fit);
+  viewport?.addEventListener("scroll", fit);
+  // The phone message box grows with its text; CSS caps it, then it scrolls.
+  function grow() {
+    if (!narrow.matches) return draft.style.removeProperty("height");
+    if (!draft.offsetParent) return;
+    const follow = stick;
+    draft.style.height = "auto";
+    draft.style.height = draft.scrollHeight + "px";
+    if (follow) history.scrollTop = history.scrollHeight;
+  }
   function questions(r) {
     const box = el("room-questions");
     const list = online() && r ? waiting(r) : [];
@@ -831,6 +890,7 @@ export function createRooms(send, navigate, openLive) {
       el("workspace").hidden = ["chats", "terminals"].includes(next);
       for (const id of ["rooms", "machines", "input"]) el(id + "-view").hidden = next !== id;
       el("room-pane").hidden = next !== "rooms";
+      fit();
       render();
     },
     welcome(payload) {

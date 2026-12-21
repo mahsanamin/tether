@@ -35,6 +35,20 @@ async function check(width, theme) {
     appearance.dispatchEvent(new w.Event("change"));
     assert(doc.documentElement.dataset.theme === mode, "appearance");
   }
+  // A stub visual viewport, so a phone keyboard can be simulated.
+  const vv = new w.EventTarget();
+  Object.assign(vv, {width, height:w.innerHeight, offsetTop:0, offsetLeft:0, scale:1});
+  Object.defineProperty(w, "visualViewport", {value:vv, configurable:true});
+  const viewport = changes => {
+    Object.assign(vv, changes);
+    vv.dispatchEvent(new w.Event("resize"));
+    vv.dispatchEvent(new w.Event("scroll"));
+  };
+  // One rendered frame, so resize observers run. Hidden frames may not paint.
+  const tick = () => new Promise(resolve => {
+    w.requestAnimationFrame(() => setTimeout(resolve));
+    setTimeout(resolve, 100);
+  });
   let socket;
   const sent = [];
   w.WebSocket = class extends w.EventTarget {
@@ -118,7 +132,115 @@ async function check(width, theme) {
   const key = k => el("draft").dispatchEvent(new w.KeyboardEvent("keydown",{key:k,bubbles:true,cancelable:true}));
   assert(to() === "To @reviewer", "first agent by default");
   const chipRow = el("recipient-chips");
-  assert(width === 390 ? chipRow.offsetHeight > 0 : !chipRow.offsetHeight, "chips only on phones");
+  assert(width <= 720 ? chipRow.offsetHeight > 0 : !chipRow.offsetHeight, "chips only on phones");
+  {
+    // The newest message stays in view, and a phone room fits above the keyboard.
+    const root = doc.documentElement, layout = el("layout"), hist = el("history"), newer = el("new-messages");
+    const saved = room.messages;
+    const filler = i => ({id:"fill" + i,author:"reviewer",agent_id:"1",text:"Filler line " + i,at:new Date().toISOString()});
+    room.messages = [...saved, ...Array.from({length:30}, (_, i) => filler(i))];
+    state();
+    await tick();
+    const shown = () => {
+      const turn = hist.lastElementChild.getBoundingClientRect(), box = hist.getBoundingClientRect();
+      return turn.bottom <= box.bottom + 1 && turn.bottom > box.top;
+    };
+    const inside = (node, label) => {
+      const r = node.getBoundingClientRect();
+      assert(r.height > 0 && r.top >= vv.offsetTop - 1 && r.bottom <= vv.offsetTop + vv.height + 1, label);
+    };
+    assert(shown(), "opens at the newest message");
+    assert(root.hasAttribute("data-room-view") === width <= 720, "room sizing only on phones");
+    if (width <= 720) {
+      viewport({height:w.innerHeight - 300});
+      await tick();
+      assert(Math.round(layout.getBoundingClientRect().height) === vv.height, "room follows the visual viewport");
+      for (const id of ["draft", "send-to", "room-send"]) inside(el(id), id + " above the keyboard");
+      assert(shown(), "newest message stays in view when the viewport shrinks");
+      assert(root.hasAttribute("data-keyboard"), "keyboard detected");
+      viewport({offsetTop:40});
+      await tick();
+      assert(Math.round(layout.getBoundingClientRect().top) === 40, "room follows a scrolled viewport");
+      inside(el("room-send"), "Send visible when scrolled");
+      viewport({offsetTop:0, scale:2, height:200});
+      await tick();
+      assert(Math.round(layout.getBoundingClientRect().height) === w.innerHeight - 300, "pinch zoom ignored");
+      viewport({scale:1, height:w.innerHeight});
+      await tick();
+      assert(!root.hasAttribute("data-keyboard") && shown(), "keyboard closed");
+      hist.scrollTop = 0;
+      await tick();
+      viewport({height:w.innerHeight - 300});
+      await tick();
+      assert(hist.scrollTop === 0, "scrolled up stays put when the viewport shrinks");
+      fill("draft", "line\n".repeat(20));
+      const grown = el("draft").getBoundingClientRect().height;
+      assert(grown > 60 && grown <= 121 && el("draft").scrollHeight > el("draft").clientHeight, "message box grows, then scrolls");
+      inside(el("room-send"), "Send visible with a long draft");
+      fill("draft", "@");
+      assert(!list.hidden, "mention list open");
+      inside(list, "mention list inside the visible area");
+      fill("draft", "");
+      assert(el("draft").getBoundingClientRect().height < 60, "message box shrinks back");
+    }
+    hist.scrollTop = 0;
+    await tick();
+    assert(newer.hidden, "no New messages without a new message");
+    room.messages.push(filler(30));
+    state();
+    await tick();
+    assert(!newer.hidden && hist.scrollTop === 0, "New messages when scrolled up");
+    const pill = newer.getBoundingClientRect();
+    assert(pill.height > 0 && pill.bottom <= el("room-compose").getBoundingClientRect().top + 1 &&
+      pill.top >= hist.getBoundingClientRect().top, "New messages sits above the message box");
+    if (width <= 720) inside(newer, "New messages visible above the keyboard");
+    newer.click();
+    await tick();
+    assert(newer.hidden && shown(), "New messages jumps to the newest");
+    room.messages.push(filler(31));
+    state();
+    await tick();
+    assert(newer.hidden && shown(), "at the bottom a new message stays in view");
+    hist.scrollTop = 0;
+    room.messages.push(filler(32));
+    state();
+    await tick();
+    hist.scrollTop = hist.scrollHeight;
+    await tick();
+    assert(newer.hidden, "New messages leaves at the bottom");
+    if (width <= 720) {
+      const cleared = label => {
+        assert(!root.hasAttribute("data-room-view") && !root.hasAttribute("data-keyboard") &&
+          !root.style.getPropertyValue("--room-height") && !root.style.getPropertyValue("--room-top") &&
+          w.getComputedStyle(layout).position !== "fixed", label + " clears room sizing");
+      };
+      const reachesEnd = (page, label) => {
+        page.scrollTop = page.scrollHeight;
+        const end = page.lastElementChild.getBoundingClientRect();
+        assert(page.scrollTop + page.clientHeight >= page.scrollHeight - 1 && end.bottom <= w.innerHeight + 1, label + " scrolls to its end");
+      };
+      click("nav-terms");
+      cleared("Terminals");
+      click("nav-machines");
+      cleared("Machines");
+      click("connect-from-rooms");
+      reachesEnd(el("machines-view"), "Machines");
+      click("cancel-setup");
+      click("nav-input");
+      cleared("Needs input");
+      click("nav-rooms");
+      assert(root.hasAttribute("data-room-view") && root.hasAttribute("data-keyboard"), "sizing returns with the room");
+      frame.width = 900;
+      await tick();
+      cleared("Wider than 720");
+      frame.width = width;
+      await tick();
+      assert(root.hasAttribute("data-room-view"), "sizing returns on a phone width");
+      viewport({height:w.innerHeight});
+    }
+    room.messages = saved;
+    state();
+  }
   fill("draft","@");
   assert(!list.hidden && rows().length === 2 && rows()[1].getAttribute("aria-disabled") === "true" &&
     rows()[1].textContent.includes("Working"), "list shows every agent with status");
@@ -150,7 +272,7 @@ async function check(width, theme) {
   el("room-list").lastChild.click();
   el("room-list").firstChild.click();
   assert(to() === "To @builder", "last addressed agent kept per room");
-  if (width === 390) {
+  if (width <= 720) {
     const chip = [...chipRow.children];
     assert(chip[1].classList.contains("busy") && chip[1].getAttribute("aria-pressed") === "true", "busy chip dimmed");
     chip[0].click();
@@ -186,7 +308,7 @@ async function check(width, theme) {
   state();
   assert(!el("room-send").disabled && el("draft").value === "Next turn" && el("room-feedback").hidden, "late completion keeps edits");
   fill("draft","");
-  if (width === 390) click("toggle-agents");
+  if (width <= 1100) click("toggle-agents");
   const card = () => el("agents").querySelector(".agent-card");
   const action = label => {
     const button = [...card().querySelectorAll("button")].find(b => b.textContent === label);
@@ -430,7 +552,7 @@ async function check(width, theme) {
   publish();
   assert(cards().length===0 && el("input-shortcut").hidden && !el("input-count").textContent,"cleared");
   click("nav-rooms");
-  if (width === 390) click("toggle-agents");
+  if (width <= 1100) click("toggle-agents");
   fill("draft","next");
   el("room-list").lastChild.click();
   assert(!el("draft").value,"separate drafts");
@@ -457,7 +579,7 @@ async function check(width, theme) {
   el("room-list").lastChild.click();
   fill("draft","Testing only");
   el("room-list").firstChild.click();
-  if (width === 390) click("toggle-agents");
+  if (width <= 1100) click("toggle-agents");
   const remove = () => el("agents").querySelector(".remove-agent");
   const checkButton = b => {
     const rect = b.getBoundingClientRect();
@@ -534,7 +656,8 @@ async function check(width, theme) {
 }
 try {
   const theme = location.search === "?dark" ? "dark" : "light";
-  await Promise.all([390,1440].map(width => check(width,theme)));
-  result.textContent = "PASS · 390 and 1440 · " + theme;
+  const widths = [390,720,900,1440];
+  await Promise.all(widths.map(width => check(width,theme)));
+  result.textContent = "PASS · " + widths.join(", ") + " · " + theme;
 } catch (e) { result.textContent = e + " " + e.stack; }
 </script>

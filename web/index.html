@@ -7,16 +7,16 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=25"></script>
-    <meta name="app-version" content="25" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=25" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=25" />
-    <link rel="manifest" href="/manifest.webmanifest?v=25" />
+    <script src="/appearance.js?v=26"></script>
+    <meta name="app-version" content="26" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=26" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=26" />
+    <link rel="manifest" href="/manifest.webmanifest?v=26" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=25" />
-    <link rel="stylesheet" href="/style.css?v=25" />
-    <link rel="stylesheet" href="/rooms.css?v=25" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=26" />
+    <link rel="stylesheet" href="/style.css?v=26" />
+    <link rel="stylesheet" href="/rooms.css?v=26" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -84,6 +84,7 @@
               <div class="room-body">
                 <div class="conversation">
                   <div id="history" role="log" aria-label="Conversation"></div>
+                  <button type="button" id="new-messages" hidden>New messages ↓</button>
                   <div id="room-questions" role="region" aria-label="Questions waiting for you" hidden></div>
                   <form id="room-compose" hidden>
                     <div id="mention-list" role="listbox" aria-label="Agents" hidden></div>
@@ -329,8 +330,8 @@
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=25"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=25"></script>
-    <script type="module" src="/app.js?v=25"></script>
+    <script src="/vendor/xterm/xterm.js?v=26"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=26"></script>
+    <script type="module" src="/app.js?v=26"></script>
   </body>
 </html>

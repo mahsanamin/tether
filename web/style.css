@@ -1363,7 +1363,7 @@ a:focus-visible {
 .questions {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:10px;margin-bottom:12px;overflow-wrap:anywhere}
 .questions>strong,.questions>.term-none {grid-column:1/-1}
 .questions>.term-none {padding:0;margin-top:-6px}
-.question {display:grid;align-content:start;gap:10px;border:1px solid var(--border);border-left:3px solid var(--warn);border-radius:12px;padding:16px;background:var(--surface);font-size:14px;min-width:0}
+.question:not(.state) {display:grid;align-content:start;gap:10px;border:1px solid var(--border);border-left:3px solid var(--warn);border-radius:12px;padding:16px;background:var(--surface);font-size:14px;min-width:0}
 .question input {flex:1 1 170px}
 .question .term-btn:first-of-type:not(:disabled) {background:#116e4b;color:white;border-color:transparent}
 .question .term-btn:disabled {opacity:.55}
@@ -1375,7 +1375,7 @@ a:focus-visible {
  .session-head h2 {font-size:24px}
  .session-head {margin-bottom:12px}
  #connect-machine {padding:8px 10px;font-size:13px}
- .question {padding:12px}
+ .question:not(.state) {padding:12px}
  .term-pick .term-item {padding:12px;column-gap:10px}
 }
 
