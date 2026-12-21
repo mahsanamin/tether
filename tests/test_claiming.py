@@ -1,8 +1,11 @@
 """M5 acceptance: exactly one routine wins a claim; cancel surfaces in chat."""
 
+import pytest
 from fastapi.testclient import TestClient
 
 from server.main import app
+
+pytestmark = pytest.mark.usefixtures("legacy")
 
 
 def test_two_routines_one_claim():

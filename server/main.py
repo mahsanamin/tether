@@ -50,6 +50,7 @@ MAX_BYTES = CFG["uploads"]["max_mb"] * 1024 * 1024
 
 db = Database(DB_PATH)
 hub = Hub(db)
+hub.legacy = CFG["server"]["legacy_routines"] is True
 hub.auth_token = AUTH_TOKEN
 hub.voice_provider = CFG["voice"]["provider"]
 
@@ -59,11 +60,12 @@ async def lifespan(app: FastAPI):
     for warning in config_mod.validate(CFG, UPLOAD_DIR):
         print(f"[tether] WARNING: {warning}")
     await db.connect()
-    watchdog = asyncio.create_task(hub.watchdog())
+    watchdog = asyncio.create_task(hub.watchdog()) if hub.legacy else None
     try:
         yield
     finally:
-        watchdog.cancel()
+        if watchdog:
+            watchdog.cancel()
         await db.close()
 
 
@@ -79,8 +81,10 @@ async def no_cache_assets(request: Request, call_next):
     forces a conditional check (ETag -> 304 when unchanged, fresh when changed) so
     a deploy is always picked up. The assets are tiny and local, so the cost is
     negligible."""
-    response = await call_next(request)
     path = request.url.path
+    if not hub.legacy and path.startswith(("/api/", "/upload", "/attachment/")):
+        return JSONResponse({"detail": "Legacy routines disabled"}, status_code=403)
+    response = await call_next(request)
     if path == "/" or path.endswith(
         (".html", ".js", ".css", ".svg", ".webmanifest", ".ico", ".png")
     ):
@@ -392,7 +396,7 @@ async def ws_ui(ws: WebSocket) -> None:
 
 @app.websocket("/ws/routine")
 async def ws_routine(ws: WebSocket) -> None:
-    if _cross_site(ws):
+    if not hub.legacy or _cross_site(ws):
         await ws.close(code=1008)
         return
     await hub.routine_connect(ws)
@@ -422,12 +426,26 @@ async def ws_terminal(ws: WebSocket) -> None:
             await ws.close(code=1008)
             return
         while True:
-            await hub.term.connector_message(ws, data, hub.term_token_ok)
+            if not isinstance(data, dict):
+                await ws.close(code=1008)
+                return
+            if data.get("type") == "room_event":
+                payload = data.get("payload")
+                if ws in hub.term.by_ws and isinstance(payload, dict):
+                    await hub.rooms.event(ws, payload)
+            else:
+                await hub.term.connector_message(ws, data, hub.term_token_ok)
+                if ws not in hub.term.by_ws:
+                    return
             data = await ws.receive_json()
-    except WebSocketDisconnect:
-        await hub.term.connector_disconnect(ws)
-    except Exception:
-        await hub.term.connector_disconnect(ws)
+    except (WebSocketDisconnect, TimeoutError, ValueError):
+        pass
+    finally:
+        if ws in hub.term.by_ws:
+            try:
+                await hub.rooms.disconnect(ws)
+            finally:
+                await hub.term.connector_disconnect(ws)
 
 
 # The static UI shell is mounted last so explicit routes win.

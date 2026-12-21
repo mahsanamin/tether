@@ -1,0 +1,234 @@
+"""Connector boundary tests. Providers are local subprocess fixtures."""
+
+import asyncio
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+from cli import room_runner as rooms
+
+SESSION = "01234567-89ab-cdef-0123-456789abcdef"
+REQUEST = dict(
+    room_id="room",
+    agent_id="agent",
+    run_id="run",
+    project="demo",
+    provider="codex",
+    model="",
+    permission="read-only",
+    text="--flag $(touch injected)",
+    context=[dict(author="You", text="before")],
+)
+
+
+def test_arguments() -> None:
+    for mode in ("read-only", "workspace-write"):
+        p = dict(REQUEST, resume_id=SESSION, permission=mode, model="test-model")
+        args = rooms._command("codex", p)
+        assert args[-3:] == ["resume", SESSION, "-"]
+        assert args[args.index("--sandbox") + 1] == mode
+        assert "never" in args and "test-model" in args
+        args = rooms._command("claude", dict(p, provider="claude"))
+        assert args[-2:] == ["--resume", SESSION]
+        assert "--restricted" in args and "--strict-mcp-config" in args
+        assert args[args.index("--tools") + 1] == (
+            "Read,Glob,Grep" if mode == "read-only" else "Read,Glob,Grep,Edit,Write"
+        )
+        assert REQUEST["text"] not in args
+
+
+@pytest.fixture
+def harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple:
+    events = []
+
+    async def send(kind: str, payload: dict) -> None:
+        assert kind == "room_event"
+        events.append(payload)
+
+    async def view(binary: str, session: str, directory: Path) -> None:
+        assert session.startswith("room-")
+
+    monkeypatch.setattr(rooms, "_view", view)
+    monkeypatch.setattr(rooms.shutil, "which", lambda name: name)
+    monkeypatch.setattr(rooms, "_provider", lambda name: str(tmp_path / name))
+    monkeypatch.setenv("TETHER_TOKEN", "private")
+    return rooms.RoomRunner({"demo": tmp_path}, send), events
+
+
+def fixture_cli(path: Path, code: str) -> None:
+    path.write_text(f"#!{sys.executable}\nimport os, sys, json, time\n" + code)
+    path.chmod(0o700)
+
+
+@pytest.mark.parametrize("provider", ["codex", "claude"])
+def test_final_and_replay(harness: tuple, tmp_path: Path, provider: str) -> None:
+    runner, events = harness
+    if provider == "codex":
+        lines = [
+            dict(type="thread.started", thread_id=SESSION),
+            dict(type="item.completed", item=dict(type="agent_message", text="draft")),
+            dict(type="item.completed", item=dict(type="agent_message", text="final")),
+            dict(type="turn.completed"),
+        ]
+    else:
+        lines = [
+            dict(type="result", subtype="success", session_id=SESSION, result="final")
+        ]
+    fixture_cli(
+        tmp_path / provider,
+        "assert 'TETHER_TOKEN' not in os.environ\n"
+        "open('input','w').write(sys.stdin.read())\n"
+        f"print({chr(10).join(map(json.dumps, lines))!r})",
+    )
+
+    async def exercise() -> None:
+        frame = dict(type="room_run", payload=dict(REQUEST, provider=provider))
+        await runner.handle(frame)
+        await runner.handle(frame)
+        await runner.active["agent"][1]
+        await runner.handle(frame)
+        assert not runner.active
+
+    asyncio.run(exercise())
+    assert [e["state"] for e in events] == ["working", "idle"]
+    assert events[-1]["text"] == "final" and events[-1]["resume_id"] == SESSION
+    prompt = (tmp_path / "input").read_text()
+    assert "before" in prompt and prompt.endswith(REQUEST["text"])
+    assert not (tmp_path / "injected").exists()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        dict(project="../outside"),
+        dict(provider="shell"),
+        dict(model="--unsafe"),
+        dict(permission="bypassPermissions"),
+        dict(resume_id="--last"),
+        dict(text=" "),
+    ],
+)
+def test_reject(harness: tuple, change: dict) -> None:
+    runner, events = harness
+
+    async def exercise() -> None:
+        await runner.handle(dict(type="room_run", payload=REQUEST | change))
+        await runner.active["agent"][1]
+
+    asyncio.run(exercise())
+    assert [e["state"] for e in events] == ["error"]
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_stop_owned_process(harness: tuple, tmp_path: Path, cancel: bool) -> None:
+    runner, events = harness
+    fixture_cli(
+        tmp_path / "codex", "open('pid','w').write(str(os.getpid()))\ntime.sleep(30)"
+    )
+
+    async def exercise() -> None:
+        await runner.handle(dict(type="room_run", payload=REQUEST))
+        async with asyncio.timeout(4):
+            while not (tmp_path / "pid").exists():
+                await asyncio.sleep(0.01)
+        await runner.handle(
+            dict(type="room_cancel", payload=dict(REQUEST, run_id="old"))
+        )
+        assert runner.active
+        if cancel:
+            await runner.handle(dict(type="room_cancel", payload=REQUEST))
+        await runner.disconnect()
+        assert not runner.active
+
+    asyncio.run(exercise())
+    with pytest.raises(ProcessLookupError):
+        os.kill(int((tmp_path / "pid").read_text()), 0)
+    assert [e["state"] for e in events] == (
+        ["working", "stopped"] if cancel else ["working"]
+    )
+
+
+def test_no_partial_answer(harness: tuple, tmp_path: Path) -> None:
+    runner, events = harness
+    fixture_cli(
+        tmp_path / "codex",
+        """print('{"type":"item.completed","item":{"type":"agent_message","text":"private"}}')""",
+    )
+
+    async def exercise() -> None:
+        await runner.handle(dict(type="room_run", payload=REQUEST))
+        await runner.active["agent"][1]
+
+    asyncio.run(exercise())
+    assert events[-1]["state"] == "error"
+    assert "private" not in str(events)
+
+
+def test_missing_view_fails_closed(
+    harness: tuple, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner, events = harness
+    fixture_cli(tmp_path / "codex", "open('unexpected','w').close()")
+
+    async def fail(*args: object) -> None:
+        raise RuntimeError("sensitive")
+
+    async def exercise() -> None:
+        await runner.handle(dict(type="room_run", payload=REQUEST))
+        await runner.active["agent"][1]
+
+    monkeypatch.setattr(rooms, "_view", fail)
+    asyncio.run(exercise())
+    assert [e["state"] for e in events] == ["error"]
+    assert "sensitive" not in str(events)
+    assert not (tmp_path / "unexpected").exists()
+
+
+def test_skip_profile_wrapper(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    wrapper = tmp_path / "claude"
+    wrapper.write_text("#!/bin/sh\nexit 1")
+    wrapper.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert rooms._provider("claude") is None
+
+
+def test_cancel_before_launch(harness: tuple) -> None:
+    runner, events = harness
+
+    async def exercise() -> None:
+        await runner.handle(dict(type="room_run", payload=REQUEST))
+        await runner.handle(dict(type="room_cancel", payload=REQUEST))
+        await runner.handle(dict(type="room_cancel", payload=REQUEST))
+        assert not runner.active
+
+    asyncio.run(exercise())
+    assert [e["state"] for e in events] == ["stopped"]
+
+
+def test_machine_can_offer_only_configured_providers(tmp_path, monkeypatch):
+    monkeypatch.setenv("TETHER_PROVIDERS", "codex")
+    monkeypatch.setattr(rooms.shutil, "which", lambda name: name)
+    monkeypatch.setattr(rooms, "_provider", lambda name: name)
+    assert rooms.RoomRunner({"demo": tmp_path}, None).providers == ["codex"]
+
+
+def test_skip_obsolete_provider_earlier_in_path(tmp_path, monkeypatch):
+    dirs = [tmp_path / "old", tmp_path / "new"]
+    for directory in dirs:
+        directory.mkdir()
+        binary = directory / "codex"
+        binary.write_bytes(b"\x7fELF")
+        binary.chmod(0o700)
+    monkeypatch.setenv("PATH", os.pathsep.join(map(str, dirs)))
+
+    def help_text(command, **kwargs):
+        assert command[1:] == ["exec", "--help"]
+        if command[0] == str(dirs[0] / "codex"):
+            return b"--sandbox"
+        return b"--ignore-user-config --ignore-rules --sandbox --json"
+
+    monkeypatch.setattr(rooms.subprocess, "check_output", help_text)
+    assert rooms._provider("codex") == str(dirs[1] / "codex")

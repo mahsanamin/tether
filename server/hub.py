@@ -18,6 +18,7 @@ from fastapi import WebSocket
 
 from server import protocol as P
 from server.db import Database
+from server.rooms import Rooms
 from server.terminals import TermRelay
 
 # A command the widget builder may probe with `<command> --help`. Restricted to a
@@ -29,6 +30,7 @@ _COMMAND_RE = re.compile(r"^[A-Za-z0-9_./][\w./-]*$")
 class Hub:
     def __init__(self, db: Database):
         self.db = db
+        self.legacy = False
         self.ui: dict[WebSocket, str] = {}  # UI socket -> session it watches
         self.routines: dict[str, WebSocket] = {}  # routine_id -> socket
         self.routine_ids: dict[WebSocket, str] = {}  # socket -> routine_id
@@ -44,6 +46,7 @@ class Hub:
         self.voice_provider = "browser"  # set by main from config
         # Terminal relay: shares the UI sockets and the send helper.
         self.term = TermRelay(self._send, lambda: list(self.ui.keys()))
+        self.rooms = Rooms(self)
 
     # ---- send helpers ----
     async def _send(self, ws: WebSocket, frame: dict[str, Any]) -> None:
@@ -177,6 +180,16 @@ class Hub:
             await self._admit_ui(ws)
 
     async def _admit_ui(self, ws: WebSocket) -> None:
+        if not self.legacy:
+            self.ui[ws] = ""
+            await self._send(
+                ws,
+                P.frame(
+                    P.WELCOME,
+                    {"legacy": False, "terminals": self.term.machines_payload()},
+                ),
+            )
+            return
         session = await self.db.get_or_create_default_session()
         self.ui[ws] = session["id"]
         sessions = await self.db.list_sessions()
@@ -187,6 +200,7 @@ class Hub:
                 P.WELCOME,
                 {
                     "session_id": session["id"],
+                    "legacy": True,
                     "sessions": sessions,
                     "voice": self.voice_provider,
                     "widgets": widgets,
@@ -233,15 +247,21 @@ class Hub:
             return
         if self._auth_required() and ws not in self.ui:
             return  # ignore everything until admitted
+        if type_ == P.PING:
+            return
+        if isinstance(type_, str) and type_.startswith(("room_", "rooms_")):
+            await self.rooms.ui_message(ws, type_, payload)
+            return
+        if isinstance(type_, str) and type_.startswith("term_"):
+            await self.term.ui_message(ws, type_, payload)
+            return
+        if not self.legacy:
+            await self._send(ws, P.frame(P.ERROR, {"code": "legacy_disabled"}))
+            return
         if type_ == P.SUBSCRIBE:
             sid = payload.get("session_id")
             if sid:
                 self.ui[ws] = sid
-            return
-        if type_ == P.PING:
-            return
-        if isinstance(type_, str) and type_.startswith("term_"):
-            await self.term.ui_message(ws, type_, payload)
             return
         if type_ == P.CANCEL:
             await self._cancel_task(payload.get("task_id"))

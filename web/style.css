@@ -1,10 +1,10 @@
 /* tether UI.
    A calm chat tool: system sans font for the interface, monospace only for code,
-   paths and terminals. Dark and light themes follow the system setting. One green
+   paths and terminals. The system theme is the initial setting. One green
    accent (tether's brand color) is used only for primary actions and state. */
 
 :root {
-  color-scheme: dark light;
+  color-scheme: dark;
 
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
     Arial, sans-serif;
@@ -45,8 +45,8 @@
   accent-color: var(--accent);
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
+:root[data-theme="light"] {
+    color-scheme: light;
     --bg: #f7f8fa;
     --surface: #ffffff;
     --surface-2: #f1f3f6;
@@ -66,7 +66,6 @@
 
     --shadow-modal: 0 24px 70px rgba(15, 23, 42, 0.18);
     --shadow-menu: 0 10px 30px rgba(15, 23, 42, 0.14);
-  }
 }
 
 * {
@@ -1022,9 +1021,14 @@ a:focus-visible {
 }
 
 .term-item {
+  background: transparent;
+  border: 0;
   display: flex;
   flex-direction: column;
-  padding: 7px 10px;
+  padding: 12px 10px;
+  width: 100%;
+  text-align: left;
+  gap: 4px;
   border-radius: var(--r-sm);
   cursor: pointer;
   min-width: 0;
@@ -1071,13 +1075,13 @@ a:focus-visible {
 #main.terminals .empty,
 #main.terminals .dir-picker:not(#widget-builder):not(#widget-run),
 #main.terminals .widgets-bar,
-#main.terminals .composer,
-#main.terminals .status-pill {
+#main.terminals .composer {
   display: none !important;
 }
 
 .term-empty {
-  max-width: 620px;
+  width: 100%;
+  max-width: 760px;
   margin: 0 auto;
   padding: 6vh var(--sp-5) var(--sp-5);
   overflow-y: auto;
@@ -1117,13 +1121,6 @@ a:focus-visible {
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--surface);
-}
-
-/* the sidebar already lists sessions on wide screens */
-@media (min-width: 721px) {
-  .term-pick {
-    display: none;
-  }
 }
 
 .term-open {
@@ -1285,9 +1282,7 @@ a:focus-visible {
   .term-bar {
     padding: var(--sp-2) var(--sp-3);
   }
-  .term-note {
-    display: none;
-  }
+
   .session-del {
     opacity: 1;
   }
@@ -1296,3 +1291,103 @@ a:focus-visible {
     display: inline;
   }
 }
+
+.terminal-only #nav-chats,
+.terminal-only #add-tap-btn,
+.terminal-only .more-menu a {
+  display: none;
+}
+.session-head, #machine-form {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
+}
+.session-head h2 { margin: 0; }
+#connect-machine {
+  background: var(--accent);
+  color: var(--accent-ink);
+  padding: 10px 14px;
+}
+#setup {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: var(--sp-4);
+  margin-bottom: var(--sp-4);
+  overflow-wrap: anywhere;
+}
+#setup p, #connection { text-align: left; }
+#setup h3 { margin: 0 0 var(--sp-3); }
+#machine, #connector-command {
+  display: block;
+  padding: 10px;
+  max-width: 100%;
+  margin: 6px 0;
+}
+#copy-command { margin-bottom: var(--sp-3); white-space: normal; }
+#setup-status { color: var(--accent-strong); }
+.term-pick .term-item-name, .term-pick .term-item-sub, .term-label > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.term-pick .term-item-name { font-size: 16px; }
+.term-label { flex-direction: column; gap: 2px; }
+@media (max-width: 520px) {
+  .term-bar { flex-wrap: wrap; }
+  .term-label { flex-basis: 100%; }
+  .term-btn { min-height: 40px; }
+}
+
+/* Session overview */
+.term-empty {max-width:936px;padding-top:clamp(24px,5vh,56px)}
+.session-head {margin-bottom:24px}
+.session-head h2 {font-size:30px;letter-spacing:-1px;text-align:left;margin-bottom:4px}
+#connection {margin:0;font-size:14px}
+#connect-machine {background:#116e4b;border:none;min-height:44px}
+#connect-machine:hover {background:#095238}
+#connect-machine:before {content:"+ ";font-size:16px}
+.term-pick {background:none;border:0;padding:0;gap:0;overflow:visible}
+.term-pick .term-machine {text-transform:none;font-size:16px;letter-spacing:-.2px;color:var(--text);padding:16px 0 10px;gap:10px;overflow-wrap:anywhere}
+.term-pick .term-machine:before {content:"";border-radius:50%;width:8px;height:8px;background:var(--accent);flex:none}
+.term-pick .term-count {margin-left:auto;font-size:13px;color:var(--muted);white-space:nowrap}
+.term-pick .term-item {display:grid;grid-template-columns:36px minmax(0,1fr) 18px;column-gap:14px;align-items:center;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:8px}
+.term-pick .term-item:hover {border-color:var(--accent);background:var(--surface-2)}
+.term-pick .term-item:before {content:"›_";font:600 17px/36px var(--mono);color:var(--accent-strong);background:var(--accent-soft);border-radius:9px;grid-row:1/3;text-align:center}
+.term-pick .term-item.exited:before {content:"↻";color:var(--muted);background:var(--surface-2)}
+.term-pick .term-item:after {content:"›";color:var(--muted);font-size:24px;grid-area:1/3/3/4}
+.term-pick .term-item-name {font:600 16px var(--font);letter-spacing:-.2px}
+.term-pick .term-item-sub {font:13px/1.45 var(--font);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.questions {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:10px;margin-bottom:12px;overflow-wrap:anywhere}
+.questions>strong,.questions>.term-none {grid-column:1/-1}
+.questions>.term-none {padding:0;margin-top:-6px}
+.question {display:grid;align-content:start;gap:10px;border:1px solid var(--border);border-left:3px solid var(--warn);border-radius:12px;padding:16px;background:var(--surface);font-size:14px;min-width:0}
+.question input {flex:1 1 170px}
+.question .term-btn:first-of-type:not(:disabled) {background:#116e4b;color:white;border-color:transparent}
+.question .term-btn:disabled {opacity:.55}
+.question .open-live {margin-left:auto;border-color:transparent;color:var(--accent-strong);padding-inline:6px}
+.term-empty .hint {max-width:65ch}
+#machine {background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:16px}
+@media(max-width:600px){
+ .term-empty {padding:24px 16px}
+ .session-head h2 {font-size:24px}
+ .session-head {margin-bottom:12px}
+ #connect-machine {padding:8px 10px;font-size:13px}
+ .question {padding:12px}
+ .term-pick .term-item {padding:12px;column-gap:10px}
+}
+
+#find-session {
+  display:block; width:100%; color:var(--text); font:16px var(--font);
+  border:1px solid var(--border); background:var(--surface);
+  padding:12px 16px; border-radius:12px; margin-bottom:8px;
+}
+#find-session:focus {outline:2px solid var(--accent)}
+.term-pick .term-none {padding:12px 0}
+.questions {margin-top:14px}
+.questions>.term-none {padding:0}
+.prompt-help {font-size:13px;color:var(--muted);line-height:1.55;overflow-wrap:anywhere}
+.prompt-help summary {cursor:pointer;color:var(--accent-strong);font-weight:600}
+.prompt-help p {text-align:left;margin:8px 0}

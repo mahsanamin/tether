@@ -1,10 +1,14 @@
 """M3 acceptance: uploads are stored, served, and reach the routine by path."""
 
+import pytest
 from fastapi.testclient import TestClient
 
 from server.main import app
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 24
+
+
+pytestmark = pytest.mark.usefixtures("legacy")
 
 
 def test_upload_and_serve():

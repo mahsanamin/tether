@@ -84,3 +84,7 @@ def frame(
         "ts": now_iso(),
         "payload": payload or {},
     }
+
+
+TERM_PROMPTS = "term_prompts"  # connector snapshot
+TERM_ANSWER = "term_answer"  # one UI answer to one connector

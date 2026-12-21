@@ -1,8 +1,11 @@
 """M1 acceptance: a UI message reaches a routine and its reply comes back live."""
 
+import pytest
 from fastapi.testclient import TestClient
 
 from server.main import app
+
+pytestmark = pytest.mark.usefixtures("legacy")
 
 
 def test_round_trip():

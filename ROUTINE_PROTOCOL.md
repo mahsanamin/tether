@@ -1,11 +1,47 @@
 # tether routine protocol
 
+These routines require [legacy mode](docs/terminal-migration.md). Fresh installs disable them.
+
 How a routine talks to tether. tether is a pure bridge: it hands you the raw user
 message + recent context, you do the work, you send a reply. tether runs no LLM
 and never interprets the message.
 
 The easy path is the **`tether-connect`** CLI (see below). This document is the
 underlying contract if you want to speak it directly.
+
+## What answers Chat?
+
+Check the server's [local status](http://127.0.0.1:4444/api/status) for
+`connected_routines`. **Routine ready** means a listener is connected.
+The example prompts in the interface do not tell you what it can do.
+
+| Routine | What it does |
+| --- | --- |
+| `reference` | Echoes a message to test delivery. |
+| `shell` | Runs each message in a fresh shell. Try `pwd` for the working directory. A previous `cd` does not carry over. |
+| `start-work` | Hands a prompt to a launcher you supply. With Zellij it reports the session name. Open that session in Terminals to follow the work. |
+
+**Choose one routine for a given workflow.** Tasks go to the first routine
+that claims them. Opening a terminal does not direct messages to that machine.
+Pending messages can run when a routine connects later. Check the queue before
+switching to a shell. Taps use the same delivery path.
+
+On a fresh server with no other routine, test delivery in another terminal.
+
+```sh
+uv run python routines/reference_routine.py
+```
+
+Send `hello` and look for the echo. Stop the reference routine with Ctrl-C
+when finished. To launch a coding tool instead, see the
+[launcher instructions](#launch-a-task-in-zellij). A launch
+confirmation only tells you the session started. A conversational assistant
+requires a separate routine that handles follow-up messages.
+
+Voice notes use browser speech recognition by default when available.
+Transcribed text can become a shell command. A routine must support attachments
+to use uploaded files. Local Whisper is optional (`uv sync --extra whisper`,
+`voice.provider: whisper`).
 
 ## Connection
 
@@ -18,6 +54,11 @@ Every frame is JSON with this envelope:
 
 Only `type` and `payload` matter for routines; `id`/`ts`/`session_id` are
 informational.
+
+When authentication is enabled, include `token` in **every** routine payload.
+The CLI reads `TETHER_TOKEN` or the configured server token. A successful
+claim grants the task to one worker. All registered workers can receive the
+offer, including its contents. Only connect trusted routines.
 
 ## Routine -> server
 
@@ -44,7 +85,7 @@ machine can open the file directly.
 
 ## The easy path: tether-connect
 
-A Claude `/loop` does not naturally hold a socket open, so call the CLI instead:
+Use `uv run tether-connect` from the checkout, or activate its environment first.
 
 ```bash
 tether-connect next                  # block until a task, claim it, print JSON
@@ -53,20 +94,20 @@ tether-connect done <task_id>        # mark completed
 tether-connect fail <task_id> WHY    # mark failed (surfaces in the chat)
 ```
 
-A routine loop is then trivial:
+A routine can process one task at a time.
 
 1. `task=$(tether-connect next)` and parse the JSON (`task_id`, `text`, `context`).
-2. Do the work (this is where your full Claude reads `text`, the attachments, and
-   the context, and figures out intent).
+2. Process the text, attachments and context your routine supports.
 3. `tether-connect reply "$task_id" "<result>"` then `tether-connect done "$task_id"`.
 
 See `routines/reference_routine.py` for a minimal working example (it just
-acknowledges, so the chat shows delivery ticks rather than an echo).
+echoes the text to confirm delivery).
 
 ## Running commands from the chat (the shell routine)
 
-tether never runs commands itself (the guardrail). To run commands from the chat
-window, run a routine that executes them and replies with the output:
+**This grants command execution as your account.** Only connect the shell
+to a private server with trusted users. Review pending tasks first. Choose
+one of these commands. A prefix can prevent mistakes but cannot restrict access.
 
 ```bash
 uv run python routines/shell_routine.py            # every message is run as a command
@@ -76,13 +117,24 @@ uv run python routines/shell_routine.py --prefix '$ '   # only messages starting
 Then typing `echo hello && whoami` in the chat returns the output in a code
 block, in the same thread.
 
-DANGER: this is arbitrary remote command execution on your machine. Only run it
-on a private tether. Before connecting it to a publicly reachable instance, set
-`server.auth_token` (config.yaml) and keep an NPM Access List on the public host.
 Each message runs with a real terminal (pty) in a fresh shell (so `cd` does not
 persist; use `cd /x && cmd`). Quick commands return their output. A command that
-keeps running past a short grace window (an interactive / remote-control session,
-e.g. a wrapper that opens `claude` in a directory) is left **running in the
-background with its terminal**, and you drive it from the Claude app, no `&`
-needed and nothing is killed. End a command with `&` to detach it immediately
-without waiting for output.
+keeps running past the grace period detaches. Chat shows initial output only.
+End a command with `&` to detach immediately.
+
+## Launch a task in Zellij
+
+Use this **instead of** the shell routine. Provide your own launcher on PATH
+that accepts a working directory and a prompt as positional arguments.
+The default name `claude-session` is an example wrapper you must supply.
+
+```sh
+uv run python routines/start_work.py --dir "$HOME/projects" --launcher claude-session
+```
+
+Choose an existing directory. A leading absolute directory in the message
+overrides the default. With Zellij installed, look for the session named in
+the reply under **Terminals** on the launcher machine. Run `tether-term`
+there to make it visible. Without Zellij or with `--no-zellij`, the launcher
+runs detached and the connector cannot display it. Each new task starts a
+separate session. Chat does not forward follow-ups into that terminal.

@@ -1,3 +1,4 @@
+import { createPrompts } from "./prompts.js?v=16";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. View only until "Type" is switched on.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -46,25 +47,134 @@ export function createTerminals({ send, setTitle, onPicked }) {
   let lastSize = "";
   let resizeTimer = null;
 
+  const machine = document.getElementById("machine");
+  const command = document.getElementById("connector-command");
+  const instructions = document.getElementById("instructions");
+  const status = document.getElementById("setup-status");
+  const copy = document.getElementById("copy-command");
+  let waiting = "";
+  let online = false;
+  const endpoint = new URL("/ws/terminal", document.baseURI);
+  endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  document.getElementById("loopback").hidden =
+    !/^(localhost$|127\.|\[::1\]$|0\.0\.0\.0$)/i.test(location.hostname);
+
+  const field = id => document.getElementById(id);
+  const method = field("method"), project = field("with-project");
+  const form = field("machine-form");
+  function invalidate() {
+    waiting = "";
+    command.textContent = "";
+    instructions.hidden = true;
+    status.textContent = "";
+    copy.textContent = "Copy command";
+    const ssh = method.value === "ssh";
+    for (const [id, enabled] of [["ssh-options", ssh], ["project-options", project.checked]]) {
+      const group = field(id);
+      group.hidden = !enabled;
+      for (const input of group.querySelectorAll("input")) input.disabled = !enabled;
+    }
+    field("where").textContent = ssh
+      ? "Run from the server’s Tether checkout. Verify key-based SSH first. Install Tether and Zellij on the remote host."
+      : "Run from the Tether checkout on the computer with Zellij and uv.";
+  }
+  form.oninput = invalidate;
+  // POSIX shell literals, including an embedded apostrophe.
+  const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+  const absolute = path => path.startsWith("/") && !/[\p{C}]/u.test(path);
+  form.onsubmit = event => {
+    event.preventDefault();
+    invalidate();
+    const ssh = method.value === "ssh";
+    const host = field("ssh-host").value, binary = field("ssh-bin").value;
+    const alias = field("project-name").value, path = field("project-path").value;
+    const name = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+    if (!online) status.textContent = "Reconnect to Tether before choosing a name.";
+    else if (machines.some(m => m.name === machine.value)) status.textContent = "Already connected. Choose a different name.";
+    else if (!name.test(machine.value) || !/^[a-zA-Z0-9.:[\]_-]+$/.test(endpoint.host)) status.textContent = "Check the computer name and server address.";
+    else if (ssh && !/^(?:[\w][\w.-]*@)?[\w][\w.-]*$/.test(host)) status.textContent = "Use an SSH alias or user@host.";
+    else if (ssh && binary && !absolute(binary)) status.textContent = "Enter an absolute remote connector path.";
+    else if (project.checked && (!name.test(alias) || !absolute(path))) status.textContent = "Use a short project name and an absolute folder path.";
+    else {
+      waiting = machine.value;
+      const args = ["uv run", ssh ? "tether-ssh " + host : "tether-term", "--machine", waiting, "--url", quote(endpoint.href)];
+      if (ssh && binary) args.push("--remote-bin", quote(binary));
+      if (project.checked) args.push("--project", quote(alias + "=" + path));
+      command.textContent = args.join(" ");
+      instructions.hidden = false;
+      updateSetup();
+      command.scrollIntoView({block: "nearest"});
+    }
+  };
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(command.textContent);
+      copy.textContent = "Copied";
+    } catch {
+      copy.textContent = "Select the command to copy manually";
+      window.getSelection().selectAllChildren(command);
+    }
+  };
+
+  function updateSetup() {
+    document.getElementById("connection").textContent = !online
+      ? "Connecting to Tether…" : machines.length ? `${machines.length} computer${machines.length === 1 ? "" : "s"} connected` : "Connect the computer where you run Zellij.";
+    if (!waiting) return;
+    const m = machines.find(m => m.name === waiting);
+    if (!online) status.textContent = "Connection lost. Rechecking…";
+    else if (!m) status.textContent = `Waiting for ${waiting}…`;
+    else if (!m.reported) status.textContent = `${waiting} connected. Checking sessions…`;
+    else if (m.error) status.textContent = `${waiting} connected. ${m.error}`;
+    else if ((m.transport === "ssh") !== (method.value === "ssh")) status.textContent = "That name connected using another method.";
+    else if (project.checked && !m.projects?.includes(field("project-name").value)) status.textContent = "Connected, but the requested project is missing.";
+    else if (project.checked && !m.providers?.length) status.textContent = "Connected. Check the coding CLI installation on that computer.";
+    else if (project.checked) status.textContent = waiting + " connected. Open Rooms to add an agent.";
+    else status.textContent = m.sessions.length
+      ? `${waiting} connected. Open Terminals to view a session.`
+      : `${waiting} connected. In another terminal on ${waiting}, run zellij --session demo`;
+  }
+
   // ---------- list ----------
+  const panels = new Map(listEls.map(el => [el, createPrompts(el, send, (machine, session, pane) => {
+    open(machine, session, pane);
+    if (onPicked) onPicked();
+  })]));
+  const search = document.getElementById("find-session");
+  const coverage = document.getElementById("input-coverage");
+  search.addEventListener("input", renderList);
   function renderList() {
+    const monitored = machines.filter(m => m.monitored).map(m => m.name);
+    coverage.textContent = monitored.length
+      ? "Git editor connections enabled on " + monitored.join(", ") + "."
+      : "No connected computer has Git editor monitoring enabled.";
+    search.hidden = !machines.length;
+    const query = search.value.trim().toLowerCase();
+    updateSetup();
     for (const el of listEls) {
-      el.replaceChildren();
+      panels.get(el)(machines);
+      while (el.childElementCount > 1) el.lastElementChild.remove();
       if (!machines.length) {
         const li = document.createElement("li");
         li.className = "term-none";
-        li.textContent = "No machines connected yet.";
+        li.textContent = online ? "Your sessions will appear here once a computer connects." : "Waiting for the server…";
         el.appendChild(li);
         continue;
       }
+      const filter = el.id === "term-pick" && query;
+      let found = 0;
       for (const m of machines) {
+        const sessions = filter ? m.sessions.filter(s =>
+          [m.name, s.name, ...(s.tabs || [])].some(part => part.toLowerCase().includes(query))
+        ) : m.sessions;
+        if (filter && !sessions.length) continue;
+        found += sessions.length;
         const head = document.createElement("li");
         head.className = "term-machine";
         const name = document.createElement("span");
         name.textContent = m.name;
         const count = document.createElement("span");
         count.className = "term-count";
-        count.textContent = m.error ? "" : String(m.sessions.length);
+        count.textContent = m.error ? "Unavailable" : sessions.length + (sessions.length === 1 ? " session" : " sessions");
         head.append(name, count);
         el.appendChild(head);
         if (m.error) {
@@ -74,39 +184,51 @@ export function createTerminals({ send, setTitle, onPicked }) {
           el.appendChild(li);
           continue;
         }
-        if (!m.sessions.length) {
+        if (m.reported && !m.sessions.length) {
           const li = document.createElement("li");
           li.className = "term-none";
-          li.textContent = "No zellij sessions running.";
+          li.textContent = "Start a session here with zellij --session demo.";
           el.appendChild(li);
         }
-        for (const s of m.sessions) {
+        for (const s of sessions) {
           const li = document.createElement("li");
-          li.className = "term-item";
+          const button = document.createElement("button");
+          button.className = "term-item";
           if (current && current.machine === m.name && current.session === s.name) {
-            li.classList.add("active");
+            button.classList.add("active");
           }
           const n = document.createElement("span");
           n.className = "term-item-name";
           n.textContent = s.name;
+          button.setAttribute("aria-label", `Open ${s.name} on ${m.name}`);
           const sub = document.createElement("span");
           sub.className = "term-item-sub";
           if (s.exited) {
-            sub.textContent = "exited, opening it brings it back";
+            sub.textContent = "Exited · Open to resume";
+            button.classList.add("exited");
           } else {
-            const tabs = s.tabs || [];
+            const tabs = [...(s.tabs || [])];
+            if (filter) tabs.sort((a, b) =>
+              Number(b.toLowerCase().includes(query)) - Number(a.toLowerCase().includes(query)));
             sub.textContent = tabs.length
-              ? `${tabs.length} tab${tabs.length === 1 ? "" : "s"}: ${tabs.join(", ")}`
-              : "running";
+              ? `${tabs.join("  ·  ")}`
+              : "Running";
           }
-          li.append(n, sub);
+          button.append(n, sub);
+          li.append(button);
           li.title = `${s.name} on ${m.name}`;
-          li.addEventListener("click", () => {
+          button.addEventListener("click", () => {
             open(m.name, s.name);
             if (onPicked) onPicked();
           });
           el.appendChild(li);
         }
+      }
+      if (filter && !found) {
+        const empty = document.createElement("li");
+        empty.className = "term-none";
+        empty.textContent = "No matching sessions. Try a different name.";
+        el.append(empty);
       }
     }
   }
@@ -154,11 +276,11 @@ export function createTerminals({ send, setTitle, onPicked }) {
   function setTyping(on) {
     typing = on;
     typeBtn.setAttribute("aria-pressed", String(on));
-    typeBtn.textContent = on ? "Typing on" : "Type";
+    typeBtn.textContent = on ? "Typing on" : "Enable typing";
     typeBtn.classList.toggle("on", on);
     keysEl.hidden = !on;
     if (current) {
-      noteEl.textContent = `on ${current.machine}, ${on ? "typing goes to the session" : "view only"}`;
+      noteEl.textContent = on ? "Keys go to this session" : "View only";
     }
     if (term) term.options.disableStdin = !on;
     if (current && current.stream) {
@@ -173,16 +295,16 @@ export function createTerminals({ send, setTitle, onPicked }) {
     openEl.hidden = !isOpen;
   }
 
-  function open(machine, session) {
+  function open(machine, session, pane) {
     if (current && current.stream) send("term_close", { stream: current.stream });
     current = { machine, session, stream: null };
-    lastOpen = { machine, session };
+    lastOpen = { machine, session, pane };
     showOpen(true);
     ensureTerm();
     term.reset();
     setTyping(false);
-    nameEl.textContent = session;
-    noteEl.textContent = `on ${machine}, view only`;
+    nameEl.textContent = `${session} · ${machine}` + (pane ? " · Select pane " + pane : "");
+    typeBtn.disabled = true;
     setTitle(`${session} on ${machine}`);
     fit.fit();
     lastSize = `${term.rows}x${term.cols}`;
@@ -207,8 +329,11 @@ export function createTerminals({ send, setTitle, onPicked }) {
       machines = p.machines || [];
       renderList();
     } else if (f.type === "term_opened") {
-      if (current && !current.stream && current.session === p.session) {
+      if (current && !current.stream && current.machine === p.machine && current.session === p.session) {
         current.stream = p.stream;
+        const monitor = /^room-[a-f0-9]{16}$/.test(current.session);
+        typeBtn.disabled = monitor;
+        if (monitor) noteEl.textContent = "Agent progress · view only";
       } else {
         send("term_close", { stream: p.stream }); // a stale open: let it go
       }
@@ -219,8 +344,9 @@ export function createTerminals({ send, setTitle, onPicked }) {
     } else if (f.type === "term_closed") {
       if (current && current.stream === p.stream) {
         current.stream = null;
-        noteEl.textContent = `on ${current.machine}, closed (${p.reason || "ended"})`;
-        if (typing) setTyping(false);
+        setTyping(false);
+        typeBtn.disabled = true;
+        noteEl.textContent = `Closed (${p.reason || "ended"})`;
       }
     } else if (f.type === "term_error") {
       noteEl.textContent = p.message || "Could not open that session.";
@@ -250,13 +376,15 @@ export function createTerminals({ send, setTitle, onPicked }) {
     if (document.hidden) {
       if (current) close(false);
     } else if (lastOpen && !current) {
-      open(lastOpen.machine, lastOpen.session);
+      open(lastOpen.machine, lastOpen.session, lastOpen.pane);
     }
   });
 
   return {
+    open,
     onFrame,
     setMachines(payload) {
+      online = true;
       machines = (payload && payload.machines) || [];
       renderList();
     },
@@ -270,15 +398,21 @@ export function createTerminals({ send, setTitle, onPicked }) {
     hide() {
       active = false;
       // Leaving the view detaches, so other screens get their full size back.
-      if (current) close(false);
+      if (current) close(true);
       view.hidden = true;
     },
     // The socket dropped: every stream is gone on the server side.
     reset() {
-      if (current) current.stream = null;
+      online = false;
+      machines = [];
+      if (current) {
+        current.stream = null;
+        close(false);
+      }
+      renderList();
     },
     reopen() {
-      if (active && lastOpen) open(lastOpen.machine, lastOpen.session);
+      if (active && !document.hidden && lastOpen) open(lastOpen.machine, lastOpen.session, lastOpen.pane);
     },
   };
 }

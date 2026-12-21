@@ -1,7 +1,7 @@
 {
   "name": "tether",
   "short_name": "tether",
-  "description": "A private bridge to your Claude routines.",
+  "description": "Rooms, agents and live terminals.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0f1115",

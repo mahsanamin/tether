@@ -11,17 +11,18 @@ is no rule for it because it should not be used.
 2. [`../../specs.md`](../../specs.md) - the design: architecture, protocol, data
    model, guardrails.
 3. [`../tech-stack.md`](../tech-stack.md) - what you may build with.
-4. This folder: [`00-process.md`](./00-process.md) first, then the rule file for
-   the layer you are touching.
-5. [`../../task-sequence.md`](../../task-sequence.md) - pick the first unchecked
-   task and do only that.
+4. Read [process](00-process.md) and [guardrails](01-guardrails.md), then the
+   relevant layer rules. For Rooms, read [Rooms and SSH](../rooms.md).
+5. Follow the explicit assignment first. Otherwise take only the first unchecked
+   task if present in [the milestone history](../../task-sequence.md). If there
+   is none, stop and ask for an assignment.
 
 ## The rule files
 
 - [`00-process.md`](./00-process.md) - how work proceeds (one task at a time,
   acceptance-gated, no scope creep). Always applies.
-- [`01-guardrails.md`](./01-guardrails.md) - the non-negotiable architecture line
-  (tether never thinks or acts). Always applies.
+- [`01-guardrails.md`](./01-guardrails.md) - server relay and connector execution
+  boundaries. Always applies.
 - [`02-python-backend.md`](./02-python-backend.md) - rules for the Python / FastAPI
   / SQLite / WebSocket / uploads backend. Load when touching the backend.
 - [`03-frontend.md`](./03-frontend.md) - rules for the buildless web UI. Load when

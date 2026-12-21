@@ -2,11 +2,15 @@
 
 import os
 
+import pytest
 from fastapi.testclient import TestClient
 
 from server.main import app
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+pytestmark = pytest.mark.usefixtures("legacy")
 
 
 def test_list_dirs_returns_subdirs():

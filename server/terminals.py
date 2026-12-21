@@ -26,6 +26,7 @@ from typing import Any
 from fastapi import WebSocket
 
 from server import protocol as P
+from server.prompts import matches, prompt
 
 MACHINE_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 SESSION_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
@@ -50,6 +51,15 @@ class Machine:
     backend: str = "zellij"
     sessions: list[dict[str, Any]] = field(default_factory=list)
     error: str | None = None
+    reported: bool = False
+    projects: list[str] = field(default_factory=list)
+    providers: list[str] = field(default_factory=list)
+    transport: str = "local"
+    prompts: list[dict] | None = None
+
+    def visible(self) -> list[dict]:
+        live = {s["name"] for s in self.sessions if not s["exited"]}
+        return [p for p in self.prompts or [] if p["session"] in live]
 
 
 @dataclass
@@ -113,15 +123,21 @@ class TermRelay:
                     "backend": m.backend,
                     "sessions": m.sessions,
                     "error": m.error,
+                    "reported": m.reported,
+                    "projects": m.projects,
+                    "providers": m.providers,
+                    "transport": m.transport,
+                    "prompts": m.visible(),
+                    "monitored": m.prompts is not None,
                 }
                 for m in sorted(self.machines.values(), key=lambda m: m.name.lower())
             ]
         }
 
     async def broadcast_machines(self) -> None:
-        f = P.frame(P.TERM_MACHINES, self.machines_payload())
         for ws in self._ui_sockets():
-            await self._send(ws, f)
+            # A slow first browser can outlive the prompt in an older snapshot.
+            await self._send(ws, P.frame(P.TERM_MACHINES, self.machines_payload()))
 
     async def _close_stream(self, sid: str, reason: str, tell_connector: bool) -> None:
         st = self.streams.pop(sid, None)
@@ -154,6 +170,8 @@ class TermRelay:
     ) -> None:
         type_ = data.get("type")
         p = data.get("payload") or {}
+        if not isinstance(p, dict):
+            return
         if type_ == P.TERM_REGISTER:
             name = p.get("machine")
             if ws in self.by_ws:
@@ -168,12 +186,28 @@ class TermRelay:
                 await self._send(ws, P.frame(P.ERROR, {"code": "bad_machine_name"}))
                 await ws.close()
                 return
-            old = self.machines.get(name)
-            if old and old.ws is not ws:
-                # A machine reconnected: the old socket's streams are gone.
-                await self._drop_machine(old.ws, "the machine reconnected")
+            if name in self.machines:
+                await self._send(ws, P.frame(P.ERROR, {"code": "machine_name_taken"}))
+                await ws.close()
+                return
+            projects, providers = p.get("projects"), p.get("providers")
             self.machines[name] = Machine(
-                name=name, ws=ws, backend=str(p.get("backend") or "zellij")[:20]
+                name=name,
+                ws=ws,
+                backend=str(p.get("backend") or "zellij")[:20],
+                projects=sorted(
+                    {
+                        v
+                        for v in projects[:100]
+                        if isinstance(v, str) and MACHINE_RE.fullmatch(v)
+                    }
+                )
+                if isinstance(projects, list)
+                else [],
+                providers=[v for v in ("codex", "claude", "opencode") if v in providers]
+                if isinstance(providers, list)
+                else [],
+                transport="ssh" if p.get("transport") == "ssh" else "local",
             )
             self.by_ws[ws] = name
             await self._send(ws, P.frame(P.TERM_REGISTERED, {"ok": True}))
@@ -185,8 +219,29 @@ class TermRelay:
             return  # not registered: ignore everything
         m = self.machines[name]
 
+        if m.ws is not ws:
+            return
+        if type_ == P.TERM_PROMPTS:
+            raw = p.get("prompts")
+            if isinstance(raw, list):
+                sending = {q["generation"] for q in m.prompts or [] if q["sending"]}
+                by_pane = {}
+                for data in raw[:64]:
+                    if item := prompt(data):
+                        by_pane[item["session"], item["pane"]] = {
+                            **item,
+                            "sending": data.get("sending") is True
+                            or item["generation"] in sending,
+                        }
+                m.prompts = list(by_pane.values())
+                await self.broadcast_machines()
+            return
+
         if type_ == P.TERM_SESSIONS:
+            m.reported = True
             m.sessions = _clean_sessions(p.get("sessions"))
+            if m.prompts is not None:
+                m.prompts = m.visible()
             err = p.get("error")
             m.error = str(err)[:300] if err else None
             await self.broadcast_machines()
@@ -230,6 +285,21 @@ class TermRelay:
     # ---- browser side (frames arrive on /ws/ui, already admitted) ----
     async def ui_message(self, ws: WebSocket, type_: str, p: dict[str, Any]) -> None:
         if type_ == P.TERM_LIST:
+            await self._send(ws, P.frame(P.TERM_MACHINES, self.machines_payload()))
+            return
+
+        if type_ == P.TERM_ANSWER:
+            machine = p.get("machine")
+            m = self.machines.get(machine) if isinstance(machine, str) else None
+            for item in m.visible() if m else []:
+                if not item["sending"] and matches(item, p, m.name):
+                    item["sending"] = True
+                    keys = ("machine", "session", "pane", "generation", "answer")
+                    await self._send(
+                        m.ws, P.frame(P.TERM_ANSWER, {k: p[k] for k in keys})
+                    )
+                    await self.broadcast_machines()
+                    return
             await self._send(ws, P.frame(P.TERM_MACHINES, self.machines_payload()))
             return
 
@@ -291,7 +361,7 @@ class TermRelay:
         if not m:
             return
         if type_ == P.TERM_TYPING:
-            st.typing = bool(p.get("on"))
+            st.typing = p.get("on") is True
             await self._send(
                 m.ws, P.frame(P.TERM_TYPING, {"stream": st.id, "on": st.typing})
             )

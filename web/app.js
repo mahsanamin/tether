@@ -1,7 +1,8 @@
+import { createRooms } from "./rooms.js?v=21";
 // tether chat client. One WebSocket, multiple sessions, images, voice notes,
 // live render, auto-reconnect. tether runs no LLM: this just sends and renders.
 
-import { createTerminals } from "./terminals.js?v=14";
+import { createTerminals } from "./terminals.js?v=21";
 
 const proto = location.protocol === "https:" ? "wss" : "ws";
 
@@ -56,8 +57,6 @@ const menuBtn = document.getElementById("menu-btn");
 const sidebar = document.getElementById("sidebar");
 const scrim = document.getElementById("scrim");
 const mainEl = document.getElementById("main");
-const navChats = document.getElementById("nav-chats");
-const navTerms = document.getElementById("nav-terms");
 const chatsPane = document.getElementById("chats-pane");
 const termsPane = document.getElementById("terms-pane");
 
@@ -82,7 +81,7 @@ let widgets = [];
 let voiceMode = "browser";
 const userTicks = {}; // task_id -> tick element on the user's message bubble
 let socketOpen = false;
-let view = "chats"; // "chats" or "terminals"
+let view;
 let routineCount = 0; // routines listening right now, as the server reports it
 let routineGoneTimer = null;
 
@@ -93,7 +92,10 @@ function renderStatus() {
   let cls = "offline";
   let text = "Reconnecting";
   if (socketOpen) {
-    if (routineCount > 0) {
+    if (view !== "chats") {
+      cls = "ready";
+      text = "Connected";
+    } else if (routineCount > 0) {
       cls = "ready";
       text = "Routine ready";
     } else if (currentTaskId) {
@@ -1298,6 +1300,7 @@ on(addTapBtn, "click", () => {
 function wsSend(type, payload) {
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify({ type, payload }));
+    return true;
   }
 }
 
@@ -1309,26 +1312,40 @@ const terms = createTerminals({
   onPicked: closeSidebar,
 });
 
+const rooms = createRooms(wsSend, setView, (machine, session, pane) => {
+  const fromRoom = view === "rooms";
+  setView("terminals");
+  document.getElementById("return-room").hidden = !fromRoom;
+  terms.open(machine, session, pane);
+});
+
+document.getElementById("return-room").onclick = () => setView("rooms");
+const views = { rooms: "Rooms", terms: "Terminals", machines: "Machines", input: "Needs input", chats: "Chats" };
 function setView(next) {
+  if (next === "chats" && document.body.classList.contains("terminal-only")) return;
+  closeSidebar();
   if (next === view) return;
   view = next;
-  const isTerms = view === "terminals";
-  navChats.classList.toggle("active", !isTerms);
-  navTerms.classList.toggle("active", isTerms);
-  navChats.setAttribute("aria-selected", String(!isTerms));
-  navTerms.setAttribute("aria-selected", String(isTerms));
-  chatsPane.hidden = isTerms;
-  termsPane.hidden = !isTerms;
-  mainEl.classList.toggle("terminals", isTerms);
-  if (isTerms) {
-    terms.show();
-  } else {
-    terms.hide();
-    renderSessions();
+  document.getElementById("return-room").hidden = true;
+  renderStatus();
+  for (const [key, label] of Object.entries(views)) {
+    const active = (key === "terms" ? "terminals" : key) === view;
+    const button = document.getElementById("nav-" + key);
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", String(active));
+    if (active) sessionTitleEl.textContent = label;
   }
+  chatsPane.hidden = view !== "chats";
+  termsPane.hidden = view !== "terminals";
+  mainEl.classList.toggle("terminals", view !== "chats");
+  if (view === "terminals") terms.show();
+  else terms.hide();
+  rooms.show(view);
+  if (view === "chats") renderSessions();
 }
-on(navChats, "click", () => setView("chats"));
-on(navTerms, "click", () => setView("terminals"));
+for (const key of Object.keys(views)) {
+  on(document.getElementById("nav-" + key), "click", () => setView(key === "terms" ? "terminals" : key));
+}
 
 // ---------- empty state examples: fill the box, never send on their own ----------
 for (const ex of document.querySelectorAll(".example")) {
@@ -1353,12 +1370,16 @@ function connect() {
     const f = JSON.parse(ev.data);
     const p = f.payload || {};
     if (f.type === "welcome") {
+      document.body.classList.toggle("terminal-only", !p.legacy);
+      if (!p.legacy && view === "chats") setView("rooms");
+      rooms.welcome(p.terminals);
+      terms.setMachines(p.terminals);
+      terms.reopen();
+      if (!p.legacy) return;
       sessions = p.sessions || [];
       voiceMode = p.voice || "browser";
       widgets = p.widgets || [];
       setRoutineCount((p.routines && p.routines.count) || 0);
-      terms.setMachines(p.terminals);
-      terms.reopen();
       if (!sessionId) sessionId = p.session_id;
       renderSessions();
       renderWidgets();
@@ -1371,6 +1392,9 @@ function connect() {
       renderWidgets();
     } else if (typeof f.type === "string" && f.type.startsWith("term_")) {
       terms.onFrame(f);
+      if (f.type === "term_machines") rooms.machines(p);
+    } else if (typeof f.type === "string" && f.type.startsWith("room")) {
+      rooms.frame(f.type, p);
     } else if (f.type === "routines") {
       setRoutineCount(p.count || 0);
     } else if (f.type === "help_result") {
@@ -1393,11 +1417,13 @@ function connect() {
   ws.addEventListener("close", () => {
     socketOpen = false;
     terms.reset();
+    rooms.reset();
     renderStatus();
     setTimeout(connect, 1500);
   });
 }
 
+setView("rooms");
 connect();
 
 // ---------- reload / self-update (for the installed PWA, which has no browser

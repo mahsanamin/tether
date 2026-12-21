@@ -1,8 +1,11 @@
 """M2 acceptance: sessions are isolated, persistent, and CRUD works."""
 
+import pytest
 from fastapi.testclient import TestClient
 
 from server.main import app
+
+pytestmark = pytest.mark.usefixtures("legacy")
 
 
 def test_session_crud_and_isolation():

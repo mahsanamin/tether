@@ -4,40 +4,42 @@ Read this first, every session, before any work.
 
 ## What tether is
 
-A private, always-on **bridge**. You send a message (text, voice note, or image)
-from any device, and a Claude routine on the machine picks it up, does the work,
-and reports back into the same chat, live. tether runs **no LLM**: it hands the
-routine the raw message + media + context, and the routine extracts intent.
-
-**tether is transport + presentation. The brain and the hands live in the
-routines. tether never thinks and never acts.** This one line is the contract.
+Tether is a self-hosted workspace for named coding agents and live Zellij
+terminals. In [Rooms](docs/rooms.md), the user selects one agent or starts a
+message with its @name. The selected provider can receive recent room history,
+including messages from other agents. Terminal access works independently.
+In the optional legacy workflow, external routines interpret and execute tasks.
 
 ## The non-negotiable guardrail
 
-Before writing anything, apply this test:
+> Who chose the agent, who allowed the project, and where does the process run?
 
-> Does this change make a decision, interpret intent, or touch anything outside
-> tether's own message/attachment store? If yes, it belongs in a routine, not in
-> tether.
+The server stores room state and relays turns and terminal streams. It never
+launches processes, runs an LLM or infers intent. Only the connector may launch
+Codex CLI or Claude Code for a turn, on a project its owner explicitly allowed
+with `--project`, using the fixed argument lists in [room_runner.py](cli/room_runner.py).
+Never send chat to a shell or linked terminal. Pass prompts on CLI stdin.
 
-Hard nos: no executing commands or shell, no intent/LLM model or agent loop
-inside tether, no learned/persistent agent memory, no chat-platform bridges (the
-only UI is the private web client). The only model tether may ever run is
-**speech-to-text** for voice notes, as a media transform, never to interpret or
-decide, and off by default in favor of client-side transcription. Full detail in
-`docs/ai-rules/01-guardrails.md` and `specs.md` sections 14 and 15.
+No embedded agent loops, learned memory or chat-platform bridges. The private
+web client is the only UI. The only permitted internal model is optional voice
+transcription, a media transform with browser transcription by default.
+See [architecture guardrails](docs/ai-rules/01-guardrails.md) and `specs.md`
+sections 14 and 15.
 
 ## How to work
 
 1. Read in order: this file, `README.md`, `specs.md`, `docs/tech-stack.md`, then
    `docs/ai-rules/` (its `README.md` first).
-2. Open `task-sequence.md`, take the **first unchecked task**, and do only that.
+2. Do only the explicitly assigned task. Without an assignment, take only the
+   first unchecked task if one exists in [the history](task-sequence.md).
+   If none exists, stop and ask for a task.
 3. Build within the stack in `docs/tech-stack.md`. Do not add a dependency or tool
    that is not listed there without updating `docs/tech-stack.md` first.
-4. Meet every line under the task's **Acceptance** before checking the box. Prove
-   it with a test in `tests/` when you can.
-5. Run `uv run ruff format .`, `uv run ruff check .`, `uv run pytest`. Then check
-   the box, commit, merge, and move on.
+4. Meet every acceptance criterion in the assignment or task. Prove it with a
+   test in `tests/` when you can.
+5. Follow the assignment's verification and handoff instructions. For a normal
+   commit, run the checks in [the process rules](docs/ai-rules/00-process.md)
+   and check off the task only if it has a box.
 6. If a needed decision is not written down, stop and raise it. No scope creep.
 
 The `tether-build` skill runs this loop for you. The `tether-guardrail-reviewer`
@@ -56,8 +58,8 @@ alive by `launchd`, reached over Tailscale or a reverse proxy. Authority:
 - `README.md`: what and why (narrative, stable).
 - `specs.md`: the design (architecture, protocol, data model, guardrails). Not a
   build spec to execute top to bottom.
-- `task-sequence.md`: the actual tasks, executed one at a time. Source of truth
-  for what to build next.
+- `docs/rooms.md` covers Rooms setup, permissions and turn behavior.
+- `task-sequence.md` records milestone history. Explicit assignments take priority.
 - `docs/tech-stack.md`: the only allow-list of technologies.
 - `docs/ai-rules/`: the exact coding rules, scoped per layer.
 

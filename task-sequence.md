@@ -1,41 +1,8 @@
-# tether: Task Sequence
+# Tether development history
 
-The single source of truth for **execution**. `specs.md` says what and why;
-this file says what to build next. Work top to bottom, one task at a time.
-
-## How to use this file
-
-1. Before touching code, read in this order: `README.md`, `specs.md`,
-   `docs/tech-stack.md`, then `docs/ai-rules/` (start with its `README.md`).
-2. Pick the **first unchecked task**. Do only that task. Do not skip ahead.
-3. Build it within the stack in `docs/tech-stack.md` and the rules in
-   `docs/ai-rules/`. Add no dependency that is not listed in the tech stack
-   without updating `docs/tech-stack.md` first.
-4. Meet every line under **Acceptance** before checking the box. Prefer a test
-   in `tests/` that proves it.
-5. Check the box, note anything learned in a short line under the task, commit,
-   and merge. Then move to the next task.
-6. If a task reveals a missing decision, stop and raise it. Do not invent scope.
-
-tether runs **no LLM**. It is a pure bridge: it stores and streams messages and
-media, and hands the raw message + media + context to the routine, which extracts
-intent itself. If a task tempts you to interpret, route, or summarize inside
-tether, it is wrong (see `docs/ai-rules/01-guardrails.md`).
-
-## Status legend
-
-- `[ ]` not started
-- `[~]` in progress
-- `[x]` done and merged
-
-## Now
-
-> M0 through M10 are built. The open items are in "Later" at the end of this
-> file, each with the reason it is not planned now.
-> Items that were half done are now either closed or moved to "Later" at the end
-> of this file, each with the reason.
-
----
+These are the original milestone records. For current behavior and setup,
+see the [README](README.md) and [architecture](specs.md). For new work,
+follow the [project process](docs/ai-rules/00-process.md).
 
 ## M0 Foundation
 
@@ -273,21 +240,3 @@ tether, it is wrong (see `docs/ai-rules/01-guardrails.md`).
   zellij session (detached pty without zellij, or with `--no-zellij`).
   - Acceptance: `tests/test_start_work.py`, plus a live run that showed the task
     session in Terminals with the folder and prompt passed through.
-
-## Later (moved here from half-done, not planned now)
-
-- **SSH hosts in Terminals.** Machines you can only reach by SSH could show up by
-  running the connector there. Not planned until someone needs it.
-
-- **T3.3 Routine reads an image.** tether's part is done: the routine gets the
-  image url and its real host path (`test_image_reaches_routine`). Opening and
-  describing the image is the routine's job (Claude does it), so the reference
-  routine will not grow that.
-- **T4.3 Optional server-side Whisper.** The code path is there and is now an
-  optional extra (`uv sync --extra whisper`). Not tested live with a model
-  downloaded, so it stays here until someone runs it end to end.
-- **T8.5 Web Push.** Notifications already fire while the tab is open in the
-  background. Real push with the tab closed needs VAPID keys and a push
-  subscription, which is more setup than a private tool needs today.
-- **T8.6 PNG home-screen icons.** The SVG icon and manifest work. PNG sizes
-  (180/192/512) help some older phones only.

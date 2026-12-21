@@ -88,6 +88,13 @@ def test_output_relays_and_input_needs_type_on():
                 out = _next(ui, "term_output")
                 assert out["payload"] == {"stream": stream, "data": "aGk="}
 
+                ui.send_json(
+                    {
+                        "type": "term_typing",
+                        "payload": {"stream": stream, "on": "false"},
+                    }
+                )
+                assert conn.receive_json()["payload"]["on"] is False
                 # View only: input is dropped before Type is on. The resize sent
                 # after it is the next thing the connector sees.
                 ui.send_json(
@@ -222,3 +229,43 @@ def test_terminal_socket_must_register_first():
         ws.send_json({"type": "term_sessions", "payload": {"sessions": []}})
         with pytest.raises(WebSocketDisconnect):
             ws.receive_json()
+
+
+def test_duplicate_machine_cannot_take_over_a_session():
+    with (
+        TestClient(app) as client,
+        client.websocket_connect("/ws/terminal") as first,
+        client.websocket_connect("/ws/terminal") as duplicate,
+        client.websocket_connect("/ws/ui") as ui,
+    ):
+        _register(first)
+        _sessions(first, "build")
+        duplicate.send_json({"type": "term_register", "payload": {"machine": "desk"}})
+        assert duplicate.receive_json()["payload"]["code"] == "machine_name_taken"
+        _open(ui, first, session="build")
+
+
+def test_same_session_name_routes_to_selected_machine_and_reopens_view_only():
+    with (
+        TestClient(app) as client,
+        client.websocket_connect("/ws/terminal") as desk,
+        client.websocket_connect("/ws/terminal") as laptop,
+    ):
+        for connector, name in ((desk, "desk"), (laptop, "laptop")):
+            _register(connector, name)
+            _sessions(connector, "build")
+        with client.websocket_connect("/ws/ui") as ui:
+            stream = _open(ui, laptop, "laptop", "build")
+            ui.send_json(
+                {"type": "term_typing", "payload": {"stream": stream, "on": True}}
+            )
+            assert laptop.receive_json()["type"] == "term_typing"
+        assert laptop.receive_json()["type"] == "term_detach"
+        with client.websocket_connect("/ws/ui") as ui:
+            for connector, name in ((desk, "desk"), (laptop, "laptop")):
+                stream = _open(ui, connector, name, "build")
+                ui.send_json(
+                    {"type": "term_input", "payload": {"stream": stream, "data": "x"}}
+                )
+                ui.send_json({"type": "term_close", "payload": {"stream": stream}})
+                assert connector.receive_json()["type"] == "term_detach"
