@@ -334,11 +334,26 @@ class RoomRunner:
         self.active.clear()
 
     async def _run(self, p: dict, ids: dict) -> None:
-        reason = "Invalid project, provider or run options"
+        # Reasons name no path: folder locations stay on this machine.
+        reason = (
+            "This connector does not allow that project. "
+            "Restart the connector with --project for it."
+        )
         try:
             cwd = self.projects[p["project"]]
-            if not cwd.is_dir() or cwd.resolve() != cwd:
+            reason = (
+                "Project folder not found on this machine. "
+                "Check the path, then send the message again."
+            )
+            if not cwd.is_dir():
                 raise ValueError
+            reason = (
+                "Project folder is a link to another location. "
+                "Allow the real path instead."
+            )
+            if cwd.resolve() != cwd:
+                raise ValueError
+            reason = "Invalid provider or run options"
             command = _command(self.binaries[p["provider"]], p)
             prompt = _prompt(p)
             session = "room-" + uuid4().hex[:16]
