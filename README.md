@@ -40,7 +40,7 @@ uv run tether-term --machine studio --project app="$PWD"
 
 Use **Needs input** to answer flagged agent questions and [Git editor prompts](docs/needs-input.md).
 Use **View progress** during a run to watch the agent. For an interactive
-shell, start `zellij --session demo` on the computer. Choose **Link terminal**
+shell, start `zellij --session demo` on the computer. Choose **Pin a session**
 on an agent and select **demo**. Open that shortcut and enable typing
 to send keys. **← Room** returns to the conversation. The shell stays live.
 

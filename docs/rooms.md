@@ -40,17 +40,15 @@ uses strict host checking, disables agent and port forwarding, and
 authenticates to Tether locally. The remote connector uses standard
 input and output. Keep shell startup messages off standard output.
 
-## Link an interactive terminal
+## Pin a terminal session
 
-On a phone, open **Agents** in the room. Choose **Link terminal** on an
-agent and pick a running Zellij session on its machine. The saved shortcut
-appears on that agent across browsers. **Change** lets you replace or
-unlink it. If the session disappears the shortcut shows offline. Check the
-session before enabling typing, especially if you reuse session names.
+For a live look at the current turn, choose **View progress**. This
+read-only display closes when the turn ends.
 
-Linking a session sends no keys and does not move the coding CLI into
-that shell. Click the agent name to address a message. Open the linked
-session to work in the terminal. Choose **← Room** to return.
+For an interactive shell, choose **Pin a session** on the agent card.
+On a phone, open **Agents** first. Pick a Zellij session on that machine.
+The shortcut appears across browsers. Check the session before enabling
+typing. Choose **← Room** to return or **Change pin** to replace or unpin it.
 
 ## Manage a room
 
@@ -73,7 +71,6 @@ process may still be running.
 
 - Pick one agent or start a message with its @name. Each agent has its own provider session. Tether sends up to 12 recent messages, each limited to 2,000 characters. The room retains the latest 100 messages in SQLite. Provider transcripts can last longer.
 - Read only is the default. Codex uses its sandbox without interactive approvals. Claude uses restricted file tools and adds Edit and Write for workspace write. Use separate OS accounts for stronger isolation. Keep credentials out of messages.
-- **View progress** opens a temporary display. It closes when the turn ends. Use **Link terminal** for a separate interactive session.
 - An agent can flag a question by starting its final reply with `[NEEDS_INPUT]`. Answer it under **Needs input** to send a follow-up. Ordinary questions remain in the conversation. This does not approve CLI permissions or detect arbitrary shell prompts.
 - **Stop** requests cancellation and disables new messages until **Start**. Changes already made can remain on disk. A dropped browser connection leaves a run alone. An interrupted connector run is never automatically replayed. Check the project before retrying.
 

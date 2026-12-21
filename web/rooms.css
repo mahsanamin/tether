@@ -39,8 +39,7 @@
 .agent-card small,.room-card small,#workspace p,#room-modal small,#draft-note,.byline time {display:block;color:var(--muted);font-size:13px;margin-top:5px}
 .state {font-size:12px;color:var(--muted);white-space:nowrap}
 .state::before {content:"";display:inline-block;background:currentColor;width:7px;height:7px;border-radius:100%;margin-right:6px}
-.idle,.working {color:var(--accent-strong)}
-.waiting {color:var(--warn)}
+.idle,.working,.state.waiting {color:var(--accent-strong)}
 .agent-error,.state.error,#form-error {color:var(--danger)}
 .actions {margin-top:12px;flex-wrap:wrap}
 #workspace .actions button,#workspace #rename-room,#workspace #delete-room {font-size:13px;padding:6px 10px}
@@ -110,11 +109,12 @@
 .prose code {font: .9em var(--mono);background:var(--surface-3);border-radius:4px;padding:2px 4px}
 .identity {flex:1;min-width:0}
 .identity small {margin-top:3px}
-.agent-card {padding:16px 0;margin-top:0}
+.agent-card {padding:12px 0;margin-top:0}
+.agent-card :is(.agent-reason,.agent-error) {margin-top:6px;font-size:13px;line-height:1.4}
 #agents {margin-top:14px}
 .agent-details {margin:6px 0 0 46px;font-size:12px;color:var(--muted)}
 summary {cursor:pointer}
-.agent-card .actions {gap:6px}
+.agent-card .actions {margin-top:8px;gap:6px}
 #workspace .actions .terminal-link {color:var(--accent-strong);background:var(--accent-soft);border-color:transparent;overflow-wrap:anywhere}
 #workspace .actions .attach {color:var(--accent-strong)}
 #draft-note:empty {display:none}

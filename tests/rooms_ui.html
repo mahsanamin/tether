@@ -62,7 +62,7 @@ async function check(width, theme) {
     el(id).dispatchEvent(new w.Event("input"));
   };
   const fits = () => assert(doc.documentElement.scrollWidth === width, "viewport overflow");
-  const machine = {name:"studio",sessions:[{name:"code",tabs:[]}],providers:["codex"],projects:["demo"],prompts:[]};
+  const machine = {name:"studio",sessions:[{name:"code",tabs:[]},{name:"shell",tabs:[]}],providers:["codex"],projects:["demo"],prompts:[]};
   const welcome = () => receive("welcome",{legacy:false,terminals:{machines:[machine]}});
   welcome();
   assert(last().type === "rooms_list", "initial sync");
@@ -140,31 +140,70 @@ async function check(width, theme) {
   assert(!el("room-send").disabled && el("draft").value === "Next turn" && el("room-feedback").hidden, "late completion keeps edits");
   fill("draft","");
   if (width === 390) click("toggle-agents");
-  const action = () => el("agents").querySelector(".actions").lastChild.click();
-  action();
+  const card = () => el("agents").querySelector(".agent-card");
+  const action = label => {
+    const button = [...card().querySelectorAll("button")].find(b => b.textContent === label);
+    assert(button, "missing " + label);
+    return button;
+  };
+  fill("draft","@reviewer retry");
+  for (const [raw,label,reason,canSend] of [
+    ["idle","Ready",null,true], ["working","Working"], ["waiting","Working"],
+    ["question","Needs input",null,true], ["stopped","Unavailable","Stopped"],
+    ["error","Unavailable","failed",true], ["offline","Unavailable","offline",true],
+    ["unconfirmed","Unavailable","unconfirmed"]
+  ]) {
+    agent.state = raw;
+    agent.error = raw === "unconfirmed" ? "Check the room before retrying." : null;
+    state();
+    const badge = card().querySelector(".state");
+    const note = card().querySelector(".agent-reason");
+    assert(badge.offsetWidth && badge.textContent === label, raw + " badge");
+    assert(reason ? note?.offsetWidth && note.textContent.includes(reason) : !note, raw + " reason");
+    if (agent.error) assert(card().textContent.includes(agent.error), "keep warning");
+    assert(el("room-send").disabled === !canSend, raw + " send");
+    assert(!action(raw === "stopped" ? "Start" : "Stop").disabled, raw + " control");
+    assert(card().scrollWidth <= card().clientWidth, raw + " card overflow");
+  }
+  agent.state = "idle";
+  agent.error = null;
+  state();
+  for (const [missing,reason] of [["projects","Project unavailable."], ["providers","Provider unavailable."]]) {
+    receive("term_machines",{machines:[{...machine,[missing]:[]}]});
+    assert(card().querySelector(".agent-reason").textContent === reason && el("room-send").disabled, reason);
+  }
+  receive("term_machines",{machines:[]});
+  assert(card().querySelector(".state").textContent === "Unavailable" &&
+    card().querySelector(".agent-reason").textContent.includes("offline") &&
+    action("Stop").disabled && el("room-send").disabled, "machine offline");
+  receive("term_machines",{machines:[machine]});
+  fill("draft","");
+  action("Stop").click();
   assert(last().type === "room_agent_stop","stop");
   ack();
   agent.state = "stopped";
   state();
-  action();
+  action("Start").click();
   assert(last().type === "room_agent_start","start");
   ack();
   agent.state = "idle";
   state();
-  el("agents").querySelector(".actions button").click();
-  assert(last().type === "term_open" && last().payload.session === "code","live");
+  action("Pin a session").click();
+  assert(el("unlink").hidden && el("link-note").textContent.includes("Messages still go"), "pin notice");
+  el("link-session").value = "shell";
+  click("save-link");
+  assert(last().type === "room_agent_terminal" && last().payload.terminal === "shell","pin");
+  ack();
+  agent.terminal = "shell";
+  state();
+  assert(card().scrollWidth <= card().clientWidth, "pinned card overflow");
+  action("View progress").click();
+  assert(last().type === "term_open" && last().payload.session === "code","progress independent of pin");
   click("return-room");
   assert(!el("rooms-view").hidden,"back to room");
   assert(el("history").querySelector(".portrait svg"), "agent portrait");
-  el("agents").querySelector(".attach").click();
-  el("link-session").value = "code";
-  click("save-link");
-  assert(last().type === "room_agent_terminal" && last().payload.terminal === "code","link");
-  ack();
-  agent.terminal = "code";
-  state();
-  el("agents").querySelector(".terminal-link").click();
-  assert(last().type === "term_open" && last().payload.session === "code","shortcut");
+  card().querySelector(".terminal-link").click();
+  assert(last().type === "term_open" && last().payload.session === "shell","pinned shortcut");
   click("term-close");
   click("nav-machines");
   fits();
@@ -230,10 +269,22 @@ async function check(width, theme) {
   assert(el("draft").value === "Keep this separate","room draft preserved");
   state();
   click("nav-rooms");
-  el("agents").querySelector(".attach").click();
-  click("unlink");
-  assert(last().type === "room_agent_terminal" && last().payload.terminal === "", "unlink");
+  action("Change pin").click();
+  assert(el("link-session").value === "shell" && el("save-link").textContent === "Change pin", "current pin");
+  el("link-session").value = "code";
+  click("save-link");
+  assert(last().type === "room_agent_terminal" && last().payload.terminal === "code", "change pin");
   ack();
+  agent.terminal = "code";
+  state();
+  action("Change pin").click();
+  assert(!el("unlink").hidden && el("unlink").textContent === "Unpin", "unpin label");
+  click("unlink");
+  assert(last().type === "room_agent_terminal" && last().payload.terminal === "", "unpin");
+  ack();
+  agent.terminal = "";
+  state();
+  assert(!card().querySelector(".terminal-link") && action("View progress") && action("Pin a session"), "unpin keeps progress");
   const prompt = {session:"code",pane:"1",generation:3,question:"Proceed?",choices:["Yes","No"]};
   machine.prompts = [prompt,{...prompt,pane:"2",question:"Long question ".repeat(40)}];
   lab.prompts = [{...prompt,kind:"subject",choices:[],question:"Subject?"}];

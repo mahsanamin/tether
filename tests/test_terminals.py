@@ -51,6 +51,25 @@ def _open(ui, conn, machine="desk", session="work"):
     return opened["payload"]["stream"]
 
 
+def test_browser_only_sees_supported_room_providers():
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws/ui") as ui:
+            ui.receive_json()
+            with client.websocket_connect("/ws/terminal") as conn:
+                conn.send_json(
+                    {
+                        "type": "term_register",
+                        "payload": {
+                            "machine": "desk",
+                            "providers": ["opencode", "claude", "codex"],
+                        },
+                    }
+                )
+                assert conn.receive_json()["type"] == "term_registered"
+                machines = _next(ui, "term_machines")["payload"]["machines"]
+                assert machines[0]["providers"] == ["codex", "claude"]
+
+
 def test_sessions_reach_the_browser_grouped_by_machine():
     with TestClient(app) as client:
         with client.websocket_connect("/ws/ui") as ui:

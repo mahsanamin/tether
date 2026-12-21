@@ -28,6 +28,7 @@ from fastapi import WebSocket
 from server import protocol as P
 from server.prompts import matches, prompt
 
+ROOM_PROVIDERS = ("codex", "claude")
 MACHINE_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 SESSION_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
@@ -204,7 +205,7 @@ class TermRelay:
                 )
                 if isinstance(projects, list)
                 else [],
-                providers=[v for v in ("codex", "claude", "opencode") if v in providers]
+                providers=[v for v in ROOM_PROVIDERS if v in providers]
                 if isinstance(providers, list)
                 else [],
                 transport="ssh" if p.get("transport") == "ssh" else "local",

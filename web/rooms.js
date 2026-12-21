@@ -295,6 +295,26 @@ export function createRooms(send, navigate, openLive) {
     if (!online() || !machines.some(m => m.name === a.machine && m.projects?.includes(a.project) && m.providers?.includes(a.provider))) return "offline";
     return a.state === "offline" ? "error" : a.state;
   }
+  function stateLabel(state) {
+    if (state === "idle") return "Ready";
+    if (state === "working" || state === "waiting") return "Working";
+    if (state === "question") return "Needs input";
+    return "Unavailable";
+  }
+  function unavailableReason(a, state) {
+    if (state === "offline") {
+      if (!online()) return "Offline. Reconnecting…";
+      const machine = machines.find(m => m.name === a.machine);
+      if (!machine) return "Machine offline.";
+      if (!machine.projects?.includes(a.project)) return "Project unavailable.";
+      return "Provider unavailable.";
+    }
+    if (a.state === "offline") return "Agent went offline. Send a message to retry.";
+    if (state === "stopped") return "Stopped. Select Start to resume.";
+    if (state === "unconfirmed") return "Delivery unconfirmed.";
+    if (state === "error") return "Run failed. Send a message to retry.";
+    return "Unknown agent state.";
+  }
   function compose() {
     if (draft.value && !recipient.value) {
       el("room-send").disabled = true;
@@ -352,11 +372,13 @@ export function createRooms(send, navigate, openLive) {
     address.title = "Message @" + a.name;
     const label = a.provider === "codex" ? "Codex" : a.provider === "claude" ? "Claude" : a.provider;
     identity.append(address, node("small", label + " · " + a.project));
-    head.append(portrait(a, room().agents), identity, node("span", state === "question" ? "Needs input" : state, "state " + state));
+    const badge = stateLabel(state);
+    head.append(portrait(a, room().agents), identity, node("span", badge, "state " + state));
     const details = node("details", null, "agent-details");
     details.append(node("summary", a.permission === "workspace-write" ? "Can edit" : "Read only"),
       node("small", a.machine + " · " + (a.model || "Default model")));
     card.append(head, details);
+    if (badge === "Unavailable") card.append(node("div", unavailableReason(a, state), "agent-reason"));
     if (a.error) card.append(node("div", a.error, "agent-error"));
     const actions = node("div", null, "actions");
     if (a.session) {
@@ -372,7 +394,7 @@ export function createRooms(send, navigate, openLive) {
       shortcut.title = a.machine + " / " + a.terminal;
       actions.append(shortcut);
     }
-    const attach = button(a.terminal ? "Change" : "Link terminal", () => link(a), "attach");
+    const attach = button(pinLabel(a), () => link(a), "attach");
     attach.disabled = locked();
     actions.append(attach);
     const start = state === "stopped";
@@ -431,9 +453,14 @@ export function createRooms(send, navigate, openLive) {
       ? "A shortcut only. Messages still go to the agent."
       : "No live sessions. Start Zellij on " + a.machine + " first.";
   }
+  function pinLabel(a) {
+    return a.terminal ? "Change pin" : "Pin a session";
+  }
   function link(a) {
     linking = a.id;
-    el("link-heading").textContent = "Terminal for @" + a.name;
+    const action = pinLabel(a);
+    el("link-heading").textContent = action + " for @" + a.name;
+    el("save-link").textContent = action;
     el("link-machine").textContent = a.machine;
     linkSelect.replaceChildren();
     refreshLinks();
@@ -477,7 +504,7 @@ export function createRooms(send, navigate, openLive) {
     el("add-agent").textContent = available().length ? "+ Add agent" : "Set up machine";
     el("room-compose").hidden = !r.agents.length;
     const to = drafts.get(selected)?.to;
-    const recipients = r.agents.map(a => [a.id, "@" + a.name + " · " + status(a)]);
+    const recipients = r.agents.map(a => [a.id, "@" + a.name + " · " + stateLabel(status(a))]);
     // A replacement can reuse a name, but never inherits the previous agent's draft.
     if (draft.value && !r.agents.some(a => a.id === to)) recipients.unshift(["", "Choose agent"]);
     options(recipient, recipients, to);

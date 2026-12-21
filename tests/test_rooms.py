@@ -79,7 +79,9 @@ def test_route_and_validation(tmp_path: Path):
                 ui, request("room_rename", room_id=ids["room_id"], title="New")
             )
             assert other.room["title"] == "New"
+            hub.term.machines["box"].providers.append("opencode")
             for overrides in (
+                dict(provider="opencode"),
                 dict(name="blue"),
                 dict(name="x x"),
                 dict(name="a" * 33),

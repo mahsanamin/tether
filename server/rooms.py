@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 from fastapi import WebSocket
 
 from server import protocol as P
-from server.terminals import MACHINE_RE, SESSION_RE
+from server.terminals import MACHINE_RE, ROOM_PROVIDERS, SESSION_RE
 
 if TYPE_CHECKING:
     from server.hub import Hub
@@ -93,7 +93,7 @@ def new_agent(data: Data) -> Data:
         raise Invalid("Invalid agent name")
     if not MACHINE_RE.fullmatch(machine):
         raise Invalid("Invalid machine")
-    if provider not in ("codex", "claude", "opencode"):
+    if provider not in ROOM_PROVIDERS:
         raise Invalid("Invalid provider")
     if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", project):
         raise Invalid("Invalid project alias")
