@@ -69,7 +69,7 @@ process may still be running.
 
 ## What a turn does
 
-- Pick one agent or start a message with its @name. Each agent has its own provider session. Tether sends up to 12 recent messages, each limited to 2,000 characters. The room retains the latest 100 messages in SQLite. Provider transcripts can last longer.
+- Type @ in the message box and pick an agent from the list, or tap the **To @name** label next to Send. On a phone, the agent chips above the box do the same. Only an @name at the start of the message chooses the recipient. Otherwise the message goes to the agent you last addressed in that room. Each agent has its own provider session. Tether sends up to 12 recent messages, each limited to 2,000 characters. The room retains the latest 100 messages in SQLite. Provider transcripts can last longer.
 - Read only is the default. Codex uses its sandbox without interactive approvals. Claude uses restricted file tools and adds Edit and Write for workspace write. Use separate OS accounts for stronger isolation. Keep credentials out of messages.
 - An agent can flag a question by starting its final reply with `[NEEDS_INPUT]`. Answer it under **Needs input** to send a follow-up. Ordinary questions remain in the conversation. This does not approve CLI permissions or detect arbitrary shell prompts.
 - **Stop** requests cancellation and disables new messages until **Start**. Changes already made can remain on disk. A dropped browser connection leaves a run alone. An interrupted connector run is never automatically replayed. Check the project before retrying.
