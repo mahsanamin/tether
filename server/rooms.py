@@ -18,6 +18,10 @@ if TYPE_CHECKING:
 
 type Data = dict[str, Any]
 type Dispatch = tuple[WebSocket, Data]
+UNCONFIRMED = (
+    "Delivery unconfirmed. Wait for the result or choose Stop. "
+    "Check the project before retrying."
+)
 ACTIVE = ("working", "waiting")
 ACTIONS = (
     "room_create",
@@ -30,6 +34,7 @@ ACTIONS = (
     "room_answer",
 )
 HISTORY = 100
+DISPATCH_TIMEOUT = 5
 
 
 class Run(NamedTuple):
@@ -255,6 +260,8 @@ class Rooms:
                     P.frame("room_cancel", dict(agent_id=aid, run_id=run.id)),
                 )
             return room, None
+        if agent["state"] == "unconfirmed":
+            raise Invalid(UNCONFIRMED)
         if run:
             raise Invalid("Agent is busy")
         ws = self._socket(agent)
@@ -323,14 +330,16 @@ class Rooms:
             ack = dict(request_id=rid)
             try:
                 room, dispatch = self._change(kind, data, ack)
-                if dispatch:
+                reply = (
                     await self._dispatch(room, ack, dispatch)
+                    if dispatch
+                    else P.frame("room_ack", ack)
+                )
             except Invalid as exc:
                 reply = P.frame("room_error", dict(request_id=rid, message=str(exc)))
                 await self._save(None, reply)
                 await self._send(ws, reply)
                 return
-            reply = P.frame("room_ack", ack)
             await self._save(room, reply)
             if kind == "room_create":
                 self.rooms.append(room)
@@ -341,34 +350,45 @@ class Rooms:
             await self._send(ws, reply)
             await self._publish()
 
-    async def _dispatch(self, room: Data, ack: Data, dispatch: Dispatch) -> None:
+    async def _dispatch(self, room: Data, ack: Data, dispatch: Dispatch) -> Data:
         # Reserve before network I/O. A crash between send and commit must
         # never cause a retried UI request to launch a second run.
-        await self._save(
-            None,
-            P.frame(
-                "room_error",
-                dict(request_id=ack["request_id"], message="Delivery unconfirmed"),
-            ),
-        )
         ws, frame = dispatch
+        is_run = frame["type"] == "room_run"
+        uncertain = P.frame(
+            "room_error",
+            dict(**ack, message=UNCONFIRMED if is_run else "Cancellation unconfirmed"),
+        )
         aid = ack["agent_id"]
         agent = find(room["agents"], aid, "agent")
         machine = self.hub.term.machines.get(agent["machine"])
         if not machine or machine.ws is not ws:
             raise Invalid("Machine disconnected")
-        if frame["type"] == "room_run":
+        if is_run:
             self._socket(agent)
+            # The transport cannot tell us whether the other end received a
+            # failed write. Persist the prompt and block before sending, so
+            # even a process crash cannot turn this into an automatic retry.
+            agent.update(state="unconfirmed", error=UNCONFIRMED)
+            uncertain["payload"]["code"] = "run_unconfirmed"
+        await self._save(room if is_run else None, uncertain)
         try:
-            async with asyncio.timeout(5):
+            async with asyncio.timeout(DISPATCH_TIMEOUT):
                 await ws.send_text(json.dumps(frame))
         except Exception as exc:
-            raise Invalid("Connector delivery failed") from exc
+            if not is_run:
+                raise Invalid("Cancellation unconfirmed") from exc
+            self.runs[aid] = Run(ws, frame["payload"]["run_id"], room["id"])
+            return uncertain
         current = self.hub.term.machines.get(agent["machine"])
         if not current or current.ws is not ws:
+            if is_run:
+                return uncertain
             raise Invalid("Machine disconnected")
-        if frame["type"] == "room_run":
+        if is_run:
+            agent.update(state="working", error=None)
             self.runs[aid] = Run(ws, frame["payload"]["run_id"], room["id"])
+        return P.frame("room_ack", ack)
 
     async def event(self, ws: WebSocket, payload: Data) -> None:
         if not isinstance(payload, dict):
@@ -432,6 +452,9 @@ class Rooms:
                     run = self.runs.get(agent["id"])
                     if run and run.ws is ws:
                         self.runs.pop(agent["id"])
+                        # Losing the socket cannot resolve uncertain delivery.
+                        if agent["state"] == "unconfirmed":
+                            continue
                         agent.update(
                             state="offline", session=None, error="Machine disconnected"
                         )

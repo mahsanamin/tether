@@ -17,11 +17,14 @@ class Socket:
     def __init__(self):
         self.frames = []
         self.failed = False
+        self.timeout_after_receipt = False
 
     async def send_text(self, data):
         if self.failed:
             raise OSError
         self.frames.append(json.loads(data))
+        if self.timeout_after_receipt:
+            raise TimeoutError
 
     def last(self, kind):
         return next(f["payload"] for f in reversed(self.frames) if f["type"] == kind)
@@ -202,10 +205,108 @@ def test_delivery_failure(tmp_path):
             assert ui.frames[-1]["type"] == "room_error"
             assert not connector.frames
             await hub.ui_message(ui, dict(type="rooms_list"))
-            assert not ui.room["messages"]
+            # A transport exception is ambiguous even when this test double
+            # recorded no bytes. The relay cannot safely infer non-delivery.
+            assert ui.room["agents"][0]["state"] == "unconfirmed"
+            assert [m["text"] for m in ui.room["messages"]] == ["Test"]
+            await hub.ui_message(ui, request("room_agent_stop", **ids))
             hub.term.machines["box"].projects = []
             await hub.ui_message(ui, request("room_send", **ids, text="Test"))
             assert ui.frames[-1]["type"] == "room_error"
+
+    asyncio.run(check())
+
+
+async def timed_out_run(hub, ui, connector, ids):
+    send = request("room_send", **ids, text="Edit")
+    connector.timeout_after_receipt = True
+    await hub.ui_message(ui, send)
+    connector.timeout_after_receipt = False
+    run = connector.last("room_run")
+    return send, dict(agent_id=ids["agent_id"], run_id=run["run_id"])
+
+
+def test_timeout_reconciles_once(tmp_path):
+    async def check():
+        async with peers(tmp_path / "db") as (hub, ui, other, connector):
+            ids = await setup(hub, ui)
+            send, event = await timed_out_run(hub, ui, connector, ids)
+            receipt = ui.last("room_error")
+            assert receipt["request_id"] == send["payload"]["request_id"]
+            assert receipt["code"] == "run_unconfirmed"
+            assert "Delivery unconfirmed" in receipt["message"]
+            assert ui.last("room_ack")["request_id"] != receipt["request_id"]
+            agent = other.room["agents"][0]
+            assert agent["state"] == "unconfirmed"
+            assert agent["error"] == receipt["message"]
+            assert [m["text"] for m in ui.room["messages"]] == ["Edit"]
+            await hub.ui_message(other, send)
+            assert other.frames[-1]["payload"] == receipt
+            final = dict(**event, state="idle", text="Done")
+            await hub.rooms.event(Socket(), final)
+            await hub.rooms.event(connector, {**final, "run_id": "wrong"})
+            await hub.ui_message(ui, request("room_send", **ids, text="Again"))
+            assert ui.frames[-1]["type"] == "room_error"
+            assert len(connector.frames) == 1
+            await hub.rooms.event(connector, final)
+            await hub.rooms.event(connector, final)
+            assert [m["text"] for m in other.room["messages"]] == ["Edit", "Done"]
+            assert other.room["agents"][0]["state"] == "idle"
+            assert other.room["agents"][0]["error"] is None
+            await hub.ui_message(ui, send)
+            assert len(connector.frames) == 1
+            await hub.ui_message(ui, request("room_send", **ids, text="Next"))
+            assert connector.last("room_run")["text"] == "Next"
+
+    asyncio.run(check())
+
+
+def test_timeout_stop(tmp_path):
+    async def check():
+        async with peers(tmp_path / "db") as (hub, ui, other, connector):
+            ids = await setup(hub, ui)
+            _, event = await timed_out_run(hub, ui, connector, ids)
+            connector.timeout_after_receipt = True
+            await hub.ui_message(ui, request("room_agent_stop", **ids))
+            assert ui.frames[-1]["type"] == "room_error"
+            assert ui.room["agents"][0]["state"] == "unconfirmed"
+            connector.timeout_after_receipt = False
+            await hub.ui_message(ui, request("room_agent_stop", **ids))
+            assert connector.last("room_cancel") == event
+            await hub.rooms.event(connector, dict(**event, state="idle", text="Late"))
+            assert other.room["agents"][0]["state"] == "stopped"
+            assert len(other.room["messages"]) == 1
+
+    asyncio.run(check())
+
+
+def test_timeout_disconnect_requires_stop_even_after_restart(tmp_path):
+    async def check():
+        path = tmp_path / "db"
+        async with peers(path) as (hub, ui, other, connector):
+            ids = await setup(hub, ui)
+            send, event = await timed_out_run(hub, ui, connector, ids)
+            replacement = Socket()
+            hub.term.machines["box"].ws = replacement
+            await hub.rooms.disconnect(connector)
+            assert not hub.rooms.runs
+            await hub.rooms.event(replacement, dict(**event, state="idle", text="Late"))
+            await hub.ui_message(ui, request("room_send", **ids, text="Again"))
+            assert ui.frames[-1]["type"] == "room_error"
+            assert not replacement.frames
+        async with peers(path) as (hub, ui, other, connector):
+            await hub.ui_message(ui, dict(type="rooms_list"))
+            assert ui.room["agents"][0]["state"] == "unconfirmed"
+            await hub.ui_message(ui, send)
+            await hub.ui_message(ui, request("room_agent_start", **ids))
+            assert ui.frames[-1]["type"] == "room_error"
+            await hub.ui_message(ui, request("room_send", **ids, text="Again"))
+            assert not connector.frames
+            await hub.ui_message(ui, request("room_agent_stop", **ids))
+            await hub.ui_message(ui, request("room_agent_start", **ids))
+            await hub.ui_message(ui, request("room_send", **ids, text="Next"))
+            assert len(connector.frames) == 1
+            assert connector.last("room_run")["text"] == "Next"
 
     asyncio.run(check())
 
@@ -326,5 +427,26 @@ def test_terminal_shortcut_is_scoped_persistent_and_does_not_launch(tmp_path):
             del hub.term.machines["box"]
             await hub.ui_message(ui, request("room_agent_terminal", **ids, terminal=""))
             assert ui.room["agents"][0]["terminal"] is None
+
+    asyncio.run(check())
+
+
+def test_hung_write_cannot_dispatch_twice(tmp_path, monkeypatch):
+    monkeypatch.setattr("server.rooms.DISPATCH_TIMEOUT", 0.02)
+
+    async def check():
+        async with peers(tmp_path / "db") as (hub, ui, other, connector):
+            ids = await setup(hub, ui)
+
+            async def stall(data):
+                connector.frames.append(json.loads(data))
+                await asyncio.Event().wait()
+
+            connector.send_text = stall
+            await hub.ui_message(ui, request("room_send", **ids, text="Edit"))
+            assert ui.last("room_error")["code"] == "run_unconfirmed"
+            await hub.ui_message(other, request("room_send", **ids, text="Edit"))
+            assert len(connector.frames) == 1
+            assert other.room["agents"][0]["state"] == "unconfirmed"
 
     asyncio.run(check())

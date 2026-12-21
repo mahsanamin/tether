@@ -168,7 +168,11 @@ export function createRooms(send, navigate, openLive) {
   }
   function response(type, p) {
     if (!pending || p.request_id !== pending.payload.request_id) return;
-    if (type === "room_error") return finish(p.message || "Request failed. Try again.");
+    // A timed-out turn is recorded in the room. Its warning follows the
+    // agent state so a late result can clear it without a manual dismissal.
+    if (type === "room_error" && p.code !== "run_unconfirmed") {
+      return finish(p.message || "Request failed. Try again.");
+    }
     const { type: action, payload, raw } = pending;
     if (action === "room_answer") answers.delete(payload.question_id);
     if (action === "room_send") {
@@ -260,6 +264,7 @@ export function createRooms(send, navigate, openLive) {
   };
 
   function status(a) {
+    if (online() && a.state === "unconfirmed") return a.state;
     if (!online() || !machines.some(m => m.name === a.machine && m.projects?.includes(a.project) && m.providers?.includes(a.provider))) return "offline";
     return a.state === "offline" ? "error" : a.state;
   }
@@ -269,6 +274,7 @@ export function createRooms(send, navigate, openLive) {
     const blocked = agent && !["idle", "error", "question"].includes(status(agent));
     el("room-send").disabled = locked() || !!error || blocked;
     el("draft-note").textContent = !online() ? "Offline. Draft kept in this tab."
+      : agent?.state === "unconfirmed" ? agent.error
       : blocked ? "@" + agent.name + " is " + status(agent) + "."
       : draft.value.trim() ? error || "" : "";
     return agent;
