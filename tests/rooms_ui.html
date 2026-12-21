@@ -428,6 +428,16 @@ async function check(width, theme) {
   el("mention-list").querySelector("[role=option]").dispatchEvent(new w.PointerEvent("pointerdown",{bubbles:true,cancelable:true}));
   assert(el("draft").value === "private request" && !el("room-send").disabled &&
     el("send-to").textContent === "To @reviewer", "explicitly reassign draft");
+  room.agents = [room.agents[0],{...agent,id:"5",name:"builder"}];
+  sync(room, other);
+  fill("draft","");
+  el("agents").querySelectorAll(".address-agent")[1].click();
+  assert(el("send-to").textContent === "To @builder", "address before removal");
+  room.agents = [room.agents[0]];
+  sync(room, other);
+  fill("draft","fresh text");
+  assert(!el("room-send").disabled && el("send-to").textContent === "To @reviewer",
+    "a new draft after removal uses the default recipient");
   const oldTurn = el("history").querySelectorAll(".turn")[1];
   assert(oldTurn.textContent.includes("reviewer (removed)") && !oldTurn.querySelector("svg") &&
     !el("history").textContent.includes("You → @reviewer"), "reused name keeps original attribution");

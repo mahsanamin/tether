@@ -777,6 +777,13 @@ export function createRooms(send, navigate, openLive) {
         ready = true;
         const ids = new Set(rooms.map(r => r.id));
         for (const id of drafts.keys()) if (!ids.has(id)) drafts.delete(id);
+        // Only text written before its recipient was removed stays blocked.
+        // An empty draft forgets the removed agent and uses the default.
+        for (const r of rooms) {
+          const entry = drafts.get(r.id);
+          const text = r.id === selected ? draft.value : entry?.text;
+          if (entry?.to && !text?.trim() && !r.agents.some(a => a.id === entry.to)) delete entry.to;
+        }
         if (!room()) {
           if (operation !== "room_create") modal.close();
           picker.close();
