@@ -52,6 +52,8 @@ typing. Choose **← Room** to return or **Change pin** to replace or unpin it.
 
 ## Manage a room
 
+The room list puts the room with the newest message first. Unread counts are per browser: each browser remembers the last message you saw in each room, so another device keeps its own counts.
+
 - **Remove** on an agent card keeps the conversation. You can reuse the name, but the new agent starts a fresh provider session and receives recent room history.
 - **Duplicate** on an agent card opens Add agent filled with that agent's machine, project, provider, model and permission under a new name, and saves nothing until you press Add agent.
 - **Delete room** removes the room, its agents and its messages from Tether. There is no undo.

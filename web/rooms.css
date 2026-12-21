@@ -16,7 +16,9 @@
 #room-pane {border-top:1px solid var(--border);padding-top:16px;min-height:0;overflow:auto}
 #room-list button,#new-room {width:100%;border:0;cursor:pointer;background:none;overflow-wrap:anywhere}
 #room-list button::before {content:"#";font-size:14px}
-#room-list small {margin-left:auto;color:var(--accent-strong);white-space:nowrap}
+#room-list small {margin-left:auto;flex:none;color:var(--accent-strong);white-space:nowrap}
+#room-list .room-title {flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#room-list .unread {flex:none;min-width:20px;padding:1px 6px;border-radius:10px;background:var(--accent-strong);color:var(--surface);font-size:12px;font-weight:650;line-height:18px;text-align:center}
 #new-room {font-weight:600;margin-bottom:10px;background:var(--surface-2);justify-content:center}
 #workspace,#rooms-view,#room-detail,.conversation {display:flex;flex:1;min-height:0;min-width:0;flex-direction:column}
 #workspace,#room-modal {overflow-wrap:anywhere}
