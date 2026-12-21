@@ -89,6 +89,10 @@ If the SSH bridge reports that the machine name is still registered, it
 retries with increasing delays up to 30 seconds. Choose a different name
 if another computer is using it. A rejected Tether token requires correction.
 
+If an agent card says the project folder was not found or is a link, the
+folder was moved, deleted, sits on an unmounted disk or points elsewhere, so
+fix it or restart the connector with `--project` set to the real path.
+
 Use one server process per database. Run the server and connectors on
 trusted machines. Treat the SQLite database, its backups, and provider
 transcripts as private.

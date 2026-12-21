@@ -232,3 +232,33 @@ def test_skip_obsolete_provider_earlier_in_path(tmp_path, monkeypatch):
 
     monkeypatch.setattr(rooms.subprocess, "check_output", help_text)
     assert rooms._provider("codex") == str(dirs[1] / "codex")
+
+
+@pytest.mark.parametrize("case", ["not_allowed", "missing", "link"])
+def test_project_folder_reasons(harness: tuple, tmp_path: Path, case: str) -> None:
+    runner, events = harness
+    fixture_cli(tmp_path / "codex", "open('unexpected','w').close()")
+    request = REQUEST
+    if case == "not_allowed":
+        request = REQUEST | dict(project="other")
+        expected = "This connector does not allow that project."
+    elif case == "missing":
+        runner.projects["demo"] = tmp_path / "moved"
+        expected = "Project folder not found on this machine."
+    else:
+        real = tmp_path / "real"
+        real.mkdir()
+        (tmp_path / "link").symlink_to(real)
+        runner.projects["demo"] = tmp_path / "link"
+        expected = "Project folder is a link to another location."
+
+    async def exercise() -> None:
+        await runner.handle(dict(type="room_run", payload=request))
+        await runner.active["agent"][1]
+
+    asyncio.run(exercise())
+    assert [e["state"] for e in events] == ["error"]
+    reason = events[0]["error"]
+    assert reason.startswith(expected)
+    assert "/" not in reason and str(tmp_path) not in reason
+    assert not (tmp_path / "unexpected").exists()
