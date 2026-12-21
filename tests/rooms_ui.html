@@ -123,6 +123,79 @@ async function check(width, theme) {
   click("room-submit");
   assert(el("form-error").textContent.includes("unique"), "case-insensitive names");
   click("room-cancel");
+  {
+    // Duplicate fills Add agent from an agent and saves nothing until confirmed.
+    const f = el("room-form").elements, kept = room.agents.slice();
+    const dup = i => el("agents").querySelectorAll(".duplicate-agent")[i];
+    const models = () => [...el("model-list").options].map(o => o.value).join();
+    const shown = () => [f.name, f.machine, f.project, f.provider, f.model, f.permission].map(i => i.value).join();
+    const before = {model:agent.model, permission:agent.permission};
+    Object.assign(agent, {model:"gpt-5-codex", permission:"workspace-write"});
+    const lab = {...machine,name:"lab",providers:["codex","claude"],projects:["demo"]};
+    const extra = {id:"b",title:"Testing",messages:[],agents:[{...agent,id:"9",name:"other",machine:"lab",provider:"claude",model:"opus"},
+      {...agent,id:"10",name:"same"},{...agent,id:"11",name:"mini",model:"o4-mini"}]};
+    const both = () => receive("rooms_state",{rooms:[room, extra]});
+    receive("term_machines",{machines:[machine, lab]});
+    both();
+    const count = sent.length;
+    dup(0).click();
+    assert(el("room-modal").open && el("modal-heading").textContent === "Duplicate @reviewer" &&
+      el("room-submit").textContent === "Add agent" && !el("form-error").textContent, "duplicate dialog");
+    assert(shown() === "reviewer-copy,studio,demo,codex,gpt-5-codex,workspace-write", "duplicate copies settings");
+    assert(el("permission-note").offsetHeight && el("agent-fields").querySelector("small").offsetHeight, "write permission and note shown");
+    assert(models() === "gpt-5-codex,o4-mini", "models for codex");
+    f.machine.value = "lab";
+    f.machine.dispatchEvent(new w.Event("change"));
+    f.provider.value = "claude";
+    f.provider.dispatchEvent(new w.Event("change"));
+    assert(models() === "opus", "models follow the provider");
+    click("room-cancel");
+    assert(sent.length === count && !el("room-modal").open && room.agents.length === 2, "cancel sends nothing");
+    room.agents.push({...agent,id:"6",name:"reviewer-copy"});
+    both();
+    dup(0).click();
+    assert(f.name.value === "reviewer-copy-2", "next free copy name");
+    const values = shown();
+    click("room-submit");
+    const added = last();
+    assert(sent.length === count + 1 && added.type === "room_agent_add" &&
+      [added.payload.name, added.payload.machine, added.payload.project, added.payload.provider,
+        added.payload.model, added.payload.permission].join() === values, "one add with the shown values");
+    assert(dup(0).disabled && el("agents").querySelector(".remove-agent").disabled, "duplicate disabled while pending");
+    ack();
+    room.agents.push({...agent,id:"7",name:"a".repeat(32)},{...agent,id:"8",name:"a".repeat(27) + "-copy"});
+    both();
+    dup(3).click();
+    assert(f.name.value === "a".repeat(25) + "-copy-2" && f.name.checkValidity(), "long name stays valid and unique");
+    click("room-cancel");
+    // The source machine is offline: nothing is picked for it.
+    receive("term_machines",{machines:[lab]});
+    dup(0).click();
+    assert(f.machine.selectedIndex === -1 && !f.project.value && !f.provider.value &&
+      el("form-error").textContent.includes("Machine studio") && f.permission.value === "workspace-write", "offline source machine");
+    const tries = sent.length;
+    click("room-submit");
+    assert(sent.length === tries, "no add without a machine");
+    click("room-cancel");
+    receive("term_machines",{machines:[{...machine,projects:["other"]}]});
+    dup(0).click();
+    assert(f.machine.value === "studio" && f.project.selectedIndex === -1 && f.provider.value === "codex" &&
+      el("form-error").textContent.includes("Project demo"), "missing project named");
+    click("room-cancel");
+    // A machine that leaves while the dialog is open.
+    receive("term_machines",{machines:[machine, lab]});
+    dup(0).click();
+    receive("term_machines",{machines:[lab]});
+    both();
+    assert(f.machine.selectedIndex === -1 && el("form-error").textContent.includes("availability changed") &&
+      f.permission.value === "workspace-write" && f.model.value === "gpt-5-codex", "machine leaves while open");
+    click("room-cancel");
+    assert(sent.length === tries, "nothing sent by the checks");
+    Object.assign(agent, before);
+    room.agents = kept;
+    receive("term_machines",{machines:[machine]});
+    state();
+  }
   const portraits = Array.from(el("agents").querySelectorAll(".portrait svg"));
   assert(portraits.length === 2 && portraits[0].outerHTML !== portraits[1].outerHTML, "distinct portraits");
   assert(doc.getElementById("recipient") === null, "no recipient dropdown");
@@ -562,7 +635,7 @@ async function check(width, theme) {
   assert(pending.type === "room_send" && pending.payload.text === "next","draft restored");
   assert(sent.every(f => f.type !== "term_input"), "no injected keys");
   socket.dispatchEvent(new w.Event("close"));
-  assert(el("room-send").disabled,"offline");
+  assert(el("room-send").disabled && el("agents").querySelector(".duplicate-agent").disabled,"offline");
   fits();
   await new Promise(resolve => setTimeout(resolve,1700));
   welcome();
@@ -586,6 +659,7 @@ async function check(width, theme) {
     assert(rect.width && rect.left >= 0 && rect.right <= width, "visible " + b.textContent);
   };
   checkButton(remove());
+  checkButton(el("agents").querySelector(".duplicate-agent"));
   checkButton(el("delete-room"));
   fill("draft","@reviewer private request");
   const count = sent.length;

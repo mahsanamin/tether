@@ -7,16 +7,16 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=26"></script>
-    <meta name="app-version" content="26" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=26" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=26" />
-    <link rel="manifest" href="/manifest.webmanifest?v=26" />
+    <script src="/appearance.js?v=27"></script>
+    <meta name="app-version" content="27" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=27" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=27" />
+    <link rel="manifest" href="/manifest.webmanifest?v=27" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=26" />
-    <link rel="stylesheet" href="/style.css?v=26" />
-    <link rel="stylesheet" href="/rooms.css?v=26" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=27" />
+    <link rel="stylesheet" href="/style.css?v=27" />
+    <link rel="stylesheet" href="/rooms.css?v=27" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -171,8 +171,10 @@
               <label>Machine<select name="machine" required></select></label>
               <label>Project<select name="project" required></select></label>
               <label>Provider<select name="provider" required></select></label>
-              <label>Model (optional)<input name="model" placeholder="Provider default" /></label>
+              <label>Model (optional)<input name="model" list="model-list" placeholder="Provider default" autocapitalize="none" /></label>
+              <datalist id="model-list"></datalist>
               <label>Permission<select name="permission"><option value="read-only">Read only</option><option value="workspace-write">Workspace write</option></select></label>
+              <strong id="permission-note" hidden>This agent can edit files in the project.</strong>
               <small>Starts on your first message. Recent room messages go to this provider. Workspace write lets the agent edit files. Use trusted projects only.</small>
             </fieldset>
             <p id="room-consequences" hidden></p>
@@ -330,8 +332,8 @@
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=26"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=26"></script>
-    <script type="module" src="/app.js?v=26"></script>
+    <script src="/vendor/xterm/xterm.js?v=27"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=27"></script>
+    <script type="module" src="/app.js?v=27"></script>
   </body>
 </html>
