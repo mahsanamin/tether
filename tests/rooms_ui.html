@@ -176,6 +176,10 @@ async function check(width, theme) {
     const tries = sent.length;
     click("room-submit");
     assert(sent.length === tries, "no add without a machine");
+    f.machine.value = "lab";
+    f.machine.dispatchEvent(new w.Event("change"));
+    assert(f.project.value && f.provider.value && !el("form-error").textContent && !el("room-submit").disabled,
+      "picking a machine clears the notice");
     click("room-cancel");
     receive("term_machines",{machines:[{...machine,projects:["other"]}]});
     dup(0).click();

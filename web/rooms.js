@@ -299,8 +299,21 @@ export function createRooms(send, navigate, openLive) {
     if (before && before !== fields.machine.value) fields.machine.selectedIndex = -1;
     choices();
   }
-  fields.machine.onchange = choices;
-  fields.provider.onchange = suggest;
+  // A notice about a missing or changed choice goes once all three are set.
+  function settle() {
+    if (!notice || ![fields.machine, fields.project, fields.provider].every(input => input.value)) return;
+    notice = "";
+    feedback();
+  }
+  fields.machine.onchange = () => {
+    choices();
+    settle();
+  };
+  fields.project.onchange = settle;
+  fields.provider.onchange = () => {
+    suggest();
+    settle();
+  };
   fields.permission.onchange = permissionNote;
   let removalTitle;
   function edit(type, agent, source) {
