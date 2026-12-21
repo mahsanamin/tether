@@ -30,7 +30,7 @@
 #workspace h2,#room-modal h2 {margin:0;font-size:22px;line-height:1.3;letter-spacing:-.6px}
 .room-row,.room-head,.actions,#room-feedback,.byline {display:flex;align-items:center;gap:10px}
 .room-row {justify-content:space-between}
-.room-head {padding:16px 24px;background:var(--surface);border-bottom:1px solid var(--border)}
+.room-head {padding:16px max(24px,env(safe-area-inset-right)) 16px max(24px,env(safe-area-inset-left));background:var(--surface);border-bottom:1px solid var(--border)}
 #room-name {margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #toggle-agents {display:none}
 .room-body {display:flex;flex:1;min-height:0;position:relative}
@@ -53,7 +53,7 @@
 .byline time {margin:0;font-size:12px}
 .prose {white-space:pre-wrap}
 #workspace pre {background:var(--surface-2);padding:14px;border:1px solid var(--border);border-radius:10px;font-size:13px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
-#room-compose {background:var(--surface);border:1px solid var(--border);border-radius:17px;padding:14px;margin:10px max(18px,calc((100% - 720px)/2)) max(20px,env(safe-area-inset-bottom));box-shadow:0 6px 22px #00000008}
+#room-compose {background:var(--surface);border:1px solid var(--border);border-radius:17px;padding:14px;margin:10px max(18px,calc((100% - 720px)/2),env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(18px,calc((100% - 720px)/2),env(safe-area-inset-left));box-shadow:0 6px 22px #00000008}
 #room-compose:focus-within {border-color:var(--accent-line)}
 #draft {background:none;resize:vertical;width:100%;min-height:52px;max-height:25dvh;border:none;box-shadow:none;font-size:16px}
 #room-compose {position:relative}
@@ -84,12 +84,12 @@
 }
 @media(max-width:720px) {
   #sidebar {padding-top:max(18px,env(safe-area-inset-top))}
-  .room-head {padding:10px 12px;gap:6px}
+  .room-head {padding:10px max(12px,env(safe-area-inset-right)) 10px max(12px,env(safe-area-inset-left));gap:6px}
   .room-head {flex-wrap:wrap}
   #workspace #room-name {font-size:18px;flex-basis:100%}
   #workspace #toggle-agents {margin-left:auto}
   #workspace #toggle-agents {font-size:13px;padding:6px 9px;white-space:nowrap}
-  #room-compose {margin:6px 10px max(10px,env(safe-area-inset-bottom));padding:10px}
+  #room-compose {margin:6px max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));padding:10px}
   #history,.room-page {padding:16px}
   .topbar {gap:6px}
   #input-shortcut:not([hidden]) + .ready {display:none}
@@ -189,3 +189,12 @@ summary {cursor:pointer}
   .question-card .room-row {justify-content:flex-end}
 }
 @media (prefers-reduced-motion: reduce) {.turn.flash {animation:none}}
+/* Phone room: sized to the visible viewport so the keyboard never covers it. */
+#workspace #new-messages {align-self:center;position:relative;z-index:3;height:34px;min-height:34px;margin:-42px 0 8px;padding:0 14px;border-radius:17px;font-size:13px;color:var(--accent-strong);border-color:var(--accent-line);box-shadow:var(--shadow-menu)}
+#sidebar {padding-left:max(14px,env(safe-area-inset-left))}
+@media(max-width:720px) {
+  html[data-room-view] #layout {position:fixed;top:var(--room-top,0px);left:0;right:0;height:var(--room-height,100dvh)}
+  html[data-keyboard] #room-compose {margin-bottom:6px}
+  #draft {resize:none;max-height:120px;overflow-y:auto}
+  #mention-list {max-height:min(280px,calc(var(--room-height,100dvh) * .4))}
+}
