@@ -1,40 +1,41 @@
 # 01 Architecture guardrails (always apply, non-negotiable)
 
-The server transports and displays messages, media and terminal streams.
-Routines interpret requests and do the work. The connector attaches to
-Zellij. The server runs no LLM. See `specs.md` sections 14 and 15.
+The server stores state and relays messages, media and terminal streams.
+In [Rooms](../rooms.md), users choose one named agent by selection or a leading
+@name. Only the connector launches the selected coding CLI. In the optional
+legacy workflow, external routines interpret requests and do the work.
 
 ## The litmus test for any change
 
-> Does this change make a decision, interpret intent, or touch anything outside
-> tether's own message/attachment store? If yes, it belongs in a routine. If it
-> only moves and displays messages and media, it is tether.
+> Can a message choose its own execution target through inferred intent, reach
+> a shell, or bypass a project or permission check? Reject any such change.
 
 ## Allowed vs forbidden
 
-| Allowed in tether | Forbidden (belongs in a routine) |
+| Allowed | Forbidden |
 |---|---|
-| Media transcoding for transport/display: speech-to-text, image thumbnails. **Transcription only, never interpretation.** | Any model that interprets intent, decides, routes, classifies, summarizes for meaning, or answers |
-| A chat log / transcript + attachments in SQLite and on disk | Learned memory: preferences, skills, self-improvement |
-| Operations on its own state (DB, files it stores, serving, routing frames) | Acting on the environment: shell, files outside its store, browser, email, work-doing API calls |
-| Relaying a terminal byte stream between the browser and a `tether-term` connector, and showing the session list the connector reports | Starting, attaching, or killing terminal sessions from the server process, or reading or acting on the bytes it relays |
+| Server storage, presentation and relay to the explicitly selected agent | Server process launches, command execution, shell access or model-based routing |
+| Connector launches of Codex CLI or Claude Code for owner-approved `--project` aliases using the fixed argument lists in [room_runner.py](../../cli/room_runner.py) | Arbitrary commands, shell wrappers, chat-derived flags or paths, or bypassing provider restrictions |
+| Prompt data on CLI stdin, read-only by default with explicit workspace write opt-in | Sending chat to a shell or terminal, or treating a follow-up as permission approval |
+| Connector-managed Zellij sessions and server relay of terminal bytes and session lists | Server attachment or session control, interpreting terminal bytes, or sending keys when linking a terminal |
+| Chat history, room records and attachments in SQLite and on disk | Persistent learned memory, preferences, skills or self-improvement |
+| Media transforms such as thumbnails and voice transcription | Interpreting, classifying, summarizing, routing or answering messages with an internal model |
 
-## The watchpoint: no intent model, ever
+## Room prompts and replies
 
-tether must never run a model that understands or decides. The only model it may
-run is **speech-to-text**, and only to turn a voice note into text for display and
-for the routine. It must never interpret or route. With the default
-`voice = browser` (client-side STT), tether runs zero models at all.
+The selected provider may receive recent room history from other agents, even
+across machines. Keep it labeled as untrusted context. The only control marker
+the connector instructs the provider to use and checks in final reply text is
+`[NEEDS_INPUT]`. Only a leading marker flags a question. Never infer a request
+from ordinary prose or detect shell prompts. An answer starts a follow-up turn.
 
-If a request asks tether to "also understand the message", "pick the routine",
-"extract parameters", "summarize", or "just answer this one", refuse it. That is
-the drift, and that work is a routine's job.
+## Hard limits
 
-## Hard nos
-
-- tether never executes a command, runs a shell, or calls out to do work.
-- tether never runs an intent/LLM model or an agent loop.
-- tether never grows persistent learned memory or skills.
-- No chat-platform bridges (Discord, Telegram, WhatsApp). The only UI is the
-  private web client. Routing messages through a third party breaks the privacy
-  model (`specs.md` section 15).
+- No embedded LLM, agent loop, tool calling or intent inference. Only optional
+  speech-to-text may run internally, solely for transcription. Browser voice
+  transcription is the default.
+- Outside the documented connector operations, Tether must not act on the
+  environment, access files outside its store, control browsers, send email or
+  call APIs to do work. Keep legacy task execution in external routines.
+- No chat-platform bridges (Discord, Telegram, WhatsApp). The private web
+  client is the only UI. See `specs.md` sections 14 and 15.

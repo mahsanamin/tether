@@ -60,6 +60,16 @@ session to work in the terminal. Choose **← Room** to return.
 - An agent can flag a question by starting its final reply with `[NEEDS_INPUT]`. Answer it under **Needs input** to send a follow-up. Ordinary questions remain in the conversation. This does not approve CLI permissions or detect arbitrary shell prompts.
 - **Stop** requests cancellation and disables new messages until **Start**. Changes already made can remain on disk. A dropped browser connection leaves a run alone. An interrupted connector run is never automatically replayed. Check the project before retrying.
 
+If a turn shows **Delivery unconfirmed**, the agent may already be working.
+Tether blocks new turns for that agent while it waits for the original
+result. **Stop** requests cancellation if the connection still exists.
+After disconnect or restart, Stop can only clear the local block. Check the
+project before starting again. A timed-out cancellation does not confirm a stop.
+
+If the SSH bridge reports that the machine name is still registered, it
+retries with increasing delays up to 30 seconds. Choose a different name
+if another computer is using it. A rejected Tether token requires correction.
+
 Use one server process per database. Run the server and connectors on
 trusted machines. Treat the SQLite database, its backups, and provider
 transcripts as private.

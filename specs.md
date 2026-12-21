@@ -1,10 +1,7 @@
 # tether: Specification (design doc)
 
-> This is the **design** doc: what tether is, how it is shaped, and why. It is
-> deliberately **not** a build spec to execute top to bottom. The actionable,
-> pick-one-by-one tasks live in [`task-sequence.md`](./task-sequence.md); the
-> pinned stack lives in [`docs/tech-stack.md`](./docs/tech-stack.md); the rules a
-> coding session must follow live in [`docs/ai-rules/`](./docs/ai-rules/).
+See the [milestone history](task-sequence.md), [technology choices](docs/tech-stack.md)
+and [contributor guidance](docs/ai-rules/README.md).
 
 Tether is a self-hosted control panel for one trusted operator. The browser
 opens on Rooms. The legacy routine path requires explicit opt-in.
@@ -23,7 +20,7 @@ See the [setup guide](README.md) for a first connection and the
 - **A pure bridge, no LLM inside.** tether carries messages and media between you
   and routines. It never runs a model to interpret, decide, route, or answer. A
   routine can be a script, a launcher or an external assistant.
-- **Separate execution.** The server queues tasks until a routine claims them.
+- **Separate execution.** In legacy mode the server queues tasks until a routine claims them.
   The shell routine can execute any message it receives.
 - **Terminal access.** The connector reports sessions and attaches on behalf
   of the browser. The relay starts each stream with keyboard input disabled.
@@ -140,9 +137,25 @@ launch itself. Terminal output follows a separate stream.
 
 ## 5. WebSocket protocol
 
-A single endpoint, `/ws`, with a role declared on connect. (UI and Routine may
-be split into `/ws/ui` and `/ws/routine` at implementation time; the envelope is
-identical.) Media is uploaded over HTTP first (see below), then referenced by id.
+Browsers connect to `/ws/ui`. Connectors use `/ws/terminal`. The optional
+legacy routine endpoint is `/ws/routine`.
+
+### Rooms
+
+After welcome, `rooms_list` requests a `rooms_state` snapshot. The server
+broadcasts changes to connected browsers. Provider resume IDs stay private.
+
+- `room_create` and `room_rename` manage the room title.
+- `room_agent_add` selects a named agent on a connector and project.
+  `room_agent_terminal` pins or clears a Zellij shortcut.
+  `room_agent_stop` and `room_agent_start` control availability.
+- `room_send` targets one agent. `room_answer` also checks the question ID.
+  A mutation carries a request UUID and receives `room_ack` or `room_error`.
+- The server sends `room_run` or `room_cancel` to the chosen connector.
+  A `room_event` must match the active socket, agent and run ID. Only the
+  connector launches the coding CLI. See [Rooms](docs/rooms.md).
+
+The following message, media and routine examples describe legacy mode.
 
 ### Envelope
 
@@ -262,6 +275,10 @@ is stored.
 ---
 
 ## 6. Data model (SQLite)
+
+`room_records(kind, id, body)` stores JSON snapshots by room ID and
+request receipts by UUID. The composite key is `(kind, id)`. Each room
+retains up to 100 messages. The legacy tables follow.
 
 ```
 sessions(
@@ -402,23 +419,27 @@ a command runner. Do not load the templates directly.
 
 ## 12. Limits
 
-The browser lists machines with connected connectors. It has no SSH login,
+The browser generates SSH setup commands. It has no SSH login,
 automatic prompt detection or general session manager. Notifications require
 an open tab. The supplied background installer uses macOS launchd.
 
 ## 13. Delivery semantics
 
-A ready task can outlive its sender. A newly registered routine can claim it.
+A room turn requires an online connector. Request UUIDs prevent automatic
+duplicate dispatch. An interrupted write or send timeout leaves the turn unconfirmed and blocks
+new sends until a matching result or explicit Stop. A disconnect or restart
+cannot prove that external edits stopped. Inspect the project before retrying.
+
+In legacy mode a ready task can outlive its sender. A newly registered routine can claim it.
 Capabilities are descriptive. Never rely on them to direct a command to a
 specific host. A completed launcher task means the launcher reported success,
 even when the underlying job is still running.
 
 ## 14. Product scope
 
-Tether helps you return to work already running on your computers and send
-repeatable tasks to programs you configure. The server relays terminal frames
-and stores task history. Connectors attach to terminals. Routines execute work.
-An AI provider is optional.
+Tether combines named coding agents, project conversations and interactive
+terminals. Connectors launch explicitly selected coding tools in allowed
+projects and attach to Zellij. Terminal access works without a provider.
 
 ## 15. Privacy model
 
@@ -427,5 +448,7 @@ disk. It keeps terminal streams in memory. Anyone with interactive terminal
 access can act as the connector user. View-only mode prevents accidental
 typing until the user enables input. It is not a permission boundary.
 
+Selected coding providers receive the prompt and recent room history.
+Use separate rooms for projects with different privacy boundaries.
 Browser speech recognition and routines may send content to external services.
 Review the programs you connect before sharing sensitive inputs.
