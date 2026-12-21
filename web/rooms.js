@@ -38,6 +38,24 @@ export function directed(agents, selected, raw) {
   return { agent, text };
 }
 
+// The partial @name being typed at the caret, or null. Only an @ at the start
+// of a word counts, and never one inside a code fence or inline code.
+export function mentionQuery(text, caret) {
+  const before = text.slice(0, caret);
+  if ((before.match(/```/g) || []).length % 2) return null;
+  const line = before.replace(/```[\s\S]*?```/g, "").split("\n").at(-1);
+  if ((line.match(/`/g) || []).length % 2) return null;
+  const m = /(?:^|\s)@([\w-]*)$/.exec(before);
+  return m ? m[1] : null;
+}
+
+// Replace the @word at the caret with "@name " and return the new caret.
+export function applyMention(text, caret, name) {
+  const before = text.slice(0, caret).replace(/@[\w-]*$/, "@" + name + " ");
+  const after = text.slice(caret).replace(/^[\w-]*\s?/, "");
+  return { text: before + after, caret: before.length };
+}
+
 // Original geometric portraits. Only the local palette and geometry enter the SVG.
 function portrait(agent, roster) {
   const badge = node("span", null, "portrait");
@@ -101,7 +119,8 @@ function message(m, agents) {
 }
 
 export function createRooms(send, navigate, openLive) {
-  const draft = el("draft"), recipient = el("recipient"), history = el("history");
+  const draft = el("draft"), history = el("history");
+  const sendTo = el("send-to"), list = el("mention-list"), chips = el("recipient-chips");
   const modal = el("room-modal"), form = el("room-form"), fields = form.elements;
   const prompts = createPrompts(el("git-input"), send, openLive);
   let rooms = [], machines = [], selected, view, operation, pending, failure;
@@ -113,11 +132,27 @@ export function createRooms(send, navigate, openLive) {
 
   // Keep unsent text out of persistent shared storage. Never replay on reconnect.
   const drafts = new Map(), answers = new Map();
+  const saved = () => drafts.get(selected) || {};
+  function remember(to) {
+    if (selected) drafts.set(selected, { text: draft.value, to });
+  }
   function save() {
-    if (selected) drafts.set(selected, { text: draft.value, to: recipient.value });
+    remember(saved().to);
+  }
+  // A draft written for a removed agent never moves to another one, even one
+  // that reuses the name. The user must pick a recipient again.
+  function orphaned() {
+    const to = saved().to;
+    return !!to && !!draft.value.trim() && !room()?.agents.some(a => a.id === to);
+  }
+  // The agent last addressed in this room, else the first agent.
+  function recipient() {
+    const agents = room()?.agents || [];
+    return agents.find(a => a.id === saved().to) || (orphaned() ? null : agents[0]) || null;
   }
   function select(id, to) {
     save();
+    closeMenu();
     selected = id;
     try { sessionStorage.setItem("tether-room", id); } catch {}
     draft.value = drafts.get(id)?.text || "";
@@ -315,33 +350,155 @@ export function createRooms(send, navigate, openLive) {
     if (state === "error") return "Run failed. Send a message to retry.";
     return "Unknown agent state.";
   }
+  function pickable(a) {
+    return ["idle", "error", "question"].includes(status(a));
+  }
   function compose() {
-    if (draft.value && !recipient.value) {
+    const agents = room()?.agents || [];
+    const orphan = orphaned();
+    const result = orphan ? {} : directed(agents, recipient()?.id, draft.value);
+    const { agent, error } = result;
+    if (agent && draft.value.trim().startsWith("@") && agent.id !== saved().to) remember(agent.id);
+    const to = orphan ? null : recipient();
+    sendTo.textContent = to ? "To @" + to.name : "Choose recipient";
+    sendTo.title = to ? "Change recipient" : "Choose who gets this draft";
+    for (const chip of chips.children) chip.setAttribute("aria-pressed", String(chip.dataset.agent === to?.id));
+    if (orphan) {
       el("room-send").disabled = true;
       el("draft-note").textContent = "Recipient removed. Choose an agent to send this draft.";
       return;
     }
-    const { agent, error } = directed(room()?.agents || [], recipient.value, draft.value);
-    if (agent && draft.value.trim().startsWith("@")) recipient.value = agent.id;
-    const blocked = agent && !["idle", "error", "question"].includes(status(agent));
+    const blocked = agent && !pickable(agent);
     el("room-send").disabled = locked() || !!error || blocked;
     el("draft-note").textContent = !online() ? "Offline. Draft kept in this tab."
       : agent?.state === "unconfirmed" ? agent.error
       : blocked ? "@" + agent.name + " is " + status(agent) + "."
-      : draft.value.trim() ? error || "" : "";
+      : draft.value.trim() && !mentionStart() ? error || "" : "";
     return agent;
   }
-  draft.oninput = () => { compose(); save(); };
-  recipient.onchange = () => {
-    if (recipient.options[0]?.value === "" && recipient.value) {
-      recipient.remove(0);
-      draft.value = draft.value.replace(/^\s*@\S+\s*/, "");
+  // Address an agent explicitly, replacing any leading @name in the draft.
+  function address(id) {
+    draft.value = draft.value.replace(/^\s*@[\w-]+\s*/, "");
+    remember(id);
+    compose();
+    draft.focus();
+  }
+
+  // One list serves both the @ completion and the "To @name" label.
+  let menu = null, dismissed = null;
+  function mentionStart() {
+    const q = mentionQuery(draft.value, draft.selectionStart);
+    return q === null || draft.selectionStart !== draft.selectionEnd ? null
+      : { q, at: draft.selectionStart - q.length - 1 };
+  }
+  function openMenu(mode) {
+    const agents = room()?.agents || [];
+    let items = agents;
+    if (mode === "mention") {
+      const found = mentionStart();
+      if (!found) dismissed = null;
+      if (!found || found.at === dismissed) return closeMenu();
+      items = agents.filter(a => a.name.toLowerCase().startsWith(found.q.toLowerCase()));
     }
+    if (!items.length) return closeMenu();
+    const previous = menu?.items[menu.index]?.id;
+    let index = items.findIndex(a => a.id === previous && pickable(a));
+    if (index < 0) index = items.findIndex(pickable);
+    menu = { mode, items, index };
+    drawMenu();
+  }
+  function closeMenu() {
+    menu = null;
+    drawMenu();
+  }
+  function drawMenu() {
+    list.hidden = !menu;
+    draft.setAttribute("aria-expanded", String(!!menu));
+    sendTo.setAttribute("aria-expanded", String(menu?.mode === "address"));
+    draft.removeAttribute("aria-activedescendant");
+    if (!menu) return list.replaceChildren();
+    list.replaceChildren(...menu.items.map((a, i) => {
+      const state = status(a);
+      const row = node("div", null, "mention");
+      row.id = "mention-" + a.id;
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-selected", String(i === menu.index));
+      if (!pickable(a)) row.setAttribute("aria-disabled", "true");
+      row.append(node("strong", "@" + a.name), node("span", stateLabel(state), "state " + state));
+      // Act before the textarea can lose focus, which keeps a phone keyboard open.
+      row.onpointerdown = e => {
+        e.preventDefault();
+        choose(i);
+      };
+      return row;
+    }));
+    const active = list.children[menu.index];
+    if (active) draft.setAttribute("aria-activedescendant", active.id);
+  }
+  function move(step) {
+    const n = menu.items.length;
+    let i = menu.index;
+    for (let k = 0; k < n; k++) {
+      i = (i + step + n) % n;
+      if (pickable(menu.items[i])) {
+        menu.index = i;
+        break;
+      }
+    }
+    drawMenu();
+    list.children[menu.index]?.scrollIntoView({ block: "nearest" });
+  }
+  function choose(i) {
+    const a = menu?.items[i];
+    if (!a || !pickable(a)) return;
+    const mode = menu.mode;
+    closeMenu();
+    if (mode === "address") return address(a.id);
+    const next = applyMention(draft.value, draft.selectionStart, a.name);
+    draft.value = next.text;
+    draft.focus();
+    draft.setSelectionRange(next.caret, next.caret);
+    // Only a leading @name chooses the recipient.
+    if (draft.value.trimStart().toLowerCase().startsWith("@" + a.name.toLowerCase() + " ")) remember(a.id);
+    else save();
+    compose();
+  }
+  list.onmousedown = e => e.preventDefault();
+  sendTo.onmousedown = e => { if (menu) e.preventDefault(); };
+  sendTo.onclick = () => {
+    if (menu?.mode === "address") return closeMenu();
+    openMenu("address");
+    draft.focus();
+  };
+  draft.oninput = () => {
     compose();
     save();
+    openMenu("mention");
   };
+  draft.onclick = () => openMenu("mention");
+  draft.onkeyup = e => {
+    if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) openMenu("mention");
+  };
+  draft.onblur = () => closeMenu();
   draft.onkeydown = e => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (menu) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        return move(e.key === "ArrowDown" ? 1 : -1);
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (menu.mode === "mention") dismissed = mentionStart()?.at ?? null;
+        return closeMenu();
+      }
+      if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey && menu.index >= 0) {
+        e.preventDefault();
+        return choose(menu.index);
+      }
+      if (e.key === "Tab") closeMenu();
+    }
+    if (e.key === "Enter" && !e.shiftKey && !matchMedia("(pointer: coarse)").matches) {
       e.preventDefault();
       el("room-compose").requestSubmit();
     }
@@ -350,28 +507,36 @@ export function createRooms(send, navigate, openLive) {
     e.preventDefault();
     const agent = compose();
     if (el("room-send").disabled) return;
-    const { text } = directed(room().agents, recipient.value, draft.value);
-    recipient.value = agent.id;
-    save();
+    const { text } = directed(room().agents, agent.id, draft.value);
+    remember(agent.id);
     request("room_send", { room_id: selected, agent_id: agent.id, text });
   };
+  function drawChips(r) {
+    chips.hidden = r.agents.length < 2;
+    chips.replaceChildren(...r.agents.map(a => {
+      const state = status(a);
+      const chip = button("@" + a.name, () => address(a.id), "chip");
+      chip.dataset.agent = a.id;
+      if (!pickable(a)) {
+        chip.classList.add("busy");
+        chip.append(node("small", stateLabel(state)));
+      }
+      return chip;
+    }));
+  }
 
   function agentCard(a) {
     const card = node("article", null, "agent-card");
     const head = node("div", null, "room-row");
     const state = status(a);
     const identity = node("div", null, "identity");
-    const address = button("@" + a.name, () => {
-      draft.value = draft.value.replace(/^@\S+\s*/, "");
-      recipient.value = a.id;
+    const name = button("@" + a.name, () => {
       el("toggle-agents").setAttribute("aria-expanded", "false");
-      save();
-      compose();
-      draft.focus();
+      address(a.id);
     }, "address-agent");
-    address.title = "Message @" + a.name;
+    name.title = "Message @" + a.name;
     const label = a.provider === "codex" ? "Codex" : a.provider === "claude" ? "Claude" : a.provider;
-    identity.append(address, node("small", label + " · " + a.project));
+    identity.append(name, node("small", label + " · " + a.project));
     const badge = stateLabel(state);
     head.append(portrait(a, room().agents), identity, node("span", badge, "state " + state));
     const details = node("details", null, "agent-details");
@@ -428,7 +593,7 @@ export function createRooms(send, navigate, openLive) {
     historyKey = key;
     history.dataset.room = r.id;
     if (r.messages.length) history.replaceChildren(...r.messages.map(m => message(m, r.agents)));
-    else if (r.agents.length) empty(history, "Start a conversation", "Choose an agent or type @name.");
+    else if (r.agents.length) empty(history, "Start a conversation", "Type @ to pick an agent, then write your message.");
     else if (available().length) empty(history, "Add your first agent", "Choose a machine, project and provider. Agents start when you message them.", "Add agent", el("add-agent").onclick);
     else empty(history, "Connect an agent", "Allow a project on a machine with a supported provider, then come back to add an agent.", "Set up a machine", () => navigate("machines"));
     history.scrollTop = bottom ? history.scrollHeight : top;
@@ -503,13 +668,9 @@ export function createRooms(send, navigate, openLive) {
     el("agents").replaceChildren(...r.agents.map(agentCard));
     el("add-agent").textContent = available().length ? "+ Add agent" : "Set up machine";
     el("room-compose").hidden = !r.agents.length;
-    const to = drafts.get(selected)?.to;
-    const recipients = r.agents.map(a => [a.id, "@" + a.name + " · " + stateLabel(status(a))]);
-    // A replacement can reuse a name, but never inherits the previous agent's draft.
-    if (draft.value && !r.agents.some(a => a.id === to)) recipients.unshift(["", "Choose agent"]);
-    options(recipient, recipients, to);
-    if (!recipient.value && recipients.length) recipient.options[0].disabled = true;
+    drawChips(r);
     compose();
+    if (menu) openMenu(menu.mode);
     if (view === "rooms") conversation(r);
   }
 
@@ -627,7 +788,7 @@ export function createRooms(send, navigate, openLive) {
           if (!selected) {
             history.replaceChildren();
             historyKey = undefined;
-            recipient.replaceChildren();
+            closeMenu();
           }
         }
         render();

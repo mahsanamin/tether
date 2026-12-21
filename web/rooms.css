@@ -56,7 +56,14 @@
 #room-compose {background:var(--surface);border:1px solid var(--border);border-radius:17px;padding:14px;margin:10px max(18px,calc((100% - 720px)/2)) max(20px,env(safe-area-inset-bottom));box-shadow:0 6px 22px #00000008}
 #room-compose:focus-within {border-color:var(--accent-line)}
 #draft {background:none;resize:vertical;width:100%;min-height:52px;max-height:25dvh;border:none;box-shadow:none;font-size:16px}
-#workspace #recipient {max-width:65%;background:var(--surface-2);border:none}
+#room-compose {position:relative}
+#workspace #send-to {max-width:65%;background:var(--surface-2);border:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mention-list {position:absolute;left:10px;bottom:calc(100% + 6px);width:min(320px,calc(100% - 20px));max-height:min(40dvh,280px);overflow:auto;z-index:5;padding:5px;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-menu)}
+#mention-list .mention {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 10px;border-radius:8px;cursor:pointer;min-height:40px;touch-action:manipulation}
+#mention-list .mention strong {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mention-list .mention[aria-selected=true] {background:var(--accent-soft);color:var(--accent-strong)}
+#mention-list .mention[aria-disabled=true] {opacity:.55;cursor:default}
+#recipient-chips {display:none}
 #draft-note {font-size:12px}
 .room-page {width:min(800px,100%);margin:0 auto;padding:36px 22px;overflow:auto}
 .room-page h3 {margin-top:32px}
@@ -87,7 +94,12 @@
   .topbar {gap:6px}
   #input-shortcut:not([hidden]) + .ready {display:none}
   #workspace button,#room-modal button {min-height:42px}
-  #workspace #recipient {font-size:16px}
+  #workspace #send-to {font-size:16px}
+  #recipient-chips:not([hidden]) {display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}
+  #workspace #recipient-chips .chip {flex:none;min-height:36px;padding:5px 11px;border-radius:18px;font-size:14px;background:var(--surface-2);border-color:transparent;white-space:nowrap}
+  #workspace #recipient-chips .chip[aria-pressed=true] {background:var(--accent-soft);color:var(--accent-strong);border-color:var(--accent-line)}
+  #workspace #recipient-chips .chip.busy {opacity:.6}
+  #recipient-chips .chip small {display:inline;margin-left:6px;font-size:12px;color:var(--muted)}
 }
 #workspace #git-input {overflow:visible}
 #workspace .agent-card strong {min-width:0}
@@ -118,7 +130,6 @@ summary {cursor:pointer}
 #workspace .actions .terminal-link {color:var(--accent-strong);background:var(--accent-soft);border-color:transparent;overflow-wrap:anywhere}
 #workspace .actions .attach {color:var(--accent-strong)}
 #draft-note:empty {display:none}
-#workspace #recipient {background:var(--surface-2);border:0}
 .setup-guide {padding:16px 0;border-top:1px solid var(--border)}
 .setup-guide summary {font-weight:600}
 #terminal-picker {width:min(92vw,390px);padding:22px;border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-modal)}

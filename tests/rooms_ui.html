@@ -111,12 +111,59 @@ async function check(width, theme) {
   click("room-cancel");
   const portraits = Array.from(el("agents").querySelectorAll(".portrait svg"));
   assert(portraits.length === 2 && portraits[0].outerHTML !== portraits[1].outerHTML, "distinct portraits");
+  assert(doc.getElementById("recipient") === null, "no recipient dropdown");
+  const to = () => el("send-to").textContent;
+  const list = el("mention-list");
+  const rows = () => [...list.querySelectorAll("[role=option]")];
+  const key = k => el("draft").dispatchEvent(new w.KeyboardEvent("keydown",{key:k,bubbles:true,cancelable:true}));
+  assert(to() === "To @reviewer", "first agent by default");
+  const chipRow = el("recipient-chips");
+  assert(width === 390 ? chipRow.offsetHeight > 0 : !chipRow.offsetHeight, "chips only on phones");
+  fill("draft","@");
+  assert(!list.hidden && rows().length === 2 && rows()[1].getAttribute("aria-disabled") === "true" &&
+    rows()[1].textContent.includes("Working"), "list shows every agent with status");
+  key("ArrowDown");
+  assert(rows()[0].getAttribute("aria-selected") === "true", "busy agent cannot be picked");
+  key("Escape");
+  assert(list.hidden && el("draft").value === "@", "escape keeps the draft");
+  fill("draft","@r");
+  assert(list.hidden, "escape dismisses that @word");
+  fill("draft","");
+  fill("draft","@re");
+  assert(!list.hidden && rows().length === 1, "list filters by prefix");
+  key("Enter");
+  assert(list.hidden && el("draft").value === "@reviewer " && to() === "To @reviewer", "pick by keyboard");
+  fill("draft","@reviewer compare with @RE");
+  key("Tab");
+  assert(el("draft").value === "@reviewer compare with @reviewer " && to() === "To @reviewer", "tab inserts at the caret");
+  for (const raw of ["```\n@", "see `@", "x@"]) {
+    fill("draft", raw);
+    assert(list.hidden, "no list for " + raw);
+  }
+  fill("draft","@reviewer hello");
+  key("Enter");
+  assert(last().type === "room_send" && last().payload.agent_id === "1" && last().payload.text === "hello", "enter sends");
+  ack();
+  assert(!el("draft").value, "sent draft cleared");
   el("agents").querySelectorAll(".address-agent")[1].click();
-  assert(el("recipient").value === "2", "address by name");
+  assert(to() === "To @builder" && el("room-send").disabled, "address by name");
+  el("room-list").lastChild.click();
+  el("room-list").firstChild.click();
+  assert(to() === "To @builder", "last addressed agent kept per room");
+  if (width === 390) {
+    const chip = [...chipRow.children];
+    assert(chip[1].classList.contains("busy") && chip[1].getAttribute("aria-pressed") === "true", "busy chip dimmed");
+    chip[0].click();
+    assert(to() === "To @reviewer" && chip[0].getAttribute("aria-pressed") === "true", "chip addresses agent");
+    chip[1].click();
+  }
+  click("send-to");
+  assert(!list.hidden && rows().length === 2, "label opens the list");
+  click("send-to");
+  assert(list.hidden, "label closes the list");
   fill("draft","@missing check");
   assert(el("room-send").disabled,"unknown mention");
   fill("draft","@Reviewer follow up");
-  el("recipient").value = "2";
   click("room-send");
   const msg = last();
   assert(msg.payload.agent_id === "1" && msg.payload.text === "follow up","directed");
@@ -373,11 +420,14 @@ async function check(width, theme) {
   ack();
   room.agents = [{...agent,id:"4"}];
   sync(room, other);
-  assert(!el("recipient").value && el("room-send").disabled && el("draft").value === "@reviewer private request",
-    "a reused name cannot inherit a draft");
-  el("recipient").value = "4";
-  el("recipient").dispatchEvent(new Event("change"));
-  assert(el("draft").value === "private request" && !el("room-send").disabled, "explicitly reassign draft");
+  assert(el("send-to").textContent === "Choose recipient" && el("room-send").disabled &&
+    el("draft").value === "@reviewer private request", "a reused name cannot inherit a draft");
+  fill("draft","@reviewer private request");
+  assert(el("room-send").disabled, "typing the reused name keeps the draft blocked");
+  click("send-to");
+  el("mention-list").querySelector("[role=option]").dispatchEvent(new w.PointerEvent("pointerdown",{bubbles:true,cancelable:true}));
+  assert(el("draft").value === "private request" && !el("room-send").disabled &&
+    el("send-to").textContent === "To @reviewer", "explicitly reassign draft");
   const oldTurn = el("history").querySelectorAll(".turn")[1];
   assert(oldTurn.textContent.includes("reviewer (removed)") && !oldTurn.querySelector("svg") &&
     !el("history").textContent.includes("You → @reviewer"), "reused name keeps original attribution");
