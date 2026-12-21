@@ -1,7 +1,11 @@
+import argparse
+import asyncio
+import json
 import shlex
 
 import pytest
 
+from cli import ssh, tether_term
 from cli.ssh import command
 from cli.tether_term import project_paths
 
@@ -39,3 +43,161 @@ def test_projects_require_existing_directories_and_unique_aliases(tmp_path):
     for args in [[entry, entry], ["bad=./"], [entry + "/absent"], ["=missing"]]:
         with pytest.raises(ValueError):
             project_paths(args)
+
+
+class Finished(Exception):
+    """Ends the reconnect loop once the scripted attempts are used up."""
+
+
+class FakeStdin:
+    def __init__(self):
+        self.lines = []
+        self.closed = False
+
+    def write(self, data):
+        self.lines.append(data)
+
+    async def drain(self):
+        pass
+
+    def close(self):
+        self.closed = True
+
+
+class FakeProcess:
+    """Stands in for the ssh child: says hello, then closes its output."""
+
+    def __init__(self, machine, aliases):
+        hello = {
+            "type": "term_register",
+            "payload": {"machine": machine, "projects": aliases, "token": ""},
+        }
+        self.stdout = asyncio.StreamReader()
+        self.stdout.feed_data(json.dumps(hello).encode() + b"\n")
+        self.stdout.feed_eof()
+        self.stdin = FakeStdin()
+        self.waited = False
+        self.killed = False
+
+    async def wait(self):
+        self.waited = True
+        return 0
+
+    def kill(self):
+        self.killed = True
+
+
+class FakeSocket:
+    """Stands in for the Tether websocket: one scripted reply, then closes."""
+
+    def __init__(self, reply):
+        self.reply = json.dumps(reply)
+        self.sent = []
+        self.exited = False
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        self.exited = True
+
+    async def send(self, message):
+        self.sent.append(json.loads(message))
+
+    async def recv(self):
+        return self.reply
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        raise StopAsyncIteration
+
+
+def run_bridge(monkeypatch, replies):
+    """Drive Bridge._connect against scripted server replies, with no real I/O."""
+    args = argparse.Namespace(
+        url="ws://tether.invalid/ws",
+        machine="studio",
+        host="user@studio",
+        project=["app=/work/app"],
+        remote_bin="tether-term",
+    )
+    bridge = ssh.Bridge(args)
+    processes, sockets, delays = [], [], []
+
+    async def spawn(*argv, **kwargs):
+        assert list(argv) == bridge.argv
+        if len(processes) == len(replies):
+            raise Finished
+        processes.append(FakeProcess("studio", ["app"]))
+        return processes[-1]
+
+    def connect(url, **kwargs):
+        sockets.append(FakeSocket(replies[len(sockets)]))
+        return sockets[-1]
+
+    async def sleep(delay):
+        delays.append(delay)
+
+    monkeypatch.setattr(ssh.asyncio, "create_subprocess_exec", spawn)
+    monkeypatch.setattr(ssh, "DirectConnection", connect)
+    monkeypatch.setattr(tether_term.asyncio, "sleep", sleep)
+    error = None
+    try:
+        asyncio.run(asyncio.wait_for(bridge._connect(), 5))
+    except Exception as exc:  # noqa: BLE001 - the caller asserts on the type
+        error = exc
+    return error, processes, sockets, delays
+
+
+TAKEN = {"type": "error", "payload": {"code": "machine_name_taken"}}
+REGISTERED = {"type": "term_registered", "payload": {"machine": "studio"}}
+
+
+def test_ssh_retries_stale_registration_then_connects(monkeypatch):
+    error, processes, sockets, delays = run_bridge(
+        monkeypatch, [TAKEN, TAKEN, REGISTERED]
+    )
+    assert isinstance(error, Finished)
+    assert len(processes) == len(sockets) == 3
+    # Two refusals back off 1s then 2s. The successful run resets the delay.
+    assert delays == [1.0, 2.0, 1.0]
+    for sock in sockets:
+        payload = sock.sent[0]["payload"]
+        assert sock.sent[0]["type"] == "term_register"
+        assert payload["machine"] == "studio"
+        assert payload["transport"] == "ssh"
+    # Only the accepted reply reaches the remote connector.
+    assert [p.stdin.lines for p in processes[:2]] == [[], []]
+    assert processes[2].stdin.lines == [json.dumps(REGISTERED).encode() + b"\n"]
+
+
+def test_ssh_stale_registration_cleans_up_each_attempt(monkeypatch):
+    _, processes, sockets, _ = run_bridge(monkeypatch, [TAKEN, REGISTERED])
+    assert len(processes) == 2
+    for proc, sock in zip(processes, sockets, strict=True):
+        assert sock.exited
+        assert proc.stdin.closed
+        assert proc.waited
+        assert not proc.killed
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {"type": "error", "payload": {"code": "unauthorized"}},
+        {"type": "error", "payload": {}},
+        {"type": "term_sessions", "payload": {"sessions": []}},
+    ],
+)
+def test_ssh_other_registration_failures_stay_fatal(monkeypatch, reply):
+    error, processes, sockets, delays = run_bridge(monkeypatch, [reply, REGISTERED])
+    assert isinstance(error, ValueError)
+    assert "Registration failed" in str(error)
+    assert len(processes) == len(sockets) == 1
+    assert delays == []
+    assert sockets[0].exited
+    assert processes[0].stdin.closed
+    assert processes[0].waited
+    assert processes[0].stdin.lines == []

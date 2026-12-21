@@ -122,7 +122,14 @@ class Bridge(Connector):
             ) as ws:
                 await ws.send(json.dumps(hello))
                 first = await asyncio.wait_for(ws.recv(), 10)
-                if json.loads(first).get("type") != "term_registered":
+                reply = json.loads(first)
+                if reply.get("payload", {}).get("code") == "machine_name_taken":
+                    # A stale socket can briefly outlive a network interruption.
+                    # ConnectionError is retried with backoff by _connect.
+                    raise ConnectionError(
+                        "machine name still registered, waiting for it to clear"
+                    )
+                if reply.get("type") != "term_registered":
                     raise ValueError(
                         "Registration failed. Check machine name and Tether token."
                     )
