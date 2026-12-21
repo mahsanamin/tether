@@ -56,6 +56,25 @@ export function applyMention(text, caret, name) {
   return { text: before + after, caret: before.length };
 }
 
+// A free name for a copy of an agent: name-copy, then name-copy-2 and so on,
+// cut to the 32 character limit. Names compare without case, like the server.
+export function copyName(name, taken) {
+  const used = new Set(taken.map(n => n.toLowerCase()));
+  const base = name.replace(/[^A-Za-z0-9_-]/g, "") || "agent";
+  for (let n = 1; ; n++) {
+    const suffix = n === 1 ? "-copy" : "-copy-" + n;
+    const next = base.slice(0, 32 - suffix.length) + suffix;
+    if (!used.has(next.toLowerCase())) return next;
+  }
+}
+
+// Distinct models already used with a provider, in any room.
+export function modelsFor(rooms, provider) {
+  const models = rooms.flatMap(r => r.agents)
+    .filter(a => a.provider === provider && a.model?.trim()).map(a => a.model.trim());
+  return [...new Set(models)].sort();
+}
+
 // Original geometric portraits. Only the local palette and geometry enter the SVG.
 function portrait(agent, roster) {
   const badge = node("span", null, "portrait");
@@ -124,7 +143,7 @@ export function createRooms(send, navigate, openLive) {
   const sendTo = el("send-to"), list = el("mention-list"), chips = el("recipient-chips");
   const modal = el("room-modal"), form = el("room-form"), fields = form.elements;
   const prompts = createPrompts(el("git-input"), send, openLive);
-  let rooms = [], machines = [], selected, view, operation, pending, failure;
+  let rooms = [], machines = [], selected, view, operation, pending, failure, notice = "";
   let connected = false, ready = false, historyKey, timer;
   const room = () => rooms.find(r => r.id === selected);
   const available = () => machines.filter(m => m.projects?.length && m.providers?.length && !m.error);
@@ -187,7 +206,7 @@ export function createRooms(send, navigate, openLive) {
     const blocked = deleting ? room()?.agents.some(mustStop) : target && mustStop(target);
     const warning = blocked ? "Stop active agents first, including any awaiting input or confirmation." : "";
     el("room-submit").disabled = locked() || !!blocked || (operation === "room_agent_add" && !available().length);
-    el("form-error").textContent = modal.open ? status || (pending ? "Waiting for confirmation…" : failure || warning) : "";
+    el("form-error").textContent = modal.open ? status || (pending ? "Waiting for confirmation…" : failure || warning || notice) : "";
   }
   function finish(error) {
     clearTimeout(timer);
@@ -239,6 +258,40 @@ export function createRooms(send, navigate, openLive) {
       const input = fields[key];
       options(input, (machine?.[key + "s"] || []).map(v => [v, v]), input.value);
     }
+    suggest();
+  }
+  // Models used before with the selected provider. Free text still works.
+  function suggest() {
+    el("model-list").replaceChildren(...modelsFor(rooms, fields.provider.value).map(m => new Option(m)));
+  }
+  function permissionNote() {
+    el("permission-note").hidden = fields.permission.value !== "workspace-write";
+  }
+  // Fill the add form from an agent. A machine, project or provider that is
+  // not available now stays unselected, and the message line names it.
+  function copyFrom(source) {
+    const missing = [];
+    for (const key of ["machine", "project", "provider"]) {
+      const input = fields[key];
+      if ([...input.options].some(o => o.value === source[key])) {
+        input.value = source[key];
+        if (key === "machine") choices();
+      } else {
+        input.selectedIndex = -1;
+        if (key === "machine") {
+          choices();
+          for (const other of [fields.project, fields.provider]) other.selectedIndex = -1;
+          missing.push("Machine " + source.machine);
+          break;
+        }
+        missing.push(key[0].toUpperCase() + key.slice(1) + " " + source[key]);
+      }
+    }
+    suggest();
+    fields.name.value = copyName(source.name, room().agents.map(a => a.name));
+    fields.model.value = source.model || "";
+    fields.permission.value = source.permission === "workspace-write" ? "workspace-write" : "read-only";
+    notice = missing.length ? missing.join(", ") + (missing.length > 1 ? " are" : " is") + " not available. Choose one to continue." : "";
   }
   function loadMachines() {
     const before = fields.machine.value;
@@ -246,13 +299,28 @@ export function createRooms(send, navigate, openLive) {
     if (before && before !== fields.machine.value) fields.machine.selectedIndex = -1;
     choices();
   }
-  fields.machine.onchange = choices;
+  // A notice about a missing or changed choice goes once all three are set.
+  function settle() {
+    if (!notice || ![fields.machine, fields.project, fields.provider].every(input => input.value)) return;
+    notice = "";
+    feedback();
+  }
+  fields.machine.onchange = () => {
+    choices();
+    settle();
+  };
+  fields.project.onchange = settle;
+  fields.provider.onchange = () => {
+    suggest();
+    settle();
+  };
+  fields.permission.onchange = permissionNote;
   let removalTitle;
-  function edit(type, agent) {
+  function edit(type, agent, source) {
     if (locked()) return;
-    if (type === "room_agent_add" && !available().length) return navigate("machines");
+    if (type === "room_agent_add" && !source && !available().length) return navigate("machines");
     operation = type;
-    failure = "";
+    failure = notice = "";
     form.reset();
     const adding = type === "room_agent_add";
     removal = agent;
@@ -260,7 +328,8 @@ export function createRooms(send, navigate, openLive) {
     const destructive = !!agent || type === "room_delete";
     const label = agent ? "Remove agent" : destructive ? "Delete room" : adding ? "Add agent" : type === "room_create" ? "Create room" : "Rename room";
     el("modal-heading").textContent = destructive
-      ? (agent ? "Remove @" + agent.name + " from “" : "Delete “") + removalTitle + "”?" : label;
+      ? (agent ? "Remove @" + agent.name + " from “" : "Delete “") + removalTitle + "”?"
+      : source ? "Duplicate @" + source.name : label;
     const note = el("room-consequences");
     note.hidden = !destructive;
     note.textContent = agent
@@ -274,6 +343,8 @@ export function createRooms(send, navigate, openLive) {
     if (adding) {
       fields.machine.replaceChildren();
       loadMachines();
+      if (source) copyFrom(source);
+      permissionNote();
     }
     modal.showModal();
     feedback();
@@ -568,9 +639,11 @@ export function createRooms(send, navigate, openLive) {
     const control = button(start ? "Start" : "Stop", () => request(start ? "room_agent_start" : "room_agent_stop",
       { room_id: selected, agent_id: a.id }));
     control.disabled = locked() || state === "offline";
+    const copy = button("Duplicate", () => edit("room_agent_add", null, a), "duplicate-agent");
+    copy.disabled = locked();
     const remove = button("Remove", () => edit("room_agent_remove", a), "danger remove-agent");
     remove.disabled = locked();
-    actions.append(remove, control);
+    actions.append(copy, remove, control);
     card.append(actions);
     return card;
   }
@@ -879,7 +952,8 @@ export function createRooms(send, navigate, openLive) {
       if (previous.some((value, i) => value !== [fields.machine, fields.project, fields.provider][i].value)) {
         fields.machine.selectedIndex = -1;
         choices();
-        el("form-error").textContent = "Machine availability changed. Select a machine again.";
+        // Through notice, so the next render keeps it instead of clearing it.
+        notice = "Machine availability changed. Select a machine again.";
       }
     }
     if (changed) render();

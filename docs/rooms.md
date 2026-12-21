@@ -53,6 +53,7 @@ typing. Choose **← Room** to return or **Change pin** to replace or unpin it.
 ## Manage a room
 
 - **Remove** on an agent card keeps the conversation. You can reuse the name, but the new agent starts a fresh provider session and receives recent room history.
+- **Duplicate** on an agent card opens Add agent filled with that agent's machine, project, provider, model and permission under a new name, and saves nothing until you press Add agent.
 - **Delete room** removes the room, its agents and its messages from Tether. There is no undo.
 
 If a draft was addressed to a removed agent, choose a recipient again
