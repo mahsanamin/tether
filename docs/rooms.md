@@ -225,6 +225,20 @@ A message that links to another message in the same Tether shows a short
 plain text preview: who, when, which room and the first words. Tether never
 loads previews from other sites.
 
+**Code, names and web links.** Each fenced code block shows its language and
+has its own **Copy**, which copies exactly what is between the fences. If the
+browser refuses, the code is selected so you can copy it by hand. Long lines
+scroll inside the block. **Copy text** still copies the whole message.
+
+A name such as `@builder` or `@all` is only highlighted. It never sends a
+message or changes who you are writing to.
+
+A web link written as `[label](https://example.com)` shows the label, then the
+site it really opens, with the port if there is one. International names are
+shown in their `xn--` form. Links with a login, other schemes and malformed
+links stay plain text. An `mdnest://` address is shown in full for you to
+select and copy, because Tether does not know which site serves it.
+
 **Replies.** **Reply** puts a quote above the message box. Your draft and
 the recipient stay as they are, so check **To @name** before sending. Names
 inside the quote never choose who gets the message. Open **What is added

@@ -49,15 +49,27 @@ export async function copyText(text) {
     return true;
   } catch {}
   const box = document.createElement("textarea"), focus = document.activeElement;
+  const chosen = getSelection(), range = chosen?.rangeCount ? chosen.getRangeAt(0).cloneRange() : null;
+  // A text box changes line breaks, so hand over the text itself.
+  const exact = e => {
+    e.preventDefault();
+    e.clipboardData.setData("text/plain", text);
+  };
   box.value = text;
   box.readOnly = true;
   box.style.cssText = "position:fixed;top:0;opacity:0";
   document.body.append(box);
   box.select();
   let done = false;
+  document.addEventListener("copy", exact);
   try { done = document.execCommand("copy"); } catch {}
+  document.removeEventListener("copy", exact);
   box.remove();
   focus?.focus?.({ preventScroll: true });
+  if (range) { // after the focus, which clears it in WebKit
+    chosen.removeAllRanges();
+    chosen.addRange(range);
+  }
   return done;
 }
 

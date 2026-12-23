@@ -1,31 +1,96 @@
 // Room text as safe page content. Everything a person or an agent wrote is
 // plain data: only checked web links and links to this Tether become clickable.
 // Nothing here loads a preview from another site.
-import { anchor, node } from "./dom.js?v=39";
-import { fragment, parseFragment, roomLink, roomTarget } from "./links.js?v=39";
+import { anchor, button, linkProblem, node } from "./dom.js?v=40";
+import { copyText, fragment, parseFragment, roomLink, roomTarget } from "./links.js?v=40";
 
 const LINKS = 100; // clickable links per message, the rest stay text
-const TOKEN = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(https?:\/\/[^\s<>"`]+|#room=[0-9a-f-]{36}(?:&m=[0-9a-f-]{36})?(?![\w&=-]))/gi;
+// In order: inline code, bold, [label](address), a web or room link, any other
+// address, and a name. One pass, and every repeat stops at its own delimiter.
+const TOKEN = new RegExp([
+  /```([^`\n]+)```|``([^`\n]+)``|`([^`\n]+)`/,
+  /\*\*([^*\n]+)\*\*/,
+  /\[([^[\]\n]{1,200})\]\(((?:https?|mdnest):\/\/(?:[^\s<>"`()]|\([^\s<>"`()]*\)){1,2048})\)/,
+  /(https?:\/\/[^\s<>"`]+|#room=[0-9a-f-]{36}(?:&m=[0-9a-f-]{36})?(?![\w&=-]))/,
+  /([a-z][a-z0-9+-]{0,30}:\/\/[^\s<>"`]+)/,
+  /(@[a-z0-9_-]{1,32})(?![\p{L}\p{N}\p{M}_@/\\-]|[.:][\p{L}\p{N}/])/,
+].map(part => part.source).join("|"), "giu");
+// An @ right after one of these is part of an email address, a path or a word.
+const INSIDE = /[\p{L}\p{N}\p{M}_.:@/\\%+=~#&?-]/u;
 
 // A link at the end of a sentence does not own the punctuation after it.
 function trimLink(text) {
-  let end = text.length;
+  let end = text.length, extra = text.split(")").length - text.split("(").length;
   while (end > 0) {
     const c = text[end - 1];
     if (/[.,;:!?'*\]}]/.test(c)) end--;
-    else if (c === ")" && !text.slice(0, end).includes("(")) end--;
+    else if (c === ")" && extra > 0) end--, extra--;
     else break;
   }
   return text.slice(0, end);
 }
+// The parts of a line of text, for drawing and for finding links alike.
+function* tokens(text) {
+  let last = 0;
+  for (const m of text.matchAll(TOKEN)) {
+    const [raw, code3, code2, code1, strong, label, address, link, other, mention] = m;
+    if (mention && m.index && INSIDE.test(text[m.index - 1])) continue;
+    if (m.index > last) yield { text: text.slice(last, m.index) };
+    last = m.index + raw.length;
+    const code = code3 ?? code2 ?? code1, plain = link || other;
+    if (code) yield { code };
+    else if (strong) yield { strong };
+    else if (label) yield { raw, label, [/^mdnest:/i.test(address) ? "address" : "link"]: address };
+    else if (mention) yield { mention };
+    else {
+      const url = trimLink(plain), kind = link ? "link" : /^mdnest:/i.test(url) ? "address" : "text";
+      yield { raw: url, [kind]: url };
+      if (url.length < plain.length) yield { text: plain.slice(url.length) };
+    }
+  }
+  if (last < text.length) yield { text: text.slice(last) };
+}
 const target = text => text.startsWith("#") ? (t => t && !t.bad ? t : null)(parseFragment(text)) : roomTarget(text);
+
+// Where a link really goes, as the browser reads it. An international name is
+// in its xn-- form, and surrounding text cannot change its direction.
+function hostNote(host) {
+  const note = node("bdi", "(" + host + ")", "link-host");
+  note.dir = "ltr";
+  return note;
+}
+// A label is only words. It may hold code or bold, never another link.
+function labelText(label) {
+  const box = node("bdi", null, "link-label");
+  for (const part of tidy(label).split(/(`[^`]+`|\*\*[^*]+\*\*)/)) {
+    if (/^`.+`$/.test(part)) box.append(node("code", part.slice(1, -1)));
+    else if (/^\*\*.+\*\*$/.test(part)) box.append(node("strong", part.slice(2, -2)));
+    else if (part) box.append(part);
+  }
+  return box;
+}
+const readable = label => /[\p{L}\p{N}\p{P}\p{S}]/u.test(label);
 
 // ctx is optional: name(target) gives a room link its label, open(target)
 // follows it here instead of loading the page again.
-function link(text, ctx) {
-  const to = target(text);
-  if (!to) return text.startsWith("#") ? document.createTextNode(text) : anchor(text);
-  return roomAnchor(to, ctx?.name?.(to) || text, "room-link", ctx?.open);
+function link({ raw, label, link: url }, ctx) {
+  const to = target(url);
+  if (!to && (url.startsWith("#") || linkProblem(url)) || label && !readable(label)) return document.createTextNode(raw);
+  const a = to ? roomAnchor(to, label ? null : ctx?.name?.(to) || url, "room-link", ctx?.open) : anchor(url);
+  if (label) {
+    const { host } = new URL(url);
+    if (!to) {
+      a.className = "web-link";
+      a.title = url;
+    }
+    a.replaceChildren(labelText(label), " ", hostNote(host));
+    return a;
+  }
+  if (!to) {
+    const { host, protocol } = new URL(url), typed = url.slice(protocol.length + 2).split(/[/?#]/, 1)[0].toLowerCase();
+    if (typed.replace(protocol === "https:" ? /:443$/ : /:80$/, "") !== host) a.append(" ", hostNote(host));
+  }
+  return a;
 }
 export function roomAnchor(to, label, cls, open) {
   const a = node("a", label, cls);
@@ -38,41 +103,122 @@ export function roomAnchor(to, label, cls, open) {
   };
   return a;
 }
-function inline(box, text, ctx, budget, plain) {
-  let last = 0;
-  for (const m of text.matchAll(TOKEN)) {
-    if (m.index > last) box.append(text.slice(last, m.index));
-    last = m.index + m[0].length;
-    if (m[1]) box.append(node("code", m[1].slice(1, -1)));
-    else if (m[2]) {
+// Tether does not know which site serves an mdnest alias, so the address is
+// shown in full to copy, and never opened.
+function address({ raw, label, address: path }) {
+  if (/\p{C}/u.test(path)) return [raw];
+  const shown = node("bdi", path, "address");
+  return label ? [labelText(label), " (", shown, ")"] : [shown];
+}
+function inline(box, text, ctx, budget) {
+  for (const t of tokens(text)) {
+    if (t.code) box.append(node("code", t.code));
+    else if (t.strong) {
       const strong = node("strong");
-      if (plain) strong.append(m[2].slice(2, -2));
-      else inline(strong, m[2].slice(2, -2), ctx, budget, true);
+      inline(strong, t.strong, ctx, budget);
       box.append(strong);
-    } else {
-      const url = trimLink(m[3]);
-      box.append(budget.left-- > 0 ? link(url, ctx) : url, m[3].slice(url.length));
-    }
+    } else if (t.link) box.append(budget.left-- > 0 ? link(t, ctx) : t.raw);
+    else if (t.address) box.append(...address(t));
+    // Only a look. A name in a message never picks who gets anything.
+    else if (t.mention) box.append(node("span", t.mention, "mention"));
+    else box.append(t.text);
   }
-  if (last < text.length) box.append(text.slice(last));
 }
 export function prose(text, ctx, budget = { left: LINKS }) {
   const block = node("div", null, "prose");
   inline(block, text, ctx, budget);
   return block;
 }
+
+// ---------- fenced code ----------
+const LANGUAGE = /^[\w+#.-]{1,32}(?:[ \t]+(?:\{|[\w-]+=).*)?$/;
+// The fence a line ends with, or a whole line of code between two fences.
+function fence(line) {
+  const last = line.lastIndexOf("`");
+  let first = last;
+  while (first > 0 && line[first - 1] === "`") first--;
+  if (last < 0 || last - first < 2) return null;
+  const before = line.slice(0, first), info = line.slice(last + 1);
+  if (before.includes("```")) {
+    const whole = /^[ \t]*(`{3,})([^`]+)\1[ \t]*\r?$/.exec(line);
+    return whole && { whole: whole[2] };
+  }
+  const lang = LANGUAGE.test(info.trim()) ? info.trim() : "";
+  return { before, info, lang, size: last - first + 1, named: !!lang || !info.trim() };
+}
+// Prose and code in order: { prose } or { code, lang }. A fence closes at the
+// first line with nothing else on it, or without one at the next fence mark.
+function blocks(text) {
+  const out = [], closing = /^[ \t]*(`{3,})[ \t]*\r?$/gm;
+  let from = 0, at = 0, unclosed = Infinity; // no closing line for this size
+  const say = end => {
+    const words = text.slice(from, end).trim();
+    if (words) out.push({ prose: words });
+  };
+  function close(start, size) {
+    closing.lastIndex = start;
+    for (let m; size < unclosed && (m = closing.exec(text));) if (m[1].length >= size) return { end: m.index, next: closing.lastIndex + 1 };
+    unclosed = Math.min(unclosed, size);
+    const end = text.indexOf("`".repeat(size), start);
+    if (end < 0) return null;
+    let next = end + size;
+    while (text[next] === "`") next++;
+    return { end, next };
+  }
+  while (at < text.length) {
+    const stop = text.indexOf("\n", at), end = stop < 0 ? text.length : stop, f = fence(text.slice(at, end));
+    if (f?.whole) {
+      say(at);
+      out.push({ code: f.whole, lang: "" });
+      from = at = end + 1;
+      continue;
+    }
+    const start = end + 1, words = !!f?.before.trim(), found = f && (!words || f.named) ? close(start, f.size) : null;
+    // Words before a fence mark may only be talking about one.
+    if (!f || (!found && (words || (f.named && start >= text.length)))) {
+      at = start;
+      continue;
+    }
+    say(at + f.before.length);
+    const code = found ? text.slice(start, found.end).replace(/\r?\n[ \t]*$/, "") : text.slice(start);
+    // Words after the mark that name no language are shown, not lost.
+    out.push({ code: f.named ? code : f.info + "\n" + code, lang: f.lang });
+    from = at = found ? found.next : text.length;
+  }
+  say(text.length);
+  return out;
+}
+// One block with its own Copy. The text is exactly what is between the fences.
+function codeBlock({ code, lang }) {
+  const box = node("div", null, "code-block"), bar = node("div", null, "code-bar"), pre = node("pre"), content = node("code", code);
+  pre.tabIndex = 0; // wide code scrolls with the keyboard
+  pre.append(content);
+  bar.append(node("span", clip(tidy(lang), 60) || "Code", "code-lang"));
+  if (code) {
+    const status = node("span", null, "code-status");
+    status.setAttribute("role", "status");
+    let timer;
+    const copy = button("Copy", async () => {
+      clearTimeout(timer);
+      status.textContent = "";
+      if (await copyText(code)) {
+        status.textContent = "Copied";
+        timer = setTimeout(() => { status.textContent = ""; }, 2200);
+        return;
+      }
+      status.textContent = "Not copied. The code is selected, copy it by hand.";
+      getSelection()?.selectAllChildren(content);
+    }, "copy-code");
+    copy.setAttribute("aria-label", "Copy this code");
+    bar.append(copy, status);
+  }
+  box.append(bar, pre);
+  return box;
+}
 // A whole message: prose and fenced code.
 export function body(text, ctx) {
   const budget = { left: LINKS };
-  return text.split("```").flatMap((part, i) => {
-    if (i % 2) {
-      const pre = node("pre");
-      pre.tabIndex = 0; // wide code scrolls with the keyboard
-      pre.append(node("code", part.replace(/^[\w+.-]*\r?\n/, "")));
-      return [pre];
-    }
-    return part.trim() ? [prose(part.trim(), ctx, budget)] : [];
-  });
+  return blocks(text).map(b => b.prose ? prose(b.prose, ctx, budget) : codeBlock(b));
 }
 
 // Who wrote a message. The kind and id decide, never the name, because a name
@@ -87,17 +233,16 @@ export const authorOf = m => m.author + (sender(m).kind === "member" ? " (sessio
 // Links to messages in this Tether, outside code. At most three get a preview.
 export function messageLinks(text) {
   const found = new Map();
-  for (const [i, part] of text.split("```").entries()) {
-    if (i % 2) continue;
-    for (const m of part.matchAll(TOKEN)) {
-      for (const raw of m[3] ? [m[3]] : m[2] ? m[2].match(/(https?:\/\/|#room=)[^\s<>"`]+/gi) || [] : []) {
-        const to = target(trimLink(raw));
-        if (to?.message) found.set(fragment(to.room, to.message), to);
-        if (found.size === 3) return [...found.values()];
-      }
+  function look(words) {
+    for (const t of tokens(words)) {
+      const to = t.link && target(t.link);
+      if (to?.message) found.set(fragment(to.room, to.message), to);
+      else if (t.strong) look(t.strong);
+      if (found.size >= 3) return;
     }
   }
-  return [...found.values()];
+  for (const b of blocks(text)) if (b.prose && found.size < 3) look(b.prose);
+  return [...found.values()].slice(0, 3);
 }
 
 // Cut without splitting a character.

@@ -1,0 +1,188 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Message text checks</title>
+<!-- Serve the repository locally and open /tests/message_text_ui.html. It draws message text alone, with no server, account or terminal. -->
+<style>
+body {font:16px system-ui;margin:8px}
+iframe {border:0;height:1500px;display:block}
+#cases {display:flex;gap:10px}
+</style>
+<div id="result">Running…</div>
+<div id="cases"></div>
+<script type="module">
+import { body, messageLinks, prose, quoted, quoteText, splitQuote } from "/web/turns.js?v=40";
+const result = document.querySelector("#result"), theme = location.search === "?dark" ? "dark" : "light";
+const assert = (ok, label) => { if (!ok) throw Error(label); };
+const eq = (a, b, label) => assert(JSON.stringify(a) === JSON.stringify(b), label + ": " + JSON.stringify(a) + " is not " + JSON.stringify(b));
+const draw = (text, ctx) => {
+  const box = document.createElement("div");
+  box.append(...body(text, ctx));
+  return box;
+};
+const all = (text, what) => [...draw(text).querySelectorAll(what)].map(item => item.textContent);
+const codes = text => all(text, "pre code"), names = text => all(text, ".mention");
+const links = text => [...draw(text).querySelectorAll("a")].map(a => [a.getAttribute("href"), a.textContent]);
+const F = "```", room = "11111111-0000-4000-8000-000000000001", message = "22222222-0000-4000-8000-000000000002";
+const place = "#room=" + room + "&m=" + message, here = location.origin + location.pathname + place;
+
+function fences() {
+  const exact = "  two\n\tone tab\n\n\nend  \t\n`tick` ``x`` <b>&amp;</b> **no** @all https://example.com $(x) \u202e é 🙂  \n";
+  eq(codes("Before\n" + F + "sh\n" + exact + "\n" + F + "\nAfter"), [exact], "every character inside");
+  eq(all("Before\n" + F + "sh\n" + exact + "\n" + F + "\nAfter", ".prose"), ["Before", "After"], "prose around it");
+  eq(codes(F + "\r\na\r\n\r\nb\r\n" + F + "\r\n"), ["a\r\n\r\nb"], "Windows line breaks");
+  eq(codes("````md\n" + F + "js\nx\n" + F + "\n````"), [F + "js\nx\n" + F], "a fence inside a longer one");
+  eq(codes(F + "js\nsplit(\"" + F + "\")\n" + F), ["split(\"" + F + "\")"], "a fence mark inside a line");
+  eq(codes("- step\n  " + F + "sh\n  ls\n  " + F + "\n- next"), ["  ls"], "inside a list");
+  eq(codes("Run: " + F + "sh\nls" + F + " then stop"), ["ls"], "marks that share a line with words");
+  eq(all("Run: " + F + "sh\nls" + F + " then stop", ".prose"), ["Run:", "then stop"], "those words stay");
+  eq(codes(F + "npm test" + F), ["npm test"], "one whole line");
+  eq(codes("run " + F + "npm test" + F + " now"), [], "inside a sentence it is inline");
+  eq(all("run " + F + "npm test" + F + " now, ``a`` or `b`", ".prose code"), ["npm test", "a", "b"], "inline code");
+  eq(codes("a\n" + F + "js\nopen\n\n"), ["open\n\n"], "never closed");
+  eq(codes(F + "\none\n" + F + "\n" + F + "\ntwo\n" + F), ["one", "two"], "one after another");
+  eq(codes(F + "\n" + F), [""], "empty");
+  assert(!draw(F + "\n" + F).querySelector("button"), "nothing to copy in it");
+  for (const plain of ["use " + F + " to start code\nand more", "ends with " + F, F, F + "js"]) {
+    eq(codes(plain), [], "only words: " + plain);
+    eq(draw(plain).textContent, plain, "all of it stays");
+  }
+  eq(codes(F + "echo hi there\nls\n" + F), ["echo hi there\nls"], "words that name no language are kept");
+  for (const [info, label] of [["js", "js"], ["C++", "C++"], ["", "Code"], [" python ", "python"], ["js title=\"<b>a</b>\"", "js title=\"<b>a</b>\""], ["js x=\u202eevil", "js x=evil"]]) {
+    const box = draw(F + info + "\nx\n" + F);
+    eq(box.querySelector(".code-lang").textContent, label, "language " + info);
+    assert(!box.querySelector("b") && box.querySelector("pre code").textContent === "x", "as text, not in the code");
+  }
+  assert(!draw(F + "\n@all https://example.com " + here + "\n" + F).querySelector("a,.mention"), "code holds no links or names");
+  eq(messageLinks(F + "\n" + here + "\n" + F + "\n`" + here + "`"), [], "or previews");
+}
+
+function mentions() {
+  eq(names("@all please, (@builder) and @rev-2_x. **@bold** @last: \"@quoted\" @one's @two!\n@three"),
+    ["@all", "@builder", "@rev-2_x", "@bold", "@last", "@quoted", "@one", "@two", "@three"], "names");
+  for (const no of ["me@example.com", "first.last+tag@example.com", "@example.com", "`@code`", "https://@example.com/@path", "https://user:pw@example.com",
+    "ssh://git@host/x", "git@host:x", "medium.com/@name", "mdnest://@alias/a/b.md", "@alias/notes/b.md", "@scope/package", "a_@b", "é@name", "@nameé", "@me:example.org",
+    "@" + "x".repeat(33), "@ name", "@@", "x:@y", "ftp://@name", "pkg@latest", "[a](mdnest://@alias/b)"]) eq(names(no), [], "not a name: " + no);
+  const one = draw("@all").querySelector(".mention");
+  assert(one.localName === "span" && !one.onclick && one.tabIndex < 0 && !one.attributes.role && !one.title, "a name does nothing");
+}
+
+function web() {
+  const mine = text => links(text).map(l => l[1]);
+  eq(links("See [the docs](https://example.com/a?b=1#c)."), [["https://example.com/a?b=1#c", "the docs (example.com)"]], "label and host");
+  eq(mine("[x](https://EXAMPLE.com:8443/) [x](http://example.com:80/) [x](http://127.1:3000) [x](http://[::1]:9/)"),
+    ["x (example.com:8443)", "x (example.com)", "x (127.0.0.1:3000)"].concat("x ([::1]:9)"), "ports and addresses as parsed");
+  eq(mine("[https://bank.example](https://evil.example/bank.example) [bank.example](https://bank.example.evil.example) [ok (bank.example)](https://evil.example)"),
+    ["https://bank.example (evil.example)", "bank.example (bank.example.evil.example)", "ok (bank.example) (evil.example)"], "a label never hides the host");
+  eq(mine("[shop](https://\u0430pple.com/)"), ["shop (xn--pple-43d.com)"], "look-alike letters");
+  eq(mine("https://\u0430pple.com/ https://example.com:443/ https://EXAMPLE.com/a"),
+    ["https://\u0430pple.com/ (xn--pple-43d.com)", "https://example.com:443/", "https://EXAMPLE.com/a"], "a bare link says so only when it differs");
+  eq(mine("[a\u202eb\u2066c](https://example.com/)"), ["abc (example.com)"], "direction marks are left out of a label");
+  const parts = draw("\u202e[\u05d0\u05d1](https://example.com/)").querySelector("a");
+  assert(parts.querySelector("bdi.link-label") && parts.querySelector("bdi.link-host").dir === "ltr", "both parts keep their own direction");
+  eq(links("[`a.js` and **b**](https://example.com/)"), [["https://example.com/", "a.js and b (example.com)"]], "code and bold in a label");
+  eq(draw("[`a.js` and **b**](https://example.com/)").querySelectorAll("a code,a strong").length, 2, "drawn as such");
+  eq(links("**[a](https://example.com/)** ([b](https://example.com/x_(y)), https://example.com/x_(y)) https://example.com/z)."),
+    [["https://example.com/", "a (example.com)"], ["https://example.com/x_(y)", "b (example.com)"], ["https://example.com/x_(y)", "https://example.com/x_(y)"],
+      ["https://example.com/z", "https://example.com/z"]], "bold, brackets and punctuation");
+  for (const no of ["[x](javascript:alert(1))", "[x](data:text/html,a)", "[x](https://user:pw@example.com/)", "[x](https://user@example.com/)", "[x](//example.com)", "[x](https://)",
+    "[x](ftp://example.com/)", "[x](git+https://example.com/)", "[x](https://exa\u202emple.com/)", "[x](https://a\u0000b/)", "[x](https://a\\b/)", "[x](http://a:99999/)",
+    "[x](https://%00/)", "[x](https://example.com/" + "a".repeat(2100) + ")", "git+https://example.com/a", "`[x](https://example.com)`"]) {
+    eq(links(no), [], "refused " + no.slice(0, 60));
+    eq(draw(no).textContent, no.replaceAll("`", ""), "and shown as written");
+  }
+  eq(links("[ \u200b ](https://example.com/)").length, 0, "a label nobody can see");
+  eq(links("[a\nb](https://example.com/)"), [["https://example.com/", "https://example.com/"]], "a label is one line");
+  eq(links("[a [b] c](https://example.com/)"), [["https://example.com/", "https://example.com/"]], "nested labels show the address");
+  assert(!draw("![a](https://example.com/a.png) <img src=x> <a href=\"javascript:1\">").querySelector("img,a:not([href^=https])"), "nothing loads");
+  for (const a of draw("[a](https://example.com/) https://example.com/").querySelectorAll("a"))
+    assert(a.target === "_blank" && a.rel === "noopener noreferrer", "kept apart from Tether");
+  eq(draw("[a](https://example.com/) ".repeat(150)).querySelectorAll("a").length, 100, "a limit on links");
+  assert(prose("[a](https://example.com/) @all").querySelector("a,.mention"), "questions too");
+}
+
+function rooms() {
+  let went = null;
+  const ctx = { name: to => "Message in # Plans", open: to => { went = to; } };
+  const box = draw("[the plan](" + here + ") " + here + " " + place, ctx), found = [...box.querySelectorAll("a.room-link")];
+  eq(found.map(a => a.textContent), ["the plan (" + location.host + ")", "Message in # Plans", "Message in # Plans"], "names");
+  assert(found.every(a => a.getAttribute("href").endsWith(place) && !a.target), "exact place, same page");
+  const before = location.href;
+  assert(went === null, "drawing opens nothing");
+  found[0].click();
+  eq(went, { room, message }, "opens the message");
+  eq(location.href, before, "without loading a page");
+  eq(messageLinks("**[a](" + here + ")** and " + here), [{ room, message }], "one preview");
+  assert(!draw("[x](" + location.origin + location.pathname + "?token=1" + place + ")").querySelector(".room-link"), "a query is not a room link");
+}
+
+function addresses() {
+  const page = "mdnest://@alias/notes/a_b/@me.md";
+  let box = draw("Read " + page + ", then [the *plan*](" + page + "). mdnest://");
+  eq([...box.querySelectorAll(".address")].map(a => a.textContent), [page, page], "whole address, no punctuation");
+  eq(box.textContent, "Read " + page + ", then the *plan* (" + page + "). mdnest://", "label and address");
+  assert(!box.querySelector("a,.mention,button"), "never a link");
+  box = draw("mdnest://@a/\u202eb.md");
+  assert(!box.querySelector(".address,a") && box.textContent === "mdnest://@a/\u202eb.md", "odd characters stay plain");
+}
+
+function quotes() {
+  const text = "@all see [x](https://example.com)\n" + F + "\n code\n" + F, q = quoted(room, { id: message, text, at: "2030-01-01T00:00:00Z" }, "builder");
+  eq(q.text, text, "a quote holds the source text");
+  eq(splitQuote("Mine\n\n" + quoteText(q)).quote.text, text, "and comes back whole");
+}
+
+function bounded() {
+  const N = 32768, times = [];
+  for (const piece of ["`", "``` ", "```a\n", "```a\nb```\n", "a ```js\n", "``````\n`", "**", "[", "[`", "[a](", "[a](http://", "[a](https://b(", "(", ")", "http://a)", "a@", "@a", "@a/", "a+", "a:/", "mdnest://", "[a](mdnest://", " \t", "\n\t", "\ud83d", "@é"]) {
+    const text = piece.repeat(Math.ceil(N / piece.length)).slice(0, N), began = performance.now();
+    for (const odd of [text, text + "`", "http://" + text, F + "\n" + text]) {
+      body(odd);
+      messageLinks(odd);
+    }
+    times.push([Math.round(performance.now() - began), piece]);
+  }
+  times.sort((a, b) => b[0] - a[0]);
+  assert(times[0][0] < 1500, "odd long text is quick: " + JSON.stringify(times.slice(0, 3)));
+  return times[0];
+}
+
+const SAMPLE = "@builder @reviewer the totals are off by one cent in `cart.total()`. See [the rounding notes](https://docs.example.com:8443/money/rounding?v=2) and https://example.com/a/" + "long-path/".repeat(14) + ".\n\n"
+  + "Mail me@example.com, or read mdnest://@team/notes/checkout/rounding-decisions-2030.md first. [Plan](mdnest://@team/plan.md)\n\n" + F + "python\ndef total(items):\n\treturn round(sum(i.price * i.count for i in items), 2)  # " + "a long comment ".repeat(12) + "\n\n\nprint(total([]))\n" + F
+  + "\nThen run:\n" + F + "\nuv run pytest\n" + F + "\n**Done** when @all agree. [" + "Very long label ".repeat(11) + "](https://" + "sub.".repeat(20) + "example.com/)";
+async function layout(width) {
+  const frame = document.createElement("iframe");
+  frame.width = width;
+  document.querySelector("#cases").append(frame);
+  const doc = frame.contentDocument;
+  doc.open();
+  doc.write("<!doctype html><html data-theme=" + theme + "><meta name=viewport content='width=device-width'>" + ["style", "rooms", "workspace", "conversation"].map(f => "<link rel=stylesheet href=/web/" + f + ".css>").join("")
+    + "<body style='display:block;overflow:auto;padding:16px'><div id=workspace style='display:block;height:auto'><article class=turn><span class=portrait>B</span><div class=byline><strong>builder</strong></div><div class=turn-body></div></article></div>");
+  doc.close();
+  await Promise.all([...doc.querySelectorAll("link")].map(l => l.sheet || new Promise(done => l.onload = done)));
+  const box = doc.querySelector(".turn-body");
+  box.append(...body(SAMPLE));
+  await new Promise(done => setTimeout(done, 50));
+  const right = box.getBoundingClientRect().right;
+  assert(doc.documentElement.scrollWidth <= width && box.scrollWidth <= box.clientWidth, width + " fits the page");
+  for (const item of box.querySelectorAll(".code-block,.copy-code,.code-lang,a,.address,.mention")) assert(item.getBoundingClientRect().right <= right + 1, width + " fits: " + item.textContent.slice(0, 40));
+  const pre = box.querySelector("pre"), copy = box.querySelector(".copy-code").getBoundingClientRect();
+  assert(pre.scrollWidth > pre.clientWidth && getComputedStyle(pre).whiteSpace === "pre", width + " long code scrolls in its block");
+  assert(copy.height >= (width < 721 ? 36 : 26) && copy.width >= 40, width + " Copy is easy to hit");
+  assert(getComputedStyle(box.querySelector(".code-bar")).userSelect === "none" || getComputedStyle(box.querySelector(".code-bar")).webkitUserSelect === "none", "the bar is not part of a selection");
+}
+
+try {
+  fences();
+  mentions();
+  web();
+  rooms();
+  addresses();
+  quotes();
+  const slowest = bounded();
+  for (const width of [390, 1440]) await layout(width);
+  result.textContent = "PASS · text, 390, 1440 · " + theme + " · slowest " + slowest[0] + " ms";
+} catch (e) {
+  console.error(e);
+  result.textContent = "FAIL " + e.message;
+}
+</script>

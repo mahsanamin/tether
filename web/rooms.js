@@ -1,18 +1,18 @@
-import { createPrompts } from "./prompts.js?v=39";
-import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=39";
-import { button, el, node, options, uuid } from "./dom.js?v=39";
-import { createConversation } from "./conversation.js?v=39";
-import { createFileCards } from "./filecards.js?v=39";
-import { createTray } from "./filetray.js?v=39";
-import { agentTab, createDock, sharedTab } from "./dock.js?v=39";
-import { createAddress } from "./links.js?v=39";
-import { createQuotes } from "./quotes.js?v=39";
-import { createMembers } from "./members.js?v=39";
-import { createRoomList, statusOf } from "./roomlist.js?v=39";
-import { createSetup, PURPOSES } from "./setup.js?v=39";
-import { countText } from "./files.js?v=39";
-import { prose, sender } from "./turns.js?v=39";
-import { createWork } from "./work.js?v=39";
+import { createPrompts } from "./prompts.js?v=40";
+import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=40";
+import { button, el, node, options, uuid } from "./dom.js?v=40";
+import { createConversation } from "./conversation.js?v=40";
+import { createFileCards } from "./filecards.js?v=40";
+import { createTray } from "./filetray.js?v=40";
+import { agentTab, createDock, sharedTab } from "./dock.js?v=40";
+import { createAddress } from "./links.js?v=40";
+import { createQuotes } from "./quotes.js?v=40";
+import { createMembers } from "./members.js?v=40";
+import { createRoomList, statusOf } from "./roomlist.js?v=40";
+import { createSetup, PURPOSES } from "./setup.js?v=40";
+import { countText } from "./files.js?v=40";
+import { prose, sender } from "./turns.js?v=40";
+import { createWork } from "./work.js?v=40";
 
 export function directed(agents, selected, raw) {
   const input = raw.trim();

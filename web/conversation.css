@@ -17,6 +17,17 @@
 .turn-body[data-folded] {max-height:19em;overflow:hidden;-webkit-mask-image:linear-gradient(#000 80%,transparent);mask-image:linear-gradient(#000 80%,transparent)}
 .turn pre {max-width:100%;overflow:auto;white-space:pre;overflow-wrap:normal}
 .turn pre:focus-visible {outline:2px solid var(--accent-line)}
+.code-block {min-width:0;margin:6px 0;border:1px solid var(--border);border-radius:10px;background:var(--surface-2)}
+.code-bar {display:flex;align-items:center;gap:4px 8px;min-width:0;padding:3px 6px 3px 14px;border-bottom:1px solid var(--border);color:var(--muted);font-size:12px;line-height:1.4;-webkit-user-select:none;user-select:none}
+.code-lang {flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono)}
+#workspace .code-bar button {flex:none;min-height:26px;padding:2px 9px;border:0;border-radius:7px;background:none;color:var(--accent-strong);font-size:12px;font-weight:600}
+#workspace .code-bar button:is(:hover,:focus-visible) {background:var(--surface-3)}
+.code-status {min-width:0;overflow-wrap:anywhere}
+#workspace .code-block pre {margin:0;padding:12px 14px;border:0;border-radius:0 0 9px 9px;background:none;white-space:pre;overflow-wrap:normal;tab-size:4}
+/* Words inside a message. A name is only marked, it does nothing. */
+.mention {color:var(--accent-strong);font-weight:600}
+.link-host {unicode-bidi:isolate;color:var(--muted);font-size:.9em}
+.address {unicode-bidi:isolate;font:.9em var(--mono);-webkit-user-select:all;user-select:all}
 .prose a {color:var(--accent-strong);text-underline-offset:2px}
 .prose .room-link {font-weight:600;text-decoration:none}
 .prose .room-link:hover {text-decoration:underline}
@@ -86,10 +97,11 @@
 @media(hover:none),(max-width:720px) {
   /* No hover: one small menu button per message, in the empty gutter of a group. */
   #workspace .turn>.turn-tools {top:8px;right:4px;border:0;background:none;padding:0;opacity:1}
-  #workspace .turn.joined>.turn-tools {top:0;right:auto;left:8px}
+  #workspace .turn.joined>.turn-tools {grid-column:1;top:0;right:auto;left:0}
   #workspace .turn-tools .reply-turn {display:none}
   #workspace .turn-tools button {min-width:32px;min-height:30px;padding:0}
   .turn .byline {padding-right:36px}
+  #workspace .code-bar button {min-height:36px;padding:4px 12px}
 }
 @media(max-width:720px) {
   #link-notice {padding:9px 12px}
