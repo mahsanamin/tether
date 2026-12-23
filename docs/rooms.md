@@ -40,6 +40,31 @@ uses strict host checking, disables agent and port forwarding, and
 authenticates to Tether locally. The remote connector uses standard
 input and output. Keep shell startup messages off standard output.
 
+## Start a new terminal
+
+**New terminal** in Terminals and in a room starts a separate Zellij session
+on a computer you pick. It needs no coding agent. It is off by default. Turn
+it on where the connector starts, for a direct connector or for the SSH bridge.
+Under **Machines**, **Allow new terminals from Tether** adds the option for you.
+
+```sh
+uv run tether-term --machine studio --allow-new-terminals
+uv run tether-ssh user@host --machine lab --allow-new-terminals
+```
+
+Both sides of an SSH connection need a version with this option. The browser
+cannot turn it on or off. Restart the connector without it to turn it off.
+Anyone who can open your Tether can then start a shell as the connector user,
+so keep the service private. Connectors without the option still open their
+existing sessions.
+
+- The connector picks a name such as `term-3f9a0c12` and runs a fixed Zellij command. The session uses that computer's own Zellij settings and default shell, and starts in the home folder. Tether sends no command, path, name or text.
+- The terminal opens view only once the connector confirms it. Choose **Enable typing** to use it. **Detach** leaves it running. Creating one from a room changes nothing in the room, and nothing you write there is typed into it.
+- If you close the dialog or move on before the answer arrives, a notice offers to open the terminal instead of replacing what you are looking at.
+- If the answer is lost, the terminal is **not confirmed** and may exist. Tether never tries again by itself. Check the session list first.
+- Each computer creates one terminal at a time and allows 16 running terminals started this way. Close them on the computer or by typing `exit`.
+- Tether settings, its token, and proxy addresses that contain a login are left out of the terminal's environment. Other variables of the connector process are inherited.
+
 ## Create a room
 
 Choose **New room**, enter a title and pick a starting point.

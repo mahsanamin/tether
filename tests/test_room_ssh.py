@@ -67,11 +67,13 @@ class FakeStdin:
 class FakeProcess:
     """Stands in for the ssh child: says hello, then closes its output."""
 
-    def __init__(self, machine, aliases):
+    def __init__(self, machine, aliases, offered=None):
         hello = {
             "type": "term_register",
             "payload": {"machine": machine, "projects": aliases, "token": ""},
         }
+        if offered is not None:
+            hello["payload"]["create"] = offered
         self.stdout = asyncio.StreamReader()
         self.stdout.feed_data(json.dumps(hello).encode() + b"\n")
         self.stdout.feed_eof()
@@ -114,7 +116,7 @@ class FakeSocket:
         raise StopAsyncIteration
 
 
-def run_bridge(monkeypatch, replies):
+def run_bridge(monkeypatch, replies, allow=False, offered=None):
     """Drive Bridge._connect against scripted server replies, with no real I/O."""
     args = argparse.Namespace(
         url="ws://tether.invalid/ws",
@@ -122,6 +124,7 @@ def run_bridge(monkeypatch, replies):
         host="user@studio",
         project=["app=/work/app"],
         remote_bin="tether-term",
+        allow_new_terminals=allow,
     )
     bridge = ssh.Bridge(args)
     processes, sockets, delays = [], [], []
@@ -130,7 +133,7 @@ def run_bridge(monkeypatch, replies):
         assert list(argv) == bridge.argv
         if len(processes) == len(replies):
             raise Finished
-        processes.append(FakeProcess("studio", ["app"]))
+        processes.append(FakeProcess("studio", ["app"], offered))
         return processes[-1]
 
     def connect(url, **kwargs):
@@ -171,6 +174,30 @@ def test_ssh_retries_stale_registration_then_connects(monkeypatch):
     # Only the accepted reply reaches the remote connector.
     assert [p.stdin.lines for p in processes[:2]] == [[], []]
     assert processes[2].stdin.lines == [json.dumps(REGISTERED).encode() + b"\n"]
+
+
+@pytest.mark.parametrize(
+    ("allow", "offered", "expected"),
+    [
+        (True, True, True),
+        (True, None, False),  # an older remote connector does not offer it
+        (True, "yes", False),
+        (False, True, False),  # the remote side cannot add what was not allowed
+        (False, None, False),
+    ],
+)
+def test_ssh_offers_new_terminals_only_when_both_sides_do(
+    monkeypatch, allow, offered, expected
+):
+    _, _, sockets, _ = run_bridge(monkeypatch, [REGISTERED], allow, offered)
+    assert sockets[0].sent[0]["payload"]["create"] is expected
+
+
+def test_ssh_passes_the_opt_in_as_a_fixed_flag():
+    plain = command("studio", "studio", [], "tether-term")
+    allowed = command("studio", "studio", [], "tether-term", True)
+    assert "--allow-new-terminals" not in plain[-1]
+    assert shlex.split(allowed[-1])[-1] == "--allow-new-terminals"
 
 
 def test_ssh_stale_registration_cleans_up_each_attempt(monkeypatch):

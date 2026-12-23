@@ -61,7 +61,7 @@ async def remote(connector):
         writer.close()
 
 
-def command(host, machine, projects, executable):
+def command(host, machine, projects, executable, allow_create=False):
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@-]*", host):
         raise ValueError("Use an SSH config alias or user@host")
     if not MACHINE_RE.fullmatch(machine):
@@ -71,6 +71,8 @@ def command(host, machine, projects, executable):
     argv = [executable, "--stdio", "--machine", machine]
     for project in projects:
         argv.extend(["--project", project])
+    if allow_create:
+        argv.append("--allow-new-terminals")
     return [
         "ssh",
         "-T",
@@ -92,7 +94,14 @@ class Bridge(Connector):
 
     def __init__(self, args):
         super().__init__(args.url, args.machine, Zellij())
-        self.argv = command(args.host, args.machine, args.project, args.remote_bin)
+        self.allow_create = args.allow_new_terminals
+        self.argv = command(
+            args.host,
+            args.machine,
+            args.project,
+            args.remote_bin,
+            self.allow_create,
+        )
         self.aliases = [x.partition("=")[0] for x in args.project]
 
     async def run_once(self):
@@ -116,7 +125,9 @@ class Bridge(Connector):
                 or payload.get("projects") != self.aliases
             ):
                 raise ValueError("Unexpected remote connector identity")
-            payload.update(token=TOKEN, transport="ssh")
+            # The remote side can only offer what this command line allowed.
+            create = self.allow_create and payload.get("create") is True
+            payload.update(token=TOKEN, transport="ssh", create=create)
             async with DirectConnection(
                 self.url, max_size=LIMIT, additional_headers=headers
             ) as ws:
@@ -174,6 +185,11 @@ def main():
     )
     parser.add_argument(
         "--project", action="append", default=[], metavar="NAME=/remote/path"
+    )
+    parser.add_argument(
+        "--allow-new-terminals",
+        action="store_true",
+        help="Let the browser start a new Zellij session on the remote computer",
     )
     try:
         asyncio.run(Bridge(parser.parse_args())._connect())

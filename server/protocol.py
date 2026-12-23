@@ -6,6 +6,7 @@ moves between UI clients and routine clients.
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -50,12 +51,15 @@ TERM_REGISTER = "term_register"
 TERM_SESSIONS = "term_sessions"
 TERM_OUTPUT = "term_output"  # also server -> UI
 TERM_CLOSED = "term_closed"  # also server -> UI
+TERM_CREATED = "term_created"  # also server -> UI
+TERM_CREATE_FAILED = "term_create_failed"  # also server -> UI
 # server -> connector
 TERM_REGISTERED = "term_registered"
 TERM_ATTACH = "term_attach"
 TERM_DETACH = "term_detach"
 # UI -> server (input, resize and typing are also passed on to the connector)
 TERM_LIST = "term_list"
+TERM_CREATE = "term_create"  # also server -> connector
 TERM_OPEN = "term_open"
 TERM_CLOSE = "term_close"
 TERM_INPUT = "term_input"
@@ -65,6 +69,12 @@ TERM_TYPING = "term_typing"
 TERM_MACHINES = "term_machines"
 TERM_OPENED = "term_opened"
 TERM_ERROR = "term_error"
+
+# One creation request: chosen by the browser on /ws/ui, and by the server for
+# the connector.
+REQUEST_RE = re.compile(r"[0-9a-f]{32}")
+# Why a creation is not confirmed. A session may exist after "unconfirmed".
+CREATE_ERRORS = ("refused", "busy", "limit", "failed", "unconfirmed")
 
 
 def now_iso() -> str:

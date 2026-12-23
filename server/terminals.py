@@ -7,7 +7,9 @@ This module only:
 
 - keeps the latest session list each connector reported (in memory),
 - routes frames between one browser socket and one connector by stream id,
-- drops keystrokes unless the browser turned "Type" on for that stream.
+- drops keystrokes unless the browser turned "Type" on for that stream,
+- passes on a request for a new session to a connector that offers it, and its
+  answer to the browser that asked. The connector picks the name and starts it.
 
 It stores nothing about what a terminal shows. See specs.md section 5 and
 docs/ai-rules/01-guardrails.md.
@@ -19,6 +21,7 @@ import asyncio
 import contextlib
 import re
 import uuid
+from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -41,6 +44,18 @@ MAX_SESSIONS = 200
 # instead of holding up every other stream from the same machine.
 MAX_PENDING_OUTPUT = 64
 MAX_TABS = 50
+CREATE_SECONDS = 30.0  # how long a browser waits for a new session
+
+CREATE_MESSAGES = {
+    "offline": "That computer is not connected. Nothing was created.",
+    "refused": "That computer does not allow new terminals. Nothing was created.",
+    "busy": "A terminal is already being created. Wait for it to finish.",
+    "limit": "That computer has too many terminals started from Tether. "
+    "Close one there first.",
+    "failed": "Zellij could not start a new session. Check Zellij on that computer.",
+    "unconfirmed": "The new terminal is not confirmed, but it may exist. "
+    "Check the session list before you try again.",
+}
 
 Send = Callable[[WebSocket, dict[str, Any]], Awaitable[None]]
 
@@ -56,6 +71,7 @@ class Machine:
     projects: list[str] = field(default_factory=list)
     providers: list[str] = field(default_factory=list)
     transport: str = "local"
+    create: bool = False  # the owner allowed new sessions on the command line
     prompts: list[dict] | None = None
 
     def visible(self) -> list[dict]:
@@ -74,6 +90,17 @@ class Stream:
         default_factory=lambda: asyncio.Queue(maxsize=MAX_PENDING_OUTPUT)
     )
     sender: asyncio.Task | None = None
+
+
+@dataclass
+class Creation:
+    """One browser waiting for one connector to start a session."""
+
+    ui: WebSocket
+    ui_request: str
+    connector: WebSocket
+    machine: str
+    timer: asyncio.Task | None = None
 
 
 def _clean_sessions(raw: Any) -> list[dict[str, Any]]:
@@ -114,6 +141,8 @@ class TermRelay:
         self.machines: dict[str, Machine] = {}
         self.by_ws: dict[WebSocket, str] = {}  # connector socket -> machine name
         self.streams: dict[str, Stream] = {}
+        self.creations: dict[str, Creation] = {}  # by the id the connector sees
+        self.create_seen: deque[str] = deque(maxlen=1024)  # browser request ids
 
     # ---- state the browser sees ----
     def machines_payload(self) -> dict[str, Any]:
@@ -128,6 +157,7 @@ class TermRelay:
                     "projects": m.projects,
                     "providers": m.providers,
                     "transport": m.transport,
+                    "create": m.create,
                     "prompts": m.visible(),
                     "monitored": m.prompts is not None,
                 }
@@ -154,6 +184,82 @@ class TermRelay:
                 await self._send(m.ws, P.frame(P.TERM_DETACH, {"stream": sid}))
         await self._send(
             st.ui, P.frame(P.TERM_CLOSED, {"stream": sid, "reason": reason})
+        )
+
+    # ---- new sessions ----
+    async def _create_failed(
+        self, ui: WebSocket, request: str, machine: str, code: str
+    ) -> None:
+        await self._send(
+            ui,
+            P.frame(
+                P.TERM_CREATE_FAILED,
+                {
+                    "request": request,
+                    "machine": machine,
+                    "code": code,
+                    "message": CREATE_MESSAGES[code],
+                },
+            ),
+        )
+
+    def _take_creation(self, request: str) -> Creation | None:
+        c = self.creations.pop(request, None)
+        if c and c.timer and c.timer is not asyncio.current_task():
+            c.timer.cancel()
+        return c
+
+    async def _expire_creation(self, request: str) -> None:
+        await asyncio.sleep(CREATE_SECONDS)
+        if c := self._take_creation(request):
+            await self._create_failed(c.ui, c.ui_request, c.machine, "unconfirmed")
+
+    async def _request_create(self, ws: WebSocket, p: dict[str, Any]) -> None:
+        """Only a machine and a request id are read. Nothing else is passed on."""
+        request, name = p.get("request"), p.get("machine")
+        if not isinstance(request, str) or not P.REQUEST_RE.fullmatch(request):
+            return
+        if request in self.create_seen:
+            return  # a repeat never creates a second session
+        self.create_seen.append(request)
+        name = name if isinstance(name, str) and MACHINE_RE.fullmatch(name) else ""
+        m = self.machines.get(name)
+        code = None
+        if not m:
+            code = "offline"
+        elif not m.create:
+            code = "refused"
+        elif any(c.ui is ws or c.connector is m.ws for c in self.creations.values()):
+            code = "busy"
+        if code:
+            await self._create_failed(ws, request, name, code)
+            return
+        rid = uuid.uuid4().hex
+        self.creations[rid] = c = Creation(ws, request, m.ws, m.name)
+        c.timer = asyncio.create_task(self._expire_creation(rid))
+        await self._send(m.ws, P.frame(P.TERM_CREATE, {"request": rid}))
+
+    async def _finish_create(self, m: Machine, type_: str, p: dict[str, Any]) -> None:
+        rid = p.get("request")
+        c = self.creations.get(rid) if isinstance(rid, str) else None
+        if not c or c.connector is not m.ws:
+            return  # late, unknown, or from another connector
+        self._take_creation(rid)
+        if type_ == P.TERM_CREATE_FAILED:
+            code = p.get("code")
+            code = code if code in P.CREATE_ERRORS else "unconfirmed"
+            await self._create_failed(c.ui, c.ui_request, m.name, code)
+            return
+        session = p.get("session")
+        if not any(s["name"] == session and not s["exited"] for s in m.sessions):
+            await self._create_failed(c.ui, c.ui_request, m.name, "unconfirmed")
+            return
+        await self._send(
+            c.ui,
+            P.frame(
+                P.TERM_CREATED,
+                {"request": c.ui_request, "machine": m.name, "session": session},
+            ),
         )
 
     async def _deliver(self, st: Stream) -> None:
@@ -209,6 +315,7 @@ class TermRelay:
                 if isinstance(providers, list)
                 else [],
                 transport="ssh" if p.get("transport") == "ssh" else "local",
+                create=p.get("create") is True,
             )
             self.by_ws[ws] = name
             await self._send(ws, P.frame(P.TERM_REGISTERED, {"ok": True}))
@@ -248,6 +355,10 @@ class TermRelay:
             await self.broadcast_machines()
             return
 
+        if type_ in (P.TERM_CREATED, P.TERM_CREATE_FAILED):
+            await self._finish_create(m, type_, p)
+            return
+
         st = self.streams.get(str(p.get("stream", "")))
         if not st or st.machine != name:
             return  # only the machine a stream belongs to may write to it
@@ -275,6 +386,9 @@ class TermRelay:
             return
         for sid in [s.id for s in self.streams.values() if s.machine == name]:
             await self._close_stream(sid, reason, tell_connector=False)
+        for rid in [r for r, c in self.creations.items() if c.connector is ws]:
+            if c := self._take_creation(rid):
+                await self._create_failed(c.ui, c.ui_request, name, "unconfirmed")
         if self.machines.get(name) and self.machines[name].ws is ws:
             del self.machines[name]
 
@@ -302,6 +416,10 @@ class TermRelay:
                     await self.broadcast_machines()
                     return
             await self._send(ws, P.frame(P.TERM_MACHINES, self.machines_payload()))
+            return
+
+        if type_ == P.TERM_CREATE:
+            await self._request_create(ws, p)
             return
 
         if type_ == P.TERM_OPEN:
@@ -390,6 +508,8 @@ class TermRelay:
             return
 
     async def ui_disconnect(self, ws: WebSocket) -> None:
+        for rid in [r for r, c in self.creations.items() if c.ui is ws]:
+            self._take_creation(rid)
         for sid in [s.id for s in self.streams.values() if s.ui is ws]:
             st = self.streams.pop(sid)
             m = self.machines.get(st.machine)

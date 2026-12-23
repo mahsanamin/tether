@@ -1077,7 +1077,8 @@ export function createRooms(send, navigate, openLive) {
       const card = node("article", null, "room-card");
       card.append(node("strong", m.name), node("small", [m.transport, m.sessions.length + " sessions"].filter(Boolean).join(" · ")),
         node("div", "Projects · " + (m.projects?.join(", ") || "None allowed")),
-        node("div", "Providers · " + (m.providers?.join(", ") || "None available")));
+        node("div", "Providers · " + (m.providers?.join(", ") || "None available")),
+        node("div", "New terminals · " + (m.create ? "Allowed" : "Off")));
       if (m.error) card.append(node("div", m.error, "agent-error"));
       return card;
     }));
@@ -1101,6 +1102,7 @@ export function createRooms(send, navigate, openLive) {
     if (changed) render();
   }
   return {
+    current: () => selected,
     show(next) {
       view = next;
       el("workspace").hidden = ["chats", "terminals"].includes(next);

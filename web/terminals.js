@@ -22,7 +22,7 @@ function b64ToBytes(b64) {
   return out;
 }
 
-export function createTerminals({ send, setTitle, onPicked }) {
+export function createTerminals({ send, setTitle, onPicked, navigate, openLive, place }) {
   const listEls = [
     document.getElementById("term-list"),
     document.getElementById("term-pick"),
@@ -60,7 +60,7 @@ export function createTerminals({ send, setTitle, onPicked }) {
     !/^(localhost$|127\.|\[::1\]$|0\.0\.0\.0$)/i.test(location.hostname);
 
   const field = id => document.getElementById(id);
-  const method = field("method"), project = field("with-project");
+  const method = field("method"), project = field("with-project"), allow = field("with-create");
   const form = field("machine-form");
   function invalidate() {
     waiting = "";
@@ -74,6 +74,7 @@ export function createTerminals({ send, setTitle, onPicked }) {
       group.hidden = !enabled;
       for (const input of group.querySelectorAll("input")) input.disabled = !enabled;
     }
+    field("create-options").hidden = !allow.checked;
     field("where").textContent = ssh
       ? "Run from the server’s Tether checkout. Verify key-based SSH first. Install Tether and Zellij on the remote host."
       : "Run from the Tether checkout on the computer with Zellij and uv.";
@@ -100,6 +101,7 @@ export function createTerminals({ send, setTitle, onPicked }) {
       const args = ["uv run", ssh ? "tether-ssh " + host : "tether-term", "--machine", waiting, "--url", quote(endpoint.href)];
       if (ssh && binary) args.push("--remote-bin", quote(binary));
       if (project.checked) args.push("--project", quote(alias + "=" + path));
+      if (allow.checked) args.push("--allow-new-terminals");
       command.textContent = args.join(" ");
       instructions.hidden = false;
       updateSetup();
@@ -126,6 +128,7 @@ export function createTerminals({ send, setTitle, onPicked }) {
     else if (!m.reported) status.textContent = `${waiting} connected. Checking sessions…`;
     else if (m.error) status.textContent = `${waiting} connected. ${m.error}`;
     else if ((m.transport === "ssh") !== (method.value === "ssh")) status.textContent = "That name connected using another method.";
+    else if (allow.checked && !m.create) status.textContent = "Connected, but new terminals are off. Check the option and Zellij on that computer.";
     else if (project.checked && !m.projects?.includes(field("project-name").value)) status.textContent = "Connected, but the requested project is missing.";
     else if (project.checked && !m.providers?.length) status.textContent = "Connected. Check the coding CLI installation on that computer.";
     else if (project.checked) status.textContent = waiting + " connected. Open Rooms to add an agent.";
@@ -148,6 +151,7 @@ export function createTerminals({ send, setTitle, onPicked }) {
       ? "Git editor connections enabled on " + monitored.join(", ") + "."
       : "No connected computer has Git editor monitoring enabled.";
     search.hidden = !machines.length;
+    drawCreate();
     const query = search.value.trim().toLowerCase();
     updateSetup();
     for (const el of listEls) {
@@ -187,7 +191,8 @@ export function createTerminals({ send, setTitle, onPicked }) {
         if (m.reported && !m.sessions.length) {
           const li = document.createElement("li");
           li.className = "term-none";
-          li.textContent = "Start a session here with zellij --session demo.";
+          li.textContent = m.create ? "No sessions yet. Choose New terminal to start one."
+            : "Start a session here with zellij --session demo.";
           el.appendChild(li);
         }
         for (const s of sessions) {
@@ -232,6 +237,129 @@ export function createTerminals({ send, setTitle, onPicked }) {
       }
     }
   }
+
+  // ---------- new terminal ----------
+  // One request at a time. It is never sent again by itself: after a lost
+  // answer the session may exist, so the user checks the list first.
+  const dialog = field("create-dialog"), choice = field("create-machine");
+  const createStatus = field("create-status"), createNotice = field("create-notice");
+  let creating = null; // {request, machine, place, timer}
+  let outcome = ""; // why the last try in this dialog did not open a session
+  let unsure = false; // that session may exist, so this dialog offers no retry
+  let picked = ""; // the chosen computer, kept to notice when it leaves
+
+  function drawCreate() {
+    if (!dialog.open) return;
+    const offered = machines.filter(m => m.create && !m.error);
+    const none = !creating && !unsure && !offered.length;
+    field("create-fields").hidden = none || unsure;
+    field("create-none").hidden = !none;
+    field("create-setup").hidden = !none || !online;
+    field("create-submit").hidden = none || unsure;
+    field("create-none-title").textContent = !online ? "Offline. Reconnecting…"
+      : machines.length ? "No connected computer allows new terminals." : "No computers connected.";
+    field("create-none-text").textContent = !online ? "You can create a terminal once Tether is connected."
+      : machines.length ? "Under Machines, build a command with Allow new terminals selected, then restart the connector on that computer with it. Your current sessions still open from Terminals."
+      : "Connect a computer under Machines and select Allow new terminals.";
+    // Never move a choice to another computer. With one offer, it is the default.
+    if (!creating && !unsure && online) {
+      const names = offered.map(m => m.name);
+      if (picked && !names.includes(picked)) {
+        outcome = picked + " is no longer available. Choose a computer.";
+        picked = "";
+      } else if (!picked && names.length === 1 && !outcome) picked = names[0];
+      choice.replaceChildren(new Option("Choose a computer", ""),
+        ...offered.map(m => new Option(m.name + (m.transport === "ssh" ? " · SSH" : " · local"), m.name)));
+      choice.value = picked;
+    }
+    choice.disabled = !!creating;
+    field("create-submit").disabled = !!creating || !online || !picked;
+    field("create-submit").textContent = creating ? "Creating…" : "Create terminal";
+    field("create-cancel").textContent = creating || unsure ? "Close" : "Cancel";
+    createStatus.textContent = creating ? `Waiting for ${creating.machine}…` : none ? "" : outcome;
+  }
+  function showCreate() {
+    if (dialog.open) return;
+    if (!creating) {
+      outcome = picked = "";
+      unsure = false;
+    }
+    clearNotice();
+    dialog.showModal();
+    drawCreate();
+  }
+  function clearNotice() {
+    createNotice.replaceChildren();
+    createNotice.hidden = true;
+  }
+  function notify(text, target) {
+    clearNotice();
+    const label = document.createElement("span");
+    label.textContent = text;
+    createNotice.append(label);
+    const action = (name, click) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "term-btn";
+      b.textContent = name;
+      b.addEventListener("click", () => {
+        clearNotice();
+        if (click) click();
+      });
+      createNotice.append(b);
+    };
+    if (target) action("Open", () => openLive(target.machine, target.session));
+    action("Dismiss");
+    createNotice.hidden = false;
+  }
+  function endCreate() {
+    clearTimeout(creating.timer);
+    const done = creating;
+    creating = null;
+    return done;
+  }
+  function createFailed(text, maybe) {
+    endCreate();
+    outcome = text;
+    unsure = maybe;
+    if (dialog.open) drawCreate();
+    else notify(text);
+  }
+  function lostCreate() {
+    const where = creating.machine;
+    createFailed(`Not confirmed. A new terminal may exist on ${where}. Check the session list before you try again.`, true);
+  }
+  function created(p) {
+    const done = endCreate();
+    // Open only if the user is still waiting in the same place.
+    const here = dialog.open && !document.hidden && !current && done.place === place();
+    if (dialog.open) dialog.close();
+    if (here) openLive(p.machine, p.session);
+    else notify(`${p.session} is ready on ${p.machine}.`, p);
+  }
+  field("create-form").addEventListener("submit", event => {
+    event.preventDefault();
+    if (creating || !online || !picked) return;
+    outcome = "";
+    const request = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+      v => v.toString(16).padStart(2, "0")).join("");
+    // The server answers within 30 seconds. This covers a lost answer.
+    creating = { request, machine: picked, place: place(), timer: setTimeout(lostCreate, 40000) };
+    if (!send("term_create", { machine: picked, request })) createFailed("Offline. Nothing was sent.", false);
+    drawCreate();
+  });
+  choice.addEventListener("change", () => {
+    picked = choice.value;
+    outcome = "";
+    drawCreate();
+  });
+  field("create-cancel").addEventListener("click", () => dialog.close());
+  field("create-setup").addEventListener("click", () => {
+    dialog.close();
+    navigate("machines");
+  });
+  field("new-terminal").addEventListener("click", showCreate);
+  field("room-new-terminal").addEventListener("click", showCreate);
 
   // ---------- terminal ----------
   function ensureTerm() {
@@ -328,6 +456,11 @@ export function createTerminals({ send, setTitle, onPicked }) {
     if (f.type === "term_machines") {
       machines = p.machines || [];
       renderList();
+    } else if (f.type === "term_created" || f.type === "term_create_failed") {
+      // Only the answer to the request this page is waiting for counts.
+      if (!creating || creating.request !== p.request || creating.machine !== p.machine) return;
+      if (f.type === "term_created") created(p);
+      else createFailed(p.message || "Could not create a terminal.", p.code === "unconfirmed");
     } else if (f.type === "term_opened") {
       if (current && !current.stream && current.machine === p.machine && current.session === p.session) {
         current.stream = p.stream;
@@ -405,6 +538,7 @@ export function createTerminals({ send, setTitle, onPicked }) {
     reset() {
       online = false;
       machines = [];
+      if (creating) lostCreate();
       if (current) {
         current.stream = null;
         close(false);
