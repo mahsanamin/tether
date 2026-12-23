@@ -2,7 +2,6 @@ import argparse
 import asyncio
 import json
 import shlex
-from pathlib import Path
 
 import pytest
 
@@ -236,7 +235,7 @@ def test_ssh_other_registration_failures_stay_fatal(monkeypatch, reply):
 
 
 def test_profiles_are_explicit_and_checked_on_the_execution_host(
-    tmp_path: Path,
+    tmp_path,
 ) -> None:
     entry = f"work={tmp_path}"
     assert tether_term.profile_paths([entry]) == {"work": tmp_path.resolve()}

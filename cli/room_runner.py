@@ -292,6 +292,10 @@ async def _view(binary: str, session: str, directory: Path) -> None:
             await _stop(proc)
 
 
+class UsageLimit(Exception):
+    pass
+
+
 class LoginRequired(Exception):
     pass
 
@@ -354,6 +358,13 @@ async def _execute(
                         re.I,
                     ):
                         raise LoginRequired
+                    if re.search(
+                        r"you've hit your (?:(?:individual )?(?:usage|spend) )?limit"
+                        r"|usage limit reached|rate limit exceeded",
+                        str(event.get("result", "")),
+                        re.I,
+                    ):
+                        raise UsageLimit
                     raise RuntimeError
                 session, answer = event["session_id"], event["result"]
                 complete = True
@@ -544,6 +555,12 @@ class RoomRunner:
                         if (directory / "flushed").exists():
                             break
                         await asyncio.sleep(0.05)
+        except UsageLimit:
+            event = {
+                "state": "error",
+                "error": "Claude Code reached a usage limit. "
+                "Check /usage on the agent machine and retry later.",
+            }
         except LoginRequired:
             event = {
                 "state": "error",

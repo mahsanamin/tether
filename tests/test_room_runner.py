@@ -428,3 +428,37 @@ def test_unavailable_profile_never_falls_back_to_the_default(
     assert events[-1]["error"].startswith("Claude profile unavailable")
     assert str(tmp_path) not in str(events) and not (tmp_path / "unexpected").exists()
     assert len(events) == (2 if case == "after_view" else 1)
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        (
+            "You've hit your individual spend limit. Sensitive account details",
+            "usage limit",
+        ),
+        ("You've hit your limit. Sensitive account details", "usage limit"),
+        ("Login required. Sensitive account details", "Sign in"),
+        ("Unrelated error. Sensitive account details", "Provider failed"),
+    ],
+)
+def test_scoped_claude_errors(harness: tuple, message: str, expected: str) -> None:
+    runner, events = harness
+    result = {
+        "type": "result",
+        "subtype": "success",
+        "is_error": True,
+        "result": message,
+    }
+    fixture_cli(runner.projects["demo"] / "claude", f"print({json.dumps(result)!r})")
+
+    async def run() -> None:
+        await runner.handle(
+            dict(type="room_run", payload=dict(REQUEST, provider="claude"))
+        )
+        await runner.active["agent"][1]
+
+    asyncio.run(run())
+    assert events[-1]["state"] == "error"
+    assert expected in events[-1]["error"]
+    assert "Sensitive" not in json.dumps(events)
