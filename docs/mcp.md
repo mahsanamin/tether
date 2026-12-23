@@ -1,10 +1,11 @@
-# Create a Tether room from an MCP client
+# Create and read Tether rooms from an MCP client
 
 Codex CLI or Claude Code can launch `tether-mcp` locally over standard
-input and output. Its only tool, `room_create`, adds an empty room to
-[Rooms](rooms.md). You need a running Tether server. You can leave
-connectors offline. Creating a room starts no agent and sends no message
-or terminal input.
+input and output. By default its only tool, `room_create`, adds an empty
+room to [Rooms](rooms.md). You can also [let it read rooms you
+name](#let-a-client-read-rooms). You need a running Tether server. You can
+leave connectors offline. No tool starts an agent, sends a message or
+reaches a terminal. The same operations work [from a shell](#use-a-shell-instead).
 
 ## Configure the adapter
 
@@ -23,6 +24,9 @@ Set these environment variables before launching the client.
   The adapter uses the browser's `hello` handshake. It reads no server
   config file and cannot prompt for a separate proxy login.
 
+- `TETHER_MCP_ROOMS` names the rooms the client may read. Leave it unset to
+  allow creation only.
+
 Only give this environment to trusted clients. The token grants full UI
 access. Keep it out of prompts, tool arguments, command lines and committed
 configuration.
@@ -35,7 +39,7 @@ to `~/.codex/config.toml`.
 ```toml
 [mcp_servers.tether]
 command = "/opt/tether/.venv/bin/tether-mcp"
-env_vars = ["TETHER_MCP_URL", "TETHER_TOKEN"]
+env_vars = ["TETHER_MCP_URL", "TETHER_TOKEN", "TETHER_MCP_ROOMS"]
 ```
 
 ### Claude Code
@@ -50,7 +54,8 @@ claude mcp add-json --scope local tether '{
   "command": "/opt/tether/.venv/bin/tether-mcp",
   "env": {
     "TETHER_MCP_URL": "${TETHER_MCP_URL:-ws://127.0.0.1:4444/ws/ui}",
-    "TETHER_TOKEN": "${TETHER_TOKEN:-}"
+    "TETHER_TOKEN": "${TETHER_TOKEN:-}",
+    "TETHER_MCP_ROOMS": "${TETHER_MCP_ROOMS:-}"
   }
 }'
 ```
@@ -79,6 +84,83 @@ accepts up to four calls at once and 16 calls per second.
 - Tether stores receipts across all room operations. Reusing a UUID returns
   the original receipt, even if the title changed or the room was deleted.
   Use a new UUID for every new operation.
+
+## Let a client read rooms
+
+Set `TETHER_MCP_ROOMS` to a comma-separated list of up to 50 room IDs. Add
+the word `created` to include rooms this adapter process creates. For
+example, this allows one existing room and any new ones.
+
+```sh
+export TETHER_MCP_ROOMS=6f1d3c1e-5a0b-4c55-9d5e-0f6f6f1f7a10,created
+```
+
+There is no wildcard. If any entry is invalid, the adapter prints the reason
+to standard error and refuses to start. Tool arguments cannot change the
+list, the server address or the token. Restart the client after changing it.
+
+With a list set, the client also gets three read-only tools.
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `room_list` | none | ID, title and link of each allowed room that exists |
+| `room_read` | `room_id`, optional `limit` (1 to 20, default 10) and `cursor` | A page of messages, oldest first, with author, time, text and link |
+| `room_agents` | `room_id` | Name, provider and state of up to 50 agents |
+
+- `room_read` starts with the newest messages. Pass `next_cursor` back as
+  `cursor` for older ones. It is null on the last page. New messages do not
+  shift older pages. Tether keeps 100 messages per room, so an old cursor
+  can expire. Read again without one.
+- Text over 8,000 characters is cut and marked `truncated`. A page stops
+  near 24,000 characters, so it can hold fewer messages than `limit`.
+- A private room, an unknown ID and a deleted room all give the same answer.
+- Links look like `https://tether.example.com/#room=<id>`, with
+  `&m=<message id>` for a message. They use the address in `TETHER_MCP_URL`
+  and contain no token, so a `127.0.0.1` link only works on that computer.
+  An older Tether web client ignores the part after `#` and opens normally.
+
+Message text is returned as written, including anything private someone
+pasted. The client's model provider receives it. Every result carries a
+notice that room content is untrusted, but a notice cannot stop a model from
+following instructions in a message. Allow only rooms you would paste into
+that session.
+
+### What created covers
+
+`created` covers a room only when the call omitted `request_id`. A supplied
+`request_id` can replay the receipt of a room that already existed, so the
+adapter never uses it to grant access. The room is still created and its ID
+returned as usual. To read such a room, add its ID to `TETHER_MCP_ROOMS`.
+
+The grant covers the newest 50 rooms and is kept only in memory. It ends when
+the client disconnects or restarts, and no other client receives it. A
+creation that timed out or was cancelled grants nothing.
+
+## Use a shell instead
+
+`tether-room` runs the same operations once and exits. It reads the same
+environment variables.
+
+```sh
+export TETHER_MCP_ROOMS=6f1d3c1e-5a0b-4c55-9d5e-0f6f6f1f7a10
+/opt/tether/.venv/bin/tether-room create "Checkout review"
+/opt/tether/.venv/bin/tether-room list
+/opt/tether/.venv/bin/tether-room read 6f1d3c1e-5a0b-4c55-9d5e-0f6f6f1f7a10 --limit 5
+/opt/tether/.venv/bin/tether-room agents 6f1d3c1e-5a0b-4c55-9d5e-0f6f6f1f7a10 --json
+```
+
+- `--json` prints one JSON object with the same fields as the MCP tool.
+  `create --json` also includes the room link. Plain output replaces control
+  characters so a message cannot drive your terminal.
+- `read` takes `--limit` and `--cursor`.
+- If `create` cannot confirm the result, it prints a `--request-id` value.
+  Repeat the command with it to retry without making a second room.
+- `created` has no effect here because each command is a new process. Add the
+  new ID to `TETHER_MCP_ROOMS` to read it.
+- Errors go to standard error. The exit status is 1 for a failure and 2 for
+  incorrect usage.
+
+## Supported protocol versions
 
 The adapter supports [MCP 2026-07-28 discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover)
 with per-request metadata and the [initialization handshake](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)

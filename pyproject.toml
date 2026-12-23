@@ -23,6 +23,7 @@ whisper = [
 tether = "server.main:run"
 tether-connect = "cli.tether_connect:main"
 tether-mcp = "cli.tether_mcp:main"
+tether-room = "cli.tether_room:main"
 tether-term = "cli.tether_term:main"
 tether-ssh = "cli.ssh:main"
 
