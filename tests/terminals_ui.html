@@ -70,7 +70,8 @@ function serverFor(modern) {
     }
     if (type === "term_create") {
       const name = "term-" + String(++s.serial).padStart(8, "0");
-      s.host(p.machine).sessions.push({name,tabs:[]});
+      const m = s.host(p.machine);
+      m.sessions.push({name,tabs:[],exited:false,...(m.manage ? {manage_id:String(s.serial).padStart(32,"0")} : {})});
       s.publish();
       return c.receive("term_created", {request:p.request,machine:p.machine,session:name});
     }
@@ -491,10 +492,275 @@ async function check(width, theme) {
   release.status = "open";
 
   for (const c of [a, b, again]) {
-    assert(!c.sent.some(f => /kill|rename|delete|stop|send$/.test(f.type)), "no session or agent is ended, renamed or messaged");
+    assert(!c.sent.some(f => /kill|rename|delete|stop|send$|term_manage/.test(f.type)), "no session or agent is ended, renamed or messaged");
     assert(!c.keys.length, "no unexpected keys");
   }
   again.gone();
+}
+
+// Use the real frame handlers. Hold the management results so lists, room
+// snapshots, disconnects and replies can arrive independently in each browser.
+async function management(width, theme) {
+  const s = serverFor(true), lab = s.host("lab"), release = s.room(R1);
+  const generation = "a".repeat(32), id = "b".repeat(32), next = "c".repeat(32);
+  const source = {name:"build",exited:false,manage_id:id};
+  const ordinary = {name:"term-1234abcd",exited:false};
+  const other = [ordinary,{name:"logs",exited:false},{name:"old",exited:true}];
+  Object.assign(lab, {manage:true,generation,sessions:[source,...other]});
+  s.room(R2).terminals = [{machine:"lab",session:"saved"}];
+  release.agents[1].machine = "lab";
+  release.agents[1].terminal = "savedPin";
+  const a = await browser(s, width, theme), b = await browser(s, width, theme);
+  const {el,click,shown,text} = a;
+  const status = () => el("manage-notice").dataset.state;
+  const ask = (c, action) => {
+    c.el("term-more").open = true;
+    assert(c.shown("term-" + action) && !c.shown("manage-reason"), "an action in More for the selected session");
+    for (const button of c.el("term-manage").children) {
+      const box = button.getBoundingClientRect();
+      assert(box.left >= 0 && box.right <= width && box.height >= 42, "session actions fit and have a touch target");
+    }
+    c.click("term-" + action);
+    assert(c.shown("manage-dialog") && !c.el("term-more").open && c.el("manage-confirm").disabled &&
+      !c.el("manage-name").value && c.doc.activeElement !== c.el("manage-confirm"), "confirmation starts empty and safe");
+    c.fits("management dialog");
+  };
+  const pick = name => {
+    click("nav-terms");
+    el("term-pick").querySelector('[aria-label="Open ' + name + ' on lab"]').click();
+  };
+  const fill = value => a.fill("manage-name", value);
+  const accepted = p => {
+    const {confirm,...reply} = p;
+    assert(/^[0-9a-f]{32}$/.test(p.request), "fresh request format");
+    eq(confirm, {session:p.session,manage_id:p.manage_id}, "confirm exact identity");
+    return reply;
+  };
+  for (const c of [a,b]) {
+    c.room(R1);
+    c.click("show-terminals");
+    c.tab("Shared").click();
+    const p = c.last("term_open");
+    assert(p.session === "build" && p.machine === "lab" && p.manage_id === id && p.generation === generation, "open is bound to the selected grant");
+  }
+  a.fill("draft","Keep this message");
+  click("term-type");
+  a.fill("term-line","Do not send this");
+  click("term-full");
+  ask(a,"end");
+  assert(text("manage-target").includes("build on lab") && text("manage-effect").includes("running commands") &&
+    text("manage-impact").includes("viewers") && text("manage-impact").includes("agent pins"), "exact target and effects");
+  assert(a.viewOnly() && !el("manage-dialog").inert && a.doc.activeElement === el("manage-cancel"), "typing off, Cancel focused even from full screen");
+  for (const wrong of ["Build"," build","build ","logs"]) {
+    fill(wrong);
+    assert(el("manage-confirm").disabled, "only the exact name can end it");
+  }
+  fill("build");
+  assert(!el("manage-confirm").disabled && !a.key(el("manage-name"),"Enter") && !a.key(el("manage-confirm"),"Enter"), "Enter cannot end a session");
+  click("manage-cancel");
+  assert(!a.count("term_manage") && a.at() === "build on lab" && a.doc.activeElement === el("term-more").querySelector("summary"), "cancel returns focus without changing the session");
+  ask(a,"rename");
+  for (const bad of ["Build","OLD","Logs","saved","SAVEDPIN","room-X","Term-a","Help","OPTIONS","Web_Server_Bus",
+    "a".repeat(33),"a.b","a b","_a","1a","-d","a;exit","Ω","x/","x$"," x","x "]) {
+    fill(bad);
+    assert(el("manage-confirm").disabled && text("manage-error"), "reject " + bad);
+  }
+  fill("Test_2-build");
+  const named = "Test_2-build";
+  lab.sessions.reverse();
+  s.machines.reverse();
+  s.publish();
+  s.sync();
+  assert(!el("manage-confirm").disabled && el("manage-name").value === named, "a reordered list keeps the same identity");
+  lab.sessions.push({name:named.toUpperCase(),exited:false});
+  s.publish();
+  assert(el("manage-confirm").disabled, "destination rechecked on new list");
+  lab.sessions.pop();
+  s.publish();
+  s.room(R2).terminals[0].session = named.toUpperCase();
+  s.sync();
+  assert(el("manage-confirm").disabled, "offline shortcuts added while editing also count");
+  s.room(R2).terminals = [];
+  s.sync();
+  assert(text("manage-help").includes(named), "the preview shows the whole destination");
+  const opens = a.count("term_open");
+  ask(b,"end");
+  b.fill("manage-name","build");
+  click("manage-confirm");
+  click("manage-confirm");
+  const rename = accepted(a.last("term_manage"));
+  eq(Object.keys(rename).sort(), ["action","generation","machine","manage_id","new_name","request","session"], "only rename fields");
+  assert(rename.generation === generation && rename.machine === "lab" && rename.session === "build" && rename.manage_id === id &&
+    rename.action === "rename" && rename.new_name === named && a.count("term_manage") === 1, "one exact rename request");
+  assert(status() === "pending" && !shown("manage-dialog") && !a.at() && !el("term-line").value, "detached, no draft keys or early success");
+  a.tab("Shared").click();
+  const item = (name, machine) => el("term-pick").querySelector('[aria-label="Open ' + name + ' on ' + machine + '"]');
+  assert(!a.at() && item("build","lab").disabled && !item("build","studio").disabled && !item("logs","lab").disabled,
+    "only the changing session waits, in the room and the list");
+  a.receive("term_managed",rename);
+  assert(status() === "pending", "a reply without the new live identity cannot confirm a rename");
+  click("room-new-terminal");
+  assert(el("create-submit").disabled, "creation waits for a pending change");
+  click("create-cancel");
+  // A server can remove a link before its connector has confirmed anything.
+  release.terminals = [];
+  s.sync();
+  assert(!b.shown("manage-dialog") && !b.count("term_manage") && status() === "pending", "other browser loses its dialog with the shared tab");
+  lab.sessions = [{name:named,exited:false,manage_id:next},...other];
+  s.publish();
+  assert(item(named,"lab").disabled, "wait for the matching reply before opening a new name");
+  b.receive("term_managed",rename);
+  assert(b.el("manage-notice").dataset.state !== "success", "not another browser's result");
+  for (const change of [{request:next},{machine:"studio"},{generation:id},{manage_id:next},{session:named},{action:"end"},{new_name:"wrong"},{command:"extra"}]) {
+    a.receive("term_managed",{...rename,...change});
+  }
+  assert(status() === "pending", "a list or unrelated result does not confirm");
+  a.receive("term_managed",rename);
+  assert(status() === "success" && text("manage-result").includes(named) && a.count("term_open") === opens && !a.at() &&
+    el("draft").value === "Keep this message" && a.viewOnly() && !a.keys.length, "ack only, no automatic open, typing or message loss");
+  assert(a.tab("Pinned for @builder") && !a.tab("Shared"), "other machine's pin survives");
+  pick(named);
+  assert(a.last("term_open").manage_id === next && a.viewOnly(), "explicit open uses the fresh identity");
+  ask(a,"end");
+  fill(named);
+  click("manage-confirm");
+  const end = accepted(a.last("term_manage"));
+  assert(end.action === "end" && end.session === named && end.manage_id === next && end.request !== rename.request && !("new_name" in end), "end after rename needs a fresh confirmation");
+  lab.sessions = [...other,{name:named,exited:true}];
+  s.publish();
+  a.receive("term_managed",rename);
+  assert(status() === "pending" && !a.at(), "stale rename ack cannot finish end");
+  a.receive("term_managed",end);
+  assert(status() === "success" && !a.at() && text("manage-result").includes("Ended") && text("term-pick").includes("Exited"), "end follows the real list and never resumes");
+  a.gone();
+  b.gone();
+}
+
+async function changedSessions(theme) {
+  const s = serverFor(true), m = s.host("lab"), name = "term-0123abcd";
+  const generation = "1".repeat(32), id = "2".repeat(32);
+  const row = {name,exited:false,manage_id:id};
+  const reset = () => Object.assign(m, {create:true,manage:true,generation,reported:true,sessions:[{...row}],error:null});
+  reset();
+  const a = await browser(s,390,theme);
+  const {el,click,shown,text} = a;
+  const status = () => el("manage-notice").dataset.state;
+  const open = () => {
+    click("nav-terms");
+    el("term-pick").querySelector('[aria-label="Open ' + name + ' on lab"]').click();
+    el("term-more").open = true;
+  };
+  const ask = () => {
+    open();
+    click("term-end");
+    a.fill("manage-name",name);
+    assert(shown("manage-dialog") && !el("manage-confirm").disabled, "fresh end dialog");
+  };
+  for (const patch of [
+    {manage:undefined,generation:undefined}, {manage:false}, {generation:"invalid"}, {generation:"3".repeat(32)},
+    {sessions:[{name,exited:false}]}, {sessions:[{...row,exited:true}]}, {sessions:[{...row,manage_id:"4".repeat(32)}]},
+    {sessions:[row,{name:name.toUpperCase(),exited:false}]}, {sessions:[row,{...row,name:"other"}]},
+    {sessions:[row,...Array.from({length:200},(_,i) => ({name:"s"+i,exited:false}))]}, {error:"List unavailable"},
+  ]) {
+    ask();
+    Object.assign(m,patch);
+    s.publish();
+    click("manage-confirm");
+    assert(!shown("manage-dialog") && !a.count("term_manage") && !a.at(), "lost identity invalidates the stream and confirmation");
+    reset();
+    s.publish();
+    assert(!a.at(), "a reappearing name never reopens itself");
+  }
+  delete m.sessions[0].manage_id;
+  s.publish();
+  open();
+  assert(!shown("term-end") && shown("manage-reason") && !("manage_id" in a.last("term_open")), "a generated name alone gives no access");
+  click("term-end");
+  click("term-close");
+  reset();
+  s.publish();
+  ask();
+  a.receive("term_closed",{stream:[...a.streams.keys()][0],reason:"Session changed"});
+  a.streams.clear();
+  assert(!shown("manage-dialog") && !a.count("term_manage"), "closed stream cancels confirmation");
+  ask();
+  s.room(R1).agents[0].machine = "lab";
+  s.room(R1).agents[0].session = name;
+  s.sync();
+  assert(!shown("manage-dialog") && !shown("term-type") && !shown("term-end"), "newly announced progress loses all controls");
+  s.room(R1).agents[0].session = null;
+  s.sync();
+  for (const interrupted of ["hidden","disconnected"]) {
+    ask();
+    const before = a.count("term_open");
+    if (interrupted === "hidden") { a.hide(true); a.hide(false); }
+    else { a.drop(); await a.join(); }
+    assert(status() === "changed" && !shown("manage-dialog") && !a.count("term_manage") &&
+      a.count("term_open") === before && !a.at(), "an interrupted confirmation never reopens when " + interrupted);
+  }
+  ask();
+  a.drop();
+  m.generation = "d".repeat(32);
+  await a.join();
+  assert(!shown("manage-dialog") && !a.at() && !a.count("term_manage"), "no carryover after a reconnect");
+  ask();
+  click("manage-confirm");
+  const old = a.last("term_manage");
+  a.receive("term_manage_failed",{request:id,machine:"lab",code:"stale",message:"Other request"});
+  assert(status() === "pending", "unrelated failure ignored");
+  a.receive("term_manage_failed",{request:old.request,machine:"lab",code:"refused",message:"Check the connector options."});
+  assert(status() === "failed" && text("manage-result").includes("Check the connector options.") && a.count("term_manage") === 1 && !a.at(), "refusal explained without retry");
+  let expire;
+  const timer = a.w.setTimeout.bind(a.w);
+  a.w.setTimeout = (fn, ms, ...args) => ms === 30000 ? (expire = fn, -1) : timer(fn,ms,...args);
+  for (const loss of ["timeout","socket","connector","unconfirmed"]) {
+    ask();
+    click("manage-confirm");
+    const {confirm,...late} = a.last("term_manage"), count = a.count("term_manage");
+    if (loss === "socket") { a.drop(); await a.join(); }
+    if (loss === "timeout") expire();
+    if (loss === "connector") { m.generation = id; s.publish(); }
+    if (loss === "unconfirmed") a.receive("term_manage_failed", {request:late.request,machine:"lab",code:loss,message:"Check the computer."});
+    assert(status() === "unconfirmed" && text("manage-result").includes("Check the computer"), "uncertainty after " + loss);
+    m.sessions = [];
+    s.publish();
+    a.receive("term_managed",late);
+    assert(status() === "unconfirmed" && a.count("term_manage") === count && !a.at(), "no late success, reattach or repeat after " + loss);
+    reset();
+    s.publish();
+  }
+  assert(!a.count("term_input") && !a.count("room_send"), "management never types or sends chat");
+  a.gone();
+}
+
+async function createdSession(theme) {
+  const s = serverFor(true), lab = s.host("lab");
+  Object.assign(lab,{manage:true,generation:"e".repeat(32),sessions:[]});
+  const a = await browser(s,390,theme);
+  a.room(R2);
+  a.click("room-new-terminal");
+  a.el("create-machine").value = "lab";
+  a.el("create-machine").dispatchEvent(new a.w.Event("change"));
+  a.click("create-submit");
+  const row = lab.sessions[0];
+  assert(a.last("term_open").manage_id === row.manage_id && a.viewOnly(), "a new terminal opens with its announced identity");
+  a.click("offer-dismiss");
+  a.click("term-close");
+  assert(a.tab(row.name) && !a.at() && !a.count("term_manage"), "detaching a managed terminal does not end it");
+  a.click("nav-terms");
+  const star = () => a.el("term-pick").querySelector('[aria-label="Star ' + row.name + ' on lab"]');
+  star().click();
+  assert(a.text("term-pick").includes("Rename or end in More"), "find a manageable session in the list");
+  a.click("nav-rooms");
+  a.click("show-terminals");
+  a.tab(row.name).click();
+  a.click("dock-minimize");
+  row.manage_id = "f".repeat(32);
+  s.publish();
+  a.click("dock-restore");
+  assert(!a.at() && !a.tab(row.name) && star().getAttribute("aria-pressed") === "false", "a replacement inherits no tab, star or automatic attachment");
+  assert(!a.count("term_manage") && !a.count("term_input"), "no change or typing from routine controls");
+  a.gone();
 }
 
 // An older server: tabs, detach and typing work. Sharing is not offered.
@@ -519,7 +785,10 @@ try {
   const widths = [390, 900, 1440];
   for (const width of widths) await check(width, theme).catch(e => { e.message = width + ": " + e.message; throw e; });
   await older(390, theme);
-  result.textContent = "PASS · " + widths.join(", ") + ", two browsers, new and old server · " + theme;
+  for (const width of [390,1440]) await management(width, theme);
+  await changedSessions(theme);
+  await createdSession(theme);
+  result.textContent = "PASS · " + widths.join(", ") + ", two browsers, new and old server, create, rename and end · " + theme;
 } catch (e) { result.textContent = e + " " + e.stack; }
 document.title = result.textContent.slice(0, 120);
 </script>

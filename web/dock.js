@@ -2,7 +2,7 @@
 // the room (shared sessions, progress, pins) and from sessions opened here.
 // Closing or minimizing only stops viewing. Nothing here ends or renames a
 // session, and opening one is always an explicit choice.
-import { button, el, node, options } from "./dom.js?v=46";
+import { button, el, node, options } from "./dom.js?v=47";
 
 const TABS = "tether-dock-tabs", SIZE = "tether-dock-size";
 const pairName = t => t.session + " on " + t.machine;
@@ -113,6 +113,7 @@ export function createDock(ctx) {
   function open(tab, { fresh } = {}) {
     const r = ctx.room();
     if (!ctx.isOpen(r) || !ctx.viewing()) return false;
+    if (tab && terms.changing(tab.machine, tab.session)) return false;
     ctx.opening();
     shownRoom = r.id;
     dock.hidden = false;
@@ -148,8 +149,8 @@ export function createDock(ctx) {
     return true;
   }
   // Detach stops viewing. The tab stays until it is closed.
-  function release() {
-    detach("Detached. The session keeps running. Choose a terminal to view it again.");
+  function release(message = "Detached. The session keeps running. Choose a terminal to view it again.") {
+    detach(message);
     draw(ctx.room());
     focusTab();
   }
@@ -351,7 +352,7 @@ export function createDock(ctx) {
     if (t.shared && !items.some(i => sameTab(i, t))) {
       const now = linkOn(t.machine);
       return now ? "The shared session changed. This room now shares " + pairName(now) + "."
-        : pairName(t) + " is no longer shared with this room. It keeps running.";
+        : pairName(t) + " is no longer shared with this room.";
     }
     if (t.agent && !items.some(i => sameTab(i, t))) return "The pin changed. Choose a terminal.";
     return listed(t) ? "" : t.session + " became unavailable on " + t.machine + ".";
@@ -436,6 +437,17 @@ export function createDock(ctx) {
 
   return {
     open, leave, draw, restore, listed, keep, unshare, minimized,
+    // A managed name no longer identifies this session. Only the server
+    // changes room links and agent pins. Drop our local shortcuts everywhere.
+    retire(machine, session) {
+      const pair = { machine, session };
+      if (samePair(attached, pair)) detach("The session changed. Choose a terminal to view it.");
+      if (samePair(resting, pair)) resting = null;
+      if (samePair(offer, pair)) offer = null;
+      if (dialog.open && (samePair(asking.pair, pair) || samePair(asking.expect, pair))) dialog.close();
+      for (const m of memory.values()) m.extra = m.extra.filter(t => !samePair(t, pair));
+      save();
+    },
     shown: () => !dock.hidden,
     // True when a phone shows the terminals instead of the conversation.
     covers: () => !dock.hidden && !minimized(),

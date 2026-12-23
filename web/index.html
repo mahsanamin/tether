@@ -7,23 +7,23 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=46"></script>
-    <meta name="app-version" content="45" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=46" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=46" />
-    <link rel="manifest" href="/manifest.webmanifest?v=46" />
+    <script src="/appearance.js?v=47"></script>
+    <meta name="app-version" content="47" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=47" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=47" />
+    <link rel="manifest" href="/manifest.webmanifest?v=47" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=46" />
-    <link rel="stylesheet" href="/style.css?v=46" />
-    <link rel="stylesheet" href="/rooms.css?v=46" />
-    <link rel="stylesheet" href="/workspace.css?v=46" />
-    <link rel="stylesheet" href="/conversation.css?v=46" />
-    <link rel="stylesheet" href="/terminals.css?v=46" />
-    <link rel="stylesheet" href="/members.css?v=46" />
-    <link rel="stylesheet" href="/files.css?v=46" />
-    <link rel="stylesheet" href="/reports.css?v=46" />
-    <link rel="stylesheet" href="/reply.css?v=46" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=47" />
+    <link rel="stylesheet" href="/style.css?v=47" />
+    <link rel="stylesheet" href="/rooms.css?v=47" />
+    <link rel="stylesheet" href="/workspace.css?v=47" />
+    <link rel="stylesheet" href="/conversation.css?v=47" />
+    <link rel="stylesheet" href="/terminals.css?v=47" />
+    <link rel="stylesheet" href="/members.css?v=47" />
+    <link rel="stylesheet" href="/files.css?v=47" />
+    <link rel="stylesheet" href="/reports.css?v=47" />
+    <link rel="stylesheet" href="/reply.css?v=47" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -84,6 +84,10 @@
           </div>
         </header>
         <div id="create-notice" role="status" hidden></div>
+        <div id="manage-notice" role="status" tabindex="-1" hidden>
+          <span id="manage-result"></span>
+          <button type="button" class="term-btn" id="manage-dismiss">Dismiss</button>
+        </div>
         <section id="workspace">
           <div id="room-feedback" role="status" hidden></div>
           <div id="link-notice" role="status" hidden></div>
@@ -342,7 +346,16 @@ uv run tether-term --help</code></li>
                   <p>You can always open its existing Zellij sessions. They open view only. The options below are extra.</p>
                   <p id="access-note" class="setup-note" role="status" hidden>These options were turned off because you changed the connection.</p>
                   <label class="setup-check"><input type="checkbox" id="with-create" /><span>Allow new terminals from Tether</span></label>
-                  <p id="create-options" class="setup-note" hidden>Anyone who can open this Tether can then start a shell as you on that computer. To turn it off, restart the connector without this option.</p>
+                  <div id="create-options" hidden>
+                    <p class="setup-note">Anyone who can open this Tether can then start a shell as you on that computer. To turn it off, restart the connector without this option.</p>
+                    <label class="setup-check">
+                      <input type="checkbox" id="with-manage" disabled />
+                      <span>Allow renaming and ending new sessions
+                        <small>Only sessions this connector starts and can verify during this connection. Renamed sessions count toward the limit of 16.</small>
+                      </span>
+                    </label>
+                    <p id="manage-warning" class="setup-note" hidden>Anyone with access can disconnect viewers and remove room links and agent pins. Ending a session stops running commands and can destroy unsaved work. After reconnecting, the connector can no longer rename or end those sessions.</p>
+                  </div>
                   <label class="setup-check"><input type="checkbox" id="with-project" /><span>Enable coding agents <small>Optional. Give agents one or more project folders.</small></span></label>
                   <div id="project-options" hidden>
                     <h4 id="agent-where"></h4>
@@ -529,6 +542,20 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
             </div>
           </form>
         </dialog>
+        <dialog id="manage-dialog" aria-labelledby="manage-title" aria-describedby="manage-target manage-effect manage-impact">
+          <h2 id="manage-title"></h2>
+          <p id="manage-target"><strong id="manage-session"></strong> on <strong id="manage-machine"></strong></p>
+          <p id="manage-effect"></p>
+          <p id="manage-impact">All viewers lose their Tether streams and typing access. Shared room links and agent pins for this session may be removed even if the change fails.</p>
+          <label id="manage-label" for="manage-name"></label>
+          <input id="manage-name" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="manage-help manage-error" />
+          <small id="manage-help"></small>
+          <p id="manage-error" role="status"></p>
+          <div class="actions">
+            <button type="button" class="term-btn" id="manage-cancel" autofocus>Cancel</button>
+            <button type="button" class="term-btn" id="manage-confirm" disabled></button>
+          </div>
+        </dialog>
         <dialog id="room-modal" aria-labelledby="modal-heading">
           <form id="room-form">
             <h2 id="modal-heading"></h2>
@@ -653,6 +680,11 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
                   <button id="term-share" class="term-btn" type="button" hidden></button>
                   <button id="term-unshare" class="term-btn" type="button" hidden>Stop sharing with this room</button>
                   <button id="term-manager" class="term-btn" type="button" hidden>Open in Terminals</button>
+                  <div id="term-manage" hidden>
+                    <button id="term-rename" class="term-btn" type="button" aria-haspopup="dialog">Rename session…</button>
+                    <button id="term-end" class="term-btn" type="button" aria-haspopup="dialog">End session…</button>
+                  </div>
+                  <small id="manage-reason" hidden></small>
                   <div id="term-attach" hidden>
                     <strong id="attach-title"></strong>
                     <p>Run this in a terminal on that computer. It opens the same live session.</p>
@@ -792,8 +824,8 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=46"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=46"></script>
-    <script type="module" src="/app.js?v=46"></script>
+    <script src="/vendor/xterm/xterm.js?v=47"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=47"></script>
+    <script type="module" src="/app.js?v=47"></script>
   </body>
 </html>

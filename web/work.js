@@ -2,11 +2,11 @@
 // session it started from, and its life cycle. People write all of it. Nothing
 // is extracted, summarized or sent from here. What messages report is listed
 // apart, by reports.js, and never fills in these details.
-import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=46";
-import { copyText, roomLink } from "./links.js?v=46";
-import { createReports } from "./reports.js?v=46";
-import { statusOf } from "./roomlist.js?v=46";
-import { briefName, createPlace, PURPOSES } from "./setup.js?v=46";
+import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=47";
+import { copyText, roomLink } from "./links.js?v=47";
+import { createReports } from "./reports.js?v=47";
+import { statusOf } from "./roomlist.js?v=47";
+import { briefName, createPlace, PURPOSES } from "./setup.js?v=47";
 
 const TEXT = ["title", "brief", "source_url", "intent", "context", "now", "next"];
 const LABELS = { title: "Title", brief: "Brief", source_url: "Source link", intent: "Intent", context: "Context", now: "Now",
