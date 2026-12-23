@@ -191,6 +191,9 @@ def test_create_broadcast_retry_and_auth(
             assert len(rows) == 2
             stored = {row["kind"]: row for row in rows}
             assert stored["receipt"]["id"] == rid
+            # Newer servers compute read progress for the owner at display time.
+            # An empty room has no participants and stores no progress list.
+            assert room.pop("member_progress", []) == []
             assert json.loads(stored["room"]["body"]) == room
             assert not await db.conn.execute_fetchall("SELECT * FROM tasks")
             assert not await db.conn.execute_fetchall("SELECT * FROM messages")
