@@ -77,7 +77,8 @@ class Member:
         return payload
 
     @asynccontextmanager
-    async def _joined(self) -> AsyncIterator[tuple[ClientConnection, Data]]:
+    async def _joined(self) -> AsyncIterator[tuple[ClientConnection, Data, bool]]:
+        """Yield whether this connection accepts a wait mode, apart from the output."""
         invite = self.invitation
         async with DirectConnection(invite.url, max_size=MAX_FRAME) as ws:
             ack = await self._exchange(
@@ -95,18 +96,24 @@ class Member:
                 raise RoomError(DENIED)
             info = {"member": member, "help": HELP, **roster(ack)}
             self.expected = pair
-            yield ws, info
+            yield ws, info, ack.get("wait_status") is True
 
     async def identify(self) -> Data:
         """Confirm a newly created identity without advancing its read position."""
-        async with self._joined() as (_, joined):
+        async with self._joined() as (_, joined, _):
             return joined["member"]
 
     async def _read(
-        self, ws: ClientConnection, member: Data, query: Data, *, mentions: bool = False
+        self,
+        ws: ClientConnection,
+        member: Data,
+        query: Data,
+        *,
+        mentions: bool = False,
+        extra: Data | None = None,
     ) -> Data:
         try:
-            ack = await self._exchange(ws, "room_read", query)
+            ack = await self._exchange(ws, "room_read", {**query, **(extra or {})})
         except ConnectionClosed as exc:
             if exc.rcvd and exc.rcvd.code == 1008:
                 raise RoomError(DENIED) from None
@@ -127,7 +134,7 @@ class Member:
         try:
             async with (
                 asyncio.timeout(room_client.TIMEOUT),
-                self._joined() as (ws, info),
+                self._joined() as (ws, info, _),
             ):
                 base = {"notice": NOTICE, "room_id": room_id}
                 if action == "room_list":
@@ -178,7 +185,10 @@ class Member:
             raise RoomError("Confirmation must match both IDs shown by leave.")
         sent = False
         try:
-            async with asyncio.timeout(room_client.TIMEOUT), self._joined() as (ws, _):
+            async with (
+                asyncio.timeout(room_client.TIMEOUT),
+                self._joined() as (ws, _, _),
+            ):
                 sent = True
                 ack = await self._exchange(ws, "room_leave", {})
                 return {
@@ -206,7 +216,7 @@ class Member:
         try:
             async with (
                 asyncio.timeout(room_client.TIMEOUT),
-                self._joined() as (ws, info),
+                self._joined() as (ws, info, _),
             ):
                 while True:
                     query["limit"] = min(limit, MAX_HISTORY - len(messages))
@@ -239,8 +249,11 @@ class Member:
         try:
             async with (
                 asyncio.timeout(response_timeout) as timer,
-                self._joined() as (ws, info),
+                self._joined() as (ws, info, wait_status),
             ):
+                # Only a wait reports a mode, and only where this join allows it.
+                mode = "mentions" if mentions else "all"
+                extra = {"wait_mode": mode} if wait_status else {}
                 timer.reschedule(None if follow else deadline)
                 while True:
                     # An in-flight read may have moved the saved cursor. Never
@@ -248,7 +261,7 @@ class Member:
                     last = None
                     async with asyncio.timeout(response_timeout):
                         last = await self._read(
-                            ws, info["member"], query, mentions=mentions
+                            ws, info["member"], query, mentions=mentions, extra=extra
                         )
                     if last["messages"]:
                         timer.reschedule(None)
