@@ -1,0 +1,49 @@
+/* A reply prepared from chosen messages: the marks, the bar and its panel. */
+:is(#reply-review,#reply-bar,#reply-note,#reply-empty,#reply-none,#reply-clear,#reply-conflict,#reply-append,#reply-actions,#reply-confirm)[hidden] {display:none!important}
+#workspace .turn[data-reply] {box-shadow:inset 3px 0 0 var(--accent-line)}
+.turn>.reply-mark {grid-column:2;color:var(--accent-strong);font-size:12px;font-weight:600;line-height:1.5}
+#reply-bar {display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin:6px max(18px,calc((100% - 720px)/2)) 0;padding:4px 4px 4px 12px;border:1px solid var(--accent-line);border-radius:10px;background:var(--accent-soft);font-size:13px;line-height:1.4}
+#reply-bar-text {min-width:0}
+#workspace #reply-open {flex:none;min-height:30px;padding:4px 12px;font-size:13px}
+
+#reply-review {scroll-padding-bottom:120px}
+#reply-review p,#reply-review .reply-words {overflow-wrap:anywhere}
+#workspace #reply-review p {font-size:13px;line-height:1.45}
+#workspace #reply-review #reply-room {color:var(--text);font-weight:600}
+#workspace #reply-review :is(#reply-note,#reply-error,#reply-conflict) {margin-top:10px;padding:9px 12px;border-left:3px solid var(--warn);border-radius:6px;background:var(--surface-2);color:var(--text);font-size:13px;line-height:1.45}
+#workspace #reply-review :is(#reply-error,#reply-problem,#reply-status):empty {display:none}
+#reply-conflict .actions {margin-top:8px}
+#reply-sources {display:grid;gap:8px;margin:10px 0 0;padding:0;list-style:none}
+#reply-sources li {min-width:0;padding:10px 12px;border:1px solid var(--border);border-radius:11px}
+#reply-sources li:not([data-state=ok]) {border-left:3px solid var(--warn)}
+.reply-head {display:flex;align-items:baseline;gap:8px;min-width:0}
+.reply-head .report-by {margin:0}
+.reply-number {flex:none;min-width:20px;padding:0 6px;border-radius:10px;background:var(--accent-soft);color:var(--accent-strong);font-size:12px;font-weight:650;line-height:20px;text-align:center}
+.reply-words {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin-top:4px;font-size:14px;line-height:1.45}
+#workspace #reply-review .reply-stale {margin-top:6px;color:var(--warn)}
+#reply-sources .actions {margin-top:8px;gap:6px}
+#reply-more {margin-top:10px}
+#reply-more>summary {width:max-content;padding:4px 0;color:var(--accent-strong);font-weight:550;cursor:pointer}
+#reply-list {position:relative;max-height:min(360px,45dvh);margin-top:6px;overflow:auto;overflow-anchor:none;overscroll-behavior:contain;border:1px solid var(--border);border-radius:11px}
+#reply-list:empty {display:none}
+#reply-list label {display:flex;gap:10px;min-width:0;padding:10px 12px;cursor:pointer}
+#reply-list label+label {border-top:1px solid var(--border-soft)}
+#reply-list label:has(:checked) {background:var(--accent-soft)}
+#reply-list label:has(:disabled) {color:var(--muted);cursor:default}
+#workspace #reply-list input {flex:none;width:18px;height:18px;margin:2px 0 0;padding:0}
+.reply-choice {flex:1;min-width:0}
+.reply-choice .report-by {margin:0}
+.reply-choice .reply-words {-webkit-line-clamp:2}
+#reply-text {margin-top:8px}
+.reply-foot {position:sticky;bottom:-18px;margin:14px -18px 0;padding:10px 18px 14px;border-top:1px solid var(--border-soft);background:var(--surface)}
+.reply-foot .actions {justify-content:space-between;margin-top:8px}
+#reply-confirm {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;font-size:13px;line-height:1.4}
+#reply-confirm span {flex:1 1 100%}
+@media(max-width:720px) {
+  #reply-bar {margin-inline:10px}
+  #workspace #reply-open {min-height:36px}
+  html[data-keyboard] #reply-bar {display:none}
+  #workspace #reply-review button {min-height:40px}
+  #reply-more>summary {padding:9px 0}
+  .reply-foot {bottom:calc(-1*max(18px,env(safe-area-inset-bottom)))}
+}

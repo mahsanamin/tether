@@ -220,7 +220,7 @@ that machine. With an older server, icons, history and Edit are hidden too.
 ## Read and reply in a room
 
 Right-click a message, or use its **...** button, for **Copy link**,
-**Copy text** and **Reply**. Hold Shift while right-clicking for the
+**Copy text**, **Add to reply draft** and **Reply**. Hold Shift while right-clicking for the
 browser's own menu. With the keyboard, Tab to a **...** button, then use the
 arrow keys to move between messages.
 
@@ -264,6 +264,31 @@ its own quote in the current tab until you send or cancel it.
 scroll up, the page stays where you are and a button counts what arrived
 below. A room counts as read when its newest message is on screen in a
 visible tab. Closed and archived rooms are not marked.
+
+### Prepare a reply to use somewhere else
+
+To answer someone outside Tether, collect what you need from a room, edit it
+and copy it. This is separate from **Reply** and from the message box. Tether
+never sends or posts the draft, and no agent sees it.
+
+1. Open the menu of a message and choose **Add to reply draft**. Repeat for others, or choose **Remove from reply draft**. Chosen messages are numbered in the conversation.
+2. Choose **Review** in the bar above the message box. It lists each chosen message with its writer and time. **Choose messages** lists the whole room with checkboxes.
+3. Edit the text, then choose **Copy reply**. It copies exactly what is in the box. If the browser refuses, the text is selected so you can copy it by hand.
+
+The draft starts with the words of the chosen messages, in the order of the
+conversation, with an empty line between them. Names, times, files, the quote
+that **Reply** adds and hidden control characters are left out. A message with
+only files cannot be chosen.
+
+- **After you edit**, choosing or removing a message leaves your text alone. Before you can copy, choose **Add at the end**, **Keep my text** or **Replace my text with the messages**.
+- **If a chosen message changes**, is removed or leaves the room's latest 100, the draft keeps the text you chose and says what happened. Decide to keep your copy, use the new text or remove the message before you copy.
+- **A draft holds 100,000 characters.** A message that does not fit is refused. Text you type past the limit stays, but you must shorten it to copy. Nothing is cut.
+- **Each room has its own draft**, also when two rooms share a title. Closing the panel or changing rooms keeps it. It works in closed and archived rooms, and offline with the messages last received.
+- **Discard draft** asks first, then drops the text and the selection. **Clear selection** drops only the selection and keeps text you edited.
+
+The draft is only in the memory of this tab. Reloading or closing the tab
+drops it, and so does deleting the room. After a server update Tether reloads
+when you come back to the tab, so copy a draft you want to keep.
 
 ### Find results and links from the conversation
 

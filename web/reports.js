@@ -3,14 +3,14 @@
 // a line that starts with "Work outcome:" or "Work discarded:". Nothing here
 // judges a text, opens or checks a link, saves, sends, or touches the details
 // the owner keeps.
-import { button, el, node } from "./dom.js?v=42";
-import { byline } from "./conversation.js?v=42";
-import { fragment } from "./links.js?v=42";
-import { blocks, destinations, prose, sender, shorten, splitQuote, spoken } from "./turns.js?v=42";
+import { button, el, node } from "./dom.js?v=43";
+import { byline } from "./conversation.js?v=43";
+import { fragment } from "./links.js?v=43";
+import { blocks, destinations, prose, sender, shorten, splitQuote, spoken } from "./turns.js?v=43";
 
 const REPORT = /^ {0,3}(?:[-*+•](?: {1,4}|\t))?Work (outcome|discarded):[ \t]*(\S[^\n]*)$/i;
 const QUOTE = /^[ \t]*(?:(?:[-*+•]|\d{1,9}[.)])[ \t]+)*>/;
-const KEPT = 100; // messages a room keeps
+export const KEPT = 100; // messages a room keeps
 const MOST = 100; // reports and links read from one message
 const TEXT = 400, PAGE = 20, WRITERS = 4;
 
@@ -106,13 +106,10 @@ export function scan(raw) {
 }
 
 // ---------- the whole room ----------
-// Threads of statements about the same thing. The newest report of each writer
-// stands beside those of others, and all earlier ones stay in the history.
-// scanned keeps the reading of unchanged messages.
-export function collect(r, scanned = new Map()) {
-  const threads = new Map(), kept = new Map(), names = new Map(), holding = new Set();
-  let order = 0, cut = false;
-  // The same name can belong to two writers, so ids are compared, never names.
+// Who wrote each message, in order. The same name can belong to two writers, so
+// ids are compared, never names.
+export function writers(r) {
+  const names = new Map();
   const people = r.messages.map((m, i) => {
     const { kind, id } = sender(m), by = byline(m, r), known = !!id;
     const who = { key: known ? kind + ":" + id : "message:" + i, id: id || "", name: by.self ? "You" : known ? by.label : m.author, tag: known ? by.tag : "writer not recorded" };
@@ -126,6 +123,14 @@ export function collect(r, scanned = new Map()) {
     while (n < who.id.length && twins.some(id => id.startsWith(who.id.slice(0, n)))) n++;
     who.tag = [who.tag, "ID " + who.id.slice(0, n)].filter(Boolean).join(", ");
   }
+  return people;
+}
+// Threads of statements about the same thing. The newest report of each writer
+// stands beside those of others, and all earlier ones stay in the history.
+// scanned keeps the reading of unchanged messages.
+export function collect(r, scanned = new Map()) {
+  const threads = new Map(), kept = new Map(), holding = new Set(), people = writers(r);
+  let order = 0, cut = false;
   r.messages.forEach((m, i) => {
     const old = scanned.get(m.id || i), found = old?.text === m.text ? old : { text: m.text, ...scan(m.text) };
     kept.set(m.id || i, found);
@@ -163,7 +168,7 @@ export function collect(r, scanned = new Map()) {
 const plural = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 const KINDS = { outcome: "Outcome", discarded: "Discarded", link: "Link" };
 const GROUPS = { outcome: "Reported outcomes", mixed: "Reports that disagree", discarded: "Reported as discarded" };
-function said(at) {
+export function said(at) {
   const d = new Date(at), time = node("time");
   if (Number.isNaN(d.getTime())) time.textContent = "Time not recorded";
   else {

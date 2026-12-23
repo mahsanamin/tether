@@ -2,11 +2,11 @@
 // folding, previews of linked messages, the message menu, and where the reader
 // is. A message already on screen is never rebuilt for unrelated news, so a
 // selection, focus or an open fold survives. It shows messages. It never sends.
-import { COLORS, portrait } from "./agents.js?v=42";
-import { button, el, node, same } from "./dom.js?v=42";
-import { copyText, roomLink } from "./links.js?v=42";
-import { sessionMark } from "./members.js?v=42";
-import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=42";
+import { COLORS, portrait } from "./agents.js?v=43";
+import { button, el, node, same } from "./dom.js?v=43";
+import { copyText, roomLink } from "./links.js?v=43";
+import { sessionMark } from "./members.js?v=43";
+import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=43";
 
 const LONG_CHARS = 1600, LONG_LINES = 20, GAP = 5 * 60000, NEAR = 64;
 
@@ -34,6 +34,8 @@ export function byline(m, r) {
 // ctx: rooms(), fresh(room) for unread messages from others, watching(room)
 // when the page and view are on screen, canReply(room), reply(message),
 // canInvite(room) and invite(message) to let a session read from there,
+// picked() for the messages in the reply draft and their numbers, usable(message)
+// and collect(message) to put one in or take it out,
 // files for the files of a message, open(target) to follow a link, caught()
 // once the newest message is in view.
 export function createConversation(ctx) {
@@ -129,7 +131,7 @@ export function createConversation(ctx) {
       const more = button("⋯", () => menu.hidden || active !== m.id ? openMenu(m, more) : closeMenu(true), "turn-more");
       more.setAttribute("aria-label", "Actions for the message from " + authorOf(m));
       more.setAttribute("aria-haspopup", "menu");
-      more.title = "Copy link, copy text or reply";
+      more.title = "Copy, reply or add to a reply draft";
       more.tabIndex = -1;
       tools.append(reply, more);
     }
@@ -257,6 +259,22 @@ export function createConversation(ctx) {
       t.classList.toggle("linked", on);
       if (on) t.setAttribute("aria-current", "true");
       else t.removeAttribute("aria-current");
+    }
+    number();
+  }
+  // Which messages are in the reply draft of this room.
+  function number() {
+    const picked = ctx.picked();
+    for (const t of turns()) {
+      const n = picked.get(t.dataset.message), old = t.querySelector(".reply-mark");
+      if (!n) {
+        delete t.dataset.reply;
+        old?.remove();
+      } else if (t.dataset.reply !== String(n)) {
+        t.dataset.reply = n;
+        const line = old || t.appendChild(node("div", null, "reply-mark"));
+        line.textContent = "Number " + n + " in your reply draft";
+      }
     }
   }
 
@@ -426,7 +444,8 @@ export function createConversation(ctx) {
       return b;
     };
     const items = [act("link", "Copy link", () => copy(roomLink(room.id, m.id), "Link copied")),
-      ...(m.text ? [act("text", "Copy text", () => copy(m.text, "Text copied"))] : [])];
+      ...(m.text ? [act("text", "Copy text", () => copy(m.text, "Text copied"))] : []),
+      ...(ctx.usable(m) ? [act("collect", ctx.picked().has(m.id) ? "Remove from reply draft" : "Add to reply draft", () => ctx.collect(m))] : [])];
     if (ctx.canReply(room)) items.push(act("reply", "Reply", () => ctx.reply(m)));
     if (ctx.canInvite(room)) items.push(act("invite", "Invite a session from here", () => ctx.invite(m)));
     const head = node("div", [authorOf(m), stamp(m)].filter(Boolean).join(" · "), "menu-head");
@@ -493,6 +512,14 @@ export function createConversation(ctx) {
     atNewest: () => stick,
     // Show this message once its room is drawn.
     want(target) { wanted = target; },
+    // The reply draft changed. The marks take room, so the reader stays in place.
+    picks() {
+      const hold = stick ? null : anchor();
+      number();
+      if (stick) history.scrollTop = history.scrollHeight;
+      else if (hold) history.scrollTop += offset(hold.item) - hold.top;
+      settle();
+    },
     // After reading: the counts follow at once.
     read() {
       fresh = [];

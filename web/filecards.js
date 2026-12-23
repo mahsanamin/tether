@@ -2,9 +2,9 @@
 // removal. Bytes come only through an authenticated request and live in a
 // temporary object URL. It is released when the message leaves the page, the
 // room changes, or the file expires or is removed.
-import { button, el, node, uuid } from "./dom.js?v=42";
-import { address, erase, isRaster, load, sizeText } from "./files.js?v=42";
-import { isUuid } from "./links.js?v=42";
+import { button, el, node, uuid } from "./dom.js?v=43";
+import { address, erase, isRaster, load, sizeText } from "./files.js?v=43";
+import { isUuid } from "./links.js?v=43";
 
 const AUTO = 2 * 1024 * 1024; // larger images load when they are opened
 const STATES = {

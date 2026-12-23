@@ -1,0 +1,389 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Reply draft checks</title>
+<!-- Serve the repository locally and open /tests/reply_ui.html. The server below is a stub. No provider, terminal or credential is used. -->
+<style>
+body {font:16px system-ui;margin:8px}
+iframe {flex:none;border:0;height:844px;display:block}
+#cases {display:flex;gap:10px}
+</style>
+<div id="result">Running…</div>
+<div id="cases"></div>
+<script type="module">
+import { quoted, quoteText } from "/web/turns.js?v=43";
+const result = document.querySelector("#result");
+const source = await (await fetch("/web/index.html")).text();
+const assert = (ok, label) => { if (!ok) throw Error(label); };
+const eq = (a, b, label) => assert(JSON.stringify(a) === JSON.stringify(b), label + ": " + JSON.stringify(a)?.slice(0, 400) + " is not " + JSON.stringify(b)?.slice(0, 400));
+const copy = value => JSON.parse(JSON.stringify(value));
+const wait = ms => new Promise(done => setTimeout(done, ms));
+const uid = (kind, n) => kind.repeat(8) + "-0000-4000-8000-" + String(n).padStart(12, "0");
+let serial = 0;
+const said = (text, name = "builder", id = uid("a", 1), extra = {}) => ({id:uid("b", ++serial), author:name, author_kind:"agent", author_id:id, agent_id:id, text,
+  at:new Date(Date.UTC(2026, 0, 1, 9, serial)).toISOString(), ...extra});
+const mine = (text, extra) => said(text, "You", "owner", {author_kind:"owner", agent_id:null, ...extra});
+const member = (text, n, name = "scout") => said(text, name, uid("d", n), {author_kind:"member", agent_id:null});
+const SECRET = "private-token-1";
+
+async function check(width, theme) {
+  const frame = document.createElement("iframe"), narrow = width <= 1100;
+  frame.width = width;
+  document.querySelector("#cases").replaceChildren(frame);
+  const loaded = new Promise(resolve => frame.onload = resolve);
+  frame.srcdoc = source.replaceAll('="/', '="/web/').replace(/<script type="module"[^>]*><\/script>/, "");
+  await loaded;
+  const w = frame.contentWindow, doc = frame.contentDocument;
+  doc.documentElement.dataset.theme = theme;
+  const stores = {localStorage:new Map([["tether-token", SECRET]]), sessionStorage:new Map()};
+  for (const [name, map] of Object.entries(stores)) Object.defineProperty(w, name, {configurable:true, value:{getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: k => map.delete(k)}});
+  let clipboard = true, hold = null;
+  const copied = [], outside = [], sent = [];
+  Object.defineProperty(w.navigator, "clipboard", {configurable:true, value:{async writeText(text) {
+    if (hold) await hold;
+    if (!clipboard) throw Error("denied");
+    copied.push(text);
+  }}});
+  Object.defineProperty(w.navigator, "sendBeacon", {configurable:true, value: url => outside.push(url)});
+  doc.execCommand = () => false;
+  w.fetch = url => (outside.push(String(url)), Promise.reject(Error("no")));
+  w.open = url => { outside.push(String(url)); };
+  w.XMLHttpRequest = class { open(_, url) { outside.push(url); } send() {} };
+
+  let rooms = [], socket, features = ["room_update","room_close","room_reopen","room_archive","room_restore","room_note"];
+  const receive = (type, payload) => socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload:copy(payload)})}));
+  const state = () => receive("rooms_state", {rooms, features});
+  const quiet = ["hello","rooms_list","room_mark_read","term_list"], writes = () => sent.filter(f => !quiet.includes(f.type));
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      super();
+      socket = this;
+      queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
+    }
+    send(data) { sent.push(JSON.parse(data)); }
+  };
+  const make = (id, title, messages, extra = {}) => ({purpose:"general",brief:"",source_url:"",machine:"",project:"",intent:"",context:"",now:"",next:"",links:[],outcomes:[],revision:0,status:"open",terminals:[],
+    live_source:null,read_id:null,id,title,agents:[],messages,members:[],agent_requests:[], ...extra});
+  const el = id => doc.getElementById(id), click = id => el(id).click(), text = id => el(id).textContent, shown = id => el(id).getClientRects().length > 0;
+  const key = (item, k) => item.dispatchEvent(new w.KeyboardEvent("keydown", {key:k,bubbles:true,cancelable:true}));
+  const panel = el("reply-review"), field = el("reply-text"), draft = el("draft"), focus = () => doc.activeElement;
+  const row = r => {
+    el("room-filter").querySelector('[data-status="' + r.status + '"]').click();
+    el("room-list").querySelector('[data-room="' + r.id + '"]').click();
+  };
+  const turn = m => el("history").querySelector('[data-message="' + m.id + '"]');
+  const menu = m => {
+    turn(m).querySelector(".turn-more").click();
+    return el("turn-menu").querySelector("[data-act=collect]");
+  };
+  const pick = m => menu(m).click();
+  const box = m => el("reply-list").querySelector('input[value="' + m.id + '"]');
+  const from = m => el("reply-sources").querySelector('[data-message="' + m.id + '"]');
+  const act = (m, what) => from(m).querySelector("[data-act=" + what + "]").click();
+  const type = value => {
+    field.focus();
+    field.value = value;
+    field.dispatchEvent(new w.Event("input", {bubbles:true}));
+  };
+  const review = () => { if (!shown("reply-review")) click("reply-open"); };
+  const list = async () => {
+    el("reply-more").open = true;
+    await wait(20);
+  };
+  const discard = () => {
+    review();
+    click("reply-discard");
+    click("reply-discard-yes");
+  };
+  const press = async () => {
+    click("reply-copy");
+    await wait(5);
+  };
+  const fits = label => {
+    assert(doc.documentElement.scrollWidth <= width && panel.scrollWidth <= panel.clientWidth, label + " fits");
+    const right = panel.getBoundingClientRect().right + 1;
+    for (const item of panel.querySelectorAll("button,p,time,bdi,small,textarea,label")) assert(!item.getClientRects().length || item.getBoundingClientRect().right <= right, label + " cut off: " + item.textContent.slice(0, 40));
+  };
+
+  const agent = {id:uid("a", 1), name:"builder", machine:"studio", project:"api", provider:"codex", model:"", permission:"read-only", state:"idle", session:null, terminal:"", paused:false, start_from:"recent"};
+  const evil = '<img src=x onerror="parent.hacked=1"><script>parent.hacked=1</' + 'script> [x](javascript:alert(1))';
+  const a = said("  Totals match 👩‍💻 to the cent.\n\n\tشكرا\n"), b = member("From one scout", 1), c = member("From the other scout", 2), odd = said("Safe\u001b[31m text\u202e here\r\nnext"), html = said(evil);
+  const about = said("Words from elsewhere"), reply = mine("My answer\n\n" + quoteText(quoted(uid("c", 2), about, "builder")));
+  const files = mine("", {attachments:[{id:uid("f", 1), filename:"plan.png", media_type:"image/png", size_bytes:10, expires_at:"2099-01-01T00:00:00Z", state:"available"}]});
+  const both = mine("See the plan", {attachments:files.attachments}), long = said("long words ".repeat(5900)), last = said("The newest");
+  const one = make(uid("c", 1), "Release", [a, b, c, odd, html, reply, files, both, ...Array.from({length:20}, (_, i) => said("Line " + i)), long, last],
+    {agents:[agent], members:[1, 2].map(n => ({id:uid("d", n), name:"scout", kind:"claude", start_from:"latest", state:"joined", read_id:null, lead:false}))});
+  const x = said("Only in the twin"), y = said("Also in the twin"), twin = make(uid("c", 2), "Release", [about, x, y], {agents:[{...agent, id:uid("a", 9)}]});
+  const closed = make(uid("c", 3), "Finished", [said("Shipped")], {status:"closed"}), empty = make(uid("c", 4), "Empty", [], {agents:[{...agent, id:uid("a", 8)}]});
+  rooms = [empty, closed, twin, one];
+  const script = doc.createElement("script");
+  script.type = "module";
+  script.src = "/web/app.js";
+  const started = new Promise(resolve => script.onload = resolve);
+  doc.body.append(script);
+  await started;
+  await wait(10);
+  receive("welcome", {legacy:false,terminals:{machines:[{name:"studio",transport:"local",reported:true,projects:["api"],providers:["codex"],prompts:[],sessions:[{name:"build"}],agent_options:true,claude_profiles:[]}]}});
+  state();
+  row(one);
+  draft.value = "@builder half a thought";
+  draft.dispatchEvent(new w.Event("input", {bubbles:true}));
+  turn(b).querySelector(".turn-more").click();
+  el("turn-menu").querySelector("[data-act=reply]").click();
+  const composer = () => [draft.value, text("send-to"), text("reply-quote"), text("file-list")], before = composer();
+  const untouched = label => eq(composer(), before, "message box untouched: " + label);
+
+  // Nothing is chosen until I choose it.
+  assert(!shown("reply-bar") && !shown("reply-review") && !doc.querySelector("[data-reply]"), "no draft at first");
+  // From the keyboard, in the menu.
+  const more = turn(b).querySelector(".turn-more");
+  more.focus();
+  assert(menu(b).textContent === "Add to reply draft", "in the menu");
+  key(focus(), "ArrowDown");
+  key(focus(), "ArrowDown");
+  assert(focus().dataset.act === "collect", "reached with the arrow keys");
+  focus().click();
+  assert(focus() === more && shown("reply-bar") && text("reply-bar-text") === "Reply draft · 1 message", "added, focus stays with the message");
+  pick(a);
+  eq([turn(a).dataset.reply, turn(b).dataset.reply], ["1", "2"], "numbers follow the conversation, not the clicks");
+  assert(turn(a).textContent.includes("Number 1 in your reply draft") && !shown("reply-review"), "marked");
+  turn(files).querySelector(".turn-more").click();
+  assert(!el("turn-menu").querySelector("[data-act=collect]"), "files alone have nothing to add");
+  key(focus(), "Escape");
+  untouched("choosing");
+
+  // The review: who, when and in which order. Only their own words are taken.
+  el("reply-open").focus();
+  click("reply-open");
+  assert(focus() === el("reply-title") && el("reply-open").getAttribute("aria-expanded") === "true" && text("reply-room").startsWith("From # Release · "), "opens, and tells twins apart");
+  eq([...el("reply-sources").children].map(li => [li.querySelector(".report-who").textContent, li.querySelector("time").dateTime, li.dataset.state]), [["builder", a.at, "ok"], ["scout", b.at, "ok"]], "sources");
+  assert(from(b).querySelector(".report-tag").textContent.includes(uid("d", 1)), "same name, told apart by ID");
+  eq(field.value, a.text + "\n\n" + b.text, "exact words, in order");
+  assert(panel.offsetWidth === (width <= 720 ? width : narrow ? 400 : 380), "full width on a phone: " + panel.offsetWidth);
+  fits("review");
+  await list();
+  eq(el("reply-list").querySelectorAll("input").length, one.messages.length, "every message can be chosen");
+  assert(box(files).disabled && box(files).parentElement.textContent.includes("Files are not added") && box(a).checked && !box(c).checked, "files only");
+  for (const m of [c, odd, html, reply, both]) box(m).click();
+  const clean = "Safe[31m text here\nnext", all = [a.text, b.text, c.text, clean, evil, "My answer", "See the plan"].join("\n\n");
+  eq(field.value, all, "quotes, files and control characters stay out");
+  assert(from(odd).textContent.includes("control characters") && from(reply).textContent.includes("quoted message is left out"), "and it says so");
+  assert(!panel.querySelector("img,script,a") && !window.hacked, "markup stays text");
+  fits("many");
+  box(c).focus();
+  box(c).click();
+  assert(!from(c) && focus() === box(c) && !field.value.includes("other scout"), "taken out again");
+  await press();
+  eq(copied.pop(), field.value, "exact copy");
+  assert(text("reply-status") === "Copied.", "says so");
+  untouched("review");
+
+  // An edited draft is never replaced by the selection.
+  const edited = "Dear all,\n" + field.value + "\n<b>bye</b>  ";
+  type(edited);
+  field.setSelectionRange(3, 5);
+  state();
+  one.messages.push(said("Unrelated news"));
+  state();
+  assert(field.value === edited && focus() === field && field.selectionStart === 3 && el("reply-conflict").hidden, "news leaves the text, focus and caret");
+  await press();
+  eq(copied.pop(), edited, "the edited text, exactly");
+  box(c).click();
+  assert(field.value === edited && shown("reply-conflict") && text("reply-drift").includes("1 message added") && el("reply-copy").disabled && text("reply-problem"), "asks first");
+  assert(text("reply-bar-text").endsWith("Needs a check"), "the bar says so");
+  fits("conflict");
+  box(c).click();
+  assert(!shown("reply-conflict") && !el("reply-copy").disabled && field.value === edited, "undone by taking it out");
+  box(c).click();
+  click("reply-append");
+  assert(field.value === edited + "\n\n" + c.text && !shown("reply-conflict") && focus() === field, "added at the end");
+  act(c, "remove");
+  assert(text("reply-drift").includes("1 message removed") && !shown("reply-append") && field.value.endsWith(c.text), "removal keeps the text and says it");
+  click("reply-keep");
+  assert(!shown("reply-conflict") && field.value.endsWith(c.text) && !el("reply-copy").disabled, "kept");
+  click("reply-clear");
+  assert(!el("reply-sources").children.length && field.value.startsWith("Dear all") && shown("reply-conflict"), "clearing keeps an edited text too");
+  click("reply-replace");
+  assert(field.value === "" && !shown("reply-bar") && shown("reply-empty"), "replaced only when asked");
+  assert(!doc.querySelector("[data-reply]"), "no marks left");
+
+  // Closing keeps it. Escape goes one step at a time, and focus comes back.
+  box(a).click();
+  type("Mine");
+  key(field, "Escape");
+  assert(!shown("reply-review") && focus() === el("reply-open"), "closed");
+  click("reply-open");
+  assert(field.value === "Mine", "still here");
+  click("reply-discard");
+  assert(focus() === el("reply-discard-no") && !shown("reply-copy"), "discarding asks");
+  key(focus(), "Escape");
+  assert(shown("reply-review") && focus() === el("reply-discard") && field.value === "Mine", "and can be cancelled");
+  if (narrow) click("reply-close");
+  click("show-work");
+  assert(!shown("reply-review") && shown("room-work"), "one panel at a time");
+  click("close-work");
+
+  // Two rooms with one title keep their own draft, by ID.
+  review();
+  row(twin);
+  assert(!shown("reply-review") && !shown("reply-bar") && !doc.querySelector("[data-reply]"), "the other Release has none");
+  pick(x);
+  click("reply-open");
+  assert(field.value === x.text && text("reply-room") !== "From # Release", "its own");
+  await list();
+  assert(el("reply-list").textContent.includes("Also in the twin") && !el("reply-list").textContent.includes("scout"), "only its messages");
+  // A copy that answers late says nothing in another room.
+  let release;
+  hold = new Promise(done => release = done);
+  click("reply-copy");
+  row(one);
+  click("reply-open");
+  release();
+  hold = null;
+  await wait(10);
+  eq([copied.pop(), field.value, text("reply-status")], [x.text, "Mine", ""], "late answer");
+  row(twin);
+  click("reply-open");
+  hold = new Promise(done => release = done);
+  click("reply-copy");
+  type("Newer");
+  release();
+  hold = null;
+  await wait(10);
+  eq([copied.pop(), field.value, text("reply-status")], [x.text, "Newer", "Copied, without your latest edit."], "edited while copying");
+  // No clipboard: the draft itself is selected.
+  clipboard = false;
+  await press();
+  assert(focus() === field && field.selectionStart === 0 && field.selectionEnd === 5 && text("reply-status").includes("by hand"), "copy by hand");
+  clipboard = true;
+
+  // Sources that change, vanish or age out.
+  row(one);
+  discard();
+  assert(!shown("reply-review") && !shown("reply-bar") && focus() === el("history"), "discarded, focus in the conversation");
+  for (const m of [a, b, html]) pick(m);
+  review();
+  const was = field.value;
+  one.messages[1] = {...b, text:"Changed words"};
+  state();
+  assert(from(b).dataset.state === "changed" && from(b).textContent.includes("Now: Changed words") && field.value === was && el("reply-copy").disabled && !text("reply-status"), "changed: nothing is replaced or copied");
+  fits("changed");
+  act(b, "keep");
+  assert(!el("reply-copy").disabled && from(b).textContent.includes("Your copy is kept") && field.value === was, "kept");
+  one.messages[1] = {...b, text:"Changed again"};
+  state();
+  assert(el("reply-copy").disabled, "a later change asks again");
+  act(b, "renew");
+  assert(from(b).dataset.state === "ok" && field.value === [a.text, "Changed again", evil].join("\n\n") && !el("reply-copy").disabled, "renewed");
+  one.messages[1] = {...b, text:"Changed again", author:"someone", author_id:uid("d", 7)};
+  state();
+  assert(from(b).dataset.state === "changed", "another writer under the same id");
+  one.messages.splice(1, 1);
+  state();
+  assert(from(b).dataset.state === "gone" && from(b).textContent.includes("no longer in the room") && from(b).querySelector("[data-act=see]").disabled, "removed");
+  act(b, "remove");
+  one.messages.push(...Array.from({length:100}, (_, i) => said("Later " + i)));
+  one.messages = one.messages.slice(-100);
+  from(a).querySelector("[data-act=remove]").focus();
+  state();
+  assert(from(a).textContent.includes("left the room's history") && from(html).dataset.state === "gone" && focus() === from(a).querySelector("[data-act=remove]"), "aged out, focus kept");
+  assert(text("reply-problem").startsWith("2 messages"), "how many");
+  act(a, "keep");
+  act(html, "keep");
+  state();
+  await press();
+  eq(copied.pop(), a.text + "\n\n" + evil, "a kept copy is the text I chose");
+  pick(one.messages[0]);
+  eq([...el("reply-sources").children].map(li => li.dataset.message), [a.id, html.id, one.messages[0].id], "older ones stay first");
+
+  // The limit is visible, and nothing is cut.
+  discard();
+  one.messages.push(long, {...long, id:uid("b", 9000)});
+  state();
+  pick(long);
+  review();
+  await list();
+  assert(field.value === long.text && text("reply-count") === "64,900 of 100,000 characters", "a long message fits whole");
+  box({id:uid("b", 9000)}).click();
+  assert(text("reply-error").includes("Nothing was added or cut") && !box({id:uid("b", 9000)}).checked && field.value === long.text, "too much is refused");
+  fits("limit");
+  type("y".repeat(100001));
+  assert(field.value.length === 100001 && el("reply-copy").disabled && text("reply-problem").startsWith("Over the limit by 1."), "too long to copy, still all there");
+  discard();
+
+  // The list holds still when messages arrive, so a tap hits what it was aimed at.
+  pick(one.messages.at(-1));
+  review();
+  await list();
+  const rows = el("reply-list");
+  rows.scrollTop = 600;
+  const aim = [...rows.children].find(r => r.offsetTop > rows.scrollTop + 40), place = aim.getBoundingClientRect().top;
+  one.messages = [...one.messages.slice(3), said("Pushes others out"), said("Again"), said("And again")];
+  state();
+  assert(aim.isConnected && Math.abs(aim.getBoundingClientRect().top - place) < 2, "rows hold still");
+  discard();
+
+  // Terminals, closed rooms, offline, an empty room.
+  if (width > 720) {
+    pick(one.messages.at(-1));
+    review();
+    click("show-terminals");
+    assert(!shown("reply-review") && shown("room-terminals"), "a terminal takes the place");
+    click("dock-close");
+    discard();
+  }
+  row(closed);
+  pick(closed.messages[0]);
+  review();
+  socket.dispatchEvent(new w.Event("close"));
+  assert(shown("reply-note") && field.value === "Shipped", "offline keeps it and says so");
+  await press();
+  eq(copied.pop(), "Shipped", "copy works offline and in a closed room");
+  fits("offline");
+  row(empty);
+  assert(!shown("reply-bar") && !shown("reply-review"), "nothing to reply to");
+
+  // Deleting a room drops only its draft, and says so.
+  receive("welcome", {legacy:false,terminals:{machines:[]}});
+  state();
+  row(twin);
+  review();
+  assert(field.value === "Newer", "the twin kept its draft all along");
+  rooms = rooms.filter(r => r !== twin);
+  state();
+  assert(!shown("reply-review") && text("link-notice").includes("reply draft went with it"), "gone with its room");
+  row(closed);
+  assert(shown("reply-bar"), "others stay");
+  row(one);
+  eq(composer().slice(0, 2), before.slice(0, 2), "message and recipient kept");
+  assert(shown("reply-quote") && el("reply-quote").querySelector("pre").textContent.endsWith("> From one scout"), "the quote for the agent is kept");
+
+  eq(writes(), [], "nothing was sent");
+  eq(outside, [], "nothing was fetched or opened");
+  const kept = JSON.stringify([...stores.localStorage, ...stores.sessionStorage].filter(([k]) => k !== "tether-token")) + w.location.href + w.location.hash + JSON.stringify(w.history.state);
+  for (const no of ["Totals", "Mine", "Newer", "Shipped", "twin", SECRET, "plan.png"]) assert(!kept.includes(no), "stored nowhere: " + no);
+  assert(!w.performance.getEntriesByType("resource").some(e => new URL(e.name).origin !== location.origin || /Totals|token=/.test(e.name)), "loaded nothing else");
+  assert(field.autocomplete === "off", "the browser does not restore it after a reload");
+
+  // An older server: messages can lack an id, a kind and a date.
+  rooms = [{id:one.id, title:"Old", agents:[{...agent}], messages:[{id:uid("b", 900), author:"You", agent_id:agent.id, text:"From me", at:"bad"}, {author:"builder", agent_id:agent.id, text:"No id", at:"2026-01-01T00:00:00Z"}]}];
+  features = [];
+  state();
+  pick(rooms[0].messages[0]);
+  review();
+  await list();
+  assert(field.value === "From me" && from(rooms[0].messages[0]).textContent.includes("Time not recorded") && el("reply-list").children.length === 1, "older records");
+}
+
+const theme = location.search === "?dark" ? "dark" : "light", widths = [390, 900, 1440];
+try {
+  // One at a time: frames side by side take the keyboard focus from each other.
+  for (const width of widths) await check(width, theme).catch(e => { throw Error(width + ": " + e.stack); });
+  result.textContent = "PASS · " + widths.join(", ") + " · " + theme;
+} catch (e) {
+  console.error(e);
+  result.textContent = "FAIL " + e.message;
+}
+document.title = result.textContent.slice(0, 120);
+</script>

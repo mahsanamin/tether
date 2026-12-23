@@ -1,8 +1,8 @@
 // Room text as safe page content. Everything a person or an agent wrote is
 // plain data: only checked web links and links to this Tether become clickable.
 // Nothing here loads a preview from another site.
-import { anchor, button, linkProblem, node } from "./dom.js?v=42";
-import { copyText, fragment, parseFragment, roomLink, roomTarget } from "./links.js?v=42";
+import { anchor, button, linkProblem, node } from "./dom.js?v=43";
+import { copyText, fragment, parseFragment, roomLink, roomTarget } from "./links.js?v=43";
 
 const LINKS = 100; // clickable links per message, the rest stay text
 // In order: inline code, bold, [label](address), a web or room link, any other
@@ -284,7 +284,7 @@ export function clip(text, max) {
   if (text.length <= max) return text;
   return text.slice(0, max).replace(/[\ud800-\udbff]$/, "").trimEnd() + "…";
 }
-const tidy = text => text.replace(/\r\n?/g, "\n").replace(/(?![\n\t])\p{Cc}|[\u202a-\u202e\u2066-\u2069]/gu, "");
+export const tidy = text => text.replace(/\r\n?/g, "\n").replace(/(?![\n\t])\p{Cc}|[\u202a-\u202e\u2066-\u2069]/gu, "");
 // One line of plain text for a preview. A quote inside the message is left out.
 // Files are named only as a placeholder, the same one invited sessions see.
 const placeholder = m => m.attachments?.length ? "[Attachment]" : "";
