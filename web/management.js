@@ -38,15 +38,26 @@ export const sameIdentity = (a, b) => a?.generation === b?.generation && a?.mana
 export function createManagement(ctx) {
   const dialog = el("manage-dialog"), input = el("manage-name"), confirm = el("manage-confirm");
   const more = el("term-more"), notice = el("manage-notice");
+  const message = el("manage-result"), dismissNotice = el("manage-dismiss");
+  const earlier = [];
   let asking = null, pending = null;
 
   function tell(state, text) {
+    // A later request can use the banner without losing an unresolved warning.
+    if (notice.dataset.state === "unconfirmed") earlier.push(message.textContent);
     notice.dataset.state = state;
-    el("manage-result").textContent = text;
-    el("manage-dismiss").hidden = state === "pending";
+    message.textContent = text;
+    dismissNotice.hidden = state === "pending";
+    dismissNotice.textContent = earlier.length ? `Dismiss (${earlier.length} more)` : "Dismiss";
     notice.hidden = false;
   }
-  el("manage-dismiss").onclick = () => { notice.hidden = true; };
+  function clearNotice() {
+    delete notice.dataset.state;
+    if (earlier.length) return tell("unconfirmed", earlier.pop());
+    message.textContent = "";
+    notice.hidden = true;
+  }
+  dismissNotice.onclick = clearNotice;
 
   function unavailable(t) {
     const m = ctx.host(t.machine);
@@ -102,6 +113,7 @@ export function createManagement(ctx) {
   function ask(action) {
     const t = ctx.current();
     if (dialog.open || document.hidden || !t || unavailable(t)) return;
+    if (notice.dataset.state !== "unconfirmed") clearNotice();
     ctx.prepare();
     more.open = false;
     asking = { target: t, stream: t.stream, action };

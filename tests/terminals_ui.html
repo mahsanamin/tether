@@ -619,8 +619,19 @@ async function management(width, theme) {
   assert(status() === "success" && text("manage-result").includes(named) && a.count("term_open") === opens && !a.at() &&
     el("draft").value === "Keep this message" && a.viewOnly() && !a.keys.length, "ack only, no automatic open, typing or message loss");
   assert(a.tab("Pinned for @builder") && !a.tab("Shared"), "other machine's pin survives");
+  assert(b.shown("manage-notice") && b.text("manage-result").includes("Nothing was requested"), "other viewer sees the cancellation");
+  b.click("nav-terms");
+  b.el("term-pick").querySelector('[aria-label="Open ' + named + ' on lab"]').click();
+  ask(b,"end");
+  assert(!b.shown("manage-notice") && !b.text("manage-result"), "no stale cancellation behind the new End dialog");
+  b.click("manage-cancel");
+  assert(!b.shown("manage-notice") && !b.count("term_manage"), "cancel does not restore the old notice or send a request");
   pick(named);
   assert(a.last("term_open").manage_id === next && a.viewOnly(), "explicit open uses the fresh identity");
+  assert(shown("manage-notice"), "opening a session alone leaves the result available");
+  ask(a,"rename");
+  assert(!shown("manage-notice") && !text("manage-result"), "no previous success behind a fresh Rename dialog");
+  click("manage-cancel");
   ask(a,"end");
   fill(named);
   click("manage-confirm");
@@ -713,8 +724,11 @@ async function changedSessions(theme) {
   let expire;
   const timer = a.w.setTimeout.bind(a.w);
   a.w.setTimeout = (fn, ms, ...args) => ms === 30000 ? (expire = fn, -1) : timer(fn,ms,...args);
+  const warnings = [];
   for (const loss of ["timeout","socket","connector","unconfirmed"]) {
     ask();
+    if (loss === "timeout") assert(!shown("manage-notice"), "a new dialog clears a previous refusal");
+    else assert(shown("manage-notice") && status() === "unconfirmed", "a new dialog keeps an unconfirmed result available");
     click("manage-confirm");
     const {confirm,...late} = a.last("term_manage"), count = a.count("term_manage");
     if (loss === "socket") { a.drop(); await a.join(); }
@@ -722,6 +736,7 @@ async function changedSessions(theme) {
     if (loss === "connector") { m.generation = id; s.publish(); }
     if (loss === "unconfirmed") a.receive("term_manage_failed", {request:late.request,machine:"lab",code:loss,message:"Check the computer."});
     assert(status() === "unconfirmed" && text("manage-result").includes("Check the computer"), "uncertainty after " + loss);
+    warnings.push(text("manage-result"));
     m.sessions = [];
     s.publish();
     a.receive("term_managed",late);
@@ -729,6 +744,19 @@ async function changedSessions(theme) {
     reset();
     s.publish();
   }
+  ask();
+  click("manage-cancel");
+  assert(shown("manage-notice") && status() === "unconfirmed", "cancel preserves an unresolved warning");
+  ask();
+  click("manage-confirm");
+  a.receive("term_manage_failed",{request:a.last("term_manage").request,machine:"lab",code:"busy",message:"Busy."});
+  assert(status() === "failed" && text("manage-dismiss").includes("4 more"), "later results leave earlier warnings available");
+  click("manage-dismiss");
+  for (const warning of warnings.reverse()) {
+    assert(shown("manage-notice") && status() === "unconfirmed" && text("manage-result") === warning, "review each unconfirmed outcome");
+    click("manage-dismiss");
+  }
+  assert(!shown("manage-notice") && !text("manage-result"), "warnings stay dismissed after review");
   assert(!a.count("term_input") && !a.count("room_send"), "management never types or sends chat");
   a.gone();
 }
