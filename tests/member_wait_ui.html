@@ -1,0 +1,240 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Open wait checks</title>
+<!-- Serve the repository locally and open /tests/member_wait_ui.html. Two owner browsers share one stub server that only sends lists. No provider, terminal or credential is used. -->
+<style>
+body {font:16px system-ui;margin:8px}
+iframe {border:0;height:844px;display:block}
+#cases {display:flex;gap:10px}
+</style>
+<div id="result">Running…</div>
+<div id="cases"></div>
+<script type="module">
+import { openWait } from "/web/records.js";
+const result = document.querySelector("#result");
+const source = await (await fetch("/web/index.html")).text();
+const assert = (ok, label) => { if (!ok) throw Error(label); };
+const eq = (a, b, label) => assert(JSON.stringify(a) === JSON.stringify(b), label + ": " + JSON.stringify(a) + " is not " + JSON.stringify(b));
+const FEATURES = ["room_update","room_close","room_reopen","room_agent_pause","room_agent_resume","room_agent_permission","room_note",
+  "room_member_invite","room_member_revoke","room_member_lead","room_agent_request_approve","room_agent_request_reject"];
+const copy = value => JSON.parse(JSON.stringify(value));
+const uid = (kind, n) => kind.repeat(8) + "-0000-4000-8000-" + String(n).padStart(12, "0");
+const wait = ms => new Promise(done => setTimeout(done, ms));
+const tick = () => wait(20);
+const start = Date.now() - 3600000;
+const say = (n, text) => ({id:uid("b", n), author:"You", author_kind:"owner", author_id:"owner", agent_id:null, text, at:new Date(start + n * 1000).toISOString()});
+const member = (id, name, extra = {}) => ({id, name, kind:"claude", start_from:"latest", state:"joined", read_id:null, lead:false, ...extra});
+const make = (n, title, extra) => ({purpose:"general",brief:"",source_url:"",machine:"",project:"",intent:"",context:"",now:"",next:"",links:[],outcomes:[],
+  revision:0,status:"open",terminals:[],live_source:null,read_id:null,id:uid("c", n),title,agents:[],messages:[],members:[],agent_requests:[],
+  agent_decisions:[],member_progress:[], ...extra});
+
+const browsers = [];
+let rooms = [], features = FEATURES;
+const everyone = extra => browsers.forEach(b => b.state(extra));
+
+// ---- the report on its own ----
+{
+  const m = member(uid("d", 1), "Scout"), state = (waits, online = true) => openWait({member_waits:waits}, m, online).state;
+  const row = (mode, id = m.id) => ({member_id:id, mode});
+  eq([state([row("all")]), state([row("mentions")]), state([])], ["all", "mentions", "none"], "valid reports");
+  eq(state([row("all", uid("d", 2))]), "none", "a row for someone else");
+  eq(state(undefined), "unknown", "an older server");
+  for (const bad of [null, {}, "all", 1, true, [null], ["all"], [{}], [{mode:"all"}], [row("ALL")], [row("")], [row(true)], [row(["all"])], [row()],
+    [row("all"), row("mentions")], [row("all"), row("all")], [row("all", 7)], [row("toString")]]) eq(state(bad), "unknown", "malformed " + JSON.stringify(bad));
+  eq(state([null, row("mentions")]), "mentions", "one broken row does not hide a valid one");
+  eq([state([row("all")], false), state(undefined, false)], ["offline", "offline"], "no live claim offline");
+}
+
+async function browser(width, theme) {
+  const frame = document.createElement("iframe");
+  frame.width = width;
+  document.querySelector("#cases").append(frame);
+  await new Promise(done => { frame.onload = done; frame.src = location.pathname + "?frame"; });
+  const w = frame.contentWindow, doc = frame.contentDocument, root = doc.documentElement;
+  root.innerHTML = source.replaceAll('="/', '="/web/').replace(/<script[^>]*><\/script>/g, "").replace(/^[\s\S]*?<html[^>]*>/, "");
+  await Promise.all([...root.querySelectorAll("link[rel=stylesheet]")].map(l => l.sheet || new Promise(done => l.onload = done)));
+  root.dataset.theme = theme;
+  const area = map => ({getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: k => map.delete(k)});
+  for (const name of ["localStorage", "sessionStorage"]) Object.defineProperty(w, name, {configurable:true, value:area(new Map())});
+  w.fetch = () => new Promise(() => {});
+  const b = {sent:[], width, doc, phone:width <= 720};
+  const receive = (type, payload) => b.socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload:copy(payload)})}));
+  b.state = extra => receive("rooms_state", {rooms, ...extra});
+  b.connect = async () => {
+    b.welcome();
+    b.state({features});
+    await tick();
+  };
+  b.welcome = () => receive("welcome", {legacy:false, terminals:{machines:[]}});
+  b.drop = () => b.socket.dispatchEvent(new w.Event("close"));
+  b.hellos = () => b.sent.filter(f => f.type === "hello").length;
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      super();
+      b.socket = this;
+      queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
+    }
+    send(data) {
+      const f = JSON.parse(data);
+      b.sent.push(f);
+    }
+  };
+  b.el = id => doc.getElementById(id);
+  b.shown = item => !!item && item.getClientRects().length > 0;
+  b.writes = () => b.sent.filter(f => !["hello","rooms_list","room_mark_read","term_list"].includes(f.type));
+  b.open = r => b.el("room-list").querySelector('[data-room="' + r.id + '"]').click();
+  b.panel = () => { if (b.phone && b.el("toggle-agents").getAttribute("aria-expanded") !== "true") b.el("toggle-agents").click(); };
+  b.row = id => b.el("room-members").querySelector('[data-member="' + id + '"]');
+  // WebKit can report an old scrollWidth beside a new scrollbar, so measure what is shown.
+  b.fits = label => {
+    const box = b.el("roster"), right = box.getBoundingClientRect().left + box.clientLeft + box.clientWidth;
+    const out = [...box.querySelectorAll("*")].filter(item => b.shown(item) && item.getBoundingClientRect().right > right + 0.5);
+    assert(!out.length && doc.documentElement.scrollWidth <= width, width + " fits: " + label + " " + out.map(item => item.className || item.tagName));
+  };
+  const script = doc.createElement("script");
+  script.type = "module";
+  script.src = "/web/app.js";
+  const started = new Promise(done => script.onload = done);
+  doc.body.append(script);
+  await started;
+  await tick();
+  browsers.push(b);
+  await b.connect();
+  return b;
+}
+
+async function check(theme) {
+  const one = member(uid("d", 1), "Scout", {read_id:uid("b", 2)}), two = member(uid("d", 2), "Reviewer", {kind:"codex"});
+  const quiet = member(uid("d", 3), "Quiet"), invited = member(uid("d", 4), "Later", {state:"invited"});
+  const wait = (m, mode) => ({member_id:m.id, mode});
+  const main = make(1, "Release", {members:[one, two, quiet, invited], messages:[say(1, "First"), say(2, "Second"), say(3, "Third")],
+    member_progress:[{member_id:one.id, unread:1, oldest_unread_id:uid("b", 3)}], member_waits:[wait(one, "all"), wait(two, "mentions")]});
+  // The same name in another room is another session.
+  const other = make(2, "Other", {members:[member(uid("d", 9), "Scout")], member_waits:[]});
+  rooms = [main, other];
+  const phone = await browser(390, theme), desk = await browser(1440, theme), both = [phone, desk];
+  const note = (b, m) => b.row(m.id)?.querySelector(".member-wait"), state = (b, m) => note(b, m)?.dataset.wait ?? null;
+  const all = (label, ...expected) => both.forEach(b => {
+    eq([one, two, quiet, invited].map(m => state(b, m)), expected, b.width + " " + label);
+    const live = expected.some(s => ["all", "mentions"].includes(s));
+    assert(live || !/Open wait for/.test(b.el("room-members").textContent), b.width + " no live claim: " + label);
+  });
+  const update = waits => { main.member_waits = waits; everyone(); };
+  for (const b of both) { b.open(main); b.panel(); }
+
+  // ---- two sessions, both modes, next to membership and progress ----
+  all("two waits", "all", "mentions", "none", null);
+  for (const b of both) {
+    eq([one, two, quiet].map(m => note(b, m).textContent), ["Open wait for any new post.", "Open wait for @Reviewer mentions.", "No open wait reported."], "wording");
+    const row = b.row(one.id);
+    assert(b.shown(note(b, one)) && row.querySelector(".member-state").textContent === "Joined" && row.querySelector(".member-progress").textContent.startsWith("1 unread message"), "three separate facts");
+    assert(b.row(invited.id).textContent.includes("not been used") && !b.row(invited.id).querySelector(".member-steps"), "an unused invitation");
+    assert(!/online|idle|active|listening|is reading/i.test(b.el("room-members").textContent) && b.el("room-members").textContent.includes("cannot tell"), "no presence");
+    b.fits("waits");
+  }
+
+  // ---- a change leaves the page as it is ----
+  for (const b of both) {
+    b.row(one.id).querySelector(".member-more").open = true;
+    b.row(one.id).querySelector(".member-replace").focus();
+  }
+  await tick();
+  const kept = both.map(b => [b.row(one.id), b.doc.activeElement, b.el("roster").scrollTop]);
+  update([wait(one, "mentions"), wait(quiet, "all")]);
+  all("changed", "mentions", "none", "all", null);
+  both.forEach((b, i) => {
+    assert(b.row(one.id) === kept[i][0] && b.doc.activeElement === kept[i][1] && b.el("roster").scrollTop === kept[i][2] && b.row(one.id).querySelector(".member-more").open, "row, focus, place and More are kept");
+  });
+  update([]);
+  all("empty", "none", "none", "none", null);
+
+  // ---- missing, malformed and contradicting reports ----
+  update([{member_id:one.id, mode:"later"}, wait(two, "all")]);
+  all("a mode this page does not know", "unknown", "all", "none", null);
+  update("all");
+  all("not a list", "unknown", "unknown", "unknown", null);
+  assert(note(desk, one).textContent === "The wait report could not be read.", "says it is unreadable");
+  update(undefined);
+  all("older server", "unknown", "unknown", "unknown", null);
+  assert(note(desk, one).textContent === "This server does not report open waits.", "says the server cannot");
+  update([wait(invited, "all")]);
+  all("a row for a session that has not joined", "none", "none", "none", null);
+
+  // ---- another room, and a name that is used again ----
+  update([wait(one, "all")]);
+  for (const b of both) {
+    b.open(other);
+    b.panel();
+    eq(state(b, other.members[0]), "none", "the same name elsewhere has no wait");
+    b.open(main);
+    b.panel();
+    eq(state(b, one), "all", "back in the room");
+  }
+  const again = member(uid("d", 5), "Scout");
+  main.members = [again, two, quiet, invited];
+  everyone();
+  for (const b of both) assert(!b.row(one.id) && state(b, again) === "none", "a new session does not inherit the old wait");
+  main.members = [one, two, quiet, invited];
+
+  // ---- closed and archived ----
+  for (const status of ["closed", "archived"]) {
+    main.status = status;
+    everyone();
+    all(status, null, null, null, null);
+    for (const b of both) assert(!b.el("room-members").querySelector(".member-steps"), "no wait steps in a " + status + " room");
+  }
+  main.status = "open";
+  everyone();
+  all("reopened", "all", "none", "none", null);
+
+  // ---- offline until a new list arrives ----
+  const hellos = both.map(b => b.hellos());
+  for (const b of both) b.drop();
+  all("offline", "offline", "offline", "offline", null);
+  for (let i = 0; i < 60 && both.some((b, n) => b.hellos() === hellos[n]); i++) await new Promise(done => setTimeout(done, 100));
+  for (const b of both) b.welcome();
+  all("connected without a new list", "offline", "offline", "offline", null);
+  main.member_waits = [wait(two, "all")];
+  for (const b of both) await b.connect();
+  all("a new list", "none", "all", "none", null);
+
+  // ---- the steps, by keyboard and without any action ----
+  for (const b of both) {
+    b.panel();
+    const steps = b.row(one.id).querySelector(".member-steps"), dialog = b.el("invite-dialog");
+    eq([steps.tagName, steps.getAttribute("aria-label"), steps.disabled], ["BUTTON", "Wait steps for Scout", false], "a named button");
+    steps.focus();
+    steps.click();
+    await tick();
+    const block = dialog.querySelector("[data-block=wait]"), pre = block.querySelector("pre"), box = pre.getBoundingClientRect(), view = dialog.getBoundingClientRect();
+    assert(dialog.open && b.shown(pre) && b.doc.activeElement === pre, "opens at the wait command");
+    assert(box.top >= view.top && box.bottom <= view.bottom, "the command is in view");
+    assert(pre.textContent.endsWith("wait --follow --mentions") && pre.textContent.includes(one.id) && block.previousElementSibling.textContent.includes("Remove --mentions"), "this session, both modes");
+    assert(dialog.scrollWidth <= dialog.clientWidth, "the guide fits");
+    b.state();
+    assert(dialog.open && b.doc.activeElement === pre, "news does not move it");
+    const closed = new Promise(done => dialog.addEventListener("close", done, {once:true}));
+    b.el("invite-close").click();
+    await closed;
+    assert(!dialog.open && b.doc.activeElement === b.row(one.id).querySelector(".member-steps"), "back to the button");
+  }
+  // Access ends while the steps are open.
+  desk.row(one.id).querySelector(".member-steps").click();
+  main.members = [two, quiet, invited];
+  everyone();
+  assert(!desk.el("invite-dialog").open && !desk.row(one.id), "revoked while reading the steps");
+  eq(both.map(b => b.writes()), [[], []], "nothing was sent");
+}
+
+const params = new URLSearchParams(location.search), theme = params.has("dark") ? "dark" : "light";
+if (!params.has("frame")) {
+  try {
+    await check(theme);
+    result.textContent = "PASS · 390, 1440, two browsers, both modes, older and offline · " + theme;
+  } catch (e) {
+    result.textContent = "FAIL " + (e.stack || e);
+  }
+}
+</script>

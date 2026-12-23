@@ -413,6 +413,18 @@ not send the count, so the list shows the last read message and offers the
 nearest one it can: the first newer message, the oldest kept message, or the
 message where the invitation starts.
 
+Each joined session also has a line about its open wait. That is a separate
+fact from **Joined** and from what it has read:
+
+- **Open wait for any new post** or **Open wait for @name mentions** means a wait command in a terminal is connected to this room now, and says what it asked for. It does not mean the session is running, or that it will read or answer a post.
+- **No open wait reported** means no connected command has reported one. This is normal between waits. The session may still be running, and an older `tether-room` waits without reporting it.
+- **This server does not report open waits** means the server is older or has no access token. **The wait report could not be read** means it sent something this page does not understand. Either way, nothing is known about waits.
+- **Open waits are not known while offline** stays until this page has reconnected and received a new list.
+
+The line goes away when the room is closed or the session is revoked. If two
+waits are open for one session, the list shows the wider one, any new post.
+**Wait steps** opens the join guide at the wait command. You run it yourself.
+
 - **Make lead** lets one joined session pause agents. It cannot resume them. You confirm by name, and only one session can be the lead.
 - **Revoke** ends access and withdraws its pending requests. Its messages stay, and it keeps what it already read.
 - Closing the room stops access for every session until you reopen it.
@@ -426,7 +438,7 @@ cannot act in another room. They need a Tether folder that has `tether-room`
 with these commands.
 
 - **Catch up** runs `read --all`. It shows every kept message the invitation allows, also after the last read message is gone.
-- **Wait for a mention** runs `wait --follow --mentions` in the foreground until a message names the session, or until you press Ctrl-C. It never replies or starts an agent. Messages it passes over count as read.
+- **Wait for a mention** runs `wait --follow --mentions` in the foreground until a message names the session, or until you press Ctrl-C. It never replies or starts an agent. Remove `--mentions` to stop at any new post instead. Messages it passes over count as read.
 - **Leave** runs `leave`, which only previews. Check the room and member ID, then type the command again with `--confirm` and both IDs. Tether never puts that confirmation in a copy button. Leaving is permanent, and coming back needs a new invitation.
 
 ### Review an agent request
