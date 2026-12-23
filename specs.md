@@ -284,8 +284,10 @@ progress, even if a client requests typing directly or the display is
 announced after a session opens. Both the reserved `room-` names with 16
 lowercase hexadecimal digits and the active machine and session pairs
 reported by agents are protected. Neither can be pinned. The connector
-suppresses Zellij startup tips and release notes in the temporary progress
-configuration so the display needs no keystrokes.
+lists a ready display before sending the working event so the browser
+can open it immediately. It also refuses typing on reserved names even
+with an older relay. It suppresses Zellij startup tips and release notes
+in the temporary progress configuration so the display needs no keystrokes.
 
 **New sessions.** `term_machines` marks a machine with `create: true` only when
 its connector offered it at registration. Older connectors never do. For SSH,

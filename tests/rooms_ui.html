@@ -1112,7 +1112,8 @@ async function check(width, theme) {
     const lab = {...machine,name:"lab",sessions:[{name:"build"},{name:"logs"}]};
     const reviewer = {...agent,session:progress,state:"working",terminal:"build"};
     const builder = {...reviewer,id:"2",name:"builder",machine:"lab",session:null,state:"idle"};
-    const first = {...room,id:"first",agents:[reviewer,builder]}, second = {...room,id:"second",agents:[],messages:[]};
+    const first = {...room,id:"first",title:"Checkout release and follow-up tasks for next week",agents:[reviewer,builder]};
+    const second = {...room,id:"second",agents:[],messages:[]};
     const publish = (...machines) => receive("term_machines",{machines});
     const refresh = () => sync(second, first);
     const select = id => el("room-list").querySelector('[data-room="' + id + '"]').click();
@@ -1127,6 +1128,11 @@ async function check(width, theme) {
     fill("draft","Please check the release.");
     click("show-terminals");
     assert(sent.length === before && !el("room-terminals").hidden, "showing shortcuts never attaches");
+    if (width <= 720) {
+      const back = el("return-room").getBoundingClientRect();
+      const start = el("room-new-terminal").getBoundingClientRect();
+      assert(start.top < back.bottom && back.top < start.bottom, "long titles keep both terminal controls on one row");
+    }
     assert(tabs.children.length === 3 && !picker.textContent.includes(progress) && !picker.textContent.includes("old"), "progress, pins and live shells stay separate");
     tab("@reviewer progress").click();
     opened("studio",progress,"p1");

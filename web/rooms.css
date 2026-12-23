@@ -286,8 +286,12 @@ summary {cursor:pointer}
   #room-terminals .term-label {flex-basis:150px}
   #room-terminals .term-keys {gap:4px;padding-inline:6px}
   #room-terminals .term-keys button {padding:6px 7px;min-width:32px}
+  #room-detail:has(#room-terminals:not([hidden])) .room-head {flex-wrap:nowrap}
   #room-detail:has(#room-terminals:not([hidden])) .room-actions {display:contents}
   #room-detail:has(#room-terminals:not([hidden])) :is(#rename-room,#delete-room,#toggle-agents,#roster) {display:none}
   #workspace #return-room {order:-1}
   html[data-keyboard] #room-terminals :is(.terminal-tools,#room-terminal-tabs) {display:none}
+}
+@media(max-width:365px) {
+  #room-terminals .term-label {flex-basis:100%}
 }

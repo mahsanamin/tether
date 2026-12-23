@@ -136,6 +136,7 @@ class Attachment:
         )
         os.close(slave)
         self.typing = False
+        self.progress = False
         self.closed = False
 
     @staticmethod
@@ -360,7 +361,14 @@ class Connector:
         if self.projects:
             from cli.room_runner import RoomRunner
 
-            self.runner = RoomRunner(self.projects, self.send)
+            self.runner = RoomRunner(self.projects, self._room_event)
+
+    async def _room_event(self, type_: str, payload: dict) -> None:
+        # The runner has confirmed the display is ready. A short turn can end
+        # before the next poll, so list the session before offering it in Rooms.
+        if payload.get("state") == "working" and payload.get("session"):
+            await self.announce(payload["session"])
+        await self.send(type_, payload)
 
     async def send(self, type_: str, payload: dict) -> None:
         if self.ws is not None:
@@ -519,12 +527,14 @@ class Connector:
             att = self.backend.attach(
                 session, int(p.get("rows", 30)), int(p.get("cols", 100))
             )
+            att.progress = bool(P.PROGRESS_RE.fullmatch(session))
             self.streams[sid] = att
             self._pump(sid, att)
         elif t == "term_detach":
             await self._detach(sid)
         elif t == "term_typing" and sid in self.streams:
-            self.streams[sid].typing = bool(p.get("on"))
+            att = self.streams[sid]
+            att.typing = not att.progress and p.get("on") is True
         elif t == "term_input" and sid in self.streams:
             data = p.get("data")
             if isinstance(data, str):

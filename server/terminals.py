@@ -34,7 +34,6 @@ from server.prompts import matches, prompt
 ROOM_PROVIDERS = ("codex", "claude")
 MACHINE_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 SESSION_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
-PROGRESS_RE = re.compile(r"room-[a-f0-9]{16}")
 
 # Bounds on what one browser can ask for and on what one frame may carry.
 MAX_STREAMS_PER_UI = 4
@@ -153,7 +152,7 @@ class TermRelay:
 
     def is_progress(self, machine: str, session: str) -> bool:
         # The session list can arrive before the agent announces its display.
-        return bool(PROGRESS_RE.fullmatch(session)) or (
+        return bool(P.PROGRESS_RE.fullmatch(session)) or (
             self._has_progress is not None and self._has_progress(machine, session)
         )
 
