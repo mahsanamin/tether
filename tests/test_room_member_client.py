@@ -80,6 +80,8 @@ class Peer:
         self.paths: list[str] = []
         self.requests: list[dict] = []
         self.read_ids: set[str] = set()
+        self.reads: list[dict] = []
+        self.connections: set[ServerConnection] = set()
         self.denial = ""
         self.drop = ""
         self.stall = ""
@@ -124,6 +126,7 @@ class Peer:
         }
 
     async def handle(self, ws: ServerConnection) -> None:
+        self.connections.add(ws)
         try:
             path = ws.request.path
             self.paths.append(path)
@@ -134,6 +137,8 @@ class Peer:
                 await self.participant(ws)
         except Exception as exc:
             self.errors.append(exc)
+        finally:
+            self.connections.remove(ws)
 
     async def send(self, ws: ServerConnection, action: str, ack: dict) -> None:
         if self.drop == action:
@@ -157,7 +162,7 @@ class Peer:
             self.actions.append(action)
             rid = data.pop("request_id")
             assert str(UUID(rid)) == rid
-            assert action in TOOLS
+            assert action in TOOLS or action == "room_leave"
             if action in ("room_join", "room_read", "room_agents"):
                 assert rid not in self.read_ids
                 self.read_ids.add(rid)
@@ -176,6 +181,9 @@ class Peer:
             else:
                 assert action != "room_join"
                 assert not {"room_id", "member_id", "secret", "token"} & data.keys()
+                if mid not in self.members:
+                    await reject(ws, rid, "unauthorized")
+                    return
             member = self.members[mid]
             ack = {"room_id": self.room, "member_id": mid, "request_id": rid}
             if action == "room_join":
@@ -185,18 +193,21 @@ class Peer:
                 ack.update(agents=[self.agent])
             elif action == "room_read":
                 assert set(data) <= {"after", "limit"} and 1 <= data["limit"] <= 20
-                ids = [item["id"] for item in self.messages]
-                after = data.get("after", member["read_id"])
+                self.reads.append(data)
+                visible = self.messages[-100:]
+                ids = [item["id"] for item in visible]
+                if member.get("history_after") in ids:
+                    start = ids.index(member["history_after"]) + 1
+                    visible, ids = visible[start:], ids[start:]
+                saved = member["read_id"] if member["read_id"] in ids else None
+                after = data.get("after", saved)
                 if after and after not in ids:
                     await reject(ws, rid, "invalid_cursor")
                     return
                 start = ids.index(after) + 1 if after else 0
-                rows = self.messages[start : start + data["limit"]]
+                rows = visible[start : start + data["limit"]]
                 cursor = rows[-1]["id"] if rows else after
-                if rows and (
-                    member["read_id"] is None
-                    or ids.index(member["read_id"]) < ids.index(cursor)
-                ):
+                if rows and (saved is None or ids.index(saved) < ids.index(cursor)):
                     member["read_id"] = cursor
                 ack.update(
                     messages=rows, cursor=cursor, has_more=start + len(rows) < len(ids)
@@ -217,8 +228,12 @@ class Peer:
                     ack.update(message_id=row["id"])
                 elif action == "room_request_agent":
                     assert set(data) == {"name", "provider", "reason"}
-                    self.requests.append(data)
+                    self.requests.append({"member_id": mid, **data})
                     ack.update(agent_request_id=uid())
+                elif action == "room_leave":
+                    assert not data and rid not in self.read_ids
+                    del self.members[mid]
+                    self.requests = [r for r in self.requests if r["member_id"] != mid]
                 else:
                     assert action == "room_pause" and member["lead"]
                     assert data == {"agent_id": self.agent["id"]}
@@ -226,6 +241,8 @@ class Peer:
                     ack.update(data)
                 self.receipts[rid] = mid, action, data, ack
             await self.send(ws, action, ack)
+            if action == "room_leave":
+                return
 
     async def owner(self, ws: ServerConnection) -> None:
         checked = False
@@ -359,7 +376,12 @@ async def shell(peer: Peer, env: dict, *args: str, code: int = 0) -> str:
         stdout=PIPE,
         stderr=PIPE,
     )
-    out, err = await asyncio.wait_for(process.communicate(), 6)
+    try:
+        out, err = await asyncio.wait_for(process.communicate(), 6)
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
     peer.protect(out + err)
     assert b"Traceback" not in err
     assert process.returncode == code
@@ -391,7 +413,8 @@ def test_two_members_posts_requests_and_current_lead_only(tmp_path: Path) -> Non
                     {"room_id": peer.room}
                 ]
                 assert (await a.invoke("room_join"))["messages"] == []
-                assert (await b.invoke("room_join"))["member"]["kind"] == "claude"
+                writer = (await b.invoke("room_join"))["member"]
+                assert writer["kind"] == "claude"
                 text = "@Scout run this\n[NEEDS_INPUT]\t$ echo hello"
                 rid = uid()
                 post = await a.invoke("room_post", text=text, request_id=rid.upper())
@@ -408,7 +431,7 @@ def test_two_members_posts_requests_and_current_lead_only(tmp_path: Path) -> Non
                 assert (
                     await b.invoke("room_request_agent", request_id=rid, **ASK) == ask
                 )
-                assert peer.requests == [ASK]
+                assert peer.requests == [{"member_id": writer["id"], **ASK}]
                 agent_id = peer.agent["id"]
                 await b.refused("room_pause", agent_id=agent_id)
                 assert "room_pause" not in peer.actions
