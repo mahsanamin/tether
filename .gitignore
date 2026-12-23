@@ -19,7 +19,8 @@ data/
 # Logs
 *.log
 
-# Claude Code machine-local settings (per-machine permissions/paths)
+# Machine-local agent permissions and paths
+.codex/config.toml
 .claude/settings.local.json
 
 # OS / editor

@@ -1,6 +1,6 @@
 ---
 name: tether-build
-description: Implement one assigned Tether task or find the next available task when asked to continue building Tether. Follow the pinned stack, acceptance criteria and handoff instructions.
+description: Implement one assigned Tether task in a worker session. Follow the pinned stack, acceptance criteria and handoff instructions.
 ---
 
 # tether-build
@@ -13,19 +13,18 @@ linked terminal. External routines handle only the opt-in legacy workflow.
 
 ## Procedure
 
-1. **Load context (in order).** Read `CLAUDE.md`, `README.md`, then `specs.md` for the area you
+1. **Load context (in order).** Read `AGENTS.md`, `README.md`, then `specs.md` for the area you
    are about to touch, `docs/tech-stack.md`, and the relevant files in
    `docs/ai-rules/` (always `00-process.md` and `01-guardrails.md`, plus
    `02-python-backend.md` or `03-frontend.md` for the layer).
 
-2. **Pick one task.** Follow an explicit assignment first, even if it has no
-   checkbox. Otherwise take only the first unchecked task if one exists in
-   `task-sequence.md`. If none exists, report the missing assignment and stop.
-   For Rooms, read `docs/rooms.md`.
+2. **Check the assignment.** Work on the assigned task only, even if it has
+   no checkbox. If none is assigned, report the gap and stop. Leave backlog
+   selection and page updates to the Lead. For Rooms, read `docs/rooms.md`.
 
 3. **Restate acceptance.** Write out the assignment or task criteria as your definition
-   of done before coding. If acceptance is ambiguous or needs an undocumented
-   decision, stop and ask. Do not invent scope.
+   of done before coding. Proceed without another confirmation for approved
+   work. Report unresolved scope to the Lead and continue independent work.
 
 4. **Implement within the stack.** Build only with what is in `docs/tech-stack.md`.
    To add any dependency, update `docs/tech-stack.md` first with a one-line reason.
