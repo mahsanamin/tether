@@ -106,6 +106,10 @@ async function browser(width, theme) {
 }
 
 async function check(theme) {
+  // Already open rooms use the page version to detect new browser assets.
+  const version = source.match(/name="app-version"\s+content="(\d+)"/)?.[1];
+  const assets = [...source.matchAll(/(?:href|src)="[^"]+\?v=(\d+)"/g)];
+  assert(version && assets.length && assets.every(m => m[1] === version), "app version matches browser assets");
   const one = member(uid("d", 1), "Scout", {read_id:uid("b", 2)}), two = member(uid("d", 2), "Reviewer", {kind:"codex"});
   const quiet = member(uid("d", 3), "Quiet"), invited = member(uid("d", 4), "Later", {state:"invited"});
   const wait = (m, mode) => ({member_id:m.id, mode});
