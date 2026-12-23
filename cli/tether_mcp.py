@@ -1,17 +1,22 @@
-"""Local MCP stdio adapter. The operator's environment decides which rooms it reads."""
+"""Local stdio tools. The operator selects the access mode before discovery."""
 
 import asyncio
 import json
+import os
 import sys
 from collections import deque
 from importlib.metadata import version
 from time import monotonic
 from typing import Any
 
-from cli import room_client
+from cli import room_client, room_member_data
 from cli.room_client import Data, RoomError, Scope
+from cli.room_member import Member
+from cli.room_member_config import CREATOR_KIND, CREATOR_NAME, MEMBER_FILE, invitation
+from cli.room_member_creator import Creator
 
 type RpcId = str | int
+type Access = Scope | Member | Creator
 
 MAX_LINE = 1024 * 1024
 MAX_PENDING = 4
@@ -146,7 +151,160 @@ READERS = {
 }
 
 
-def catalog(scope: Scope) -> dict[str, Data]:
+def member_tools(creator: bool) -> list[Data]:
+    cursor = {"type": ["string", "null"], "format": "uuid"}
+    limit = {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": room_client.MAX_PAGE,
+        "default": room_member_data.DEFAULT_LIMIT,
+    }
+    name = {
+        **STRING,
+        "minLength": 1,
+        "maxLength": 32,
+        "pattern": f"^{room_member_data.NAME_PATTERN}$",
+    }
+    provider = {**STRING, "enum": list(room_member_data.KINDS)}
+    member = schema(
+        id=UUID_FIELD, name=name, kind=provider, lead=BOOLEAN, read_id=cursor
+    )
+    roster = {
+        "agents": array(
+            id=UUID_FIELD, name=name, provider=provider, state=STRING, paused=BOOLEAN
+        ),
+        "truncated": BOOLEAN,
+    }
+    page = {
+        "messages": array(
+            message_id=UUID_FIELD,
+            author=STRING,
+            author_kind=STRING,
+            author_id=STRING,
+            at=STRING,
+            text=STRING,
+            truncated=BOOLEAN,
+        ),
+        "cursor": cursor,
+        "has_more": BOOLEAN,
+    }
+    tools = []
+    if creator:
+        tools.append(
+            {
+                "name": "room_create",
+                "description": (
+                    "Create an empty room. Set as_member true to join one new room "
+                    "as the configured first member. For retries use the same title, "
+                    "as_member and request_id in this process." + UNTRUSTED
+                ),
+                "inputSchema": {
+                    **schema(**TOOL["inputSchema"]["properties"], as_member=BOOLEAN),
+                    "required": ["title"],
+                },
+                "outputSchema": {
+                    **schema(
+                        room_id=UUID_FIELD,
+                        notice=STRING,
+                        member=member,
+                        help=STRING,
+                        request_id=UUID_FIELD,
+                    ),
+                    "required": ["room_id"],
+                },
+            }
+        )
+
+    def add(
+        action: str,
+        description: str,
+        inputs: Data,
+        outputs: Data,
+        required: tuple[str, ...] = (),
+    ) -> None:
+        if action in room_member_data.RECEIPTS:
+            description += " Retry only with identical arguments and request_id."
+            inputs["request_id"] = UUID_FIELD
+            outputs["request_id"] = UUID_FIELD
+            outputs[room_member_data.RECEIPTS[action]] = UUID_FIELD
+        if action != "room_list":
+            outputs["room_id"] = UUID_FIELD
+        tools.append(
+            {
+                "name": action,
+                "description": description + UNTRUSTED,
+                "inputSchema": {**schema(**inputs), "required": list(required)},
+                "outputSchema": schema(notice=STRING, **outputs),
+            }
+        )
+
+    add(
+        "room_join",
+        "Join the invited room and read one page from saved progress.",
+        {"limit": limit},
+        {"member": member, "help": STRING, **roster, **page},
+    )
+    add(
+        "room_list",
+        "Confirm the one accessible room.",
+        {},
+        {"rooms": array(room_id=UUID_FIELD)},
+    )
+    add(
+        "room_read",
+        "Read forward from saved progress, advancing the read position. "
+        "Use cursor as after to continue, or null to reread from the allowed start.",
+        {"after": cursor, "limit": limit},
+        page,
+    )
+    add("room_agents", "List managed agents with state and pause status.", {}, roster)
+    add(
+        "room_post",
+        "Post plain text as this member. No turn starts.",
+        {"text": {**STRING, "minLength": 1, "maxLength": room_member_data.MAX_POST}},
+        {},
+        ("text",),
+    )
+    add(
+        "room_request_agent",
+        "Submit an agent request for owner review. "
+        "This cannot approve or start an agent.",
+        {
+            "name": name,
+            "provider": provider,
+            "reason": {
+                **STRING,
+                "minLength": 1,
+                "maxLength": room_member_data.MAX_REASON,
+            },
+        },
+        {"status": STRING},
+        ("name", "provider", "reason"),
+    )
+    add(
+        "room_pause",
+        "Only the appointed lead may pause a managed agent. "
+        "The current turn finishes. Only the owner resumes it.",
+        {"agent_id": UUID_FIELD},
+        {},
+        ("agent_id",),
+    )
+    return tools
+
+
+def access() -> Access:
+    # Presence, even with an empty value, rules out owner fallback.
+    if MEMBER_FILE in os.environ:
+        return Member(invitation())
+    if CREATOR_NAME in os.environ or CREATOR_KIND in os.environ:
+        return Creator.from_env()
+    return Scope.from_env()
+
+
+def catalog(scope: Access) -> dict[str, Data]:
+    if not isinstance(scope, Scope):
+        tools = member_tools(isinstance(scope, Creator))
+        return {tool["name"]: tool for tool in tools}
     create = TOOL
     if scope.grant_created:
         note = " Omit request_id to be able to read the new room in this session."
@@ -174,13 +332,17 @@ def reply(rpc_id: RpcId, result: Data, modern: bool = False) -> None:
 
 
 async def call(
-    rpc_id: RpcId, name: str, args: Data, modern: bool, scope: Scope
+    rpc_id: RpcId, name: str, args: Data, modern: bool, scope: Access
 ) -> None:
     try:
-        if name in READERS:
+        if not isinstance(scope, Scope):
+            output = await scope.call(name, args)
+        elif name in READERS:
             output = await READERS[name](args, scope)
-        else:
+        elif name == "room_create":
             output = {"room_id": await room_client.create_room(args, scope)}
+        else:
+            raise RoomError("Unknown tool.")
         result = {
             "content": [{"type": "text", "text": json.dumps(output)}],
             "structuredContent": output,
@@ -192,7 +354,7 @@ async def call(
 
 
 class Stdio:
-    def __init__(self, scope: Scope) -> None:
+    def __init__(self, scope: Access) -> None:
         self.scope = scope
         self.tools = catalog(scope)
         self.phase = "new"
@@ -317,14 +479,18 @@ def reject_constant(value: str) -> None:
     raise ValueError
 
 
-async def serve(scope: Scope) -> None:
+async def serve(scope: Access) -> None:
     stdio = Stdio(scope)
     while line := await asyncio.to_thread(sys.stdin.buffer.readline, MAX_LINE + 1):
         if len(line) > MAX_LINE:
             error(None, -32700, "Message too large")
             break
         try:
-            request = json.loads(line.decode(), parse_constant=reject_constant)
+            request = json.loads(
+                line.decode(),
+                parse_constant=reject_constant,
+                object_pairs_hook=room_client.unique_fields,
+            )
         except (ValueError, RecursionError):
             error(None, -32700, "Parse error")
             continue
@@ -334,7 +500,7 @@ async def serve(scope: Scope) -> None:
 
 def main() -> None:
     try:
-        scope = Scope.from_env()
+        scope = access()
     except RoomError as exc:
         # Refuse to start. Only the operator sees this, on stderr.
         sys.exit(f"tether-mcp: {exc}")

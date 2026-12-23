@@ -1,11 +1,12 @@
-"""Shared room operations for the MCP adapter and tether-room. No daemon.
+"""Owner room operations and shared helpers for tether-mcp and tether-room.
 
-Every operation opens a fresh Tether UI socket. That socket can see every room,
-so reads are filtered to the operator's Scope before anything is projected.
+An owner socket can see every room, so reads are filtered to the operator's
+Scope before anything is projected. Invited members never use this socket.
 """
 
 import asyncio
 import json
+import logging
 import os
 import re
 from collections import deque
@@ -61,11 +62,30 @@ class RoomError(Exception):
         self.unconfirmed = unconfirmed
 
 
+class CreationRejected(RoomError):
+    """A matching negative receipt, distinct from a lost reply."""
+
+
 class DirectConnection(connect):
-    """Never send the UI token to a redirect target."""
+    """Never follow redirects or log frames, even with root debug logging."""
+
+    def __init__(self, url: str, *, max_size: int) -> None:
+        logger = logging.Logger("tether.room")
+        logger.disabled = True
+        super().__init__(
+            url, proxy=None, close_timeout=0.5, max_size=max_size, logger=logger
+        )
 
     def process_redirect(self, exc: Exception) -> Exception:
         return exc
+
+
+def unique_fields(pairs: list[tuple[str, Any]]) -> Data:
+    """Reject ambiguous JSON, including duplicate tool arguments."""
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError
+    return result
 
 
 def valid_uuid(value: Any) -> bool:
@@ -126,9 +146,7 @@ def room_link(room_id: str, message_id: str | None = None) -> str:
 @asynccontextmanager
 async def ui_socket() -> AsyncIterator[ClientConnection]:
     """Connect as a UI client and yield once Tether welcomes it."""
-    async with DirectConnection(
-        endpoint(), proxy=None, close_timeout=0.5, max_size=MAX_SNAPSHOT
-    ) as ws:
+    async with DirectConnection(endpoint(), max_size=MAX_SNAPSHOT) as ws:
         token = os.environ.get("TETHER_TOKEN", "")
         await ws.send(json.dumps(P.frame(P.HELLO, {"token": token})))
         async for kind, _ in events(ws):
@@ -140,13 +158,13 @@ async def ui_socket() -> AsyncIterator[ClientConnection]:
 
 async def events(ws: ClientConnection) -> AsyncIterator[tuple[str, Data]]:
     async for raw in ws:
-        event = json.loads(raw)
+        event = json.loads(raw, object_pairs_hook=unique_fields)
         if event.get("type") == P.ERROR:
             raise RoomError("Tether refused the connection. Check authentication.")
         yield event.get("type"), event.get("payload", {})
 
 
-async def create_room(args: Data, scope: Scope | None = None) -> str:
+def creation(args: Data) -> tuple[str, str]:
     title = args.get("title")
     if args.keys() - {"title", "request_id"}:
         raise RoomError("Only title and request_id are accepted.")
@@ -157,13 +175,18 @@ async def create_room(args: Data, scope: Scope | None = None) -> str:
         or re.search(r"[\x00\ud800-\udfff]", title)
     ):
         raise RoomError("Use a nonblank title of up to 160 characters without NUL.")
-    retryable = "request_id" in args
-    rid = args["request_id"] if retryable else str(uuid4())
+    rid = args.get("request_id", str(uuid4()))
     if not valid_uuid(rid):
         raise RoomError("Use a hyphenated UUID for request_id.")
+    return title, rid.lower()
+
+
+async def create_room(args: Data, scope: Scope | None = None) -> str:
+    title, rid = creation(args)
+    retryable = "request_id" in args
     try:
         async with asyncio.timeout(TIMEOUT), ui_socket() as ws:
-            room_id = await _create(ws, title, rid.lower())
+            room_id = (await create_receipt(ws, title, rid))["room_id"].lower()
     except RoomError:
         raise
     except TimeoutError:
@@ -185,19 +208,23 @@ async def create_room(args: Data, scope: Scope | None = None) -> str:
     return room_id
 
 
-async def _create(ws: ClientConnection, title: str, rid: str) -> str:
-    data = {"title": title, "request_id": rid}
+async def create_receipt(
+    ws: ClientConnection, title: str, rid: str, *, member: Data | None = None
+) -> Data:
+    data: Data = {"title": title, "request_id": rid}
+    if member is not None:
+        data["member"] = member
     await ws.send(json.dumps(P.frame("room_create", data)))
     async for kind, payload in events(ws):
         if kind not in ("room_ack", "room_error") or payload.get("request_id") != rid:
             continue
         if kind == "room_error":
-            raise RoomError("Tether rejected the room creation.")
+            raise CreationRejected("Tether rejected the room creation.")
         if not valid_uuid(payload.get("room_id")):
             raise RoomError(
                 "Tether returned an invalid room receipt.", unconfirmed=True
             )
-        return payload["room_id"].lower()
+        return payload
     raise RoomError(
         "Tether disconnected before confirming room creation.", unconfirmed=True
     )
@@ -229,7 +256,7 @@ async def _read(scope: Scope, project: Callable[[list[Data]], Data]) -> Data:
         raise RoomError("Rooms unavailable. Check the Tether connection.") from None
 
 
-def _text(value: Any, limit: int) -> str:
+def bounded_text(value: Any, limit: int) -> str:
     if not isinstance(value, str):
         raise ValueError
     # Lone surrogates are valid in Python's JSON but break strict clients.
@@ -270,7 +297,7 @@ async def list_rooms(args: Data, scope: Scope) -> Data:
             "rooms": [
                 {
                     "room_id": (room_id := _uuid(room["id"])),
-                    "title": _text(room["title"], 160),
+                    "title": bounded_text(room["title"], 160),
                     "link": room_link(room_id),
                 }
                 for room in rooms
@@ -299,7 +326,7 @@ async def read_room(args: Data, scope: Scope) -> Data:
         page: list[Data] = []
         used = 0
         for message in reversed(history[-limit:]):
-            text = _text(message["text"], MESSAGE_CHARS)
+            text = bounded_text(message["text"], MESSAGE_CHARS)
             used += len(text)
             if page and used > PAGE_CHARS:
                 break
@@ -307,8 +334,8 @@ async def read_room(args: Data, scope: Scope) -> Data:
             page.append(
                 {
                     "message_id": message_id,
-                    "author": _text(message["author"], 32),
-                    "at": _text(message["at"], 40),
+                    "author": bounded_text(message["author"], 32),
+                    "at": bounded_text(message["at"], 40),
                     "text": text,
                     "truncated": len(message["text"]) > MESSAGE_CHARS,
                     "link": room_link(room_id, message_id),
@@ -335,8 +362,8 @@ async def list_agents(args: Data, scope: Scope) -> Data:
             "link": room_link(room_id),
             "agents": [
                 {
-                    "name": _text(agent["name"], 32),
-                    "provider": _text(agent["provider"], 32),
+                    "name": bounded_text(agent["name"], 32),
+                    "provider": bounded_text(agent["provider"], 32),
                     "state": agent["state"] if agent["state"] in STATES else "unknown",
                 }
                 for agent in agents[:MAX_AGENTS]
