@@ -1,6 +1,7 @@
 """Strict arguments and bounded public projections for one member socket."""
 
 import re
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -26,8 +27,13 @@ HELP = (
 DEFAULT_LIMIT = 12
 MAX_POST = 32768
 MAX_REASON = 512
+MAX_INTENT = 300
 NAME_PATTERN = r"[a-zA-Z0-9_-]{1,32}"
 KINDS = ("codex", "claude")
+# Controls, line separators, bidirectional marks and lone surrogates.
+NOT_PLAIN = re.compile(
+    r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]"
+)
 RECEIPTS = {
     "room_post": "message_id",
     "room_request_agent": "agent_request_id",
@@ -41,6 +47,7 @@ FIELDS = {
     "room_post": {"text", "request_id"},
     "room_request_agent": {"name", "provider", "reason", "request_id"},
     "room_pause": {"agent_id", "request_id"},
+    "room_intent": {"text", "clear", "request_id"},
 }
 
 
@@ -50,6 +57,35 @@ def valid_name(name: Any) -> bool:
         and bool(re.fullmatch(NAME_PATTERN, name))
         and name.lower() not in ("you", "owner", "human", "user", "system")
     )
+
+
+def statement(value: Any) -> str:
+    """Trim one plain line. Check first, since trimming also drops some controls."""
+    if not isinstance(value, str) or NOT_PLAIN.search(value):
+        raise ValueError
+    text = value.strip()
+    if not 1 <= len(text) <= MAX_INTENT:
+        raise ValueError
+    return text
+
+
+def intent_arguments(data: Data) -> Data:
+    """Nothing reads. A clear is explicit here and an empty text on the wire."""
+    if not data:
+        return data
+    if ("text" in data) == ("clear" in data):
+        raise RoomError("Use either text or clear to change your work statement.")
+    if "clear" in data:
+        if data.pop("clear") is not True:
+            raise RoomError("Use clear only as true.")
+        return {**data, "text": ""}
+    try:
+        return {**data, "text": statement(data["text"])}
+    except ValueError:
+        raise RoomError(
+            f"Use one plain line of 1 to {MAX_INTENT} characters for your work "
+            "statement. To remove it, use clear (shell option --clear)."
+        ) from None
 
 
 def arguments(action: str, args: Data) -> Data:
@@ -65,7 +101,9 @@ def arguments(action: str, args: Data) -> Data:
             if not valid_uuid(data["after"]):
                 raise RoomError("Use a visible message UUID or null for after.")
             data["after"] = data["after"].lower()
-    if action in RECEIPTS:
+    if action == "room_intent":
+        data = intent_arguments(data)
+    if action in RECEIPTS or (action == "room_intent" and data):
         rid = data.get("request_id", str(uuid4()))
         if not valid_uuid(rid):
             raise RoomError("Use a hyphenated UUID for request_id.")
@@ -110,6 +148,36 @@ def flag(value: Any) -> bool:
     if type(value) is not bool:
         raise ValueError
     return value
+
+
+def timestamp(value: Any) -> str:
+    """Accept only the server's own UTC format."""
+    moment = datetime.fromisoformat(value)
+    if moment.tzinfo != UTC or moment.isoformat() != value:
+        raise ValueError
+    return value
+
+
+def intent(payload: Data, query: Data, secret: str) -> Data:
+    """Show a read, a set and a clear as different results, never extra fields."""
+    if query:
+        at = payload["at"]
+        if query["text"]:
+            timestamp(at)
+        elif at is not None:
+            raise ValueError
+        status = "set" if query["text"] else "cleared"
+        return {"status": status, "request_id": query["request_id"], "at": at}
+    value = payload["intent"]
+    if value is not None:
+        text = value["text"]
+        if statement(text) != text:
+            raise ValueError
+        value = {
+            "text": text.replace(secret, "[redacted]"),
+            "at": timestamp(value["at"]),
+        }
+    return {"status": "read", "intent": value}
 
 
 def identity(data: Data, member_id: str) -> Data:
