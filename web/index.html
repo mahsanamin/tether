@@ -7,19 +7,20 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=36"></script>
-    <meta name="app-version" content="36" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=36" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=36" />
-    <link rel="manifest" href="/manifest.webmanifest?v=36" />
+    <script src="/appearance.js?v=37"></script>
+    <meta name="app-version" content="37" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=37" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=37" />
+    <link rel="manifest" href="/manifest.webmanifest?v=37" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=36" />
-    <link rel="stylesheet" href="/style.css?v=36" />
-    <link rel="stylesheet" href="/rooms.css?v=36" />
-    <link rel="stylesheet" href="/workspace.css?v=36" />
-    <link rel="stylesheet" href="/conversation.css?v=36" />
-    <link rel="stylesheet" href="/terminals.css?v=36" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=37" />
+    <link rel="stylesheet" href="/style.css?v=37" />
+    <link rel="stylesheet" href="/rooms.css?v=37" />
+    <link rel="stylesheet" href="/workspace.css?v=37" />
+    <link rel="stylesheet" href="/conversation.css?v=37" />
+    <link rel="stylesheet" href="/terminals.css?v=37" />
+    <link rel="stylesheet" href="/members.css?v=37" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -108,6 +109,7 @@
                   <div id="turn-note" role="status" hidden></div>
                   <div id="room-activity" role="status" hidden></div>
                   <div id="room-questions" role="region" aria-label="Questions waiting for you" hidden></div>
+                  <div id="request-notice" role="status" hidden></div>
                   <form id="room-compose" hidden>
                     <div id="mention-list" role="listbox" aria-label="Agents" hidden></div>
                     <div id="recipient-chips" role="group" aria-label="Address an agent"></div>
@@ -115,9 +117,11 @@
                     <textarea id="draft" rows="2" placeholder="Message an agent, or type @ to pick one" aria-label="Message agent" aria-controls="mention-list" aria-expanded="false" aria-autocomplete="list"></textarea>
                     <div class="room-row">
                       <button type="button" id="send-to" aria-haspopup="listbox" aria-controls="mention-list" aria-expanded="false"></button>
+                      <span id="note-actions" hidden><button type="button" id="add-note" aria-describedby="note-hint">Add note</button></span>
                       <button class="primary" id="room-send">Send ↑</button>
                     </div>
                     <div id="draft-note" role="status"></div>
+                    <small id="note-hint" hidden></small>
                   </form>
                   <div id="room-closed" hidden><span id="room-closed-text"></span><button type="button" id="room-reopen">Reopen</button></div>
                 </div>
@@ -140,7 +144,10 @@
                 <aside id="roster">
                   <div class="room-row"><strong>Agents</strong><button id="add-agent">+ Add agent</button></div>
                   <div id="agent-summary" hidden></div>
+                  <button type="button" id="hold-agents" title="Lets current turns finish, then holds new messages until you resume each agent" hidden>Pause all agents</button>
+                  <section id="agent-requests" aria-label="Agent requests" hidden></section>
                   <div id="agents"></div>
+                  <section id="room-members" aria-label="Invited sessions" hidden></section>
                 </aside>
                 <aside id="room-work" aria-labelledby="work-title" hidden>
                   <div class="room-row"><h3 id="work-title" tabindex="-1">Room details</h3><button type="button" id="close-work">Close</button></div>
@@ -336,6 +343,49 @@ uv run tether-term --help</code></li>
             <button type="button" class="term-btn" id="share-confirm"></button>
           </div>
         </dialog>
+        <dialog id="member-dialog" aria-labelledby="member-title" aria-describedby="member-text">
+          <h2 id="member-title"></h2>
+          <p id="member-text"></p>
+          <p id="member-note" role="status"></p>
+          <div class="actions">
+            <button type="button" class="term-btn" id="member-cancel">Cancel</button>
+            <button type="button" class="term-btn" id="member-confirm"></button>
+          </div>
+        </dialog>
+        <dialog id="invite-dialog" aria-labelledby="invite-title">
+          <h2 id="invite-title"></h2>
+          <p id="invite-where"></p>
+          <p id="invite-local" class="invite-warning" hidden>You opened Tether at an address that only works on this computer. A session on another computer needs an invitation made from Tether's HTTPS address.</p>
+          <form id="invite-form" autocomplete="off" novalidate>
+            <p>For a Codex or Claude Code session you already use. It can read this room, post in it and suggest agents. It cannot message agents or approve anything.</p>
+            <fieldset id="invite-fields">
+              <label for="invite-name">Name in this room</label>
+              <input name="name" id="invite-name" maxlength="32" placeholder="Scout" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="invite-status" />
+              <fieldset id="invite-kind"><legend>Session</legend>
+                <label><input type="radio" name="kind" value="codex" checked /><span>Codex</span></label>
+                <label><input type="radio" name="kind" value="claude" /><span>Claude Code</span></label>
+              </fieldset>
+              <label for="invite-start">What it can read</label>
+              <select name="start" id="invite-start" aria-describedby="invite-scope"></select>
+              <small id="invite-scope"></small>
+            </fieldset>
+            <p id="invite-status" role="status"></p>
+            <div class="actions">
+              <button type="button" class="term-btn" id="invite-cancel">Cancel</button>
+              <button type="button" class="term-btn" id="invite-discard" hidden>Discard</button>
+              <button type="button" class="term-btn" id="invite-retry" hidden>Retry</button>
+              <button class="term-btn go" id="invite-submit">Create invitation</button>
+            </div>
+          </form>
+          <div id="guide" hidden>
+            <div id="invite-file">
+              <button type="button" class="term-btn go" id="invite-download">Download the invitation</button>
+              <p id="invite-file-note" role="status"></p>
+            </div>
+            <ol id="guide-steps"></ol>
+            <div class="actions"><button type="button" class="term-btn" id="invite-close">Done</button></div>
+          </div>
+        </dialog>
         <dialog id="create-dialog" aria-labelledby="create-heading">
           <form id="create-form">
             <h2 id="create-heading">New terminal</h2>
@@ -390,6 +440,12 @@ uv run tether-term --help</code></li>
               <p id="no-machine-text">An agent needs a connected machine with an allowed project and Codex or Claude Code installed. You can create an empty room now and add the agent later.</p>
               <button type="button" id="setup-machine">Open Machines</button>
             </div>
+            <fieldset id="ask-field" aria-label="The request" hidden>
+              <strong id="ask-text"></strong>
+              <p id="ask-reason"></p>
+              <button type="button" id="ask-use">Use this name and agent</button>
+              <small id="ask-note" role="status"></small>
+            </fieldset>
             <fieldset id="agent-fields">
               <div class="field"><label for="agent-machine">Machine</label><select name="machine" id="agent-machine" required aria-describedby="agent-machine-reason"></select></div>
               <div class="field"><label for="agent-project">Project</label><select name="project" id="agent-project" required></select></div>
@@ -406,6 +462,7 @@ uv run tether-term --help</code></li>
               </div>
               <div class="field"><label for="agent-permission">Permission</label><select name="permission" id="agent-permission"><option value="read-only">Read only</option><option value="workspace-write">Workspace write</option></select></div>
               <strong id="permission-note" class="full" role="status" hidden>This agent can edit files in the project.</strong>
+              <fieldset id="write-field" class="full" aria-label="Confirm write access" hidden><label><input type="checkbox" name="confirm_write" /><span id="write-text"></span></label></fieldset>
             </fieldset>
             <fieldset id="identity-fields">
               <div class="field"><label for="agent-role">Role (optional)</label><input name="role" id="agent-role" maxlength="240" placeholder="Checks changes for missing tests" autocomplete="off" aria-describedby="role-note" /><small id="role-note"></small></div>
@@ -604,8 +661,8 @@ uv run tether-term --help</code></li>
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=36"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=36"></script>
-    <script type="module" src="/app.js?v=36"></script>
+    <script src="/vendor/xterm/xterm.js?v=37"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=37"></script>
+    <script type="module" src="/app.js?v=37"></script>
   </body>
 </html>

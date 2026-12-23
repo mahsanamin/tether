@@ -1,10 +1,10 @@
 // The room details panel: what the room is for, its plan and links, the shared
 // session it started from, and its life cycle. People write all of it. Nothing
 // is extracted, summarized or sent from here.
-import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=36";
-import { roomLink } from "./links.js?v=36";
-import { statusOf } from "./roomlist.js?v=36";
-import { briefName, createPlace, PURPOSES } from "./setup.js?v=36";
+import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=37";
+import { roomLink } from "./links.js?v=37";
+import { statusOf } from "./roomlist.js?v=37";
+import { briefName, createPlace, PURPOSES } from "./setup.js?v=37";
 
 const TEXT = ["title", "brief", "source_url", "intent", "context", "now", "next"];
 const LABELS = { title: "Title", brief: "Brief", source_url: "Source link", intent: "Intent", context: "Context", now: "Now",

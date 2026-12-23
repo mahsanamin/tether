@@ -1,7 +1,7 @@
 // The agent chooser: which machine, coding agent and project, and how the agent
 // looks. It reads what connectors report and builds one request. It never starts
 // anything, and it never moves a choice the user made to something else.
-import { el, node } from "./dom.js?v=36";
+import { el, node } from "./dom.js?v=37";
 
 // Keep a command flag such as --project on one line.
 const phrase = text => text.split(/(--[a-z-]+)/).map((part, i) => i % 2 ? node("span", part, "flag") : part);
@@ -253,7 +253,7 @@ export function createChooser(form, ctx) {
   const usable = () => machines.filter(ready);
   // One printable line, as the server requires.
   const role = () => fields.role.value.replace(/\s+/g, " ").replace(/\p{C}/gu, "").trim();
-  const taken = () => mode === "add" ? ctx.room()?.agents.map(a => a.name) || [] : [];
+  const taken = () => mode === "add" ? [...ctx.room()?.agents || [], ...ctx.room()?.members || []].map(a => a.name) : [];
   // A server without these options would drop them, so it must announce them.
   const supported = () => machines.some(m => "agent_options" in m)
     || ctx.rooms().some(r => r.agents.some(a => "start_from" in a));
@@ -656,6 +656,22 @@ export function createChooser(form, ctx) {
         }
       }
       draw();
+    },
+    // Copy a suggested name and agent into an open Add form, on request. The
+    // rest stays as chosen here. Returns what could not be used.
+    suggest(name, id) {
+      if (mode !== "add") return "";
+      touched = true;
+      fields.name.value = name;
+      const ok = offers(machine(), id);
+      if (ok && provider() !== id) {
+        want.provider = id;
+        setProvider(id);
+        swap();
+        readOnly("agent");
+      }
+      settle();
+      return ok ? "" : providerName(id) + " is not available on this machine.";
     },
     // Room data changed: names, history and sessions in the form follow it.
     refresh() { if (mode) draw(); },

@@ -1,0 +1,85 @@
+/* Invited sessions, their agent requests, room notes and the join guide. */
+:is(#room-members,#agent-requests,#request-notice,#note-actions,#note-hint,#hold-agents,#invite-form,#guide,#invite-file)[hidden],
+:is(#invite-dialog,#member-dialog) [hidden] {display:none}
+
+/* Notes */
+#workspace .room-row:has(>#send-to) {flex-wrap:wrap}
+#note-actions {display:flex;gap:8px;margin-left:auto}
+#workspace #add-note {white-space:nowrap}
+#note-hint {display:block;margin-top:6px;color:var(--muted);font-size:12px;line-height:1.4}
+html[data-keyboard] #note-hint {display:none}
+.turn-tag {flex:none;padding:1px 7px;border-radius:8px;background:var(--surface-3);color:var(--muted);font-size:11px;font-weight:600}
+.portrait.session {border:1px dashed var(--accent-line);background:var(--surface-2)}
+
+/* Requests */
+#request-notice {display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin:6px max(18px,calc((100% - 720px)/2)) 0;padding:7px 8px 7px 14px;border:1px solid var(--accent-line);border-radius:12px;background:var(--accent-soft);font-size:14px;line-height:1.4}
+#request-notice span {min-width:0;overflow-wrap:anywhere}
+#workspace #request-notice button {flex:none;min-height:30px;padding:4px 12px;font-size:13px}
+#agent-requests {margin:12px 0;padding:12px;border:1px solid var(--accent-line);border-radius:12px;background:var(--accent-soft)}
+#agent-requests>strong {font-size:14px}
+.request-card {margin-top:10px;padding-top:10px;border-top:1px solid var(--accent-line)}
+.request-card strong {font-size:14px;overflow-wrap:anywhere}
+.request-card small {display:block;margin-top:2px;color:var(--muted);font-size:12px}
+.request-reason {margin-top:6px;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.request-card .actions {margin-top:8px}
+
+/* Sessions */
+#workspace #hold-agents {margin-top:10px;padding:5px 10px;font-size:13px}
+#room-members {margin-top:18px;padding-top:16px;border-top:1px solid var(--border)}
+#workspace :is(#room-members,#agent-requests) p {margin:6px 0 0;color:var(--muted);font-size:13px;line-height:1.45}
+#workspace #invite-session {padding:5px 10px;font-size:13px;white-space:nowrap}
+.member-row {padding:12px 0;border-bottom:1px solid var(--border-soft)}
+.member-row strong {overflow-wrap:anywhere}
+.member-row small {display:block;margin-top:4px;color:var(--muted);font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+.member-row .actions {margin-top:8px;gap:6px;flex-wrap:wrap}
+.member-state {color:var(--muted)}
+.member-lead-note {margin-top:6px;color:var(--accent-strong);font-size:13px;line-height:1.4}
+.member-more,#recent-prompts {margin-top:8px;font-size:13px}
+:is(.member-more,#recent-prompts)>summary {width:max-content;padding:4px 0;color:var(--accent-strong);font-weight:550;cursor:pointer}
+.recent-row {display:flex;align-items:center;gap:10px;padding:6px 0}
+.recent-row small {display:block;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+#workspace .recent-row button {flex:none;padding:5px 9px;font-size:12px}
+#workspace .room-intro .intro-invite {margin:0 0 0 10px}
+
+/* The request in the agent form */
+#room-modal #ask-field {margin:14px 0 4px;padding:12px 14px;border-left:3px solid var(--accent-line);border-radius:8px;background:var(--surface-2)}
+#room-modal #ask-field[hidden] {display:none}
+#ask-reason {margin:6px 0 10px;color:var(--muted);font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+#ask-field button {padding:6px 11px;font-size:13px}
+#room-modal #write-field label {display:flex;align-items:flex-start;gap:10px;margin:8px 0;font-size:14px;line-height:1.4}
+#room-modal #write-field input {flex:none;width:auto;margin:3px 0 0}
+
+/* Dialogs */
+:is(#invite-dialog,#member-dialog) {width:min(94vw,420px);max-height:92dvh;padding:22px;overflow:auto;border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-modal);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+#invite-dialog {width:min(94vw,600px)}
+:is(#invite-dialog,#member-dialog)::backdrop {background:#060b1380}
+:is(#invite-dialog,#member-dialog) h2 {margin:0;font-size:19px}
+:is(#invite-dialog,#member-dialog) p {margin:8px 0 0}
+#invite-where {color:var(--muted);font-size:13px}
+#invite-dialog .invite-warning {padding:9px 12px;border-left:3px solid var(--warn);border-radius:6px;background:var(--surface-2)}
+:is(#invite-dialog,#member-dialog) .actions {justify-content:flex-end;flex-wrap:wrap;margin-top:18px}
+:is(#invite-dialog,#member-dialog) .term-btn {min-height:42px}
+:is(#invite-dialog,#member-dialog) .term-btn:disabled {opacity:.55;cursor:default}
+#member-confirm,#invite-dialog .go {background:#14764f;border-color:transparent;color:white}
+#member-note:empty,#invite-status:empty {display:none}
+#member-note,#invite-status {color:var(--warn)}
+#invite-dialog fieldset {min-width:0;margin:0;padding:0;border:0}
+#invite-fields>label,#invite-kind legend {display:block;margin:14px 0 6px;padding:0;font-weight:600}
+#invite-fields>:is(input,select) {width:100%;padding:10px;border:1px solid var(--border);border-radius:9px;background:var(--surface-2);color:var(--text);font:16px var(--font)}
+#invite-dialog #invite-kind {margin-top:14px}
+#invite-kind legend {margin-top:0}
+#invite-kind label {display:inline-flex;align-items:center;gap:8px;margin-right:22px;min-height:32px}
+#invite-scope {display:block;margin-top:6px;color:var(--muted);font-size:13px}
+#invite-file {margin-top:14px;padding:14px;border:1px solid var(--accent-line);border-radius:12px;background:var(--accent-soft)}
+#guide-steps {margin:16px 0 0;padding-left:22px}
+#guide-steps li {margin-bottom:18px}
+.guide-block {position:relative;margin-top:8px}
+.guide-block pre {margin:0;padding:12px 12px 44px;overflow:auto;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);font:13px/1.5 var(--mono);white-space:pre}
+.guide-block:is([data-block=prompt],[data-block=again]) pre {white-space:pre-wrap;font-family:var(--font);font-size:14px}
+.guide-block .copy-block {position:absolute;right:8px;bottom:8px;min-height:30px;padding:4px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:550 13px var(--font);cursor:pointer}
+#guide details>summary {width:max-content;color:var(--accent-strong);font-weight:550;cursor:pointer}
+#guide>.actions {position:sticky;bottom:-22px;margin:12px -22px -22px;padding:12px 22px 18px;border-top:1px solid var(--border-soft);background:var(--surface)}
+@media(max-width:720px) {
+  #request-notice {margin-inline:10px}
+  .guide-block .copy-block {min-height:36px}
+}

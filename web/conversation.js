@@ -2,10 +2,11 @@
 // folding, previews of linked messages, the message menu, and where the reader
 // is. A message already on screen is never rebuilt for unrelated news, so a
 // selection, focus or an open fold survives. It shows messages. It never sends.
-import { COLORS, portrait } from "./agents.js?v=36";
-import { button, el, node } from "./dom.js?v=36";
-import { copyText, roomLink } from "./links.js?v=36";
-import { body, excerpt, messageLinks, roomAnchor, splitQuote } from "./turns.js?v=36";
+import { COLORS, portrait } from "./agents.js?v=37";
+import { button, el, node, same } from "./dom.js?v=37";
+import { copyText, roomLink } from "./links.js?v=37";
+import { sessionMark } from "./members.js?v=37";
+import { authorOf, body, excerpt, messageLinks, roomAnchor, sender, splitQuote } from "./turns.js?v=37";
 
 const LONG_CHARS = 1600, LONG_LINES = 20, GAP = 5 * 60000, NEAR = 64;
 
@@ -21,15 +22,18 @@ function dayLabel(m) {
   return d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "long",
     ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
 }
-export const authorOf = m => m.author === "You" ? "You" : m.author;
-function byline(m, agents) {
-  const agent = agents.find(a => a.id === m.agent_id), self = m.author === "You";
-  return { agent, self, label: self && agent ? "You → @" + agent.name : self && m.agent_id ? "You → removed agent"
-    : !self && !agent ? m.author + " (removed)" : m.author };
+// tag says what kind of writer it is when that is not an agent of this room.
+function byline(m, r) {
+  const { kind, id } = sender(m), self = kind === "owner", session = kind === "member";
+  const agent = session ? null : r.agents.find(a => a.id === (self ? m.agent_id : id));
+  if (session) return { session, label: m.author, tag: r.members?.some(o => o.id === id) ? "session" : "removed session" };
+  return { agent, self, tag: self && m.author_kind && !m.agent_id ? "note" : "", label: self && agent ? "You → @" + agent.name
+    : self && m.agent_id ? "You → removed agent" : !self && !agent ? m.author + " (removed)" : m.author };
 }
 
 // ctx: rooms(), fresh(room) for unread messages from others, watching(room)
 // when the page and view are on screen, canReply(room), reply(message),
+// canInvite(room) and invite(message) to let a session read from there,
 // open(target) to follow a link, caught() once the newest message is in view.
 export function createConversation(ctx) {
   const history = el("history"), newer = el("new-messages"), newest = el("to-newest");
@@ -104,8 +108,9 @@ export function createConversation(ctx) {
     more.textContent = full ? "Show less" : "Show more";
     more.setAttribute("aria-expanded", String(full));
   }
-  function build(m, key, agents, joined, links) {
-    const item = node("article", null, "turn"), { agent, self, label } = byline(m, agents);
+  function build(m, key, r, joined, links) {
+    const { agents } = r;
+    const item = node("article", null, "turn"), { agent, self, session, label, tag } = byline(m, r);
     if (m.id) item.dataset.message = m.id;
     item.tabIndex = -1;
     item.classList.toggle("joined", joined);
@@ -114,7 +119,7 @@ export function createConversation(ctx) {
     const by = node("div", null, "byline"), time = node("time", clock(m));
     time.dateTime = m.at;
     time.title = stamp(m);
-    by.append(node("strong", label), time);
+    by.append(node("strong", label), ...(tag ? [node("span", tag, "turn-tag")] : []), time);
     const tools = node("div", null, "turn-tools");
     if (m.id) {
       const reply = button("Reply", () => ctx.reply(m), "reply-turn");
@@ -132,7 +137,7 @@ export function createConversation(ctx) {
     const content = node("div", null, "turn-body");
     if (quote) content.append(sentQuote(quote));
     content.append(...body(text, naming));
-    item.append(self || agent ? portrait(self ? null : agent, agents) : node("span", "?", "portrait"), by, tools, content);
+    item.append(session ? sessionMark(m.author) : self || agent ? portrait(self ? null : agent, agents) : node("span", "?", "portrait"), by, tools, content);
     if (text.length > LONG_CHARS || text.split("\n", LONG_LINES + 1).length > LONG_LINES) {
       item.append(button("Show more", () => {
         const full = !open.has(key), top = offset(item);
@@ -191,15 +196,15 @@ export function createConversation(ctx) {
         line.append(node("span", "New"));
         return line;
       } });
-      const joined = !!last && !starts && today === day && last.author === m.author && last.agent_id === m.agent_id
+      const joined = !!last && !starts && today === day && same(sender(last), sender(m)) && last.author === m.author && last.agent_id === m.agent_id
         && Math.abs(date(m) - date(last)) < GAP;
       const key = m.id || "at " + i, old = rows.get(key);
-      const targets = old?.text === m.text ? old.targets : messageLinks((m.author === "You" && splitQuote(m.text)?.text) || m.text);
+      const targets = old?.text === m.text ? old.targets : messageLinks((sender(m).kind === "owner" && splitQuote(m.text)?.text) || m.text);
       const links = targets.map(preview), named = old?.text === m.text ? old.named : /#room=/i.test(m.text);
-      const { label: by, agent } = byline(m, r.agents);
+      const { label: by, tag, agent } = byline(m, r);
       list.push({ key, text: m.text, targets, named,
-        sig: JSON.stringify([by, agent && [agent.icon, r.agents.indexOf(agent)], m.at, joined, links.map(p => p.key), named && titles(m.text)]),
-        make: () => build(m, key, r.agents, joined, links) });
+        sig: JSON.stringify([by, tag, agent && [agent.icon, r.agents.indexOf(agent)], m.at, joined, links.map(p => p.key), named && titles(m.text)]),
+        make: () => build(m, key, r, joined, links) });
       last = m;
       day = today;
     });
@@ -407,7 +412,7 @@ export function createConversation(ctx) {
     from.setAttribute("aria-expanded", "true");
     const act = (id, label, run) => {
       const b = button(label, () => {
-        closeMenu(id !== "reply");
+        closeMenu(!["reply", "invite"].includes(id));
         run();
       });
       b.dataset.act = id;
@@ -418,6 +423,7 @@ export function createConversation(ctx) {
     const items = [act("link", "Copy link", () => copy(roomLink(room.id, m.id), "Link copied")),
       act("text", "Copy text", () => copy(m.text, "Text copied"))];
     if (ctx.canReply(room)) items.push(act("reply", "Reply", () => ctx.reply(m)));
+    if (ctx.canInvite(room)) items.push(act("invite", "Invite a session from here", () => ctx.invite(m)));
     const head = node("div", [authorOf(m), stamp(m)].filter(Boolean).join(" · "), "menu-head");
     head.setAttribute("aria-hidden", "true");
     menu.replaceChildren(head, ...items);
