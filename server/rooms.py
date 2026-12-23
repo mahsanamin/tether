@@ -210,6 +210,29 @@ class Rooms:
             raise Invalid("Project or provider unavailable")
         return machine.ws
 
+    def _live_session(self, agent: Data, session: str) -> str:
+        # Progress displays close with their turn, so they are never pinned.
+        machine = self.hub.term.machines.get(agent["machine"])
+        if (
+            not machine
+            or re.fullmatch(r"room-[a-f0-9]{16}", session)
+            or not any(
+                s["name"] == session and not s["exited"] for s in machine.sessions
+            )
+        ):
+            raise Invalid("Terminal unavailable on this machine")
+        return session
+
+    def _first_agent(self, data: Any) -> Data:
+        if not isinstance(data, dict):
+            raise Invalid("Invalid agent")
+        agent = new_agent(data)
+        self._socket(agent)
+        session = field(data, "terminal", 128, "")
+        if session:
+            agent["terminal"] = self._live_session(agent, session)
+        return agent
+
     def _require_inactive(self, agent: Data) -> None:
         if (
             agent["state"] in (*ACTIVE, "question", "unconfirmed")
@@ -221,13 +244,19 @@ class Rooms:
         if kind not in ACTIONS:
             raise Invalid("Unknown room request")
         if kind == "room_create":
-            ack["room_id"] = str(uuid4())
-            return dict(
-                id=ack["room_id"],
+            room = dict(
+                id=str(uuid4()),
                 title=field(data, "title", 160).strip(),
                 agents=[],
                 messages=[],
-            ), None
+            )
+            # The optional agent and pin are saved with the room or not at all.
+            if "agent" in data:
+                agent = self._first_agent(data["agent"])
+                room["agents"].append(agent)
+                ack["agent_id"] = agent["id"]
+            ack["room_id"] = room["id"]
+            return room, None
         original = find(self.rooms, data.get("room_id"), "room")
         # Stage changes until dispatch succeeds.
         room = {
@@ -265,16 +294,7 @@ class Rooms:
             if "terminal" not in data:
                 raise Invalid("Choose a terminal")
             if session:
-                machine = self.hub.term.machines.get(agent["machine"])
-                if (
-                    not machine
-                    or re.fullmatch(r"room-[a-f0-9]{16}", session)
-                    or not any(
-                        s["name"] == session and not s["exited"]
-                        for s in machine.sessions
-                    )
-                ):
-                    raise Invalid("Terminal unavailable on this machine")
+                self._live_session(agent, session)
             agent["terminal"] = session or None
             return room, None
         run = self.runs.get(aid)

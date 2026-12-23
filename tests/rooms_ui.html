@@ -103,6 +103,116 @@ async function check(width, theme) {
   assert(last().type === "rooms_list", "initial sync");
   receive("rooms_state",{rooms:[]});
   fits();
+  {
+    // Create room: empty by default, or with one agent and an optional pin.
+    const f = el("room-form").elements, note = () => el("form-error").textContent;
+    const set = (name, value) => {
+      f[name].value = value;
+      f[name].dispatchEvent(new w.Event("change",{bubbles:true}));
+    };
+    const start = value => [...f.start].find(r => r.value === value).click();
+    const names = input => [...input.options].map(o => o.value).join();
+    const terms = (...machines) => receive("term_machines",{machines});
+    const count = sent.length;
+    const studio = {...machine,transport:"local",projects:["demo","site"],sessions:[{name:"code",tabs:[]},{name:"shell",tabs:[]},
+      {name:"old",tabs:[],exited:true},{name:"room-0123456789abcdef",tabs:[]}]};
+    const lab = {...studio,name:"lab",transport:"ssh",projects:["demo"],sessions:[{name:"code",tabs:[]}]};
+    // No machine: an empty room still works and the other choice says what is missing.
+    terms();
+    click("new-room");
+    assert(f.start.value === "empty" && !el("room-submit").disabled && !el("agent-fields").offsetHeight &&
+      !el("no-machine").offsetHeight && doc.activeElement === f.title, "empty room first");
+    start("agent");
+    assert(el("no-machine").offsetHeight && el("no-machine-title").textContent.includes("No machines") &&
+      el("room-submit").disabled && !el("agent-fields").offsetHeight, "no machine explained");
+    terms({...studio,projects:[]});
+    assert(el("no-machine-title").textContent.includes("ready for agents") && el("room-submit").disabled, "machine without a project");
+    start("empty");
+    assert(!el("room-submit").disabled, "back to an empty room");
+    start("agent");
+    terms(studio, lab);
+    assert(f.machine.value === "studio" && !note() && !el("room-submit").disabled && el("agent-fields").offsetHeight, "first machine appears");
+    assert([...f.machine.options].map(o => o.text).join() === "studio · local,lab · SSH", "local and SSH machines");
+    assert(names(f.terminal) === ",code,shell" && !f.terminal.value && f.permission.value === "read-only", "live sessions, no pin, read only");
+    set("terminal","code");
+    set("machine","lab");
+    assert(!f.terminal.value && names(f.terminal) === ",code", "a pin never follows to another machine");
+    set("machine","studio");
+    set("permission","workspace-write");
+    set("project","site");
+    assert(f.permission.value === "read-only" && el("permission-note").offsetHeight &&
+      el("permission-note").textContent.includes("back to Read only"), "write access is not inherited");
+    // A pinned session that ends is named, and blocks saving until changed.
+    set("terminal","code");
+    terms({...studio,sessions:[{name:"shell",tabs:[]}]}, lab);
+    assert(note().includes("code has ended") && el("room-submit").disabled && f.terminal.value === "code", "stale pin");
+    set("terminal","");
+    assert(!note() && !el("room-submit").disabled && names(f.terminal) === ",shell", "stale pin cleared");
+    // The selected machine leaves. Nothing else is picked in its place.
+    set("terminal","shell");
+    set("permission","workspace-write");
+    terms(lab);
+    assert(!f.machine.value && !f.terminal.value && f.permission.value === "read-only" &&
+      note().includes("machine and terminal again"), "machine leaves");
+    f.title.value = "Release planning";
+    f.name.value = "reviewer";
+    click("room-submit");
+    assert(sent.length === count, "no setup without a machine");
+    start("empty");
+    assert(!note() && !el("room-submit").disabled, "empty room needs no machine");
+    start("agent");
+    terms();
+    terms(lab);
+    assert(!f.machine.value && note(), "a lost machine is never replaced");
+    fits();
+    const dialog = el("room-modal");
+    assert(dialog.scrollWidth <= dialog.clientWidth, "dialog fits");
+    const save = el("room-submit").getBoundingClientRect();
+    assert(save.height && save.top >= 0 && save.bottom <= w.innerHeight, "Create room stays visible");
+    click("room-cancel");
+    assert(sent.length === count && !dialog.open, "cancel sends nothing");
+    terms(studio, lab);
+    click("new-room");
+    assert(f.start.value === "empty" && !f.title.value && !f.name.value && f.permission.value === "read-only", "a new setup starts clean");
+    f.title.value = " Release planning ";
+    start("agent");
+    f.name.value = "bad name";
+    click("room-submit");
+    assert(sent.length === count, "invalid agent name");
+    f.name.value = "reviewer";
+    f.model.value = " opus ";
+    set("terminal","shell");
+    click("room-submit");
+    const {request_id, ...body} = last().payload;
+    assert(last().type === "room_create" && JSON.stringify(body) === JSON.stringify({title:"Release planning",
+      agent:{name:"reviewer",machine:"studio",project:"demo",provider:"codex",model:"opus",permission:"read-only",terminal:"shell"}}),
+      "one request with the whole selection");
+    click("room-submit");
+    el("room-form").dispatchEvent(new w.Event("submit",{cancelable:true}));
+    assert(sent.length === count + 1, "repeat submission ignored");
+    receive("room_error",{request_id,message:"Terminal unavailable on this machine"});
+    assert(dialog.open && note().includes("Terminal unavailable") && f.name.value === "reviewer" && f.terminal.value === "shell", "refused setup keeps its choices");
+    set("terminal","");
+    assert(!note() && !el("room-submit").disabled, "changing a choice clears the refusal");
+    start("empty");
+    click("room-submit");
+    assert(Object.keys(last().payload).sort().join() === "request_id,title", "empty room sends only a title");
+    receive("room_error",{request_id:last().payload.request_id,message:"Try again"});
+    start("agent");
+    click("room-submit");
+    receive("room_ack",{request_id:last().payload.request_id,room_id:"s",agent_id:"s1"});
+    receive("rooms_state",{rooms:[{id:"s",title:"Release planning",messages:[],agents:[{...body.agent,id:"s1",state:"idle"}]}]});
+    assert(!dialog.open && el("room-name").textContent === "Release planning" && el("send-to").textContent === "To @reviewer" &&
+      el("agents").querySelector(".terminal-link").textContent.includes("shell"), "opens the room with its agent and pin");
+    assert(sent.every(m => !["room_send","term_input","term_open"].includes(m.type)), "setup never sends a message or keys");
+    // Add agent does not offer a pin.
+    if (width <= 1100) click("toggle-agents");
+    click("add-agent");
+    assert(!el("start-field").offsetHeight && !el("pin-field").offsetHeight && f.terminal.disabled && el("agent-fields").offsetHeight, "Add agent unchanged");
+    click("room-cancel");
+    terms(machine);
+    receive("rooms_state",{rooms:[]});
+  }
   click("new-room");
   el("room-form").elements.title.value = "Release planning";
   click("room-submit");
