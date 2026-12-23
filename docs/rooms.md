@@ -123,14 +123,55 @@ Choose **Terminals** in the room header. The conversation stays beside the
 terminal on wide screens. On a phone, **← Room** takes you back to the draft
 and recipient you left. Choosing a terminal never changes who gets a message.
 
+- A **Shared** tab opens the session this room shares on that computer. Every browser sees the same tab.
 - **View progress** on an agent card opens the current turn's read-only display. Its tab closes when the turn ends.
 - A **Pin** tab opens the Zellij session you picked for that agent. The shell is separate from the agent's coding CLI.
-- Use **Open a session** to choose another live session by name and computer, or **New terminal** to start one. These extra tabs stay in this room until the session ends, you detach it or you reload the page.
+- Use **Open a session** to choose another live session by name and computer, or **New terminal** to start one. These extra tabs belong to this room in this browser tab, also after a reload, until you close them or the session ends.
 
 Check the computer and session above the display before choosing **Enable
-typing**. Switching tabs, leaving the room or choosing **Detach** releases
-the current connection and leaves the process running. Each connection
-starts view only, including after a reconnect. Progress always stays read only.
+typing**. Switching tabs, leaving the room, minimizing or choosing **Detach**
+releases the current connection and leaves the process running. Each
+connection starts view only. Progress always stays read only.
+
+After a lost connection, or when you come back to the page, Tether opens only
+the terminal that was in view and says that typing is off. Changing rooms,
+browser history and a reload never open a terminal by themselves.
+
+### Tabs, size and full screen
+
+- Move between tabs with the arrow keys, Home and End. Press Enter or Space to open the focused tab, and Delete to close it.
+- **×** closes a tab in this browser tab only. The session, the shared link and the agent's pin stay. Choose the closed tab under **Open a session** to bring it back.
+- **Minimize** releases the terminal and leaves a bar in the room. **Restore** opens the same session again, view only.
+- Drag the edge between the conversation and the terminal, or focus it and use the arrow keys, Home and End. This browser remembers the size.
+- **Full screen** covers the page. **Exit full screen** brings it back, and so does Escape, except while you type in the terminal.
+- On a phone, **Enable typing** also shows a text box and a row of keys. **Send text** types only that text. Press **Enter** separately to run it. The text box is not the room's message box, and room messages are never typed into a terminal.
+
+### Share a session with the room
+
+A room can share one session per computer, with or without an agent.
+
+- After **New terminal** in a room, choose **Keep in room** to share it. Otherwise it stays yours.
+- For any other open session, choose **More**, then **Share with this room**. If the room already shares one on that computer, Tether names both and asks before replacing it.
+- **More**, then **Stop sharing with this room**, removes the link for everyone after you confirm. The session keeps running.
+- If the computer is offline or the session ended, open **Details** to share another session or remove the link.
+- If someone else changes the link first, your change is refused. Check the room and choose again.
+
+Sharing gives nobody typing access. Each browser turns typing on for its own connection.
+Older servers do not offer sharing.
+
+### Move between Rooms and Terminals
+
+**More**, then **Open in Terminals**, continues with the same session on its
+own page. The button with the room's name goes back to that room, its tab and
+your draft. **Room** in Terminals lists every room with that session.
+
+**More** also shows a command such as `zellij attach -- 'build'`. Run it in a
+terminal on the computer named above it. Agent progress has no such command.
+
+In Terminals, the search box matches every word you type against computers,
+sessions and Zellij tabs. Choose ☆ to list a session first. This browser
+remembers the star by computer and session. If either is away, the entry
+stays until you choose **Forget**. It never opens another session instead.
 
 ## Choose an agent
 

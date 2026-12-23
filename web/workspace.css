@@ -96,7 +96,7 @@
   #workspace #room-context {padding:6px 12px;min-height:34px}
   #room-closed {margin-inline:10px}
   html[data-keyboard] #workspace #room-context {display:none}
-  #room-detail:has(#room-terminals:not([hidden])) :is(#show-work,#room-context) {display:none}
+  #room-detail:has(#room-terminals:not([hidden],[data-min])) :is(#show-work,#room-context) {display:none}
 }
 
 /* Agents */
@@ -131,8 +131,6 @@
 #setup-review dd {white-space:pre-wrap;overflow-wrap:anywhere}
 
 /* A room for a running session */
-.term-pick li:has(.term-room) {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:stretch;margin-bottom:8px}
-.term-pick li:has(.term-room) .term-item {margin:0}
 .term-pick .term-room {color:var(--accent-strong)}
 #session-rooms {width:min(92vw,420px);padding:22px;border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-modal);overflow-wrap:anywhere}
 #session-rooms::backdrop {background:#060b1380}

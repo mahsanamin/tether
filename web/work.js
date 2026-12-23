@@ -1,10 +1,10 @@
 // The room details panel: what the room is for, its plan and links, the shared
 // session it started from, and its life cycle. People write all of it. Nothing
 // is extracted, summarized or sent from here.
-import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=35";
-import { roomLink } from "./links.js?v=35";
-import { statusOf } from "./roomlist.js?v=35";
-import { briefName, createPlace, PURPOSES } from "./setup.js?v=35";
+import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=36";
+import { roomLink } from "./links.js?v=36";
+import { statusOf } from "./roomlist.js?v=36";
+import { briefName, createPlace, PURPOSES } from "./setup.js?v=36";
 
 const TEXT = ["title", "brief", "source_url", "intent", "context", "now", "next"];
 const LABELS = { title: "Title", brief: "Brief", source_url: "Source link", intent: "Intent", context: "Context", now: "Now",
@@ -18,7 +18,8 @@ const plain = v => typeof v === "string" ? v : Array.isArray(v) ? v.join("\n") :
 
 // ctx: room(), rooms(), supports(name), online(), locked(), request(type, data, extra),
 // edit(type) for a named confirmation, live(pair), sessions(), openShared(pair),
-// share(machine, session), addressed(agentId, text), closed() after the panel hides.
+// share(machine, session), keep(pair) and unshare(pair) which ask first,
+// addressed(agentId, text), closed() after the panel hides.
 export function createWork(ctx) {
   const panel = el("room-work"), form = el("work-form"), fields = form.elements;
   // Unsaved edits per room: the saved values they started from, the edited
@@ -216,7 +217,8 @@ export function createWork(ctx) {
   // offline or is replaced. Every change is one explicit choice.
   function live(r) {
     const box = el("work-live"), source = r.live_source, links = r.terminals || [], open = statusOf(r) === "open";
-    box.hidden = !source && !links.length;
+    const first = !source && !links.length;
+    box.hidden = first && (!open || !ctx.supports("room_terminal_link"));
     if (box.hidden) return;
     const all = [...(source ? [source] : []), ...links];
     const states = all.map(p => ctx.live(p));
@@ -242,37 +244,50 @@ export function createWork(ctx) {
         const b = button(links.length > 1 ? "Open " + p.session : "Open session", () => ctx.openShared(p), "open-shared");
         b.disabled = !ctx.online() || ctx.live(p) !== "live";
         b.setAttribute("aria-label", "Open " + name(p));
-        actions.append(b);
+        const stop = button(links.length > 1 ? "Stop sharing " + p.session : "Stop sharing", () => ctx.unshare(p), "unlink-shared");
+        stop.disabled = ctx.locked();
+        stop.hidden = !ctx.supports("room_terminal_unlink");
+        stop.setAttribute("aria-label", "Stop sharing " + name(p));
+        actions.append(b, stop);
       }
       if (source && !using) {
         const back = button("Return to " + source.session, () => ctx.share(source.machine, source.session), "return-session");
         back.disabled = !can || ctx.live(source) !== "live";
         actions.append(back);
       }
-      parts.push(actions);
-      // Recovery: offered when nothing linked is running.
-      if (!links.some(p => ctx.live(p) === "live")) {
+      if (actions.childElementCount) parts.push(actions);
+      // Offered for a first session, and to recover from one that is not running.
+      if (first || !links.length || links.some(p => ctx.live(p) !== "live")) {
         const spare = sessions.filter(s => !links.some(p => p.machine === s.machine && p.session === s.session));
-        if (!spare.length) parts.push(node("p", "No other running session to share. Your room keeps its history."));
+        if (!spare.length) parts.push(node("p", first ? "No running session to share. Start one with New terminal." : "No other running session to share. Your room keeps its history."));
         else {
-          const label = node("label", "Share another running session"), select = node("select"), row = node("div", null, "with-button");
+          const label = node("label", first ? "Share a running session" : "Share another running session"), select = node("select"), row = node("div", null, "with-button");
           select.id = "replace-session";
           options(select, [["", "Choose a session"], ...spare.map((s, i) => [String(i), name(s)])]);
           const use = button("Share", () => {
             const s = spare[Number(select.value)];
-            if (select.value && s) ctx.share(s.machine, s.session);
+            if (!select.value || !s) return;
+            // Taking the place of one that still runs asks first.
+            if (links.some(p => p.machine === s.machine && ctx.live(p) === "live")) ctx.keep(s);
+            else ctx.share(s.machine, s.session);
           });
           use.id = "replace-save";
           use.disabled = true;
-          select.onchange = () => { use.disabled = !can || !select.value; };
+          const takes = node("small", "", "replaces");
+          select.onchange = () => {
+            const old = links.find(p => p.machine === spare[Number(select.value)]?.machine);
+            use.disabled = !can || !select.value;
+            use.textContent = select.value && old ? "Replace" : "Share";
+            takes.textContent = select.value && old ? "Replaces " + name(old) + " for everyone in this room." : "";
+          };
           select.value = String(Math.max(-1, spare.findIndex(s => name(s) === chosen))).replace("-1", "");
           select.onchange();
           label.htmlFor = select.id;
           row.append(select, use);
-          parts.push(label, row);
+          parts.push(label, row, takes);
         }
       }
-      parts.push(node("small", "Everyone in this room sees this session. An agent's pin is separate and belongs to that agent."));
+      if (links.length) parts.push(node("small", "Everyone in this room sees this session. An agent's pin is separate and belongs to that agent."));
     }
     box.replaceChildren(...parts);
     if (active === "replace-session") el(active)?.focus();

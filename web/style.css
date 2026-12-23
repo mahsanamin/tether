@@ -1217,8 +1217,8 @@ a:focus-visible {
   cursor: pointer;
 }
 
-/* keys are for touch screens; a keyboard already has them */
-@media (hover: hover) and (pointer: fine) {
+/* keys are for touch and small screens; a desk keyboard already has them */
+@media (hover: hover) and (pointer: fine) and (min-width: 721px) {
   .term-keys {
     display: none !important;
   }

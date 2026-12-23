@@ -2,10 +2,10 @@
 // folding, previews of linked messages, the message menu, and where the reader
 // is. A message already on screen is never rebuilt for unrelated news, so a
 // selection, focus or an open fold survives. It shows messages. It never sends.
-import { COLORS, portrait } from "./agents.js?v=35";
-import { button, el, node } from "./dom.js?v=35";
-import { copyText, roomLink } from "./links.js?v=35";
-import { body, excerpt, messageLinks, roomAnchor, splitQuote } from "./turns.js?v=35";
+import { COLORS, portrait } from "./agents.js?v=36";
+import { button, el, node } from "./dom.js?v=36";
+import { copyText, roomLink } from "./links.js?v=36";
+import { body, excerpt, messageLinks, roomAnchor, splitQuote } from "./turns.js?v=36";
 
 const LONG_CHARS = 1600, LONG_LINES = 20, GAP = 5 * 60000, NEAR = 64;
 

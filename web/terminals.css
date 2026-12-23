@@ -1,0 +1,109 @@
+/* The room dock, the open terminal's tools and the session picker. */
+:is(#dock-offer,#term-text,#term-attach,#starred-only,#term-back)[hidden] {display:none}
+
+/* Dock size. The variable is set by the splitter, within its limits. */
+#room-terminals {position:relative}
+#dock-resize {position:absolute;z-index:2;inset:0 auto 0 -5px;width:10px;cursor:col-resize;touch-action:none;outline:none}
+#dock-resize::after {content:"";position:absolute;inset:0 4px;border-radius:2px}
+#dock-resize:is(:hover,:active)::after {background:var(--accent-line)}
+#dock-resize:focus-visible::after {background:var(--accent-strong);inset:0 3px}
+
+/* Tools */
+.terminal-tools {gap:8px}
+.terminal-tools strong {min-width:0;margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#workspace .terminal-tools button {flex:none;font-size:13px;padding:7px 10px}
+#room-terminals:not([data-min]) :is(#dock-restore,#dock-close) {display:none}
+#workspace #room-terminals[data-min] {flex:0 0 auto;border-left:0;border-bottom:1px solid var(--border)}
+#room-terminals[data-min] :is(#dock-tabs,#dock-resize,#dock-offer,#room-terminal-empty,#room-session,#dock-minimize) {display:none}
+#workspace #room-terminals[data-min] #dock-restore {color:var(--accent-strong);background:var(--accent-soft);border-color:transparent}
+.room-body:has(#room-terminals[data-min]) {flex-direction:column-reverse}
+
+/* Tabs. Both lists share one grid, so each close button sits on its tab and
+   the tab list holds nothing but tabs. */
+#dock-tabs {display:grid;grid-auto-flow:column;grid-auto-columns:max-content;gap:4px;flex:none;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;padding:0 12px;border-bottom:1px solid var(--border)}
+#room-terminal-tabs,#room-terminal-closes {display:contents}
+#workspace #room-terminal-tabs button {grid-row:1;max-width:240px;min-width:0;padding-right:38px;color:var(--text);background:none}
+#workspace #room-terminal-tabs button:hover {background:var(--surface-3)}
+#workspace #room-terminal-tabs button[aria-selected=true] {background:var(--accent-soft);color:var(--accent-strong);box-shadow:inset 0 -2px var(--accent)}
+#workspace #room-terminal-tabs button[aria-disabled=true] {opacity:.65}
+#workspace #room-terminal-tabs button:focus-visible {outline:2px solid var(--accent-strong)}
+#workspace #room-terminal-closes button {grid-row:1;justify-self:end;align-self:center;z-index:1;width:30px;min-height:30px;margin-right:4px;padding:0;border:0;border-radius:7px;background:none;color:var(--muted);font-size:18px;line-height:1}
+#workspace #room-terminal-closes button:hover {background:var(--surface-3);color:var(--text)}
+
+#dock-offer {display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 16px;background:var(--accent-soft);border-bottom:1px solid var(--border);font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+#dock-offer span {flex:1 1 200px;min-width:0}
+#workspace #dock-offer button {font-size:13px;padding:6px 11px}
+
+/* The open terminal */
+.term-bar {position:relative;flex-wrap:wrap}
+.term-bar .term-label {flex:1 1 180px;min-width:0}
+#term-back {max-width:200px;overflow:hidden;text-overflow:ellipsis;color:var(--accent-strong)}
+#term-more:not(:has(.term-menu>:not([hidden]))) {display:none}
+#term-more>summary {display:flex;align-items:center;list-style:none}
+#term-more>summary::-webkit-details-marker {display:none}
+#term-more>summary::after {content:"▾";margin-left:6px;color:var(--muted)}
+.term-menu {position:absolute;z-index:8;top:calc(100% + 4px);right:12px;width:min(340px,calc(100% - 24px));display:grid;gap:8px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);box-shadow:var(--shadow-menu);overflow-wrap:anywhere}
+.term-menu>.term-btn {white-space:normal;text-align:left}
+.term-menu>[hidden] {display:none}
+#term-attach {font-size:14px;line-height:1.45}
+.term-menu>:not([hidden])~#term-attach {padding-top:10px;border-top:1px solid var(--border-soft)}
+#term-attach p {margin:4px 0 8px;color:var(--muted);font-size:13px}
+#attach-command {display:block;margin-bottom:8px;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);font:13px/1.5 var(--mono);user-select:all}
+.term-btn:disabled {opacity:.55;cursor:default}
+.term-open[data-full] {position:fixed;inset:0;z-index:40;background:var(--surface);padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+#term-text {display:flex;gap:8px;padding:8px 8px 0;border-top:1px solid var(--border);background:var(--surface)}
+#term-text+.term-keys {border-top:0}
+#term-line {flex:1;min-width:0;padding:8px 12px;border:1px solid var(--border);border-radius:9px;background:var(--surface-2);color:var(--text);font:16px var(--mono)}
+#term-text .term-btn {min-height:42px;color:var(--accent-strong)}
+.term-keys button {min-height:42px}
+/* A desk with a keyboard types straight into the terminal. */
+@media (hover:hover) and (pointer:fine) and (min-width:721px) {#term-text {display:none}}
+
+/* Picker */
+.term-pick li:has(.term-star) {display:flex;gap:8px;align-items:stretch;margin-bottom:8px}
+.term-pick li:has(.term-star) .term-item {flex:1;min-width:0;margin:0}
+.term-pick .term-star {min-width:44px;font-size:18px;color:var(--muted)}
+.term-pick .term-star[aria-pressed=true] {color:var(--accent-strong)}
+#starred-only {min-height:42px;margin-bottom:8px}
+#starred-only[aria-pressed=true] {background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-strong)}
+.term-pick .term-saved {display:flex;align-items:center;justify-content:space-between;gap:12px;overflow-wrap:anywhere}
+.term-saved span {min-width:0}
+.term-saved .term-btn {min-height:42px}
+
+#share-dialog {width:min(92vw,420px);padding:22px;border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-modal);overflow-wrap:anywhere}
+#share-dialog::backdrop {background:#060b1380}
+#share-dialog h2 {margin:0;font-size:19px}
+#share-dialog p {margin:10px 0 0;font-size:14px;line-height:1.5}
+#share-dialog #share-note {color:var(--warn)}
+#share-note:empty,#room-work .replaces:empty {display:none}
+#share-dialog .actions {justify-content:flex-end;margin-top:20px}
+#share-dialog .term-btn {min-height:42px}
+#share-dialog #share-confirm {background:#14764f;border-color:transparent;color:white}
+
+@media(min-width:721px) and (max-width:1100px) {
+  #dock-resize {inset:auto 0 -5px 0;width:auto;height:10px;cursor:row-resize}
+  #dock-resize::after {inset:4px 0}
+  #dock-resize:focus-visible::after {inset:3px 0}
+}
+@media(max-width:720px) {
+  #dock-resize {display:none}
+  .room-body:has(#room-terminals[data-min]) .conversation {display:flex}
+  .terminal-tools {gap:6px}
+  #workspace .terminal-tools button {min-height:42px}
+  #room-terminals:not([data-min]) .terminal-tools strong {display:none}
+  #workspace #room-session {flex:1;width:auto;min-width:0}
+  #dock-tabs {padding:0 8px}
+  #workspace #room-terminal-tabs button {max-width:200px;min-height:46px;padding:7px 42px 7px 10px;font-size:13px}
+  #workspace #room-terminal-closes button {width:40px;min-height:42px;margin-right:0}
+  html[data-keyboard] #room-terminals :is(#dock-tabs,#dock-offer) {display:none}
+  /* The way back, then the name, then one row of controls. */
+  .term-bar,#room-terminals .term-bar {gap:6px}
+  .term-bar .term-btn {min-height:42px;padding-inline:10px}
+  .term-bar .term-label,#room-terminals .term-label {flex:1 1 calc(100% - 90px)}
+  /* Above a keyboard only one short bar stays, to leave room for the screen. */
+  html[data-keyboard] #room-terminals .term-bar {flex-wrap:nowrap}
+  html[data-keyboard] #room-terminals .term-label {flex:1 1 0;min-width:0}
+  html[data-keyboard] #room-terminals .term-label>span {white-space:nowrap}
+  html[data-keyboard] #room-terminals :is(#term-close,#term-more,#term-note) {display:none}
+  #term-back {order:-1;flex-basis:100%;max-width:100%;text-align:left}
+}
