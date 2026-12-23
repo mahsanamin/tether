@@ -2,11 +2,11 @@
 // folding, previews of linked messages, the message menu, and where the reader
 // is. A message already on screen is never rebuilt for unrelated news, so a
 // selection, focus or an open fold survives. It shows messages. It never sends.
-import { COLORS, portrait } from "./agents.js?v=41";
-import { button, el, node, same } from "./dom.js?v=41";
-import { copyText, roomLink } from "./links.js?v=41";
-import { sessionMark } from "./members.js?v=41";
-import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=41";
+import { COLORS, portrait } from "./agents.js?v=42";
+import { button, el, node, same } from "./dom.js?v=42";
+import { copyText, roomLink } from "./links.js?v=42";
+import { sessionMark } from "./members.js?v=42";
+import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=42";
 
 const LONG_CHARS = 1600, LONG_LINES = 20, GAP = 5 * 60000, NEAR = 64;
 
@@ -23,7 +23,7 @@ function dayLabel(m) {
     ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
 }
 // tag says what kind of writer it is when that is not an agent of this room.
-function byline(m, r) {
+export function byline(m, r) {
   const { kind, id } = sender(m), self = kind === "owner", session = kind === "member";
   const agent = session ? null : r.agents.find(a => a.id === (self ? m.agent_id : id));
   if (session) return { session, label: m.author, tag: r.members?.some(o => o.id === id) ? "session" : "removed session" };

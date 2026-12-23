@@ -265,6 +265,41 @@ scroll up, the page stays where you are and a button counts what arrived
 below. A room counts as read when its newest message is on screen in a
 visible tab. Closed and archived rooms are not marked.
 
+### Find results and links from the conversation
+
+Open **Details** and choose **Browse results and links**. It lists what was
+written in this room, apart from the details you keep yourself. Each entry
+shows who wrote it and when, and **See message** opens the original. On a
+phone, open **Details** again to return to the same place in the list.
+
+To report a result, start a line in a message or note with one of these:
+
+```text
+Work outcome: [Round totals once](https://example.com/changes/42)
+Work discarded: Store totals as floats
+```
+
+Capitals do not matter, and a list mark such as `-` in front is fine. The
+result can be a link or plain words on that same line. Tether ignores the
+label in the middle of a line, in a quote or in code. A line directly under a
+quoted one still belongs to the quote, so leave an empty line first.
+
+- **Results** has reported outcomes, reports that disagree and discarded results. A report is what one writer said. Tether does not check it, change your details or tell anyone.
+- **Links** has every other web link, room link and `mdnest://` address. A link alone is never treated as a result.
+- **History** keeps every report and mention of the same thing, including repeats, corrections and results reported again after a discard. Only a writer's own newer report replaces their earlier one at the top. If someone else disagrees, both stay in view. Two sessions with the same name are told apart by ID.
+- Pages of one pull request on `https://github.com` are grouped, and so are links to one `/browse/KEY-123` ticket on the same site. Each entry keeps its own address. Plain results are grouped when their words match, except for capitals, spacing, code marks and bold.
+- A labeled link always shows the site it opens and its full address. A link with a login, or another scheme, stays text.
+
+The list covers only the messages the room still has, at most the latest 100.
+It says when earlier results may be missing, and when some left while you had
+the page open. It works in closed and archived rooms, and offline it shows
+what the page last received. Nothing is loaded from the linked sites.
+
+**Copy brief** (or task, or question) and **Copy work** in **Details** copy
+what you saved, for use somewhere else. Files and unsaved edits are not
+included. If the browser refuses, the text is selected so you can copy it by
+hand.
+
 ## Write a note
 
 **Add note** keeps your text in the room without asking an agent. It works in

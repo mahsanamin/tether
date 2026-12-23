@@ -1,20 +1,20 @@
-import { createPrompts } from "./prompts.js?v=41";
-import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=41";
-import { button, el, node, options, uuid } from "./dom.js?v=41";
-import { createConversation } from "./conversation.js?v=41";
-import { createFileCards } from "./filecards.js?v=41";
-import { createTray } from "./filetray.js?v=41";
-import { agentTab, createDock, sharedTab } from "./dock.js?v=41";
-import { createAddress } from "./links.js?v=41";
-import { createQuotes } from "./quotes.js?v=41";
-import { createMembers } from "./members.js?v=41";
-import { createReuse } from "./reuse.js?v=41";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=41";
-import { createRoomMenu } from "./roommenu.js?v=41";
-import { createSetup, PURPOSES } from "./setup.js?v=41";
-import { countText } from "./files.js?v=41";
-import { excerpt, prose, sender } from "./turns.js?v=41";
-import { createWork, roomActions } from "./work.js?v=41";
+import { createPrompts } from "./prompts.js?v=42";
+import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=42";
+import { button, el, node, options, uuid } from "./dom.js?v=42";
+import { createConversation } from "./conversation.js?v=42";
+import { createFileCards } from "./filecards.js?v=42";
+import { createTray } from "./filetray.js?v=42";
+import { agentTab, createDock, sharedTab } from "./dock.js?v=42";
+import { createAddress } from "./links.js?v=42";
+import { createQuotes } from "./quotes.js?v=42";
+import { createMembers } from "./members.js?v=42";
+import { createReuse } from "./reuse.js?v=42";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=42";
+import { createRoomMenu } from "./roommenu.js?v=42";
+import { createSetup, PURPOSES } from "./setup.js?v=42";
+import { countText } from "./files.js?v=42";
+import { excerpt, prose, sender } from "./turns.js?v=42";
+import { createWork, roomActions } from "./work.js?v=42";
 
 export function directed(agents, selected, raw) {
   const input = raw.trim();
@@ -1658,6 +1658,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
   }
 
   const work = createWork({
+    rooms: () => rooms, open: target => visit(target, true),
     room, supports, online, locked, request, edit,
     sessions: liveSessions,
     live(p) {

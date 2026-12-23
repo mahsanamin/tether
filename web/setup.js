@@ -1,8 +1,8 @@
 // New room: what it is for, where it works, who joins, and a review of what
 // will be saved. It only builds one request. Nothing here starts an agent,
 // attaches a session or sends a message.
-import { providerName, searchable } from "./agents.js?v=41";
-import { el, linkProblem, node, options } from "./dom.js?v=41";
+import { providerName, searchable } from "./agents.js?v=42";
+import { el, linkProblem, node, options } from "./dom.js?v=42";
 
 export const PURPOSES = { general: "Room", task: "Task", research: "Research", live: "Running session" };
 export const briefName = purpose => ({ task: "Task", research: "Question" }[purpose] || "Brief");

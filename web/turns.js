@@ -1,8 +1,8 @@
 // Room text as safe page content. Everything a person or an agent wrote is
 // plain data: only checked web links and links to this Tether become clickable.
 // Nothing here loads a preview from another site.
-import { anchor, button, linkProblem, node } from "./dom.js?v=41";
-import { copyText, fragment, parseFragment, roomLink, roomTarget } from "./links.js?v=41";
+import { anchor, button, linkProblem, node } from "./dom.js?v=42";
+import { copyText, fragment, parseFragment, roomLink, roomTarget } from "./links.js?v=42";
 
 const LINKS = 100; // clickable links per message, the rest stay text
 // In order: inline code, bold, [label](address), a web or room link, any other
@@ -29,26 +29,27 @@ function trimLink(text) {
   }
   return text.slice(0, end);
 }
-// The parts of a line of text, for drawing and for finding links alike.
+// The parts of a line of text, for drawing and for finding links alike. end is
+// where a part stops, so text can be cut between parts.
 function* tokens(text) {
   let last = 0;
   for (const m of text.matchAll(TOKEN)) {
     const [raw, code3, code2, code1, strong, label, address, link, other, mention] = m;
     if (mention && m.index && INSIDE.test(text[m.index - 1])) continue;
-    if (m.index > last) yield { text: text.slice(last, m.index) };
-    last = m.index + raw.length;
+    if (m.index > last) yield { text: text.slice(last, m.index), end: m.index };
+    const end = last = m.index + raw.length;
     const code = code3 ?? code2 ?? code1, plain = link || other;
-    if (code) yield { code };
-    else if (strong) yield { strong };
-    else if (label) yield { raw, label, [/^mdnest:/i.test(address) ? "address" : "link"]: address };
-    else if (mention) yield { mention };
+    if (code) yield { code, end };
+    else if (strong) yield { strong, end };
+    else if (label) yield { raw, label, [/^mdnest:/i.test(address) ? "address" : "link"]: address, end };
+    else if (mention) yield { mention, end };
     else {
       const url = trimLink(plain), kind = link ? "link" : /^mdnest:/i.test(url) ? "address" : "text";
-      yield { raw: url, [kind]: url };
-      if (url.length < plain.length) yield { text: plain.slice(url.length) };
+      yield { raw: url, [kind]: url, end: end - plain.length + url.length };
+      if (url.length < plain.length) yield { text: plain.slice(url.length), end };
     }
   }
-  if (last < text.length) yield { text: text.slice(last) };
+  if (last < text.length) yield { text: text.slice(last), end: text.length };
 }
 const target = text => text.startsWith("#") ? (t => t && !t.bad ? t : null)(parseFragment(text)) : roomTarget(text);
 
@@ -70,12 +71,44 @@ function labelText(label) {
   return box;
 }
 const readable = label => /[\p{L}\p{N}\p{P}\p{S}]/u.test(label);
+// Whether a link may be opened. If not, it is drawn exactly as it was written.
+const opens = ({ label, link: url }, to) => (!!to || (!url.startsWith("#") && !linkProblem(url))) && (!label || readable(label));
+const copyable = path => !/\p{C}/u.test(path);
+// Every place a line of text leads to, outside code: { raw, label } with to for
+// a room link, url for a web link, address for one to copy, or inert.
+export function destinations(text) {
+  const out = [];
+  for (const t of tokens(text)) {
+    const { raw, label, link: url, address } = t, to = url && target(url);
+    if (t.strong) out.push(...destinations(t.strong));
+    else if (url) out.push({ raw, label, ...(!opens(t, to) ? { inert: true } : to ? { to } : { url }) });
+    else if (address) out.push({ raw, label, ...(copyable(address) ? { address } : { inert: true }) });
+    else if (raw) out.push({ raw, inert: true });
+  }
+  return out;
+}
+// The start of a line of text. A link is kept whole or left out, never cut.
+export function shorten(text, max) {
+  if (text.length <= max) return text;
+  let at = 0;
+  for (const t of tokens(text)) {
+    if (t.end > max) {
+      if (t.text && !t.raw) at = max;
+      else if (!at) at = t.end;
+      break;
+    }
+    at = t.end;
+  }
+  return at < text.length ? text.slice(0, at).replace(/[\ud800-\udbff]$/, "").trimEnd() + " …" : text;
+}
+// The words of a line without its code.
+export const spoken = text => [...tokens(text)].map(t => t.code ? " " : t.strong ? spoken(t.strong) : t.raw ?? t.mention ?? t.text).join("");
 
 // ctx is optional: name(target) gives a room link its label, open(target)
 // follows it here instead of loading the page again.
 function link({ raw, label, link: url }, ctx) {
   const to = target(url);
-  if (!to && (url.startsWith("#") || linkProblem(url)) || label && !readable(label)) return document.createTextNode(raw);
+  if (!opens({ label, link: url }, to)) return document.createTextNode(raw);
   const a = to ? roomAnchor(to, label ? null : ctx?.name?.(to) || url, "room-link", ctx?.open) : anchor(url);
   if (label) {
     const { host } = new URL(url);
@@ -106,7 +139,7 @@ export function roomAnchor(to, label, cls, open) {
 // Tether does not know which site serves an mdnest alias, so the address is
 // shown in full to copy, and never opened.
 function address({ raw, label, address: path }) {
-  if (/\p{C}/u.test(path)) return [raw];
+  if (!copyable(path)) return [raw];
   const shown = node("bdi", path, "address");
   return label ? [labelText(label), " (", shown, ")"] : [shown];
 }
@@ -148,12 +181,13 @@ function fence(line) {
 }
 // Prose and code in order: { prose } or { code, lang }. A fence closes at the
 // first line with nothing else on it, or without one at the next fence mark.
-function blocks(text) {
+// Prose also says where it was, before the space around it was removed.
+export function blocks(text) {
   const out = [], closing = /^[ \t]*(`{3,})[ \t]*\r?$/gm;
   let from = 0, at = 0, unclosed = Infinity; // no closing line for this size
   const say = end => {
     const words = text.slice(from, end).trim();
-    if (words) out.push({ prose: words });
+    if (words) out.push({ prose: words, from, end });
   };
   function close(start, size) {
     closing.lastIndex = start;
