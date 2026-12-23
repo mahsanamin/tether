@@ -13,9 +13,8 @@ is no rule for it because it should not be used.
 3. [`../tech-stack.md`](../tech-stack.md) - what you may build with.
 4. Read [process](00-process.md) and [guardrails](01-guardrails.md), then the
    relevant layer rules. For Rooms, read [Rooms and SSH](../rooms.md).
-5. Follow the explicit assignment first. Otherwise take only the first unchecked
-   task if present in [the milestone history](../../task-sequence.md). If there
-   is none, stop and ask for an assignment.
+5. Follow the [assignment rules](../../AGENTS.md). Only an explicitly
+   designated Lead reads the [backlog workflow](04-lead.md) to assign work.
 
 ## The rule files
 

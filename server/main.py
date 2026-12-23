@@ -1,7 +1,7 @@
 """tether FastAPI app: a private bridge between you and your Claude routines.
 
 Serves the chat UI and a WebSocket hub. tether runs no LLM: it persists and
-streams messages, and hands routines the raw message + context. See CLAUDE.md
+streams messages, and hands routines the raw message + context. See AGENTS.md
 and docs/ai-rules/01-guardrails.md.
 """
 

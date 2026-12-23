@@ -12,7 +12,7 @@ legacy tasks only when that workflow is enabled.
 
 ## What to read first
 
-1. `CLAUDE.md` and `docs/ai-rules/01-guardrails.md` (the contract).
+1. `AGENTS.md` and `docs/ai-rules/01-guardrails.md` (the contract).
 2. `docs/tech-stack.md` (the allow-list).
 3. `specs.md` sections 5 (protocol) and 6 (data model).
 4. For Rooms, read `docs/rooms.md` and `cli/room_runner.py`.
@@ -42,9 +42,8 @@ legacy tasks only when that workflow is enabled.
    message types in `specs.md` section 5, and does any schema change match section
    6? Flag ad hoc frame shapes or inline schemas. Confirm SQLite WAL and
    single-writer discipline if the data layer is touched.
-5. **Scope.** Check against the explicit assignment first. Without one, use only
-   the first unchecked task if present in `task-sequence.md`. If none exists,
-   flag the missing assignment. Reject scope creep.
+5. **Scope.** Check against the explicit assignment and its acceptance
+   criteria. Flag a missing assignment or changes outside its scope.
 6. **Style.** Flag any em dash or en dash in changed code, comments, or docs.
 
 ## Output
