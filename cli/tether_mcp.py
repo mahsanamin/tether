@@ -30,6 +30,8 @@ HANDSHAKE = ("2025-11-25", "2025-06-18")
 PREFIX = "io.modelcontextprotocol/"
 INFO = {"name": "tether-mcp", "version": version("tether")}
 CAPABILITIES = {"tools": {}}
+# MCP 2026 requires cache hints on discovery and list replies.
+CACHE_HINTS = {"ttlMs": 0, "cacheScope": "private"}
 TOOL = {
     "name": "room_create",
     "description": "Create an empty Tether room and return its room_id.",
@@ -247,6 +249,7 @@ class Stdio:
                 return reply(
                     rpc_id,
                     {
+                        **CACHE_HINTS,
                         "supportedVersions": [MODERN, *HANDSHAKE],
                         "capabilities": CAPABILITIES,
                     },
@@ -262,7 +265,10 @@ class Stdio:
         if method == "tools/list":
             if "cursor" in params:
                 return error(rpc_id, -32602, "Invalid cursor")
-            return reply(rpc_id, {"tools": [TOOL]}, modern)
+            listing = {"tools": [TOOL]}
+            if modern:
+                listing.update(CACHE_HINTS)
+            return reply(rpc_id, listing, modern)
         if method != "tools/call":
             return error(rpc_id, -32601, "Method not found")
         self.start_call(rpc_id, params, modern)

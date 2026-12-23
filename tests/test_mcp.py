@@ -135,6 +135,8 @@ def test_create_broadcast_retry_and_auth(
             async with adapter(url) as client:
                 await client.initialize()
                 listing = await client.request("tools/list")
+                assert "ttlMs" not in listing["result"]
+                assert "cacheScope" not in listing["result"]
                 (tool,) = listing["result"]["tools"]
                 assert tool["name"] == "room_create"
                 schema = tool["inputSchema"]
@@ -162,6 +164,10 @@ def test_create_broadcast_retry_and_auth(
             assert "2026-07-28" in found["result"]["supportedVersions"]
             listed = await client.request("tools/list", _meta=META)
             assert listed["result"]["tools"] == [tool]
+            for catalog in (found, listed):
+                assert catalog["result"]["resultType"] == "complete"
+                assert catalog["result"]["ttlMs"] == 0
+                assert catalog["result"]["cacheScope"] == "private"
             missing = await client.request("tools/list")
             assert missing["error"]["code"] == -32602
             retried = await client.request(
