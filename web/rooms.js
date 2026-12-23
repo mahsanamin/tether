@@ -1,31 +1,9 @@
-import { createPrompts } from "./prompts.js?v=33";
-import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=33";
-
-const el = id => document.getElementById(id);
-function node(tag, text, cls) {
-  const item = document.createElement(tag);
-  if (text != null) item.textContent = text;
-  if (cls) item.className = cls;
-  return item;
-}
-function button(text, click, cls) {
-  const b = node("button", text, cls);
-  b.type = "button";
-  b.onclick = click;
-  return b;
-}
-function options(select, pairs, value) {
-  select.replaceChildren(...pairs.map(([id, label]) => new Option(label, id)));
-  if (pairs.some(([id]) => id === value)) select.value = value;
-}
-function uuid() {
-  // Private HTTP origins may not expose randomUUID.
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 15) | 64;
-  bytes[8] = (bytes[8] & 63) | 128;
-  return Array.from(bytes, (v, i) =>
-    ([4, 6, 8, 10].includes(i) ? "-" : "") + v.toString(16).padStart(2, "0")).join("");
-}
+import { createPrompts } from "./prompts.js?v=34";
+import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=34";
+import { button, el, node, options, uuid } from "./dom.js?v=34";
+import { createRoomList, statusOf } from "./roomlist.js?v=34";
+import { createSetup, PURPOSES } from "./setup.js?v=34";
+import { createWork } from "./work.js?v=34";
 
 export function directed(agents, selected, raw) {
   const input = raw.trim();
@@ -92,6 +70,20 @@ function message(m, agents) {
   return item;
 }
 
+// Changes an older server would ignore or refuse. Each is announced by name.
+const ANNOUNCED = new Set(["room_update", "room_terminal_link", "room_terminal_replace", "room_terminal_unlink", "room_close",
+  "room_reopen", "room_archive", "room_restore", "room_mark_read", "room_agent_pause", "room_agent_resume", "room_agent_permission"]);
+// All a closed or archived room accepts. The server decides on each one.
+const LIFE = new Set(["room_close", "room_reopen", "room_archive", "room_restore", "room_delete"]);
+const REVISED = new Set([...LIFE, "room_rename", "room_terminal_link", "room_terminal_replace", "room_terminal_unlink"]);
+REVISED.delete("room_delete");
+const CONFIRM = {
+  room_close: ["Close", "Close room", "New messages, agent changes and terminals stop here. The history, agents and details stay, and you can reopen the room."],
+  room_reopen: ["Reopen", "Reopen room", "You can send messages and change the room again. Nothing starts until you send a message."],
+  room_archive: ["Archive", "Archive room", "The room moves to Archived as read only history. Restore brings it back to Closed."],
+  room_restore: ["Restore", "Restore room", "The room moves back to Closed. Reopen it there to work in it again."],
+};
+
 export function createRooms(send, navigate, openLive, terms) {
   const draft = el("draft"), history = el("history");
   const sendTo = el("send-to"), list = el("mention-list"), chips = el("recipient-chips");
@@ -102,6 +94,11 @@ export function createRooms(send, navigate, openLive, terms) {
   const room = () => rooms.find(r => r.id === selected);
   const available = () => machines.filter(usable);
   const online = () => connected && ready;
+  // What this server announced on this connection. Broadcasts leave it alone.
+  let features = new Set();
+  const supports = name => features.has(name);
+  const isOpen = r => !!r && statusOf(r) === "open";
+  const refresh = () => send("rooms_list", { features: true });
   const locked = () => !online() || !!pending;
 
   // Keep unsent text out of persistent shared storage. Never replay on reconnect.
@@ -110,6 +107,7 @@ export function createRooms(send, navigate, openLive, terms) {
   function remember(to) {
     if (selected) drafts.set(selected, { text: draft.value, to });
   }
+  let reveal; // a room to show in the list once it is known
   function save() {
     remember(saved().to);
   }
@@ -132,6 +130,7 @@ export function createRooms(send, navigate, openLive, terms) {
     draft.value = drafts.get(id)?.text || "";
     if (to && !draft.value) drafts.set(id, { text: "", to });
     el("toggle-agents").setAttribute("aria-expanded", "false");
+    reveal = id;
     navigate("rooms");
     render();
   }
@@ -206,7 +205,22 @@ export function createRooms(send, navigate, openLive, terms) {
     },
     changed: () => feedback(),
   });
-  let target;
+  const setup = createSetup(form, {
+    chooser,
+    supported: () => supports("room_update"),
+    sessions: liveSessions,
+    changed() {
+      if (!pending) failure = "";
+      layout();
+      feedback();
+    },
+  });
+  // Every running session that can be shared, as exact machine and name pairs.
+  function liveSessions() {
+    return machines.flatMap(m => terminals({ machine: m.name })
+      .map(s => ({ machine: m.name, session: s.name, transport: m.transport })));
+  }
+  let target, permission;
   function mustStop(a) {
     return ["working", "waiting", "question", "unconfirmed"].includes(a.state);
   }
@@ -225,12 +239,20 @@ export function createRooms(send, navigate, openLive, terms) {
     }
     box.hidden = !box.childElementCount;
     const agent = target && room()?.agents.find(a => a.id === target.id);
-    const deleting = operation === "room_delete", editing = operation === "room_agent_update";
-    if (modal.open && ((target && !agent) || (deleting && room()?.title !== shownTitle))) modal.close();
-    const choosing = withAgent(), some = available().length;
-    const problem = (choosing && some) || editing ? chooser.problem() : "";
-    const blocked = deleting ? room()?.agents.some(mustStop) : editing ? agent?.state !== "idle" : agent && mustStop(agent);
-    const warning = !blocked ? "" : editing ? "Wait until @" + target.name + " is ready before you save."
+    const deleting = operation === "room_delete", life = LIFE.has(operation), editing = operation === "room_agent_update";
+    const changing = operation === "room_agent_permission";
+    // A confirmation only counts for what it showed. A form for a room that
+    // another browser closed goes away instead of being sent.
+    if (modal.open && online() && ((target && !agent) || (life && (room()?.title !== shownTitle || statusOf(room()) !== shownStatus))
+      || (changing && agent.permission !== permission)
+      || (operation !== "room_create" && !life && !isOpen(room())))) modal.close();
+    const choosing = withAgent() && (operation !== "room_create" || setup.agentDue()), some = available().length, renamed = operation === "room_rename" && room() && room().title !== shownTitle;
+    const problem = ((choosing && some) || editing ? chooser.problem() : "") || (operation === "room_create" ? setup.problem() : "")
+      || (changing && agent ? agentProblem(agent, machines) : "");
+    const blocked = life ? ["room_delete", "room_close", "room_archive"].includes(operation) && room()?.agents.some(mustStop)
+      : editing ? agent?.state !== "idle" : changing ? agent?.state !== "idle" || agent.paused : agent && mustStop(agent);
+    const warning = renamed ? "Now called “" + room().title + "” in another browser. Rename replaces that title."
+      : !blocked ? "" : editing || changing ? "Wait until @" + target.name + " is ready" + (agent?.paused ? " and not paused" : "") + " before you save."
       : "Stop active agents first, including any awaiting input or confirmation.";
     el("room-submit").disabled = locked() || !!blocked || !!problem || (choosing && !some);
     const text = !modal.open ? "" : status || (pending ? "Waiting for confirmation…"
@@ -240,7 +262,10 @@ export function createRooms(send, navigate, openLive, terms) {
   }
   function finish(error) {
     clearTimeout(timer);
+    const { fail, settled } = pending || {};
     pending = null;
+    if (error) fail?.(error);
+    settled?.();
     failure = error;
     render();
   }
@@ -250,27 +275,48 @@ export function createRooms(send, navigate, openLive, terms) {
     if (modal.open) modal.close();
     render();
   }
+  // The last check before anything leaves this page, including a Retry.
+  function refused(type, payload) {
+    const r = rooms.find(item => item.id === payload.room_id);
+    if (r && !isOpen(r) && !LIFE.has(type)) return "“" + r.title + "” is " + statusOf(r) + ", so nothing was sent. Reopen it to make changes.";
+    return "";
+  }
+  const unsupported = (type, payload) => (ANNOUNCED.has(type) && !supports(type))
+    || (type === "room_create" && "purpose" in payload && !supports("room_update"));
   function transmit() {
     clearTimeout(timer);
+    const stop = refused(pending.type, pending.payload);
+    if (stop) return finish(stop);
+    if (unsupported(pending.type, pending.payload)) return uncertain();
     pending.uncertain = false;
     if (!send(pending.type, pending.payload)) return uncertain();
     timer = setTimeout(uncertain, 15000);
     render();
   }
   function request(type, data, extra) {
-    if (locked()) return;
-    failure = "";
+    if (locked()) return false;
+    failure = refused(type, data) || (unsupported(type, data) ? "This Tether server does not support that yet. Nothing was sent." : "");
+    if (failure) {
+      render();
+      return false;
+    }
+    if (REVISED.has(type) && supports("room_update")) data = { ...data, expected_revision: room().revision };
     pending = { type, payload: { ...data, request_id: uuid() }, raw: draft.value, ...extra };
     transmit();
+    return true;
   }
   function response(type, p) {
     if (!pending || p.request_id !== pending.payload.request_id) return;
     // A timed-out turn is recorded in the room. Its warning follows the
     // agent state so a late result can clear it without a manual dismissal.
     if (type === "room_error" && p.code !== "run_unconfirmed") {
+      // The room moved on. Show the newest state before another try.
+      if (["stale_revision", "stale_permission", "room_closed", "invalid_transition", "terminal_conflict"].includes(p.code)) refresh();
       return finish((pending.before || "") + (p.message || "Request failed. Try again."));
     }
-    const { type: action, payload, raw, pin } = pending;
+    const { type: action, payload, raw, pin, done } = pending;
+    done?.();
+    if (action === "room_create") setup.saved(payload);
     if (action === "room_answer") answers.delete(payload.question_id);
     if (action === "room_send") {
       const saved = drafts.get(payload.room_id);
@@ -287,13 +333,18 @@ export function createRooms(send, navigate, openLive, terms) {
 
   // Create room can include its first agent. Add agent always has one.
   function withAgent() {
-    return operation === "room_agent_add" || (operation === "room_create" && fields.start.value === "agent");
+    return operation === "room_agent_add" || (operation === "room_create" && setup.joins());
   }
   // Show the parts of the form that match the action and starting point.
   function layout() {
-    const creating = operation === "room_create", choosing = withAgent(), missing = choosing && !available().length;
+    const creating = operation === "room_create", choosing = withAgent() && (!creating || setup.choosing()), missing = choosing && !available().length;
     const show = (id, on) => { el(id).hidden = el(id).disabled = !on; };
-    show("start-field", creating);
+    const first = setup.layout(creating);
+    if (creating) {
+      show("title-field", first);
+      fields.title.disabled = !first;
+      el("room-submit").textContent = setup.last() ? "Create room" : "Next";
+    }
     show("agent-fields", choosing && !missing);
     show("extra-fields", choosing && !missing);
     show("identity-fields", (choosing && !missing) || operation === "room_agent_update");
@@ -314,11 +365,17 @@ export function createRooms(send, navigate, openLive, terms) {
     layout();
     feedback();
   };
-  modal.addEventListener("close", () => chooser.close());
-  let shownTitle;
+  modal.addEventListener("close", () => {
+    if (modal.open) return; // already opened again, so this is the earlier form
+    if (operation === "room_create") setup.keep();
+    chooser.close();
+  });
+  let shownTitle, shownStatus;
   // agent is the one to remove or edit, source is the one to duplicate.
-  function edit(type, agent, source) {
+  // session starts a New room from that exact session.
+  function edit(type, agent, source, session) {
     if (locked()) return;
+    if (type !== "room_create" && !LIFE.has(type) && !isOpen(room())) return;
     if (type === "room_agent_add" && !source && !available().length) return navigate("machines");
     operation = type;
     failure = "";
@@ -326,36 +383,53 @@ export function createRooms(send, navigate, openLive, terms) {
     const adding = type === "room_agent_add", updating = type === "room_agent_update";
     target = agent;
     shownTitle = room()?.title;
-    const destructive = type === "room_agent_remove" || type === "room_delete";
+    shownStatus = room() && statusOf(room());
+    permission = agent?.permission;
+    const destructive = type === "room_agent_remove" || type === "room_delete", life = CONFIRM[type];
+    const changing = type === "room_agent_permission", write = permission !== "workspace-write", confirming = destructive || life || changing;
     const label = { room_agent_remove: "Remove agent", room_delete: "Delete room", room_agent_add: "Add agent",
-      room_agent_update: "Save", room_create: "Create room" }[type] || "Rename room";
+      room_agent_update: "Save", room_create: "Create room" }[type] || life?.[1]
+      || (changing ? write ? "Allow edits" : "Make read only" : "Rename room");
     el("modal-heading").textContent = destructive
       ? (agent ? "Remove @" + agent.name + " from “" : "Delete “") + shownTitle + "”?"
+      : life ? life[0] + " “" + shownTitle + "”?"
+      : changing ? write ? "Let @" + agent.name + " edit files?" : "Return @" + agent.name + " to planning?"
       : updating ? "Edit @" + agent.name : source ? "Duplicate @" + source.name : label;
     const note = el("room-consequences");
-    note.hidden = !destructive;
-    note.textContent = agent
+    note.hidden = !confirming;
+    note.textContent = life ? life[2] : changing ? (write
+      ? "It can now only read. After this it can change files in project " + agent.project + " on " + agent.machine + "."
+      : "It can now change files. After this it can only read project " + agent.project + " on " + agent.machine + ".")
+      + " This applies from your next message. Nothing is sent now." : agent
       ? "Messages keep their original author. The agent name can be reused. Processes, files and terminals stay untouched."
       : "This permanently deletes the room, its agents and all its messages from Tether. Processes, files and terminals stay untouched.";
+    // Rooms can share a title. The id tells them apart.
+    if (confirming && rooms.filter(r => r.title === shownTitle).length > 1) note.textContent += " Room ID: " + selected + ".";
     el("room-submit").className = destructive ? "danger" : "primary";
     el("room-submit").textContent = label;
-    el("title-field").hidden = fields.title.disabled = adding || updating || destructive;
+    el("title-field").hidden = fields.title.disabled = adding || updating || !!confirming;
     if (type === "room_rename") fields.title.value = room().title;
     if (adding || updating || type === "room_create") {
       chooser.open(adding ? "add" : updating ? "edit" : "create", agent || source);
+      if (adding && !source) chooser.prefer(room().machine, room().project);
+      if (type === "room_create") setup.open(session);
     }
     layout();
     modal.showModal();
     form.scrollTop = modal.scrollTop = 0;
     feedback();
-    (destructive ? el("room-cancel") : adding ? fields.machine : updating ? fields.role : fields.title).focus();
+    (confirming ? el("room-cancel") : adding ? fields.machine : updating ? fields.role : fields.title).focus();
   }
   form.onsubmit = event => {
     event.preventDefault();
     if (!modal.open || el("room-submit").disabled) return;
     const say = text => { el("form-error").textContent = text; };
     const at = { room_id: selected };
-    if (operation === "room_delete") return request(operation, at);
+    if (LIFE.has(operation)) return request(operation, at);
+    if (operation === "room_agent_permission") {
+      return request(operation, { ...at, agent_id: target.id, expected_permission: permission,
+        permission: permission === "workspace-write" ? "read-only" : "workspace-write", confirmed: true });
+    }
     if (operation === "room_agent_remove") return request(operation, { ...at, agent_id: target.id });
     if (operation === "room_agent_update") {
       const changes = chooser.changes();
@@ -364,11 +438,15 @@ export function createRooms(send, navigate, openLive, terms) {
     const title = fields.title.value.trim();
     if (operation !== "room_agent_add" && !title) return say("Enter a room title.");
     if (operation === "room_rename") return request(operation, { title, ...at });
-    if (!withAgent()) return request(operation, { title });
-    if (chooser.nameProblem()) return say(chooser.nameProblem());
+    if (operation === "room_create" && !setup.last()) {
+      const missing = (setup.choosing() && chooser.nameProblem()) || setup.next();
+      return missing && say(missing);
+    }
+    if (withAgent() && chooser.nameProblem()) return say(chooser.nameProblem());
     const agent = chooser.agent(), terminal = chooser.terminal();
-    if (operation === "room_agent_add") return request(operation, { ...agent, ...at }, { pin: terminal });
-    request(operation, { title, agent: terminal ? { ...agent, terminal } : agent });
+    if (operation === "room_create") return request(operation, setup.body());
+    if (terminal && supports("room_agent_add_terminal")) return request(operation, { ...agent, terminal, ...at });
+    request(operation, { ...agent, ...at }, { pin: terminal });
   };
   el("room-cancel").onclick = () => modal.close();
   el("setup-machine").onclick = () => {
@@ -382,6 +460,7 @@ export function createRooms(send, navigate, openLive, terms) {
   el("toggle-agents").onclick = e => {
     const b = e.currentTarget;
     b.setAttribute("aria-expanded", String(b.getAttribute("aria-expanded") !== "true"));
+    work.close(false);
   };
   el("input-shortcut").onclick = () => navigate("input");
   for (const id of ["connect-from-rooms", "connect-machine"]) {
@@ -394,12 +473,14 @@ export function createRooms(send, navigate, openLive, terms) {
   function status(a) {
     if (online() && a.state === "unconfirmed") return a.state;
     if (!online() || agentProblem(a, machines)) return "offline";
+    if (a.paused && ["idle", "error", "offline"].includes(a.state)) return "paused";
     return a.state === "offline" ? "error" : a.state;
   }
   function stateLabel(state) {
     if (state === "idle") return "Ready";
     if (state === "working" || state === "waiting") return "Working";
     if (state === "question") return "Needs input";
+    if (state === "paused") return "Paused";
     return "Unavailable";
   }
   function unavailableReason(a, state) {
@@ -414,7 +495,7 @@ export function createRooms(send, navigate, openLive, terms) {
     return "Unknown agent state.";
   }
   function pickable(a) {
-    return ["idle", "error", "question"].includes(status(a));
+    return !a.paused && ["idle", "error", "question"].includes(status(a));
   }
   function compose() {
     grow();
@@ -436,7 +517,7 @@ export function createRooms(send, navigate, openLive, terms) {
     el("room-send").disabled = locked() || !!error || blocked;
     el("draft-note").textContent = !online() ? "Offline. Draft kept in this tab."
       : agent?.state === "unconfirmed" ? agent.error
-      : blocked ? "@" + agent.name + " is " + status(agent) + "."
+      : blocked ? "@" + agent.name + " is " + (agent.paused ? "paused. Resume it to send." : status(agent) + ".")
       : draft.value.trim() && !mentionStart() ? error || "" : "";
     return agent;
   }
@@ -589,7 +670,7 @@ export function createRooms(send, navigate, openLive, terms) {
     }));
   }
 
-  const opened = new Set(); // agent details left open
+  const opened = new Set(), extras = new Set(); // agent details and More left open
   function agentCard(a) {
     const card = node("article", null, "agent-card");
     const head = node("div", null, "room-row");
@@ -624,8 +705,11 @@ export function createRooms(send, navigate, openLive, terms) {
     }
     details.append(node("summary", (a.permission === "workspace-write" ? "Can edit" : "Read only") + " · " + a.machine), facts);
     card.append(details);
+    if (a.paused) card.append(node("div", ["working", "waiting"].includes(state) ? "Pausing. It finishes this turn first."
+      : state === "question" ? "Paused. Resume it to answer." : "Paused. Resume it to send messages. Resuming sends nothing.", "agent-reason"));
     if (badge === "Unavailable") card.append(node("div", unavailableReason(a, state), "agent-reason"));
     if (a.error) card.append(node("div", a.error, "agent-error"));
+    if (!isOpen(room())) return card;
     const actions = node("div", null, "actions");
     if (a.session) {
       const tab = agentTab(a, true);
@@ -644,7 +728,7 @@ export function createRooms(send, navigate, openLive, terms) {
     }
     const attach = button(pinLabel(a), () => link(a), "attach");
     attach.disabled = locked();
-    actions.append(attach);
+    const less = [attach];
     const start = state === "stopped";
     const control = button(start ? "Start" : "Stop", () => request(start ? "room_agent_start" : "room_agent_stop",
       { room_id: selected, agent_id: a.id }));
@@ -655,13 +739,77 @@ export function createRooms(send, navigate, openLive, terms) {
       const change = button("Edit", () => edit("room_agent_update", a), "edit-agent");
       change.disabled = locked() || a.state !== "idle";
       change.title = a.state === "idle" ? "Change the role or icon" : "Role and icon can change when the agent is ready";
-      actions.append(change);
+      less.push(change);
+    }
+    if (supports("room_agent_permission")) {
+      const write = a.permission === "workspace-write";
+      const change = button(write ? "Make read only" : "Allow edits", () => edit("room_agent_permission", a), "permission-agent");
+      change.disabled = locked() || a.state !== "idle" || a.paused || state === "offline";
+      change.title = change.disabled ? "Permission can change when the agent is ready and not paused" : "";
+      less.push(change);
     }
     const remove = button("Remove", () => edit("room_agent_remove", a), "danger remove-agent");
     remove.disabled = locked();
-    actions.append(copy, remove, control);
-    card.append(actions);
+    less.push(copy, remove);
+    if (!supports("room_agent_pause")) {
+      actions.append(...less, control);
+      card.append(actions);
+      return card;
+    }
+    // Everyday controls stay in view. The rest is one tap away.
+    if (a.paused || !["stopped", "unconfirmed"].includes(a.state)) {
+      const pause = button(a.paused ? "Resume" : "Pause", () => request(a.paused ? "room_agent_resume" : "room_agent_pause",
+        { room_id: selected, agent_id: a.id }), "pause-agent");
+      pause.disabled = locked();
+      pause.setAttribute("aria-label", pause.textContent + " @" + a.name);
+      if (!a.paused) pause.title = mustStop(a) ? "Lets the current turn finish, then holds new messages" : "Holds new messages until you resume it";
+      actions.append(pause);
+    }
+    actions.append(control);
+    const more = node("details", null, "agent-more"), rest = node("div", null, "actions");
+    more.open = extras.has(a.id);
+    more.ontoggle = () => more.open ? extras.add(a.id) : extras.delete(a.id);
+    rest.append(...less);
+    more.append(node("summary", "More"), rest);
+    card.append(actions, more);
     return card;
+  }
+  // Paused and stopped agents take no messages, so they sit in their own group.
+  let agentFocus;
+  function roster(r) {
+    const box = el("agents"), active = document.activeElement;
+    if (box.contains(active)) agentFocus = [active.closest(".agent-card")?.dataset.agent, active.textContent];
+    else agentFocus = null;
+    const card = a => {
+      const item = agentCard(a);
+      item.dataset.agent = a.id;
+      return item;
+    };
+    if (!supports("room_agent_pause")) box.replaceChildren(...r.agents.map(card));
+    else {
+      const rest = r.agents.filter(a => a.paused || a.state === "stopped"), busy = r.agents.filter(a => !rest.includes(a));
+      box.replaceChildren(...[["Active", busy], ["Paused or stopped", rest]].filter(([, list]) => list.length).map(([label, list]) => {
+        const group = node("section", null, "agent-group"), head = node("h4", label + " (" + list.length + ")");
+        group.setAttribute("aria-label", label);
+        group.append(head, ...list.map(card));
+        return group;
+      }));
+    }
+    // A redraw must not drop keyboard focus out of the panel.
+    if (agentFocus) [...box.querySelectorAll(".agent-card")].find(c => c.dataset.agent === agentFocus[0])
+      ?.querySelectorAll("button,summary").forEach(b => { if (b.textContent === agentFocus[1]) b.focus({ preventScroll: true }); });
+    const count = (label, list) => list.length ? [list.length + " " + label] : [];
+    const states = r.agents.map(a => [a, status(a)]), of = (...names) => states.filter(([, s]) => names.includes(s)).map(([a]) => a);
+    const waits = of("question"), summary = el("agent-summary");
+    const parts = [...count("working", of("working", "waiting")), ...count("ready", of("idle").filter(a => !a.paused)),
+      ...count("paused", r.agents.filter(a => a.paused)), ...count("stopped", of("stopped")),
+      ...count("to check", of("error", "unconfirmed")), ...count("offline", of("offline"))];
+    const key = JSON.stringify([waits.map(a => a.id), parts]);
+    summary.hidden = !r.agents.length;
+    if (summary.dataset.key === key) return;
+    summary.dataset.key = key;
+    summary.replaceChildren(...(waits.length ? [button(waits.length + (waits.length === 1 ? " needs input" : " need input"),
+      () => showQuestion(waiting(room())[0]))] : []), node("span", parts.join(" · ")));
   }
 
   function empty(target, title, hint, label, click) {
@@ -677,7 +825,7 @@ export function createRooms(send, navigate, openLive, terms) {
   function conversation(r) {
     const key = r.messages.length
       ? JSON.stringify([r.id, r.agents.map(a => [a.id, a.icon]), r.messages])
-      : JSON.stringify([r.id, r.agents.length, !!available().length, locked(), machines.map(m => [m.name, machineReason(m)])]);
+      : JSON.stringify([r.id, statusOf(r), !!r.brief, r.agents.length, !!available().length, locked(), machines.map(m => [m.name, machineReason(m)])]);
     if (key === historyKey) return;
     const same = history.dataset.room === r.id;
     const bottom = !same || stick || atBottom();
@@ -687,6 +835,9 @@ export function createRooms(send, navigate, openLive, terms) {
     historyKey = key;
     history.dataset.room = r.id;
     if (r.messages.length) history.replaceChildren(...r.messages.map(m => message(m, r.agents)));
+    else if (!isOpen(r)) empty(history, "No messages", "This room is " + statusOf(r) + ". Nothing was written in it.");
+    else if (r.agents.length && r.brief) empty(history, "Ready when you are", "Put the saved " + (r.purpose === "research" ? "question" : "brief")
+      + " in the message box, check it and send it yourself.", "Use it in a message", () => openWork("brief-agent"));
     else if (r.agents.length) empty(history, "Start a conversation", "Type @ to pick an agent, then write your message.");
     else if (available().length) empty(history, "Add your first agent", "Choose a machine, project and provider. Agents start when you message them.", "Add agent", el("add-agent").onclick);
     else empty(history, "Connect an agent", machines.length === 1
@@ -733,6 +884,7 @@ export function createRooms(send, navigate, openLive, terms) {
   }
   function refreshLinks() {
     if (!linking) return;
+    if (!isOpen(room())) return picker.close();
     const a = room()?.agents.find(agent => agent.id === linking);
     if (!a) return picker.close();
     const list = terminals(a);
@@ -786,7 +938,7 @@ export function createRooms(send, navigate, openLive, terms) {
       && host.sessions.some(s => s.name === tab.session && !s.exited);
   }
   function sameTab(a, b) {
-    return !!b && a.machine === b.machine && a.session === b.session
+    return !!b && !!a.shared === !!b.shared && a.machine === b.machine && a.session === b.session
       && a.agent === b.agent && a.progress === b.progress;
   }
   function detach(message = "") {
@@ -805,7 +957,7 @@ export function createRooms(send, navigate, openLive, terms) {
     sessionPicker.replaceChildren();
   }
   function detachTerminal() {
-    if (!attached.agent) {
+    if (!attached.agent && !attached.shared) {
       const extra = independent.get(selected);
       independent.set(selected, extra.filter(t => !sameTab(t, attached)));
     }
@@ -814,13 +966,16 @@ export function createRooms(send, navigate, openLive, terms) {
     el("return-room").focus({ preventScroll: true });
   }
   function openTerminal(tab) {
-    if (!room() || view !== "rooms") return;
+    if (!isOpen(room()) || view !== "rooms") return false;
+    work.close(false);
     terminalRoom = selected;
     el("toggle-agents").setAttribute("aria-expanded", "false");
     el("show-terminals").hidden = true;
     dock.hidden = el("return-room").hidden = false;
     terminalNotice = "";
-    if (tab && !tab.agent) {
+    // A session the room already shares has its own tab.
+    if (tab && !tab.agent && !tab.shared && room().terminals?.some(t => t.machine === tab.machine && t.session === tab.session)) tab = sharedTab(tab);
+    if (tab && !tab.agent && !tab.shared) {
       const extra = independent.get(selected) || [];
       if (!extra.some(t => sameTab(t, tab))) independent.set(selected, [...extra, tab]);
     }
@@ -836,6 +991,14 @@ export function createRooms(send, navigate, openLive, terms) {
       || (sessionPicker.disabled ? el("return-room") : sessionPicker);
     focus.focus({ preventScroll: true });
     focus.scrollIntoView({ block: "nearest" });
+    return true;
+  }
+  const sharedTab = ({ machine, session }) => ({ machine, session, shared: true, label: "Shared with this room" });
+  // Link a session to the open room, or replace the one linked on its machine.
+  // Changes the room record only. It never opens or types into the session.
+  function share(machine, session) {
+    const linked = room().terminals?.some(t => t.machine === machine);
+    return request(linked ? "room_terminal_replace" : "room_terminal_link", { room_id: selected, machine, session });
   }
   el("show-terminals").onclick = () => openTerminal();
   el("return-room").onclick = () => {
@@ -846,8 +1009,8 @@ export function createRooms(send, navigate, openLive, terms) {
 
   function drawTerminals(r) {
     if (dock.hidden) return;
-    if (view !== "rooms" || terminalRoom !== r?.id) return leaveTerminals();
-    const items = [];
+    if (view !== "rooms" || terminalRoom !== r?.id || !isOpen(r)) return leaveTerminals();
+    const items = (r.terminals || []).map(sharedTab);
     for (const a of r.agents) {
       if (a.session) items.push(agentTab(a, true));
       if (a.terminal) items.push(agentTab(a, false));
@@ -865,7 +1028,8 @@ export function createRooms(send, navigate, openLive, terms) {
       // Keep shortcuts through an outage. Only a fresh list can confirm an exit.
       const kept = extra.filter(t => {
         const host = machines.find(m => m.name === t.machine);
-        return !host?.reported || host.error || listed(t);
+        return (!host?.reported || host.error || listed(t))
+          && !items.some(i => i.shared && i.machine === t.machine && i.session === t.session);
       });
       independent.set(selected, kept);
       items.push(...kept);
@@ -877,6 +1041,8 @@ export function createRooms(send, navigate, openLive, terms) {
         detach(attached.machine + " went offline. Reconnect it or choose another terminal.");
       } else if (attached.progress && (agent?.session !== attached.session || !listed(attached))) {
         detach("Progress ended. Check the conversation for the result.");
+      } else if (attached.shared && !items.some(t => sameTab(t, attached))) {
+        detach("The shared session changed. Choose a terminal.");
       } else if (attached.agent && !items.some(t => sameTab(t, attached))) {
         detach("The pin changed. Choose a terminal.");
       } else if (!listed(attached)) {
@@ -901,7 +1067,7 @@ export function createRooms(send, navigate, openLive, terms) {
       b.disabled = !available[i];
       b.setAttribute("aria-pressed", String(sameTab(t, attached)));
       const title = t.agent ? "@" + t.name + (t.progress ? "" : " · Pin") : t.session;
-      const detail = b.disabled ? "Offline" : t.progress ? "Progress" : t.agent ? t.session : "";
+      const detail = b.disabled ? "Offline" : t.progress ? "Progress" : t.agent ? t.session : t.shared ? "Shared" : "";
       b.append(node("span", title), node("small", [detail, t.machine].filter(Boolean).join(" · ")));
       b.title = [t.label, t.session, t.machine].filter(Boolean).join(" · ");
       b.setAttribute("aria-label", b.title);
@@ -922,11 +1088,17 @@ export function createRooms(send, navigate, openLive, terms) {
     attention();
     for (const id of ["new-room", "rename-room", "delete-room", "add-agent"]) el(id).disabled = locked();
     markRead(r);
+    if (reveal && rooms.some(item => item.id === reveal)) {
+      listTools.reveal(rooms.find(item => item.id === reveal));
+      reveal = null;
+    }
+    const titles = rooms.map(item => item.title.toLowerCase());
     const roomList = el("room-list"), had = roomList.contains(document.activeElement) && document.activeElement.dataset.room;
-    let total = 0;
-    roomList.replaceChildren(...ordered().map(item => {
+    const total = rooms.reduce((n, item) => n + unread(item), 0);
+    roomList.replaceChildren(...listTools.pick(ordered()).map(item => {
       const b = button("", () => select(item.id));
       b.dataset.room = item.id;
+      b.dataset.purpose = item.purpose || "general";
       b.setAttribute("aria-current", String(item === r));
       b.append(node("span", item.title, "room-title"));
       const active = item.agents.filter(a => a.state === "working").length;
@@ -934,18 +1106,22 @@ export function createRooms(send, navigate, openLive, terms) {
         : item.agents.some(a => a.state === "question") ? "Needs input" : "";
       if (label) b.append(node("small", label));
       const count = unread(item);
-      total += count;
       if (count) {
         b.append(node("span", capped(count), "unread"));
         b.setAttribute("aria-label", [item.title, label, count + " unread"].filter(Boolean).join(", "));
       }
+      const at = item.messages.at(-1)?.at, twin = titles.filter(t => t === item.title.toLowerCase()).length > 1;
+      b.append(node("span", [twin && "ID " + item.id.slice(0, 6), at ? when(at) : "No messages",
+        item.agents.length + (item.agents.length === 1 ? " agent" : " agents")].filter(Boolean).join(" · "), "room-meta"));
+      b.title = item.title;
       return b;
     }));
     if (had) [...roomList.children].find(b => b.dataset.room === had)?.focus();
     document.title = total ? "(" + capped(total) + ") Tether" : "Tether";
     el("room-detail").hidden = !r;
     el("room-empty").hidden = !!r;
-    questions(r);
+    questions(isOpen(r) ? r : null);
+    work.render();
     if (!r) {
       if (!ready || selected) empty(el("room-empty"), "Waiting for rooms", "Your rooms will appear when Tether syncs.");
       else empty(el("room-empty"), "Create your first room", "Bring your agents and terminals together for one project.", "Create room", el("new-room").onclick);
@@ -955,9 +1131,32 @@ export function createRooms(send, navigate, openLive, terms) {
     if (picker.open) refreshLinks();
     el("room-name").textContent = r.title;
     el("toggle-agents").textContent = "Agents (" + r.agents.length + ")";
-    el("agents").replaceChildren(...r.agents.map(agentCard));
+    roster(r);
+    const open = isOpen(r), more = supports("room_close");
+    for (const id of ["show-terminals", "room-new-terminal", "add-agent"]) if (!open) el(id).hidden = true;
+    if (open) {
+      el("room-new-terminal").hidden = el("add-agent").hidden = false;
+      if (dock.hidden) el("show-terminals").hidden = false;
+    }
+    // With the details panel in charge, the header keeps only daily controls.
+    el("rename-room").hidden = more || !open;
+    el("delete-room").hidden = more;
+    el("room-state").hidden = open;
+    el("room-state").textContent = statusOf(r) === "closed" ? "Closed" : "Archived";
+    const line = r.now ? "Now: " + r.now : r.brief || (r.live_source ? "Started from " + r.live_source.session + " on " + r.live_source.machine : "");
+    el("room-context").hidden = !line;
+    el("room-context").replaceChildren(node("strong", PURPOSES[r.purpose || "general"]), node("span", line.replace(/\s+/g, " ")));
+    el("room-closed").hidden = open;
+    el("room-closed-text").textContent = "This room is " + statusOf(r) + ". The history is read only."
+      + (drafts.get(r.id)?.text?.trim() || draft.value.trim() ? " Your unsent message is kept in this tab." : "");
+    const back = statusOf(r) === "archived" ? "room_restore" : "room_reopen";
+    el("room-reopen").textContent = CONFIRM[back][0];
+    el("room-reopen").hidden = !supports(back);
+    el("room-reopen").disabled = locked();
+    el("room-reopen").onclick = () => edit(back);
     el("add-agent").textContent = available().length ? "+ Add agent" : "Set up machine";
-    el("room-compose").hidden = !r.agents.length;
+    el("room-compose").hidden = !r.agents.length || !open;
+    if (!open) closeMenu();
     drawChips(r);
     compose();
     if (menu) openMenu(menu.mode);
@@ -979,7 +1178,7 @@ export function createRooms(send, navigate, openLive, terms) {
       }
     }, "primary");
     const enabled = () => {
-      answer.disabled = !a.question_id || status(a) === "offline" || !reply.value.trim() || locked();
+      answer.disabled = !a.question_id || a.paused || status(a) === "offline" || !reply.value.trim() || locked();
     };
     reply.enable = enabled;
     // Copy the text into the other box without redrawing the one being typed in.
@@ -994,6 +1193,7 @@ export function createRooms(send, navigate, openLive, terms) {
       }
     };
     if (status(a) === "offline") answer.textContent = "Machine offline";
+    else if (a.paused) answer.textContent = "Paused";
     enabled();
     if (focus && focus.dataset.question === a.question_id) queueMicrotask(() => {
       reply.focus();
@@ -1051,7 +1251,7 @@ export function createRooms(send, navigate, openLive, terms) {
     const list = online() && r ? waiting(r) : [];
     for (const id of expanded) if (!list.some(a => a.question_id === id)) expanded.delete(id);
     // Skip unchanged redraws so a phone keyboard and caret stay put while typing.
-    const key = JSON.stringify([r?.id, list.map(a => [a.id, a.name, a.question_id, a.question, status(a)]),
+    const key = JSON.stringify([r?.id, list.map(a => [a.id, a.name, a.question_id, a.question, status(a), a.paused]),
       locked(), narrow.matches, r?.agents.map(a => [a.id, a.icon])]);
     if (key === questionsKey) return;
     questionsKey = key;
@@ -1082,6 +1282,11 @@ export function createRooms(send, navigate, openLive, terms) {
       head.append(portrait(a, r.agents), label, jump);
       const [reply, answer] = replyBox(r, a, focus);
       const actions = node("div", null, "actions");
+      if (a.paused) {
+        const resume = button("Resume @" + a.name, () => request("room_agent_resume", { room_id: r.id, agent_id: a.id }));
+        resume.disabled = locked();
+        actions.append(resume);
+      }
       actions.append(answer);
       card.append(summary, head, prose(a.question), reply, actions);
       return card;
@@ -1108,7 +1313,7 @@ export function createRooms(send, navigate, openLive, terms) {
     const focus = focused(list);
     list.replaceChildren();
     let count = machines.reduce((n, m) => n + (m.prompts?.length || 0), 0);
-    if (online()) for (const r of rooms) for (const a of r.agents) {
+    if (online()) for (const r of rooms.filter(isOpen)) for (const a of r.agents) {
       if (!["waiting", "question"].includes(a.state)) continue;
       count++;
       const card = node("article", null, "room-card");
@@ -1148,25 +1353,107 @@ export function createRooms(send, navigate, openLive, terms) {
     }));
     if (!machines.length) el("machines").append(node("p", connected ? "No machines connected." : "Waiting for the server."));
     chooser.machines(machines);
-    if (changed && modal.open) layout();
+    setup.machines(machines);
+    work.machines(machines);
+    if (changed && modal.open) {
+      if (operation === "room_create") setup.refresh();
+      layout();
+      feedback();
+    }
     if (changed) render();
   }
+
+  const listTools = createRoomList(() => render());
+  // Today as a time, earlier as a date, so the text never goes stale.
+  function when(at) {
+    const d = new Date(at), today = d.toDateString() === new Date().toDateString();
+    return d.toLocaleString([], today ? { hour: "numeric", minute: "2-digit" } : { day: "numeric", month: "short" });
+  }
+
+  const work = createWork({
+    room, supports, online, locked, request, edit, share,
+    sessions: liveSessions,
+    live(p) {
+      const host = machines.find(m => m.name === p.machine);
+      return !online() || !host || host.error || host.reported === false ? "offline"
+        : terminals(p).some(s => s.name === p.session) ? "live" : "ended";
+    },
+    openShared: p => openTerminal(sharedTab(p)),
+    // Put text in the message box for one agent. Text already there stays.
+    addressed(id, text) {
+      if (!isOpen(room())) return;
+      if (!dock.hidden) leaveTerminals();
+      const before = draft.value.replace(/^\s*@[\w-]+\s*/, "").trimEnd();
+      draft.value = before ? before + "\n\n" + text : text;
+      remember(id);
+      render();
+      draft.focus();
+    },
+    closed: () => render(),
+  });
+  function openWork(focus) {
+    el("toggle-agents").setAttribute("aria-expanded", "false");
+    work.open();
+    if (focus) el(focus).focus();
+  }
+  el("show-work").onclick = () => work.isOpen() ? work.close() : openWork();
+  el("room-context").onclick = () => openWork();
+
+  // From Terminals: rooms that already use this exact session, or a new one.
+  const roomsFor = el("session-rooms");
+  function forSession(machine, session) {
+    if (locked()) return;
+    const hit = t => !!t && t.machine === machine && t.session === session;
+    const found = rooms.filter(isOpen).flatMap(r => {
+      const pin = r.agents.find(a => a.machine === machine && a.terminal === session);
+      const why = r.terminals?.some(hit) ? "Shares this session" : hit(r.live_source) ? "Started from this session" : pin ? "Pinned for @" + pin.name : "";
+      return why ? [[r, why]] : [];
+    });
+    const create = () => {
+      roomsFor.close();
+      edit("room_create", null, null, { machine, session });
+    };
+    if (!found.length && supports("room_update")) return create();
+    el("session-rooms-title").textContent = session + " on " + machine;
+    el("session-rooms-note").textContent = supports("room_update") ? "Open a room that uses this session, or make another."
+      : (found.length ? "" : "No room uses this session yet. ") + "This Tether server cannot link a session to a new room. Update it, or pin the session to an agent in a room.";
+    el("session-rooms-list").replaceChildren(...found.map(([r, why]) => {
+      const b = button("", () => {
+        roomsFor.close();
+        select(r.id);
+      });
+      const twin = found.filter(([other]) => other.title === r.title).length > 1;
+      b.append(node("strong", r.title), node("small", why + (twin ? " · ID " + r.id.slice(0, 6) : "")));
+      return b;
+    }));
+    el("session-rooms-new").hidden = !supports("room_update");
+    el("session-rooms-new").onclick = create;
+    roomsFor.showModal();
+  }
+  el("session-rooms-cancel").onclick = () => roomsFor.close();
+
   return {
     current: () => selected,
     isProgress,
     openTerminal,
+    // For a terminal manager: link or replace a shared session, and open or
+    // create a room for one. Neither attaches or types.
+    share,
+    forSession,
     show(next) {
       view = next;
       el("workspace").hidden = ["chats", "terminals"].includes(next);
       for (const id of ["rooms", "machines", "input"]) el(id + "-view").hidden = next !== id;
       el("room-pane").hidden = next !== "rooms";
+      listTools.show(next);
       fit();
       render();
     },
     welcome(payload) {
       connected = true;
+      features = new Set();
       updateMachines(payload);
-      send("rooms_list", {});
+      refresh();
       render();
     },
     machines(payload) {
@@ -1175,7 +1462,9 @@ export function createRooms(send, navigate, openLive, terms) {
     frame(type, p) {
       if (type === "rooms_state") {
         rooms = p.rooms;
+        if (Array.isArray(p.features)) features = new Set(p.features);
         ready = true;
+        work.follow(rooms);
         terms.checkProgress();
         keep(true);
         const ids = new Set(rooms.map(r => r.id));
@@ -1194,7 +1483,8 @@ export function createRooms(send, navigate, openLive, terms) {
           el("toggle-agents").setAttribute("aria-expanded", "false");
           let last;
           try { last = sessionStorage.getItem("tether-room"); } catch {}
-          selected = rooms.find(r => r.id === last)?.id || rooms.at(-1)?.id;
+          selected = (rooms.find(r => r.id === last) || rooms.filter(isOpen).at(-1) || rooms.at(-1))?.id;
+          reveal = selected;
           draft.value = drafts.get(selected)?.text || "";
           if (!selected) {
             history.replaceChildren();
@@ -1202,6 +1492,7 @@ export function createRooms(send, navigate, openLive, terms) {
             closeMenu();
           }
         }
+        if (modal.open) layout();
         render();
       } else if (type === "room_ack" || type === "room_error") response(type, p);
     },

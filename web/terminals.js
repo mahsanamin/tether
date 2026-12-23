@@ -1,4 +1,4 @@
-import { createPrompts } from "./prompts.js?v=33";
+import { createPrompts } from "./prompts.js?v=34";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. View only until "Type" is switched on.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -22,7 +22,7 @@ function b64ToBytes(b64) {
   return out;
 }
 
-export function createTerminals({ send, setTitle, onPicked, navigate, openLive, place, isProgress }) {
+export function createTerminals({ send, setTitle, onPicked, navigate, openLive, place, isProgress, onRoom }) {
   const listEls = [
     document.getElementById("term-list"),
     document.getElementById("term-pick"),
@@ -36,6 +36,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   const screenEl = document.getElementById("term-screen");
   const typeBtn = document.getElementById("term-type");
   const closeBtn = document.getElementById("term-close");
+  const roomBtn = document.getElementById("term-room");
   const keysEl = document.getElementById("term-keys");
 
   let machines = [];
@@ -452,6 +453,17 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
             open(m.name, s.name);
             if (onPicked) onPicked();
           });
+          // Make or open a room for this exact session, without attaching it.
+          if (el.id === "term-pick" && !s.exited && !isProgress(m.name, s.name)) {
+            const link = document.createElement("button");
+            link.type = "button";
+            link.className = "term-btn term-room";
+            link.textContent = "Room";
+            link.disabled = !online;
+            link.setAttribute("aria-label", `Room for ${s.name} on ${m.name}`);
+            link.addEventListener("click", () => onRoom(m.name, s.name));
+            li.append(link);
+          }
           el.appendChild(li);
         }
       }
@@ -668,6 +680,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     openEl.hidden = false;
     nameEl.textContent = [session, machine, pane && "Select pane " + pane].filter(Boolean).join(" · ");
     typeBtn.hidden = progress;
+    roomBtn.hidden = progress || !!roomTab;
     typeBtn.disabled = true;
     startTerm(current);
     setTyping(false);
@@ -756,6 +769,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
 
   // ---------- controls ----------
   typeBtn.addEventListener("click", () => setTyping(!typing));
+  roomBtn.addEventListener("click", () => { if (current && online) onRoom(current.machine, current.session); });
   closeBtn.addEventListener("click", () => current?.roomTab ? current.roomTab.detach() : close());
   for (const [label, seq] of KEYS) {
     const b = document.createElement("button");
@@ -784,7 +798,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     checkProgress() {
       if (current && !current.progress && isProgress(current.machine, current.session)) {
         current.progress = true;
-        typeBtn.disabled = typeBtn.hidden = true;
+        typeBtn.disabled = typeBtn.hidden = roomBtn.hidden = true;
         setTyping(false);
       }
     },

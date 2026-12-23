@@ -7,16 +7,17 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=33"></script>
-    <meta name="app-version" content="33" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=33" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=33" />
-    <link rel="manifest" href="/manifest.webmanifest?v=33" />
+    <script src="/appearance.js?v=34"></script>
+    <meta name="app-version" content="34" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=34" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=34" />
+    <link rel="manifest" href="/manifest.webmanifest?v=34" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=33" />
-    <link rel="stylesheet" href="/style.css?v=33" />
-    <link rel="stylesheet" href="/rooms.css?v=33" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=34" />
+    <link rel="stylesheet" href="/style.css?v=34" />
+    <link rel="stylesheet" href="/rooms.css?v=34" />
+    <link rel="stylesheet" href="/workspace.css?v=34" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -39,7 +40,13 @@
         </div>
         <section id="room-pane">
           <button id="new-room">+ New room</button>
+          <div id="room-tools">
+            <input type="search" id="find-room" aria-label="Find a room" placeholder="Find a room" autocomplete="off" spellcheck="false" hidden />
+            <div id="room-filter" role="group" aria-label="Show rooms" hidden></div>
+          </div>
           <div id="room-list"></div>
+          <div id="rooms-none" role="status" hidden></div>
+          <button type="button" id="hide-rooms">Hide list</button>
         </section>
         <div id="chats-pane" class="pane">
           <button id="new-session" class="new-btn" type="button">+ New chat</button>
@@ -57,6 +64,7 @@
         <header class="topbar">
           <button id="menu-btn" class="icon-btn" type="button" aria-label="Open navigation">&#9776;</button>
 
+          <button id="show-rooms" type="button" hidden>&#9776; Room list</button>
           <span id="session-title" class="title">tether</span>
           <button id="input-shortcut" hidden></button>
           <span id="status-pill" class="status-pill offline" role="status">Connecting</span>
@@ -77,6 +85,8 @@
             <div id="room-detail" hidden>
               <div class="room-head">
                 <h2 id="room-name"></h2>
+                <span id="room-state" hidden></span>
+                <button id="show-work" type="button" aria-expanded="false" aria-controls="room-work">Details</button>
                 <button id="show-terminals" aria-label="Terminals" aria-controls="room-terminals">Terminals</button>
                 <button id="return-room" aria-controls="room-terminals" hidden>← Room</button>
                 <div class="room-actions">
@@ -86,6 +96,7 @@
                   <button id="toggle-agents" aria-expanded="false" aria-controls="roster">Agents</button>
                 </div>
               </div>
+              <button type="button" id="room-context" title="Open room details" hidden></button>
               <div class="room-body">
                 <div class="conversation">
                   <div id="history" role="log" aria-label="Conversation"></div>
@@ -101,6 +112,7 @@
                     </div>
                     <div id="draft-note" role="status"></div>
                   </form>
+                  <div id="room-closed" hidden><span id="room-closed-text"></span><button type="button" id="room-reopen">Reopen</button></div>
                 </div>
                 <section id="room-terminals" aria-label="Room terminals" hidden>
                   <div class="terminal-tools">
@@ -112,8 +124,57 @@
                 </section>
                 <aside id="roster">
                   <div class="room-row"><strong>Agents</strong><button id="add-agent">+ Add agent</button></div>
+                  <div id="agent-summary" hidden></div>
                   <div id="agents"></div>
-
+                </aside>
+                <aside id="room-work" aria-labelledby="work-title" hidden>
+                  <div class="room-row"><h3 id="work-title" tabindex="-1">Room details</h3><button type="button" id="close-work">Close</button></div>
+                  <p id="work-type"></p>
+                  <p id="work-old" hidden>This Tether server does not save briefs, plans or links, and cannot close rooms. Update it to use them.</p>
+                  <section id="work-view" aria-label="Work">
+                    <dl id="work-facts"></dl>
+                    <p id="work-empty"></p>
+                    <p id="work-kept" hidden>Your unsaved edits are kept in this tab until the room is open again.</p>
+                    <button type="button" id="work-edit">Edit details</button>
+                  </section>
+                  <form id="work-form" novalidate hidden>
+                    <div id="work-conflict" role="status" hidden></div>
+                    <fieldset id="work-fields" aria-label="Room details">
+                      <label>Title<input name="title" maxlength="160" /></label>
+                      <label>Intent<textarea name="intent" rows="2" maxlength="4096" placeholder="What a good result looks like"></textarea></label>
+                      <label>Now<textarea name="now" rows="2" maxlength="4096" placeholder="What is happening now"></textarea></label>
+                      <label>Next<textarea name="next" rows="2" maxlength="4096" placeholder="What comes after that"></textarea></label>
+                      <label>Context<textarea name="context" rows="3" maxlength="4096" placeholder="Decisions, limits and things to know"></textarea></label>
+                      <label><span id="work-brief-label">Brief</span><textarea name="brief" rows="4" maxlength="4096"></textarea></label>
+                      <label>Source link<input name="source_url" type="url" maxlength="2048" placeholder="https://" /></label>
+                      <fieldset><legend>Links</legend><div id="work-links"></div></fieldset>
+                      <fieldset><legend>Outcomes</legend><div id="work-outcomes"></div></fieldset>
+                      <label>Default machine<select name="place_machine"></select></label>
+                      <label>Default project<select name="place_project"></select></label>
+                      <small>The default only fills in Add agent. It gives no access by itself.</small>
+                    </fieldset>
+                    <div class="work-foot">
+                      <p id="work-status" role="status"></p>
+                      <div class="actions"><button type="button" id="work-cancel">Discard edits</button><button class="primary" id="work-save">Save</button></div>
+                    </div>
+                  </form>
+                  <section id="work-brief" hidden>
+                    <h4>Use it in a message</h4>
+                    <p>Puts the brief in the message box. You check it and send it.</p>
+                    <div class="with-button"><select id="brief-agent" aria-label="Agent for this message"></select><button type="button" id="brief-draft">Put in draft</button></div>
+                  </section>
+                  <section id="work-live" hidden></section>
+                  <section aria-label="Room link">
+                    <h4>Room link</h4>
+                    <p>Only opens where people can already reach this Tether.</p>
+                    <div class="with-button"><input id="room-link" readonly aria-label="Private room link" /><button type="button" id="copy-link">Copy link</button></div>
+                    <div class="with-button"><input id="room-id" readonly aria-label="Room ID" /><button type="button" id="copy-id">Copy ID</button></div>
+                  </section>
+                  <section id="work-room" aria-label="Manage room">
+                    <h4>Manage room</h4>
+                    <p id="work-life"></p>
+                    <div class="actions" id="work-actions"></div>
+                  </section>
                 </aside>
               </div>
             </div>
@@ -241,6 +302,15 @@ uv run tether-term --help</code></li>
             </div>
           </form>
         </dialog>
+        <dialog id="session-rooms" aria-labelledby="session-rooms-title">
+          <h2 id="session-rooms-title"></h2>
+          <p id="session-rooms-note"></p>
+          <div id="session-rooms-list"></div>
+          <div class="actions">
+            <button type="button" class="term-btn" id="session-rooms-cancel">Cancel</button>
+            <button type="button" class="term-btn" id="session-rooms-new">New room from this session</button>
+          </div>
+        </dialog>
         <dialog id="create-dialog" aria-labelledby="create-heading">
           <form id="create-form">
             <h2 id="create-heading">New terminal</h2>
@@ -264,10 +334,30 @@ uv run tether-term --help</code></li>
         <dialog id="room-modal" aria-labelledby="modal-heading">
           <form id="room-form">
             <h2 id="modal-heading"></h2>
-            <label id="title-field">Room title<input name="title" required maxlength="160" placeholder="Release planning" /></label>
+            <p id="setup-step" tabindex="-1" hidden></p>
             <fieldset id="start-field" aria-label="Start with">
               <label><input type="radio" name="start" value="empty" checked /><span><strong>Empty room</strong><small>Add agents any time.</small></span></label>
               <label><input type="radio" name="start" value="agent" /><span><strong>Room with an agent</strong><small>Choose its machine now.</small></span></label>
+              <label><input type="radio" name="start" value="task" /><span><strong>Task</strong><small>Write down what needs doing.</small></span></label>
+              <label><input type="radio" name="start" value="research" /><span><strong>Research</strong><small>Keep a question and its findings.</small></span></label>
+              <label><input type="radio" name="start" value="live" /><span><strong>Running session</strong><small>Talk around a terminal that is already open.</small></span></label>
+            </fieldset>
+            <small id="setup-old" hidden>Rooms for tasks, research and running sessions need a newer Tether server.</small>
+            <div id="setup-kept" role="status" hidden><span>Your unsaved draft is back.</span><button type="button" id="setup-restart">Start over</button></div>
+            <fieldset id="brief-field" hidden><label for="room-brief" id="brief-label">What needs to be done?</label><textarea name="brief" id="room-brief" rows="4" maxlength="4096" required></textarea></fieldset>
+            <fieldset id="session-field" hidden><div class="field"><label for="room-live">Running session</label><select name="session" id="room-live" required aria-describedby="session-note"></select><small id="session-note"></small></div></fieldset>
+            <label id="title-field">Room title<input name="title" required maxlength="160" placeholder="Release planning" /></label>
+            <fieldset id="source-field" hidden><label>Source link (optional)<input name="source_url" type="text" inputmode="url" maxlength="2048" placeholder="https://" autocapitalize="none" spellcheck="false" /></label></fieldset>
+            <fieldset id="place-field" hidden>
+              <div class="pair">
+                <div class="field"><label for="room-machine">Default machine (optional)</label><select name="room_machine" id="room-machine"></select></div>
+                <div class="field"><label for="room-project">Default project (optional)</label><select name="room_project" id="room-project"></select></div>
+              </div>
+              <small>Only fills in the form when you add an agent. It gives no access by itself.</small>
+              <fieldset id="join-field"><legend>First agent</legend>
+                <label><input type="radio" name="join" value="no" checked /><span>Add one later</span></label>
+                <label><input type="radio" name="join" value="yes" /><span>Add one now</span></label>
+              </fieldset>
             </fieldset>
             <div id="no-machine" hidden>
               <strong id="no-machine-title"></strong>
@@ -305,10 +395,12 @@ uv run tether-term --help</code></li>
               </details>
               <small id="start-note">Nothing starts now. The agent runs when you send it a message, and the CLI’s own sign-in is used then. Room messages go to that provider. Use trusted projects only.</small>
             </fieldset>
+            <dl id="setup-review" hidden></dl>
             <p id="room-consequences" hidden></p>
             <div class="modal-foot">
               <div id="form-error" role="alert"></div>
-              <div class="room-row"><button type="button" id="room-cancel">Cancel</button><button class="primary" id="room-submit"></button></div>
+              <small id="setup-summary" hidden></small>
+              <div class="room-row"><button type="button" id="room-cancel">Cancel</button><button type="button" id="setup-back" hidden>Back</button><button class="primary" id="room-submit"></button></div>
             </div>
           </form>
         </dialog>
@@ -336,6 +428,7 @@ uv run tether-term --help</code></li>
                 <span id="term-name" class="term-name"></span>
                 <span id="term-note" class="term-note" role="status"></span>
               </div>
+              <button id="term-room" class="term-btn" type="button">Room</button>
               <button id="term-type" class="term-btn" type="button" aria-pressed="false">Enable typing</button>
               <button id="term-close" class="term-btn" type="button">Detach</button>
             </div>
@@ -465,8 +558,8 @@ uv run tether-term --help</code></li>
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=33"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=33"></script>
-    <script type="module" src="/app.js?v=33"></script>
+    <script src="/vendor/xterm/xterm.js?v=34"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=34"></script>
+    <script type="module" src="/app.js?v=34"></script>
   </body>
 </html>

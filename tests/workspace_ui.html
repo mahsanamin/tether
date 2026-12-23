@@ -1,0 +1,692 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Rooms workspace checks</title>
+<!-- Serve the repository locally and open /tests/workspace_ui.html. The server below is a stub. No provider, terminal or credential is used. -->
+<style>
+body {font:16px system-ui;margin:8px}
+iframe {border:0;height:844px;display:block}
+#cases {display:flex;gap:10px}
+</style>
+<div id="result">Running…</div>
+<div id="cases"></div>
+<script type="module">
+const result = document.querySelector("#result");
+const source = await (await fetch("/web/index.html")).text();
+const assert = (ok, label) => { if (!ok) throw Error(label); };
+const FEATURES = ["room_update","room_terminal_link","room_terminal_replace","room_terminal_unlink","room_close","room_reopen",
+  "room_archive","room_restore","room_mark_read","room_agent_pause","room_agent_resume","room_agent_permission","room_agent_add_terminal"];
+const copy = value => JSON.parse(JSON.stringify(value));
+
+async function check(width, theme) {
+  const frame = document.createElement("iframe");
+  frame.width = width;
+  document.querySelector("#cases").append(frame);
+  const loaded = new Promise(resolve => frame.onload = resolve);
+  frame.srcdoc = source.replaceAll('="/', '="/web/').replace(/<script type="module"[^>]*><\/script>/, "");
+  await loaded;
+  const w = frame.contentWindow, doc = frame.contentDocument;
+  doc.documentElement.dataset.theme = theme;
+  const store = new Map(), session = new Map();
+  const area = map => ({getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: k => map.delete(k)});
+  Object.defineProperty(w, "localStorage", {configurable:true, value:area(store)});
+  Object.defineProperty(w, "sessionStorage", {configurable:true, value:area(session)});
+  let copied = null, clipboard = true;
+  Object.defineProperty(w.navigator, "clipboard", {configurable:true, value:{
+    writeText: text => clipboard ? (copied = text, Promise.resolve()) : Promise.reject(Error("denied"))}});
+
+  // ---- a stub server that follows the room records contract ----
+  const db = {rooms:[], modern:true, hold:false, refuse:null};
+  let socket, serial = 0;
+  const sent = [];
+  const receive = (type, payload) => socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload:copy(payload)})}));
+  const blank = {purpose:"general",brief:"",source_url:"",machine:"",project:"",intent:"",context:"",now:"",next:"",links:[],outcomes:[],
+    revision:0,status:"open",terminals:[],live_source:null,read_id:null};
+  const shape = r => db.modern ? r : {id:r.id,title:r.title,agents:r.agents,messages:r.messages};
+  const broadcast = () => receive("rooms_state", {rooms:db.rooms.map(shape)});
+  const make = (id, title, extra = {}) => {
+    const r = {...copy(blank), id, title, agents:[], messages:[], ...extra};
+    db.rooms.push(r);
+    return r;
+  };
+  const worker = (id, extra = {}) => ({id, name:"agent" + id, machine:"studio", project:"api", provider:"codex", model:"", permission:"read-only",
+    state:"idle", session:null, terminal:"", paused:false, start_from:"recent", ...extra});
+  const answer = {
+    rooms_list(p) { receive("rooms_state", {rooms:db.rooms.map(shape), ...(db.modern && p.features ? {features:FEATURES} : {})}); },
+  };
+  function apply(type, p) {
+    const r = db.rooms.find(item => item.id === p.room_id), a = r?.agents.find(item => item.id === p.agent_id);
+    const fail = (code, message) => { throw Object.assign(Error(message), {code}); };
+    if (type === "room_create") {
+      const {request_id, agent, shared_terminal, ...rest} = p, id = "n" + ++serial;
+      const made = make(id, rest.title, rest);
+      if (shared_terminal) made.terminals = [shared_terminal];
+      if (rest.purpose === "live") made.live_source = {...shared_terminal};
+      if (agent) made.agents.push({...worker(id + "a"), ...agent});
+      return {room_id:id, ...(agent ? {agent_id:id + "a"} : {})};
+    }
+    if (!r) fail("not_found", "Room not found");
+    const life = {room_close:["open"],room_reopen:["closed"],room_archive:["open","closed"],room_restore:["archived"]}[type];
+    if (r.status !== "open" && !life && type !== "room_delete") fail("room_closed", "This room is closed.");
+    if ("expected_revision" in p && p.expected_revision !== r.revision) fail("stale_revision", "This room changed. Review it and try again.");
+    if (life) {
+      if (!life.includes(r.status)) fail("invalid_transition", "Not now");
+      r.status = {room_close:"closed",room_reopen:"open",room_archive:"archived",room_restore:"closed"}[type];
+      r.revision++;
+    } else if (type === "room_update" || type === "room_rename") {
+      const {request_id, room_id, expected_revision, ...patch} = p;
+      Object.assign(r, patch);
+      r.revision++;
+    } else if (type === "room_terminal_replace" || type === "room_terminal_link") {
+      r.terminals = [...r.terminals.filter(t => t.machine !== p.machine), {machine:p.machine, session:p.session}];
+      r.revision++;
+    } else if (type === "room_delete") db.rooms = db.rooms.filter(item => item !== r);
+    else if (type === "room_agent_pause") a.paused = true;
+    else if (type === "room_agent_resume") a.paused = false;
+    else if (type === "room_agent_permission") {
+      if (p.expected_permission !== a.permission || p.confirmed !== true) fail("stale_permission", "Permission changed.");
+      a.permission = p.permission;
+    } else if (type === "room_agent_add") {
+      const {request_id, room_id, ...agent} = p;
+      r.agents.push({...worker("x" + ++serial), ...agent});
+      return {room_id, agent_id:"x" + serial};
+    }
+    return {room_id:p.room_id};
+  }
+  function serve({type, payload}) {
+    if (answer[type]) return answer[type](payload);
+    if (!type.startsWith("room_") || db.hold) return;
+    let ack;
+    try {
+      if (db.refuse) throw Object.assign(Error(db.refuse), {code:"refused"});
+      ack = apply(type, payload);
+    } catch (e) {
+      if (!e.code) throw e;
+      return receive("room_error", {request_id:payload.request_id, code:e.code, message:e.message});
+    }
+    receive("room_ack", {request_id:payload.request_id, ...ack});
+    broadcast();
+  }
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      super();
+      socket = this;
+      queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
+    }
+    send(data) {
+      const f = JSON.parse(data);
+      sent.push(f);
+      serve(f);
+    }
+  };
+  const script = doc.createElement("script");
+  script.type = "module";
+  script.src = "/web/app.js";
+  const started = new Promise(resolve => script.onload = resolve);
+  doc.body.append(script);
+  await started;
+
+  const el = id => doc.getElementById(id), click = id => el(id).click(), shown = id => el(id).getClientRects().length > 0;
+  const f = el("room-form").elements, wf = el("work-form").elements, dialog = el("room-modal");
+  const last = () => sent.at(-1), say = () => el("form-error").textContent, text = id => el(id).textContent;
+  const type = (input, value) => {
+    input.value = value;
+    input.dispatchEvent(new w.Event("input", {bubbles:true}));
+  };
+  const choose = (input, value) => {
+    input.value = value;
+    input.dispatchEvent(new w.Event("change", {bubbles:true}));
+  };
+  const start = value => [...f.start].find(i => i.value === value).click();
+  const join = value => [...f.join].find(i => i.value === value).click();
+  const body = (skip = []) => {
+    const {request_id, ...rest} = last().payload;
+    assert(/^[0-9a-f-]{36}$/.test(request_id), "a fresh request id");
+    for (const key of skip) delete rest[key];
+    return JSON.stringify(rest);
+  };
+  const eq = (a, b, label) => assert(JSON.stringify(a) === JSON.stringify(b), label + ": " + JSON.stringify(a));
+  const rows = () => [...el("room-list").children], row = id => rows().find(b => b.dataset.room === id);
+  const action = name => el("work-actions").querySelector('[data-action="' + name + '"]');
+  const room = id => db.rooms.find(r => r.id === id);
+  const details = () => { if (!shown("room-work")) click("show-work"); };
+  const fits = (label, box = dialog) => {
+    assert(doc.documentElement.scrollWidth <= width, label + " page overflow");
+    assert(box.scrollWidth <= box.clientWidth, label + " overflow");
+    const outer = box.getBoundingClientRect();
+    assert(outer.left >= -0.5 && outer.right <= width + 0.5, label + " outside the page");
+    for (const n of box.querySelectorAll("button,input:not([type=radio]),select,textarea,label,dd,p")) {
+      const r = n.getBoundingClientRect();
+      assert(!r.width || (r.left >= outer.left - 1 && r.right <= outer.right + 1), label + " cut off: " + (n.id || n.textContent.slice(0, 40)));
+    }
+  };
+  const live = (...names) => names.map(name => ({name, tabs:[]}));
+  const studio = {name:"studio",transport:"local",reported:true,projects:["api","site"],providers:["codex"],prompts:[],agent_options:true,claude_profiles:[],
+    sessions:[...live("build","shell","room-0123456789abcdef"),{name:"old",tabs:[],exited:true}]};
+  const lab = {...studio,name:"lab",transport:"ssh",projects:["api"],sessions:live("build")};
+  const publish = (...machines) => receive("term_machines", {machines});
+  const welcome = (...machines) => receive("welcome", {legacy:false,terminals:{machines}});
+  const drop = () => socket.dispatchEvent(new w.Event("close"));
+  const quiet = () => assert(!sent.some(m => ["room_send","room_answer","room_agent_start","term_input","term_typing","term_create"].includes(m.type)), "no message, key or start");
+
+  {
+    // An older server: the short paths still work and the rest is explained.
+    db.modern = false;
+    welcome(studio, lab);
+    eq(last(), {type:"rooms_list",payload:{features:true}}, "asks for features");
+    click("new-room");
+    assert(shown("setup-old") && text("setup-old").includes("newer Tether server") && [...f.start].filter(i => i.getClientRects().length).length === 2, "older server choices");
+    f.title.value = "Plain";
+    click("room-submit");
+    eq(JSON.parse(body()), {title:"Plain"}, "an older server gets the title alone");
+    assert(text("room-name") === "Plain" && shown("rename-room") && !shown("room-filter"), "plain room");
+    details();
+    assert(shown("work-old") && !shown("work-view") && !shown("work-form") && el("room-id").value === "n1", "older details");
+    assert(action("room_rename").getClientRects().length && !action("room_close").getClientRects().length && shown("copy-link"), "no unsupported action");
+    click("close-work");
+    // A ready guided form is never sent to a server that lost the feature.
+    db.modern = true;
+    db.rooms = [];
+    welcome(studio, lab);
+  }
+  {
+    // A broadcast without features keeps what the connection announced.
+    broadcast();
+    click("new-room");
+    assert(!shown("setup-old") && [...f.start].filter(i => i.getClientRects().length).length === 5, "broadcast keeps features");
+    assert(f.start.value === "empty" && text("setup-summary").includes("empty room") && doc.activeElement === f.title, "short path first");
+    fits("start");
+    // The short path with an agent stays one step.
+    f.title.value = "Quick";
+    start("agent");
+    assert(shown("agent-fields") && text("room-submit") === "Create room" && text("setup-summary").includes("Nothing starts"), "agent path");
+    f.name.value = "reviewer";
+    click("room-submit");
+    const quick = last().payload;
+    eq(Object.keys(quick).sort(), ["agent","request_id","title"], "agent path fields");
+    assert(quick.agent.permission === "read-only", "read only by default");
+  }
+  {
+    // A task without an agent: three steps, a review, and nothing lost on the way.
+    const count = sent.length;
+    click("new-room");
+    start("task");
+    assert(text("room-submit") === "Next" && text("setup-step").startsWith("Step 1 of 3") && !shown("agent-fields") && !shown("start-note"), "task step 1");
+    fits("task 1");
+    click("room-submit");
+    assert(!f.brief.checkValidity() && text("setup-step").startsWith("Step 1") && sent.length === count, "a task needs a brief");
+    type(f.brief, "Fix the checkout totals\nTests must pass <b>now</b>");
+    assert(f.title.value === "Fix the checkout totals", "title from the brief");
+    type(f.title, "Checkout totals");
+    type(f.brief, "Fix the checkout totals and tax\nTests must pass <b>now</b>");
+    assert(f.title.value === "Checkout totals", "an edited title is kept");
+    for (const bad of ["example.com","ftp://example.com","https://user:pw@example.com","https://exa mple.com","javascript:alert(1)","https:\\\\example.com"]) {
+      type(f.source_url, bad);
+      assert(el("room-submit").disabled && say().startsWith("Source link"), "refuse " + bad);
+    }
+    type(f.source_url, "https://example.com/issues/7");
+    assert(!el("room-submit").disabled && !say(), "good link");
+    click("room-submit");
+    assert(text("setup-step").includes("2 of 3") && f.join.value === "no" && doc.activeElement === f.room_machine, "step 2");
+    fits("task 2");
+    choose(f.room_machine, "studio");
+    choose(f.room_project, "site");
+    choose(f.room_machine, "lab");
+    assert(f.room_project.value === "", "a project never follows to another machine");
+    choose(f.room_machine, "studio");
+    choose(f.room_project, "site");
+    publish(lab);
+    assert(f.room_machine.value === "studio" && el("room-submit").disabled && say().includes("studio is offline"), "a lost default is named");
+    publish(studio, lab);
+    assert(!el("room-submit").disabled, "it returns");
+    click("setup-back");
+    assert(f.brief.value.includes("tax") && f.title.value === "Checkout totals", "back keeps text");
+    click("room-submit");
+    assert(f.room_project.value === "site", "forward keeps places");
+    click("room-submit");
+    const review = text("setup-review");
+    assert(text("setup-step").includes("3 of 3") && text("room-submit") === "Create room" && review.includes("Checkout totals") && review.includes("studio / site") &&
+      review.includes("https://example.com/issues/7") && review.includes("None yet") && review.includes("<b>now</b>") && !el("setup-review").querySelector("b"), "review shows what is saved, as text");
+    fits("task 3");
+    assert(sent.length === count, "nothing sent before Create");
+    // A double click on Next does not also press Create.
+    click("setup-back");
+    el("room-submit").dispatchEvent(new w.MouseEvent("click", {bubbles:true,cancelable:true,detail:1}));
+    el("room-submit").dispatchEvent(new w.MouseEvent("click", {bubbles:true,cancelable:true,detail:2}));
+    assert(sent.length === count && dialog.open && text("setup-step").includes("3 of 3"), "double click stops at the review");
+    // A failed save keeps everything. Repeated clicks send one request.
+    db.refuse = "Could not save the room.";
+    click("room-submit");
+    assert(sent.length === count + 1 && dialog.open && say().includes("Could not save") && text("setup-review") === review, "failed save keeps the review");
+    db.refuse = null;
+    db.hold = true;
+    const failed = last().payload.request_id;
+    click("room-submit");
+    click("room-submit");
+    el("room-form").dispatchEvent(new w.Event("submit", {cancelable:true}));
+    assert(sent.length === count + 2 && last().payload.request_id !== failed, "one request at a time");
+    db.hold = false;
+    serve(last());
+    eq(JSON.parse(body()), {title:"Checkout totals",purpose:"task",brief:"Fix the checkout totals and tax\nTests must pass <b>now</b>",
+      source_url:"https://example.com/issues/7",machine:"studio",project:"site"}, "task request");
+    assert(!dialog.open && text("room-name") === "Checkout totals" && text("room-context").includes("Task"), "opens the task");
+    assert(!db.rooms.at(-1).agents.length, "no agent added");
+    // The default place fills Add agent and grants nothing.
+    el("add-agent").click();
+    assert(f.machine.value === "studio" && f.project.value === "site" && f.permission.value === "read-only", "defaults only fill the form");
+    choose(f.machine, "lab");
+    assert(f.project.value === "api" && f.machine.value === "lab", "still the user's choice");
+    choose(f.machine, "studio");
+    f.name.value = "fixer";
+    choose(f.terminal, "shell");
+    click("room-submit");
+    assert(last().type === "room_agent_add" && last().payload.terminal === "shell", "agent and pin in one request");
+    eq(sent.filter(m => m.type === "room_agent_terminal").length, 0, "no second pin request");
+    // The brief goes to the message box for a chosen agent, after what is there.
+    type(el("draft"), "Hello.");
+    details();
+    assert(el("brief-agent").value && !el("brief-draft").disabled, "one agent is preselected");
+    click("brief-draft");
+    assert(el("draft").value.startsWith("Hello.\n\nFix the checkout") && text("send-to") === "To @fixer" && !shown("room-work"), "brief moved to the draft");
+    type(el("draft"), "");
+    quiet();
+  }
+  {
+    // Reopened before the last close event arrives: the agent form still works.
+    click("new-room");
+    click("room-cancel");
+    click("new-room");
+    await new Promise(resolve => setTimeout(resolve, 30));
+    start("task");
+    type(f.brief, "x");
+    click("room-submit");
+    join("yes");
+    choose(f.room_machine, "studio");
+    choose(f.room_project, "site");
+    assert(f.project.value === "site", "default place after a quick reopen");
+    click("setup-back");
+    type(f.brief, "");
+    type(f.title, "");
+    click("room-cancel");
+    await new Promise(resolve => setTimeout(resolve, 30));
+  }
+  {
+    // Research with an agent, and a draft that survives closing the form.
+    click("new-room");
+    assert(!f.brief.value, "a saved draft is gone");
+    start("research");
+    type(f.brief, "Which queue fits?");
+    click("room-submit");
+    choose(f.room_machine, "lab");
+    choose(f.room_project, "api");
+    join("yes");
+    assert(shown("agent-fields") && f.machine.value === "lab" && f.permission.value === "read-only", "agent starts at the default place");
+    fits("research agent");
+    click("room-cancel");
+    await new Promise(resolve => setTimeout(resolve, 30));
+    click("new-room");
+    assert(shown("setup-kept") && f.start.value === "research" && f.brief.value === "Which queue fits?" && f.room_machine.value === "lab", "draft returns");
+    fits("draft returns");
+    click("room-submit");
+    assert(f.join.value === "yes" && shown("agent-fields"), "agent choice returns");
+    f.name.value = "scout";
+    click("room-submit");
+    assert(text("setup-review").includes("@scout") && text("setup-review").includes("Read only"), "agent in the review");
+    publish(studio);
+    assert(el("room-submit").disabled && say(), "a machine that leaves blocks Create");
+    publish(studio, lab);
+    assert(el("room-submit").disabled, "and is not chosen again by itself");
+    click("setup-back");
+    choose(f.machine, "lab");
+    click("room-submit");
+    // Offline while saving: never replayed without a click.
+    db.hold = true;
+    click("room-submit");
+    const lost = last(), count = sent.length;
+    drop();
+    db.hold = false;
+    welcome(studio, lab);
+    assert(sent.length === count + 1 && last().type === "rooms_list" && text("room-feedback").includes("unconfirmed"), "not replayed");
+    el("room-feedback").querySelector("button").click();
+    assert(last().payload.request_id === lost.payload.request_id && text("room-name") === "Which queue fits?", "same request on Retry");
+    assert(last().payload.agent.name === "scout" && last().payload.agent.permission === "read-only", "research agent");
+    click("new-room");
+    assert(!shown("setup-kept") && f.start.value === "empty", "confirmed draft is forgotten");
+    click("room-cancel");
+  }
+  {
+    // A running session, from the global Terminals list. Same name on two hosts.
+    click("nav-terms");
+    const links = [...el("term-pick").querySelectorAll(".term-room")];
+    eq(links.map(b => b.getAttribute("aria-label")), ["Room for build on studio","Room for shell on studio","Room for build on lab"], "only sessions that can be shared");
+    const count = sent.length;
+    links[2].click();
+    assert(dialog.open && f.start.value === "live" && f.title.value === "build on lab" && f.room_machine.value === "lab", "exact session preselected");
+    eq([...f.session.options].map(o => o.text), ["Choose a session","build on studio","shell on studio","build on lab · SSH"], "session list");
+    fits("live 1");
+    publish(studio, {...lab,sessions:live("other")});
+    assert(el("room-submit").disabled && say().includes("build on lab is not available") && f.session.value.includes("lab"), "a session that ends is not swapped");
+    publish(studio, lab);
+    click("room-submit");
+    click("room-submit");
+    assert(text("setup-review").includes("build on lab"), "session in the review");
+    click("room-submit");
+    eq(JSON.parse(body()), {title:"build on lab",purpose:"live",machine:"lab",shared_terminal:{machine:"lab",session:"build"}}, "live request");
+    assert(sent.slice(count).every(m => ["room_create","term_list","term_close"].includes(m.type)), "creation attaches nothing");
+    assert(!el("rooms-view").hidden && text("room-name") === "build on lab", "opens the room");
+    // The session offers its room now.
+    click("nav-terms");
+    [...el("term-pick").querySelectorAll(".term-room")][2].click();
+    assert(el("session-rooms").open && text("session-rooms-list").includes("Shares this session"), "existing room offered");
+    fits("rooms for a session", el("session-rooms"));
+    el("session-rooms-list").querySelector("button").click();
+    assert(!el("session-rooms").open && text("room-name") === "build on lab", "back to the room");
+    // The dock opens it view only, on one explicit click.
+    details();
+    const opens = () => sent.filter(m => m.type === "term_open").length, before = opens();
+    el("work-live").querySelector(".open-shared").click();
+    assert(opens() === before + 1 && last().payload.machine === "lab" && last().payload.session === "build", "opens the exact session");
+    receive("term_opened", {stream:"s1",machine:"lab",session:"build"});
+    const tabs = [...el("room-terminal-tabs").children];
+    assert(tabs.length === 1 && tabs[0].getAttribute("aria-label").includes("Shared with this room") && el("term-type").getAttribute("aria-pressed") === "false", "one shared tab, view only");
+    click("term-close");
+    assert(el("room-terminal-tabs").children.length === 1, "detach keeps the shared session");
+    click("return-room");
+    // Offline, ended, replaced, returned. The origin never changes.
+    const mine = () => db.rooms.at(-1);
+    publish(studio);
+    details();
+    assert(text("work-live").includes("Machine offline") && text("work-live").includes("build on lab"), "offline host is named");
+    publish(studio, {...lab,sessions:live("next")});
+    assert(text("work-live").includes("Ended"), "ended is not offline");
+    const pick = el("replace-session");
+    choose(pick, [...pick.options].find(o => o.text === "next on lab").value);
+    click("replace-save");
+    eq(JSON.parse(body(["room_id"])), {machine:"lab",session:"next",expected_revision:0}, "replace request");
+    assert(last().type === "room_terminal_replace" && mine().live_source.session === "build" && text("work-live").includes("Started from build on lab"), "origin kept");
+    publish(studio, {...lab,sessions:live("next","build")});
+    el("work-live").querySelector(".return-session").click();
+    eq(mine().terminals, [{machine:"lab",session:"build"}], "return to the origin");
+    fits("live details", el("room-work"));
+    click("close-work");
+    publish(studio, lab);
+    quiet();
+  }
+  {
+    // Work: plan, links, unsaved edits, and changes from another browser.
+    const r = make("w1", "Release", {agents:[worker("1"), worker("2")]});
+    broadcast();
+    row("w1").click();
+    details();
+    assert(shown("work-empty") && !shown("work-form"), "empty details");
+    eq(el("room-id").value, "w1", "room id");
+    const link = new URL(el("room-link").value);
+    assert(link.hash === "#room=w1" && !link.search && !link.username, "private link without a token");
+    click("copy-link");
+    await new Promise(resolve => setTimeout(resolve));
+    assert(copied === link.href && text("copy-link") === "Copied", "copies the link");
+    clipboard = false;
+    click("copy-id");
+    await new Promise(resolve => setTimeout(resolve));
+    // Another frame may have taken the focus meanwhile, so look at the selection.
+    assert(el("room-id").selectionEnd === 2 && text("copy-id").includes("copy it now"), "manual copy without a clipboard");
+    click("work-edit");
+    type(wf.intent, "Ship on Friday");
+    type(wf.now, "Testing");
+    el("work-links").querySelector(".add-row").click();
+    type(el("work-links").querySelector("input"), "javascript:alert(1)");
+    assert(el("work-save").disabled && text("work-status").includes("full web link"), "unsafe link refused");
+    type(el("work-links").querySelector("input"), "https://example.com/a?b=1");
+    el("work-outcomes").querySelector(".add-row").click();
+    type(el("work-outcomes").querySelector("textarea"), "Draft notes written");
+    fits("work form", el("room-work"));
+    // Toggling, switching rooms and reconnecting keep the edits.
+    click("close-work");
+    rows().find(b => b.dataset.room !== "w1").click();
+    details();
+    assert(!shown("work-form"), "edits stay with their room");
+    row("w1").click();
+    details();
+    drop();
+    assert(wf.intent.value === "Ship on Friday" && el("work-save").disabled, "offline keeps edits");
+    welcome(studio, lab);
+    assert(wf.intent.value === "Ship on Friday" && !el("work-save").disabled, "edits after reconnect");
+    // Another browser changes one field I edited and one I did not.
+    Object.assign(r, {intent:"Ship on Monday",next:"Announce",revision:3});
+    broadcast();
+    assert(shown("work-conflict") && text("work-conflict").includes("Ship on Monday") && el("work-save").disabled && wf.intent.value === "Ship on Friday", "conflict shown, nothing overwritten");
+    assert(wf.next.value === "Announce", "untouched fields follow");
+    fits("conflict", el("room-work"));
+    el("work-conflict").querySelector("button").click();
+    assert(!shown("work-conflict") && !el("work-save").disabled, "decided");
+    // The server moves on before this browser hears of it.
+    r.revision = 4;
+    click("work-save");
+    assert(shown("work-form") && text("work-status") && wf.intent.value === "Ship on Friday" && r.intent === "Ship on Monday", "stale save changes nothing");
+    click("work-save");
+    eq(JSON.parse(body()), {room_id:"w1",expected_revision:4,intent:"Ship on Friday",now:"Testing",links:["https://example.com/a?b=1"],outcomes:["Draft notes written"]}, "only edited fields");
+    assert(!shown("work-form") && text("work-facts").includes("Announce") && text("room-context").includes("Now: Testing"), "saved view");
+    const a = el("work-facts").querySelector("a");
+    assert(a.href === "https://example.com/a?b=1" && a.rel.includes("noopener") && a.target === "_blank", "safe link");
+    r.links = ["javascript:alert(1)"];
+    r.revision++;
+    broadcast();
+    assert(!el("work-facts").querySelector("a") && text("work-facts").includes("javascript:"), "a bad stored link stays text");
+  }
+  {
+    // Agent groups, pause, resume and explicit permission.
+    const r = room("w1"), [one, two] = r.agents;
+    row("w1").click();
+    if (shown("room-work")) click("close-work");
+    if (width <= 1100) click("toggle-agents");
+    const card = id => el("agents").querySelector('[data-agent="' + id + '"]');
+    const press = (id, cls) => card(id).querySelector("." + cls).click();
+    const groups = () => [...el("agents").querySelectorAll(".agent-group")].map(g => g.querySelector("h4").textContent);
+    eq(groups(), ["Active (2)"], "one group");
+    one.state = "working";
+    broadcast();
+    press("1", "pause-agent");
+    assert(last().type === "room_agent_pause" && card("1").textContent.includes("finishes this turn") && card("1").querySelector(".state").textContent === "Working", "pause during a turn");
+    eq(groups(), ["Active (1)","Paused or stopped (1)"], "two groups");
+    one.state = "question";
+    one.question = "Which port?";
+    one.question_id = "q1";
+    broadcast();
+    assert(shown("room-questions") && text("agent-summary").includes("1 needs input") && text("room-questions").includes("Which port?"), "a paused question stays visible");
+    el("room-questions").querySelector("details").open = true;
+    const reply = el("room-questions").querySelector("textarea");
+    type(reply, "4000");
+    assert(el("room-questions").querySelector(".primary").disabled, "answer after resume");
+    [...el("room-questions").querySelectorAll("button")].find(b => b.textContent.startsWith("Resume")).click();
+    assert(last().type === "room_agent_resume" && !one.paused && el("room-questions").querySelector("textarea").value === "4000", "resume keeps the reply and sends nothing");
+    Object.assign(one, {state:"idle",question:null,question_id:null});
+    two.state = "stopped";
+    broadcast();
+    assert(!card("2").querySelector(".pause-agent") && card("2").textContent.includes("Stopped") && text("agent-summary").includes("1 stopped"), "stopped is not paused");
+    one.paused = true;
+    broadcast();
+    type(el("draft"), "hi");
+    assert(el("room-send").disabled && text("draft-note").includes("paused") && card("1").querySelector(".permission-agent").disabled, "paused takes no message or permission");
+    one.paused = false;
+    broadcast();
+    const count = sent.length;
+    press("1", "permission-agent");
+    const words = text("modal-heading") + text("room-consequences");
+    assert(["@agent1","studio","api","only read"].every(t => words.includes(t)) && doc.activeElement === el("room-cancel"), "names agent, machine, project and current access");
+    fits("permission");
+    one.state = "working";
+    broadcast();
+    assert(el("room-submit").disabled, "needs an idle agent");
+    one.state = "idle";
+    one.permission = "workspace-write";
+    broadcast();
+    assert(!dialog.open && sent.length === count, "a changed permission closes the confirmation");
+    press("1", "permission-agent");
+    assert(text("modal-heading").includes("planning"), "other direction");
+    click("room-submit");
+    eq(JSON.parse(body()), {room_id:"w1",agent_id:"1",expected_permission:"workspace-write",permission:"read-only",confirmed:true}, "back to read only");
+    press("1", "permission-agent");
+    click("room-submit");
+    eq(JSON.parse(body()), {room_id:"w1",agent_id:"1",expected_permission:"read-only",permission:"workspace-write",confirmed:true}, "work permission");
+    const box = el("roster");
+    card("1").querySelector(".agent-more").open = true;
+    fits("agents", box);
+    quiet();
+    type(el("draft"), "");
+    if (width <= 1100) click("toggle-agents");
+  }
+  {
+    // Life cycle: named, revision checked, read only, and stale forms never go out.
+    const r = room("w1"), twin = make("w2", "Release", {messages:[]});
+    broadcast();
+    assert(row("w1").textContent.includes("ID w1") && row("w2").textContent.includes("ID w2"), "same titles are told apart");
+    row("w1").click();
+    type(el("draft"), "unsent");
+    details();
+    click("work-edit");
+    type(wf.next, "Kept edit");
+    r.agents[0].state = "working";
+    broadcast();
+    action("room_close").click();
+    assert(text("modal-heading") === "Close “Release”?" && text("room-consequences").includes("Room ID: w1") && el("room-submit").disabled && say().includes("Stop"), "working blocks closing");
+    r.agents[0].state = "idle";
+    broadcast();
+    fits("close");
+    click("room-submit");
+    assert(last().type === "room_close" && last().payload.expected_revision === r.revision - 1 && r.status === "closed", "closed");
+    const readOnly = label => {
+      for (const id of ["room-compose","room-questions","add-agent","show-terminals","room-new-terminal","work-form","work-edit","work-brief"]) assert(!shown(id), label + " shows " + id);
+      assert(!el("agents").querySelector("button:not(.address-agent)") && shown("room-closed") && shown("work-kept"), label + " controls");
+    };
+    readOnly("closed");
+    fits("closed details", el("room-work"));
+    const count = sent.length;
+    // The guarantee is in the action, not only in what is hidden.
+    el("room-compose").dispatchEvent(new w.Event("submit", {cancelable:true}));
+    el("add-agent").onclick();
+    el("work-form").dispatchEvent(new w.Event("submit", {cancelable:true}));
+    el("show-terminals").onclick();
+    assert(sent.length === count && !dialog.open && el("room-terminals").hidden, "closed room sends nothing");
+    assert(!row("w1") && text("room-name") === "Release" && row("w2"), "leaves the Open list and stays on screen");
+    [...el("room-filter").children].find(b => b.dataset.status === "closed").click();
+    assert(row("w1") && !row("w2") && row("w1").getAttribute("aria-current") === "true", "Closed filter");
+    action("room_archive").click();
+    click("room-submit");
+    assert(r.status === "archived" && action("room_restore").getClientRects().length && !action("room_reopen").getClientRects().length, "archived");
+    readOnly("archived");
+    click("room-reopen");
+    assert(text("modal-heading").startsWith("Restore"), "restore first");
+    click("room-submit");
+    assert(r.status === "closed", "restored to closed");
+    click("room-reopen");
+    r.status = "open";
+    r.revision++;
+    broadcast();
+    assert(!dialog.open && shown("room-compose") && el("draft").value === "unsent" && wf.next.value === "Kept edit" && shown("work-form"), "reopened elsewhere, drafts intact");
+    click("work-cancel");
+    // Another browser closes the room while a form is open, and before a Retry.
+    action("room_rename").click();
+    r.status = "closed";
+    r.revision++;
+    broadcast();
+    assert(!dialog.open, "stale form goes away");
+    r.status = "open";
+    r.revision++;
+    broadcast();
+    click("close-work");
+    type(el("draft"), "@agent1 go");
+    db.hold = true;
+    click("room-send");
+    const held = sent.length;
+    drop();
+    r.status = "closed";
+    r.revision++;
+    welcome(studio, lab);
+    db.hold = false;
+    el("room-feedback").querySelector("button").click();
+    assert(sent.length === held + 1 && text("room-feedback").includes("nothing was sent"), "Retry respects a closed room");
+    el("room-feedback").querySelector("button").click();
+    r.status = "open";
+    r.revision++;
+    broadcast();
+    // A terminal open in the room is detached when another browser closes it.
+    r.terminals = [{machine:"studio",session:"shell"}];
+    broadcast();
+    details();
+    el("work-live").querySelector(".open-shared").click();
+    receive("term_opened", {stream:"s9",machine:"studio",session:"shell"});
+    assert(!el("room-terminals").hidden, "dock open");
+    r.status = "closed";
+    r.revision++;
+    broadcast();
+    assert(el("room-terminals").hidden && sent.some(m => m.type === "term_close" && m.payload.stream === "s9"), "closing detaches");
+    r.status = "open";
+    r.terminals = [];
+    r.revision++;
+    broadcast();
+    // Rename follows a title changed elsewhere, and says so.
+    details();
+    action("room_rename").click();
+    f.title.value = "Release 2";
+    r.title = "Release X";
+    r.revision++;
+    broadcast();
+    assert(dialog.open && f.title.value === "Release 2" && say().includes("Release X"), "rename shows the newer title");
+    click("room-submit");
+    assert(r.title === "Release 2" && last().payload.expected_revision === r.revision - 1, "renamed");
+    action("room_delete").click();
+    assert(text("room-consequences").includes("permanently"), "delete stays separate");
+    click("room-cancel");
+    click("close-work");
+    assert(twin.status === "open", "the other room is untouched");
+  }
+  {
+    // Find, keyboard, hide and show, and the selection after a reload.
+    room("w1").status = "archived";
+    room("w1").now = "waiting for the vendor";
+    broadcast();
+    const find = el("find-room"), key = (n, k) => n.dispatchEvent(new w.KeyboardEvent("keydown", {key:k,bubbles:true,cancelable:true}));
+    [...el("room-filter").children][0].click();
+    type(find, "vendor");
+    assert(!rows().length && text("rooms-none").includes("No open room matches"), "no match");
+    el("rooms-none").querySelector("button").click();
+    assert(rows().length === 1 && row("w1"), "found under Archived");
+    [...el("room-filter").children][0].click();
+    key(find, "Escape");
+    assert(!find.value && rows().length > 2, "Escape clears");
+    if (width > 720) {
+      find.focus();
+      key(find, "ArrowDown");
+      assert(doc.activeElement === rows()[0], "into the list");
+      key(rows()[0], "ArrowDown");
+      assert(doc.activeElement === rows()[1], "next room");
+      key(rows()[1], "Home");
+      key(rows()[0], "ArrowUp");
+      assert(doc.activeElement === find, "back to search");
+      click("hide-rooms");
+      assert(!shown("room-list") && doc.activeElement === el("show-rooms") && store.get("tether-room-list") === "hidden", "hidden");
+      click("nav-machines");
+      assert(shown("nav-rooms") && !shown("show-rooms"), "other views keep the menu");
+      click("nav-rooms");
+      click("show-rooms");
+      assert(shown("room-list") && doc.activeElement === el("hide-rooms"), "shown");
+    } else assert(!shown("hide-rooms"), "the phone menu already hides it");
+    row("w2").click();
+    eq(session.get("tether-room"), "w2", "selection kept for a reload");
+    assert(doc.documentElement.scrollWidth <= width, "page fits");
+    // Losing the feature list locks what depends on it.
+    drop();
+    db.modern = false;
+    welcome(studio, lab);
+    details();
+    assert(!action("room_close").getClientRects().length && shown("work-old"), "features are per connection");
+  }
+}
+try {
+  const theme = location.search === "?dark" ? "dark" : "light", widths = [390, 900, 1440];
+  await Promise.all(widths.map(width => check(width, theme)));
+  result.textContent = "PASS · " + widths.join(", ") + " · " + theme;
+} catch (e) { result.textContent = e + " " + e.stack; }
+document.title = result.textContent.slice(0, 120);
+</script>
