@@ -488,6 +488,12 @@ export function createConversation(ctx) {
       pills();
     },
     leave() {
+      // Read the old position before a new draft resizes the phone composer.
+      // A quick switch can beat the browser's last scroll event.
+      if (!away && room && history.clientHeight) {
+        stick = atBottom();
+        remember();
+      }
       away = true;
       closeMenu();
     },

@@ -38,6 +38,8 @@ async function check(width, theme, modern) {
   document.querySelector("#cases").append(frame);
   await write(frame);
   const w = frame.contentWindow, doc = frame.contentDocument;
+  // Let the browser deliver scroll and resize events, even on slower displays.
+  const painted = () => new Promise(done => w.requestAnimationFrame(() => w.requestAnimationFrame(done)));
   doc.documentElement.dataset.theme = theme;
   const store = new Map([["tether_token", "secret-token"]]), session = new Map();
   const area = map => ({getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: k => map.delete(k)});
@@ -154,7 +156,7 @@ async function check(width, theme, modern) {
   await visit(link(1, 4));
   assert(inView(turn(4)) && turn(4).classList.contains("linked") && !turn(2).classList.contains("linked"), "one highlight, fully in view");
   hist.scrollTop = hist.scrollHeight;
-  await wait(30);
+  await painted();
   turn(4).querySelector(".turn-more").click();
   key(doc.activeElement, "Escape");
   // Back and forward.
@@ -316,10 +318,10 @@ async function check(width, theme, modern) {
     eq(reads().length, marksBefore + 1, "no loop");
   } else eq(reads().length, 0, "an older server gets no marks");
   hist.scrollTop = 0;
-  await wait(30);
+  await painted();
   assert(shown("to-newest") && el("new-messages").hidden, "a way back down without news");
   click("to-newest");
-  await wait(30);
+  await painted();
   assert(inView(turn(54)) && el("to-newest").hidden, "back down");
 
   // Hidden page and other views do not read.
@@ -348,9 +350,9 @@ async function check(width, theme, modern) {
     state();
     assert(!el("room-list").querySelector('[data-room="' + twin.id + '"] .unread'), "read elsewhere");
   }
-  // Leaving and coming back finds the same place.
+  // Switch immediately, before the browser delivers the scroll event.
+  // Returning must still find the first visible turn.
   hist.scrollTop = 500;
-  await wait(30);
   const spot = [...hist.querySelectorAll(".turn")].find(t => t.getBoundingClientRect().bottom > hist.getBoundingClientRect().top).dataset.message;
   const pick = room => el("room-list").querySelector('[data-room="' + room.id + '"]').click();
   pick(twin);

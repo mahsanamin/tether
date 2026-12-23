@@ -93,6 +93,7 @@ export function createRooms(send, navigate, openLive, terms) {
   }
   function select(id, to, target) {
     save();
+    if (selected !== id) talk.leave();
     closeMenu();
     lost = false;
     notice();
