@@ -18,19 +18,35 @@ from server.agent_options import (
     valid_model,
     valid_role,
 )
+from server.room_records import (
+    RECORD_ACTIONS,
+    TRANSITIONS,
+    Data,
+    Invalid,
+    edit_record,
+    field,
+    live_session,
+    new_room,
+    with_defaults,
+)
 from server.terminals import MACHINE_RE, SESSION_RE
 
 if TYPE_CHECKING:
     from server.hub import Hub
 
-type Data = dict[str, Any]
 type Dispatch = tuple[WebSocket, Data]
 UNCONFIRMED = (
     "Delivery unconfirmed. Wait for the result or choose Stop. "
     "Check the project before retrying."
 )
 ACTIVE = ("working", "waiting")
+INACTIVE = ("idle", "stopped", "offline", "error")
+PERMISSIONS = ("read-only", "workspace-write")
+AGENT_CONTROLS = ("room_agent_pause", "room_agent_resume", "room_agent_permission")
+FEATURES = (*RECORD_ACTIONS, *AGENT_CONTROLS, "room_agent_add_terminal")
 ACTIONS = (
+    *RECORD_ACTIONS,
+    *AGENT_CONTROLS,
     "room_create",
     "room_rename",
     "room_delete",
@@ -51,24 +67,6 @@ class Run(NamedTuple):
     ws: WebSocket
     id: str
     room_id: str
-
-
-class Invalid(ValueError):
-    def __init__(self, message: str, code: str | None = None) -> None:
-        super().__init__(message)
-        self.code = code
-
-
-def field(data: Data, key: str, limit: int, default: str | None = None) -> str:
-    value = data.get(key, default)
-    if (
-        not isinstance(value, str)
-        or len(value) > limit
-        or "\x00" in value
-        or (not value.strip() and default != "")
-    ):
-        raise Invalid(f"Invalid {key}")
-    return value
 
 
 def find(items: list[Data], key: Any, label: str) -> Data:
@@ -119,7 +117,7 @@ def new_agent(data: Data, messages: list[Data]) -> Data:
         raise Invalid("Invalid provider")
     if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", project):
         raise Invalid("Invalid project alias")
-    if permission not in ("read-only", "workspace-write"):
+    if permission not in PERMISSIONS:
         raise Invalid("Invalid permission")
     if not valid_model(provider, model):
         raise Invalid(
@@ -150,6 +148,7 @@ def new_agent(data: Data, messages: list[Data]) -> Data:
         claude_profile=profile,
         start_from=start,
         state="idle",
+        paused=False,
         session=None,
         error=None,
         resume_id=None,
@@ -194,7 +193,7 @@ class Rooms:
         rows = await conn.execute_fetchall(
             "SELECT body FROM room_records WHERE kind='room' ORDER BY rowid"
         )
-        self.rooms = [json.loads(row[0]) for row in rows]
+        self.rooms = [with_defaults(json.loads(row[0])) for row in rows]
         for room in self.rooms:
             for agent in room["agents"]:
                 if agent["state"] == "question" and not agent.get("question_id"):
@@ -235,7 +234,9 @@ class Rooms:
             raise RuntimeError("Missing room snapshot")
         await conn.commit()
 
-    async def _publish(self, target: WebSocket | None = None) -> None:
+    async def _publish(
+        self, target: WebSocket | None = None, *, features: bool = False
+    ) -> None:
         rooms = [
             {
                 **room,
@@ -250,7 +251,10 @@ class Rooms:
             }
             for room in self.rooms
         ]
-        frame = P.frame("rooms_state", {"rooms": rooms})
+        payload: Data = {"rooms": rooms}
+        if features:
+            payload["features"] = FEATURES
+        frame = P.frame("rooms_state", payload)
         clients = [target] if target is not None else list(self.hub.ui)
 
         await asyncio.gather(*(self._send(ws, frame) for ws in clients))
@@ -292,51 +296,72 @@ class Rooms:
             for a in room["agents"]
         )
 
-    def _live_session(self, agent: Data, session: str) -> str:
-        # Progress displays close with their turn, so they are never pinned.
-        machine = self.hub.term.machines.get(agent["machine"])
-        if (
-            not machine
-            or self.hub.term.is_progress(agent["machine"], session)
-            or not any(
-                s["name"] == session and not s["exited"] for s in machine.sessions
-            )
-        ):
-            raise Invalid("Terminal unavailable on this machine")
-        return session
-
-    def _first_agent(self, data: Any) -> Data:
+    def _add_agent(self, room: Data, data: Any) -> str:
         if not isinstance(data, dict):
             raise Invalid("Invalid agent")
-        agent = new_agent(data, [])
+        agent = new_agent(data, room["messages"])
+        if any(a["name"].lower() == agent["name"].lower() for a in room["agents"]):
+            raise Invalid("Agent name already in use")
         self._socket(agent)
         session = field(data, "terminal", 128, "")
         if session:
-            agent["terminal"] = self._live_session(agent, session)
-        return agent
+            agent["terminal"] = live_session(self.hub.term, agent["machine"], session)
+        room["agents"].append(agent)
+        return agent["id"]
+
+    def _inactive(self, agent: Data) -> bool:
+        return (
+            agent.get("state") in INACTIVE
+            and agent.get("question_id") is None
+            and agent.get("question") is None
+            and agent["id"] not in self.runs
+        )
 
     def _require_inactive(self, agent: Data) -> None:
+        if not self._inactive(agent):
+            raise Invalid(f"Stop {agent['name']} first", "room_active")
+
+    def _agent_control(self, kind: str, agent: Data, data: Data) -> None:
+        extra = data.keys() - {"request_id", "room_id", "agent_id"}
+        if kind == "room_agent_permission":
+            if agent["state"] != "idle" or agent["paused"] or not self._inactive(agent):
+                raise Invalid("Wait for an idle, unpaused agent.", "agent_not_idle")
+            if (
+                extra != {"expected_permission", "permission", "confirmed"}
+                or data["confirmed"] is not True
+                or data["permission"] not in PERMISSIONS
+                or data["expected_permission"] not in PERMISSIONS
+            ):
+                raise Invalid("Confirm the permission change.", "invalid_permission")
+            if data["expected_permission"] != agent["permission"]:
+                raise Invalid(
+                    "Permission changed. Review the current permission first.",
+                    "stale_permission",
+                )
+            if data["permission"] == agent["permission"]:
+                raise Invalid("Choose a different permission.", "invalid_permission")
+            self._socket(agent)
+            agent["permission"] = data["permission"]
+            return
+
+        # A pause gates the next message. The live run and its result still
+        # belong to the same connector, including a question arriving later.
+        pause = kind == "room_agent_pause"
         if (
-            agent["state"] in (*ACTIVE, "question", "unconfirmed")
-            or agent["id"] in self.runs
+            extra
+            or agent["paused"] == pause
+            or agent["state"] not in (*ACTIVE, "question", "idle", "error", "offline")
         ):
-            raise Invalid(f"Stop {agent['name']} first")
+            raise Invalid("Check the agent's current pause state.", "invalid_pause")
+        agent["paused"] = pause
 
     def _change(self, kind: str, data: Data, ack: Data) -> tuple[Data, Dispatch | None]:
         if kind not in ACTIONS:
             raise Invalid("Unknown room request")
         if kind == "room_create":
-            room = dict(
-                id=str(uuid4()),
-                title=field(data, "title", 160).strip(),
-                agents=[],
-                messages=[],
-            )
-            # The optional agent and pin are saved with the room or not at all.
+            room = new_room(data, self.hub.term)
             if "agent" in data:
-                agent = self._first_agent(data["agent"])
-                room["agents"].append(agent)
-                ack["agent_id"] = agent["id"]
+                ack["agent_id"] = self._add_agent(room, data["agent"])
             ack["room_id"] = room["id"]
             return room, None
         original = find(self.rooms, data.get("room_id"), "room")
@@ -348,27 +373,28 @@ class Rooms:
         }
         ack["room_id"] = room["id"]
         agents = room["agents"]
-        if kind == "room_delete":
+        if kind in ("room_delete", "room_close", "room_archive"):
             for agent in agents:
                 self._require_inactive(agent)
             if any(run.room_id == room["id"] for run in self.runs.values()):
-                raise Invalid("Stop active runs first")
+                raise Invalid("Stop active runs first", "room_active")
+        if kind == "room_delete":
             return room, None
-        if kind == "room_rename":
-            room["title"] = field(data, "title", 160).strip()
+        if room["status"] != "open" and kind not in TRANSITIONS:
+            raise Invalid("Reopen this room before making changes.", "room_closed")
+        if kind in RECORD_ACTIONS or kind == "room_rename":
+            edit_record(room, kind, data, self.hub.term)
             return room, None
         if kind == "room_agent_add":
-            agent = new_agent(data, room["messages"])
-            if any(a["name"].lower() == agent["name"].lower() for a in agents):
-                raise Invalid("Agent name already in use")
-            self._socket(agent)
-            agents.append(agent)
-            ack["agent_id"] = agent["id"]
+            ack["agent_id"] = self._add_agent(room, data)
             return room, None
         agent = find(agents, data.get("agent_id"), "agent")
         aid = ack["agent_id"] = agent["id"]
+        if kind in AGENT_CONTROLS:
+            self._agent_control(kind, agent, data)
+            return room, None
         if kind == "room_agent_update":
-            if agent["state"] != "idle" or aid in self.runs:
+            if agent["state"] != "idle" or not self._inactive(agent):
                 raise Invalid(
                     "Wait until the agent is idle to edit it.", "agent_not_idle"
                 )
@@ -394,13 +420,14 @@ class Rooms:
             if "terminal" not in data:
                 raise Invalid("Choose a terminal")
             if session:
-                self._live_session(agent, session)
+                live_session(self.hub.term, agent["machine"], session)
             agent["terminal"] = session or None
             return room, None
         run = self.runs.get(aid)
         if kind == "room_agent_stop":
             agent.update(
                 state="stopped",
+                paused=False,
                 session=None,
                 error=None,
                 question=None,
@@ -412,16 +439,23 @@ class Rooms:
                     P.frame("room_cancel", dict(agent_id=aid, run_id=run.id)),
                 )
             return room, None
+        if agent["paused"]:
+            raise Invalid("Resume the agent first.", "agent_paused")
         if agent["state"] == "unconfirmed":
             raise Invalid(UNCONFIRMED)
         if run:
             raise Invalid("Agent is busy")
         ws = self._socket(agent)
         if kind == "room_agent_start":
+            self._require_inactive(agent)
             agent.update(state="idle", error=None, session=None)
             return room, None
+        if kind not in ("room_send", "room_answer"):
+            raise Invalid("Unknown room request")
         if agent["state"] == "stopped":
             raise Invalid("Start the agent first")
+        if agent["state"] != "question" and not self._inactive(agent):
+            raise Invalid("Agent is busy")
         if kind == "room_answer":
             if agent["state"] != "question" or field(
                 data, "question_id", 36
@@ -452,7 +486,9 @@ class Rooms:
         async with self.lock:
             await self._load()
             if kind == "rooms_list":
-                await self._publish(ws)
+                await self._publish(
+                    ws, features=isinstance(data, dict) and data.get("features") is True
+                )
                 return
             rid = data.get("request_id") if isinstance(data, dict) else None
             try:
@@ -593,6 +629,9 @@ class Rooms:
                 agent["error"] = (
                     reason[:512] if isinstance(reason, str) and reason else "Run failed"
                 )
+            elif state == "stopped":
+                # A stopped agent can only be made available by Start.
+                agent["paused"] = False
             if state not in ACTIVE:
                 agent["session"] = None
                 self.runs.pop(aid)

@@ -145,15 +145,28 @@ legacy routine endpoint is `/ws/routine`.
 
 After welcome, `rooms_list` requests a `rooms_state` snapshot. The server
 broadcasts changes to connected browsers. Provider resume IDs stay private.
+Send `{"features":true}` in the list payload to include the supported
+[room record controls](docs/room-records.md) in that reply. Ordinary
+lists and broadcasts retain the `{rooms}` payload.
 
-- `room_create` takes a `title` and an optional `agent` object with the
+- `room_create` takes a `title` and optional purpose, work details,
+  `shared_terminal` and `agent`. A live room requires an existing session
+  and remembers its original machine and session. The agent uses the
   `room_agent_add` fields (`name`, `machine`, `project`, `provider`, and
   optional `model`, `permission`, `claude_profile`, `role`, `icon` and
   `start_from`) plus an optional `terminal` to pin.
-  The server checks every choice against the live connector, then saves the
-  room, agent, pin and receipt in one statement. If any check fails it saves
-  no room. The ack carries `room_id`, and `agent_id` when an agent was given.
-  Creation sends nothing to the connector. `room_rename` changes the title.
+  The server checks machine choices against live connectors and saves
+  setup and receipt together. If any check fails it saves no room. The ack
+  carries `room_id`, and `agent_id` when an agent was given. Creation sends
+  nothing to the connector.
+- `room_update` edits the title and work details. It requires the current
+  `expected_revision`, as do shared terminal changes and room transitions.
+  Existing clients can still send `room_rename` with just the title and IDs.
+  `room_mark_read` advances a shared cursor to a retained message.
+- `room_close` and `room_archive` require inactive agents and zero runs.
+  Closed and archived rooms preserve history and reject edits and turns.
+  `room_restore` returns an archive to closed. `room_reopen` opens a closed
+  room. Neither starts an agent or attaches a terminal.
 - `room_agent_add` selects a named agent on a connector and project.
   Duplicating an agent copies its choices into a new add request. Each
   addition gets a fresh agent ID, history boundary and provider session.
@@ -162,6 +175,10 @@ broadcasts changes to connected browsers. Provider resume IDs stay private.
   See [Agent options](docs/agent-options.md) for field limits and errors.
   `room_agent_terminal` pins or clears a Zellij shortcut.
   `room_agent_stop` and `room_agent_start` control availability.
+  `room_agent_pause` blocks new turns without interrupting a run or losing a
+  question. `room_agent_resume` releases that block. `room_agent_permission`
+  requires an idle, unpaused agent, explicit confirmation and the expected
+  prior permission.
 - `room_agent_remove` takes `room_id` and `agent_id` and preserves prior messages.
   `room_delete` takes `room_id` and removes the room with its message history.
   Both reject active turns, pending questions and unconfirmed delivery.
@@ -294,8 +311,11 @@ before registration. See [Agent options](docs/agent-options.md).
 attached stream. The browser waits for an outstanding `term_open` reply and
 closes any superseded stream before opening the latest choice. Switching
 rooms detaches. Returning to a room restores its shortcuts without attaching.
-Independent shortcuts live in browser memory by room ID. Progress and pins
-come from the room snapshot. Each target includes both machine and session.
+Independent tabs live in browser memory by room ID. Progress, pins and
+shared shortcuts come from the room snapshot. `room_terminal_link`,
+`room_terminal_replace` and `room_terminal_unlink` manage one shared
+shortcut per machine. Each target includes both machine and session.
+Changing a shortcut leaves the stream and typing controls alone.
 
 Every attachment starts view only. The relay rejects typing and input for
 progress, even if a client requests typing directly or the display is
@@ -350,10 +370,12 @@ is stored.
 
 `room_records(kind, id, body)` stores JSON snapshots by room ID and
 request receipts by UUID. The composite key is `(kind, id)`. Each room
-retains up to 100 messages. Agents keep their optional profile alias, role,
-icon and history choice in the existing JSON. For `latest`, the last
-message ID at creation stays private alongside the provider resume ID.
-The legacy tables follow.
+retains up to 100 messages. Snapshots also store the purpose, work details,
+shared terminals, original live source, status, revision and read cursor.
+Older snapshots receive defaults on load. Agents keep their pause flag,
+optional profile alias, role, icon and history choice in the existing JSON.
+For `latest`, the last message ID at creation stays private alongside the
+provider resume ID. The legacy tables follow.
 
 ```
 sessions(
@@ -527,7 +549,8 @@ typing until the user enables input. It is not a permission boundary.
 
 Selected coding providers receive the prompt and any selected role and
 room history. The connector labels role and history as untrusted reference
-text on stdin. Only the connector maps a profile alias to a directory.
+text on stdin. The room brief, work fields, links and outcomes stay out
+of provider context. Only the connector maps a profile alias to a directory.
 Use separate rooms for projects with different privacy boundaries.
 Browser speech recognition and routines may send content to external services.
 Review the programs you connect before sharing sensitive inputs.
