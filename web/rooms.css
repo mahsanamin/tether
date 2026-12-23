@@ -209,6 +209,10 @@
 .agent-details {margin:6px 0 0 46px;font-size:12px;color:var(--muted)}
 .agent-details dl {display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 10px;margin:6px 0 0}
 .agent-details dd {margin:0;color:var(--text);overflow-wrap:anywhere}
+.agent-usage {margin-top:8px;padding-top:8px;border-top:1px solid var(--border-soft);line-height:1.4}
+.agent-usage dl {margin:4px 0}
+.agent-usage strong {display:block;color:var(--text);font-weight:600}
+.usage-older,.usage-unknown {margin-top:4px;color:var(--text)}
 .agent-role {margin:6px 0 0 46px;font-size:13px;line-height:1.4;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 #workspace button.state {padding:3px 8px;min-height:0;border-radius:12px;border-color:var(--accent-line);background:var(--accent-soft);font-size:12px}
 summary {cursor:pointer}

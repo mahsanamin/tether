@@ -1,0 +1,220 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Agent usage checks</title>
+<!-- Serve the repository locally and open /tests/usage_ui.html. Every reading comes from a stub server. No provider, terminal or credential is used. -->
+<style>
+body {font:16px system-ui;margin:8px}
+iframe {border:0;height:844px;display:block}
+#cases {display:flex;gap:10px}
+</style>
+<div id="result">Running…</div>
+<div id="cases"></div>
+<script type="module">
+const result = document.querySelector("#result");
+const source = await (await fetch("/web/index.html")).text();
+const assert = (ok, label) => { if (!ok) throw Error(label); };
+const eq = (a, b, label) => assert(JSON.stringify(a) === JSON.stringify(b), label + ": " + JSON.stringify(a) + " is not " + JSON.stringify(b));
+const FEATURES = ["room_update","room_close","room_reopen","room_agent_pause","room_agent_resume","room_agent_permission","room_note","room_member_invite"];
+const copy = value => JSON.parse(JSON.stringify(value));
+const uid = (kind, n) => kind.repeat(8) + "-0000-4000-8000-" + String(n).padStart(12, "0");
+const wait = ms => new Promise(done => setTimeout(done, ms));
+const tick = () => wait(20);
+const start = Date.now() - 3600000;
+const say = (n, a, asked) => ({id:uid("b", n), author:asked ? "You" : a.name, author_kind:asked ? "owner" : "agent", author_id:asked ? "owner" : a.id, agent_id:a.id, text:"Message " + n, at:new Date(start + n * 1000).toISOString()});
+const worker = (id, name, extra = {}) => ({id, name, machine:"studio", project:"api", provider:"codex", model:"", permission:"read-only",
+  state:"idle", session:null, terminal:"", paused:false, start_from:"recent", ...extra});
+const member = (id, name, extra = {}) => ({id, name, kind:"claude", start_from:"latest", state:"joined", read_id:null, lead:false, ...extra});
+const make = (n, title, extra) => ({purpose:"general",brief:"",source_url:"",machine:"",project:"",intent:"",context:"",now:"",next:"",links:[],outcomes:[],
+  revision:0,status:"open",terminals:[],live_source:null,read_id:null,id:uid("c", n),title,agents:[],messages:[],members:[],agent_requests:[],
+  agent_decisions:[],member_progress:[], ...extra});
+
+const HOST = {transport:"local",sessions:[],prompts:[],reported:true,agent_options:true,claude_profiles:[],projects:["api"],providers:["codex","claude"],create:false};
+const browsers = [];
+let rooms = [];
+const everyone = extra => browsers.forEach(b => b.state(extra));
+
+async function browser(width, theme) {
+  const frame = document.createElement("iframe");
+  frame.width = width;
+  document.querySelector("#cases").append(frame);
+  await new Promise(done => { frame.onload = done; frame.src = location.pathname + "?frame"; });
+  const w = frame.contentWindow, doc = frame.contentDocument, root = doc.documentElement;
+  root.innerHTML = source.replaceAll('="/', '="/web/').replace(/<script[^>]*><\/script>/g, "").replace(/^[\s\S]*?<html[^>]*>/, "");
+  await Promise.all([...root.querySelectorAll("link[rel=stylesheet]")].map(l => l.sheet || new Promise(done => l.onload = done)));
+  root.dataset.theme = theme;
+  const area = map => ({getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: k => map.delete(k)});
+  for (const name of ["localStorage", "sessionStorage"]) Object.defineProperty(w, name, {configurable:true, value:area(new Map())});
+  const b = {sent:[], width, doc, phone:width <= 720};
+  const receive = (type, payload) => b.socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload:copy(payload)})}));
+  b.state = extra => receive("rooms_state", {rooms, ...extra});
+  b.connect = async () => {
+    receive("welcome", {legacy:false, terminals:{machines:[{...HOST,name:"studio"},{...HOST,name:"laptop"}]}});
+    b.state({features:FEATURES});
+    await tick();
+  };
+  b.drop = () => b.socket.dispatchEvent(new w.Event("close"));
+  b.hellos = () => b.sent.filter(f => f.type === "hello").length;
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      super();
+      b.socket = this;
+      queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
+    }
+    send(data) {
+      const f = JSON.parse(data);
+      b.sent.push(f);
+    }
+  };
+  b.el = id => doc.getElementById(id);
+  b.shown = item => !!item && item.getClientRects().length > 0;
+  b.calls = [];
+  w.fetch = url => { b.calls.push(String(url)); return new Promise(() => {}); };
+  w.open = url => b.calls.push("open " + url);
+  Object.defineProperty(w.navigator, "clipboard", {configurable:true, value:{writeText:async () => b.calls.push("copy"), readText:async () => b.calls.push("paste")}});
+  b.writes = () => b.sent.filter(f => !["hello","rooms_list","room_mark_read","term_list"].includes(f.type));
+  b.open = r => b.el("room-list").querySelector('[data-room="' + r.id + '"]').click();
+  b.panel = () => { if (b.phone && b.el("toggle-agents").getAttribute("aria-expanded") !== "true") b.el("toggle-agents").click(); };
+  b.card = a => b.el("agents").querySelector('[data-agent="' + a.id + '"]');
+  b.usage = a => b.card(a).querySelector(".agent-usage");
+  b.unfold = a => { b.panel(); b.card(a).querySelector(".agent-details").open = true; };
+  b.fits = label => assert(doc.documentElement.scrollWidth <= width && b.el("roster").scrollWidth <= b.el("roster").clientWidth, width + " fits: " + label);
+  const script = doc.createElement("script");
+  script.type = "module";
+  script.src = "/web/app.js";
+  const started = new Promise(done => script.onload = done);
+  doc.body.append(script);
+  await started;
+  await tick();
+  browsers.push(b);
+  await b.connect();
+  return b;
+}
+
+const reading = (n, extra) => ({message_id:uid("b", n), at:new Date(start + n * 1000).toISOString(), ...extra});
+const tokens = n => n.toLocaleString();
+const fields = box => Object.fromEntries([...box.querySelectorAll("dd")].map(d => [d.dataset.field, d.textContent]));
+
+async function check(theme) {
+  const codex = worker(uid("a", 1), "Blue", {usage:reading(1, {input_tokens:1000000000, output_tokens:1, cached_input_tokens:60, reasoning_output_tokens:0, cache_read_input_tokens:7, estimated_cost_usd:3})});
+  const claude = worker(uid("a", 2), "Green", {provider:"claude", machine:"laptop", usage:reading(2, {input_tokens:0, output_tokens:25, cache_read_input_tokens:40, cache_creation_input_tokens:15,
+    cache_creation:{ephemeral_5m_input_tokens:10, ephemeral_1h_input_tokens:5}, estimated_cost_usd:0.0254321, cached_input_tokens:9})});
+  const fresh = worker(uid("a", 3), "New");
+  // The same name in another room, on another machine, with its own reading.
+  const twin = worker(uid("a", 9), "Blue", {machine:"laptop", usage:reading(9, {input_tokens:5})});
+  const session = member(uid("d", 1), "Reader", {usage:reading(1, {input_tokens:77})});
+  const main = make(1, "Release", {agents:[codex, claude, fresh], members:[session], messages:[say(0, codex, true), say(1, codex), say(2, claude)]});
+  const other = make(2, "Other", {agents:[twin], messages:[say(9, twin)]});
+  rooms = [main, other];
+  const both = [await browser(390, theme), await browser(1440, theme)];
+  const each = async (label, run) => {
+    everyone();
+    for (const b of both) { b.panel(); run(b); }
+    await tick();
+    for (const b of both) b.fits(label);
+  };
+  for (const b of both) b.open(main);
+
+  // ---- both providers, folded and by keyboard ----
+  await each("readings", b => {
+    assert(b.usage(codex) && !b.usage(codex).checkVisibility(), "folded at first");
+    const fold = b.card(codex).querySelector(".agent-details>summary");
+    fold.focus();
+    assert(b.doc.activeElement === fold, "the fold takes keyboard focus");
+    fold.click();
+    b.unfold(claude);
+    b.unfold(fresh);
+    assert(b.usage(codex).checkVisibility() && b.usage(codex).parentElement.matches(".agent-details"), "opens with the details");
+    eq(fields(b.usage(codex)), {input_tokens:tokens(1e9), output_tokens:"1", cached_input_tokens:tokens(60), reasoning_output_tokens:"0"}, "Codex");
+    eq(fields(b.usage(claude)), {input_tokens:"0", output_tokens:tokens(25), cache_read_input_tokens:tokens(40), cache_creation_input_tokens:tokens(15),
+      ephemeral_5m_input_tokens:tokens(10), ephemeral_1h_input_tokens:tokens(5), estimated_cost_usd:"USD " + (0.0254).toLocaleString([], {maximumFractionDigits:4}) + ", not a charge"}, "Claude");
+    for (const [a, name] of [[codex, "Codex"], [claude, "Claude Code"]]) {
+      const box = b.usage(a);
+      assert(box.querySelector(".usage-scope").textContent.includes(name) && box.querySelector("time").dateTime === a.usage.at && box.querySelector("time").textContent, "provider and time");
+      assert(!box.outerHTML.includes(a.usage.message_id) && !box.outerHTML.includes(a.id) && !box.querySelector("a,button,input,.usage-older"), "no identifier, action or warning");
+      assert(box.scrollWidth <= box.clientWidth && [...box.querySelectorAll("dd:not([data-field=estimated_cost_usd])")].every(d => d.getClientRects()[0].height < 24), "each count fits on one line");
+    }
+    assert(!b.usage(fresh), "no reading, no line");
+    assert(!b.el("room-members").textContent.includes("77") && !b.el("room-members").querySelector(".agent-usage"), "never on an invited session");
+  });
+
+  // ---- a newer attempt, for this agent only ----
+  const late = b => b.usage(codex).querySelector(".usage-older")?.textContent || "";
+  main.messages.push(say(3, claude, true), {...say(4, codex, true), agent_id:null});
+  await each("others", b => eq(late(b), "", "a note or another agent's message is no newer attempt"));
+  main.messages.push(say(5, codex, true));
+  codex.state = "working";
+  await each("working", b => {
+    assert(late(b).includes("before the current turn") && fields(b.usage(codex)).output_tokens === "1", "the earlier reading is marked");
+    assert(b.card(codex).querySelector(".agent-details").open, "a redraw keeps the fold");
+  });
+  for (const state of ["error", "stopped", "idle", "unconfirmed"]) {
+    codex.state = state;
+    await each(state, b => assert(late(b).includes("before the latest attempt"), "older after " + state));
+  }
+  // The reply left the history, and then so did the request.
+  main.messages.splice(1, 1);
+  codex.state = "idle";
+  await each("expired reply", b => assert(late(b), "older although the reply is gone"));
+  main.messages = [say(8, claude)];
+  codex.state = "error";
+  await each("expired request", b => assert(late(b), "a failed run is newer than the reading"));
+  codex.state = "idle";
+  main.messages.push(say(10, codex));
+  codex.usage = reading(10, {input_tokens:0});
+  await each("next reply", b => eq([late(b), fields(b.usage(codex))], ["", {input_tokens:"0"}], "replaced as a whole"));
+
+  // ---- unusable readings ----
+  for (const bad of [true, -1, 1.5, 1e9 + 1, "42", null, [], {}]) {
+    codex.usage = reading(10, {input_tokens:bad, output_tokens:0});
+    claude.usage = reading(8, {input_tokens:3, cache_creation:bad, estimated_cost_usd:typeof bad === "number" && bad > 0 ? 1e6 + 1 : bad});
+    await each("bad field", b => eq([fields(b.usage(codex)), fields(b.usage(claude))], [{output_tokens:"0"}, {input_tokens:tokens(3)}], "only the bad field is left out"));
+  }
+  for (const bad of [{}, "x", 7, reading(10), reading(10, {input_tokens:"1"}), {...reading(10, {input_tokens:1}), at:"soon"}, {...reading(10, {input_tokens:1}), message_id:"<b>"}]) {
+    codex.usage = bad;
+    await each("unusable", b => assert(b.usage(codex).querySelector(".usage-unknown") && !b.usage(codex).querySelector("dd,time"), "said to be unknown"));
+  }
+  for (const [cost, text] of [[0, "USD " + (0).toLocaleString([], {minimumFractionDigits:2})], [0.00000001, "Under USD 0.0001"], [1e6, "USD " + (1e6).toLocaleString([], {minimumFractionDigits:2})]]) {
+    claude.usage = reading(8, {estimated_cost_usd:cost});
+    await each("cost", b => eq(fields(b.usage(claude)), {estimated_cost_usd:text + ", not a charge"}, "estimate"));
+  }
+
+  // ---- same name elsewhere, replacement, closed, offline, older server ----
+  codex.usage = reading(10, {input_tokens:80});
+  everyone();
+  for (const b of both) {
+    b.open(other);
+    b.unfold(twin);
+    eq(fields(b.usage(twin)), {input_tokens:tokens(5)}, "the other Blue has its own reading");
+    b.open(main);
+    b.unfold(codex);
+    eq(fields(b.usage(codex)), {input_tokens:tokens(80)}, "and this Blue keeps its own");
+  }
+  const next = worker(uid("a", 4), "Blue");
+  main.agents = [next, claude];
+  await each("replacement", b => { b.unfold(next); assert(!b.usage(next), "a replacement starts empty"); });
+  main.agents = [codex, claude];
+  main.status = "closed";
+  await each("closed", b => {
+    b.unfold(codex);
+    eq(fields(b.usage(codex)), {input_tokens:tokens(80)}, "a closed room keeps it");
+    b.drop();
+    eq(fields(b.usage(codex)), {input_tokens:tokens(80)}, "offline keeps the last known reading");
+  });
+  main.status = "open";
+  for (const a of [codex, claude, twin]) delete a.usage;
+  await each("older server", b => { b.unfold(codex); assert(!b.doc.querySelector(".agent-usage") && b.card(codex).querySelector(".agent-details dl"), "an older server shows the other details only"); });
+  for (const b of both) eq([b.writes(), b.calls], [[], []], "no action, request, clipboard or window");
+}
+
+const params = new URLSearchParams(location.search), theme = params.has("dark") ? "dark" : "light";
+if (!params.has("frame")) {
+  try {
+    await check(theme);
+    result.textContent = "PASS · 390, 1440, both providers, new and old server · " + theme;
+  } catch (e) {
+    result.textContent = "FAIL " + (e.stack || e);
+  }
+}
+</script>

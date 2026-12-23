@@ -1,7 +1,7 @@
-import { providerNote } from "./agents.js?v=44";
-import { copyText } from "./links.js?v=44";
-import { attachCommand, createStars, matches } from "./picker.js?v=44";
-import { createPrompts } from "./prompts.js?v=44";
+import { providerNote } from "./agents.js?v=45";
+import { copyText } from "./links.js?v=45";
+import { attachCommand, createStars, matches } from "./picker.js?v=45";
+import { createPrompts } from "./prompts.js?v=45";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. View only until "Type" is switched on.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
