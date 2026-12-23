@@ -152,6 +152,7 @@ def live_session(term: TermRelay, name: str, session: str) -> str:
         or getattr(machine, "error", None)
         or len(matches) != 1
         or matches[0]["exited"]
+        or term.changing(machine, session)
         or term.is_progress(name, session)
     ):
         raise Invalid("Terminal unavailable on this machine", "terminal_unavailable")

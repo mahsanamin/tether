@@ -53,6 +53,8 @@ TERM_OUTPUT = "term_output"  # also server -> UI
 TERM_CLOSED = "term_closed"  # also server -> UI
 TERM_CREATED = "term_created"  # also server -> UI
 TERM_CREATE_FAILED = "term_create_failed"  # also server -> UI
+TERM_MANAGED = "term_managed"  # also server -> UI
+TERM_MANAGE_FAILED = "term_manage_failed"  # also server -> UI
 # server -> connector
 TERM_REGISTERED = "term_registered"
 TERM_ATTACH = "term_attach"
@@ -60,6 +62,7 @@ TERM_DETACH = "term_detach"
 # UI -> server (input, resize and typing are also passed on to the connector)
 TERM_LIST = "term_list"
 TERM_CREATE = "term_create"  # also server -> connector
+TERM_MANAGE = "term_manage"  # also server -> connector
 TERM_OPEN = "term_open"
 TERM_CLOSE = "term_close"
 TERM_INPUT = "term_input"
@@ -78,6 +81,76 @@ PROGRESS_RE = re.compile(r"room-[a-f0-9]{16}")
 REQUEST_RE = re.compile(r"[0-9a-f]{32}")
 # Why a creation is not confirmed. A session may exist after "unconfirmed".
 CREATE_ERRORS = ("refused", "busy", "limit", "failed", "unconfirmed")
+
+CREATED_RE = re.compile(r"term-[0-9a-f]{8}")
+MAX_MANAGE_REQUESTS = 4096  # per registration, no eviction or replay
+MANAGE_ERRORS = (
+    "invalid",
+    "refused",
+    "stale",
+    "conflict",
+    "busy",
+    "failed",
+    "unconfirmed",
+)
+MANAGE_FIELDS = {"request", "machine", "generation", "action", "session", "manage_id"}
+
+
+def opaque_id(value: object) -> bool:
+    return isinstance(value, str) and REQUEST_RE.fullmatch(value) is not None
+
+
+def managed_name(name: object, *, destination: bool = False) -> bool:
+    """Only a generated original name or an exact, safe rename."""
+    if not isinstance(name, str):
+        return False
+    if not destination and CREATED_RE.fullmatch(name):
+        return True
+    return (
+        re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,31}", name) is not None
+        and not name.lower().startswith(("room-", "term-"))
+        and name.lower() not in ("help", "options", "web_server_bus")
+    )
+
+
+def valid_management(p: dict) -> bool:
+    """Both peers require the operator's confirmation of this exact target."""
+    action = p.get("action")
+    machine = p.get("machine")
+    keys = MANAGE_FIELDS | {"confirm"}
+    if action == "rename":
+        keys.add("new_name")
+        if not managed_name(p.get("new_name"), destination=True):
+            return False
+    return (
+        action in ("rename", "end")
+        and p.keys() == keys
+        and isinstance(machine, str)
+        and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}", machine) is not None
+        and managed_name(p["session"])
+        and all(opaque_id(p[k]) for k in ("request", "generation", "manage_id"))
+        and p["confirm"] == {"session": p["session"], "manage_id": p["manage_id"]}
+    )
+
+
+def manage_result(p: dict) -> dict:
+    return {k: v for k, v in p.items() if k != "confirm"}
+
+
+def target_error(p: dict, sessions: list[dict]) -> str | None:
+    """Reject case aliases even on filesystems that distinguish them."""
+    matches = [s for s in sessions if s["name"].lower() == p["session"].lower()]
+    if (
+        len(matches) != 1
+        or matches[0]["name"] != p["session"]
+        or matches[0].get("exited") is not False
+    ):
+        return "stale"
+    if "new_name" in p and any(
+        s["name"].lower() == p["new_name"].lower() for s in sessions
+    ):
+        return "conflict"
+    return None
 
 
 def now_iso() -> str:

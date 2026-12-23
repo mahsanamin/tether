@@ -47,7 +47,10 @@ class Hub:
         # Terminal relay: shares the UI sockets and the send helper.
         self.rooms = Rooms(self)
         self.term = TermRelay(
-            self._send, lambda: list(self.ui.keys()), self.rooms.has_progress
+            self._send,
+            lambda: list(self.ui.keys()),
+            self.rooms.has_progress,
+            self.rooms.invalidate_terminals,
         )
 
     # ---- send helpers ----
