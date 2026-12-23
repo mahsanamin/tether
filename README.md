@@ -48,6 +48,8 @@ Picked the wrong project? Remove the agent and add it again with the
 right folder. Its earlier messages stay in the room. [Managing rooms](docs/rooms.md#manage-a-room)
 explains what happens when you delete a conversation.
 
+You can also [create an empty room from Codex CLI or Claude Code over MCP](docs/mcp.md).
+
 Choose **System**, **Light** or **Dark** next to the Tether logo.
 On a phone, open the navigation menu first.
 
