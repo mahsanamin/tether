@@ -91,3 +91,27 @@ choices give `invalid_role`, `invalid_icon`, `invalid_profile`,
 `invalid_start_from` or `invalid_model`. Show the returned
 `room_error.message` to the user. Replaying a request ID returns the
 original receipt, including an error.
+
+## Last reply usage
+
+The connector can include `usage` on the final `room_event` for a reply
+or question. It reads only the selected CLI's Codex `turn.completed` or
+successful Claude Code `result`. Both peers keep the following optional
+measurements. Counts are integers from 0 to 1,000,000,000 tokens per
+field. Missing or invalid fields stay absent. Keep zeroes and display
+the provider's counts separately.
+
+| Provider | Fields |
+|---|---|
+| Both | `input_tokens`, `output_tokens` |
+| Codex | `cached_input_tokens` and `reasoning_output_tokens` are details of input and output respectively. Do not add them again. |
+| Claude | `cache_read_input_tokens`, `cache_creation_input_tokens` and the optional `cache_creation` breakdown by `ephemeral_5m_input_tokens` and `ephemeral_1h_input_tokens` |
+| Claude | `estimated_cost_usd` is the CLI's `total_cost_usd` estimate in US dollars for a fresh invocation. Accept finite numbers from 0 to 1,000,000. Omit resumed totals because their scope can be ambiguous. |
+
+Only the owner snapshot shows this reading on the managed agent. Its
+`message_id` and `at` identify the last accepted reply and its server
+time in ISO 8601 UTC, even if the message later leaves the history window.
+Starting, stopping or failing a run leaves the last reply unchanged.
+The next accepted reply replaces the reading or clears it when no valid
+measurement is available. A new agent starts without one, even when
+reusing a name. Tether does not track account balances or invoices.
