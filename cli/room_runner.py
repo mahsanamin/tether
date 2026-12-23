@@ -331,9 +331,16 @@ async def _execute(
     answer = session = None
     complete = False
     try:
-        proc.stdin.write(prompt)
-        await proc.stdin.drain()
-        proc.stdin.close()
+        delivered = True
+        try:
+            proc.stdin.write(prompt)
+            await proc.stdin.drain()
+        except (BrokenPipeError, ConnectionResetError):
+            # An early CLI refusal can close stdin before we get to drain it.
+            # Read the reason, but never accept a reply to an undelivered prompt.
+            delivered = False
+        finally:
+            proc.stdin.close()
         async for line in proc.stdout:
             event = json.loads(line)
             kind = event["type"]
@@ -374,7 +381,13 @@ async def _execute(
                     display(block.get("text") or block.get("name") or block["type"])
             else:
                 display(kind)
-        if await proc.wait() or not complete or not answer or not answer.strip():
+        if (
+            await proc.wait()
+            or not delivered
+            or not complete
+            or not answer
+            or not answer.strip()
+        ):
             raise RuntimeError
         if not _UUID.fullmatch(session):
             raise RuntimeError

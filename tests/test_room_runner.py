@@ -462,3 +462,38 @@ def test_scoped_claude_errors(harness: tuple, message: str, expected: str) -> No
     assert events[-1]["state"] == "error"
     assert expected in events[-1]["error"]
     assert "Sensitive" not in json.dumps(events)
+
+
+@pytest.mark.parametrize("refused", [True, False])
+def test_provider_exits_before_prompt_can_be_sent(
+    harness: tuple, monkeypatch: pytest.MonkeyPatch, refused: bool
+) -> None:
+    runner, events = harness
+    result = dict(
+        type="result",
+        subtype="success",
+        session_id=SESSION,
+        is_error=refused,
+        result="You've hit your limit" if refused else "Unrelated result",
+    )
+    fixture_cli(runner.projects["demo"] / "claude", f"print({json.dumps(result)!r})")
+    spawn = asyncio.create_subprocess_exec
+
+    async def already_exited(*args, **kwargs):
+        proc = await spawn(*args, **kwargs)
+        await proc.wait()
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", already_exited)
+
+    async def run() -> None:
+        await runner.handle(
+            dict(type="room_run", payload=dict(REQUEST, provider="claude"))
+        )
+        await runner.active["agent"][1]
+
+    asyncio.run(run())
+    assert events[-1]["state"] == "error"
+    expected = "usage limit" if refused else "Provider failed"
+    assert expected in events[-1]["error"]
+    assert "Unrelated result" not in json.dumps(events)
