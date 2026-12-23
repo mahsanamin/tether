@@ -81,15 +81,27 @@ The room, agent and pin are saved together. If the machine, project or
 session is no longer available, nothing is saved and the form says what to
 change. A machine that disconnects is never replaced by another one for you.
 
-## Pin a terminal session
+## View terminals in a room
 
-For a live look at the current turn, choose **View progress**. This
-read-only display closes when the turn ends.
+Choose **Terminals** in the room header. The conversation stays beside the
+terminal on wide screens. On a phone, **← Room** takes you back to the draft
+and recipient you left. Choosing a terminal never changes who gets a message.
+
+- **View progress** on an agent card opens the current turn's read-only display. Its tab closes when the turn ends.
+- A **Pin** tab opens the Zellij session you picked for that agent. The shell is separate from the agent's coding CLI.
+- Use **Open a session** to choose another live session by name and computer, or **New terminal** to start one. These extra tabs stay in this room until the session ends, you detach it or you reload the page.
+
+Check the computer and session above the display before choosing **Enable
+typing**. Switching tabs, leaving the room or choosing **Detach** releases
+the current connection and leaves the process running. Each connection
+starts view only, including after a reconnect. Progress always stays read only.
+
+## Pin a terminal session
 
 For an interactive shell, choose **Pin a session** on the agent card.
 On a phone, open **Agents** first. Pick a Zellij session on that machine.
-The shortcut appears across browsers. Check the session before enabling
-typing. Choose **← Room** to return or **Change pin** to replace or unpin it.
+The shortcut appears across browsers. Choose **Change pin** to replace or
+unpin it.
 
 ## Manage a room
 

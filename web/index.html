@@ -7,16 +7,16 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=30"></script>
-    <meta name="app-version" content="30" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=30" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=30" />
-    <link rel="manifest" href="/manifest.webmanifest?v=30" />
+    <script src="/appearance.js?v=31"></script>
+    <meta name="app-version" content="31" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=31" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=31" />
+    <link rel="manifest" href="/manifest.webmanifest?v=31" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=30" />
-    <link rel="stylesheet" href="/style.css?v=30" />
-    <link rel="stylesheet" href="/rooms.css?v=30" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=31" />
+    <link rel="stylesheet" href="/style.css?v=31" />
+    <link rel="stylesheet" href="/rooms.css?v=31" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -57,7 +57,6 @@
         <header class="topbar">
           <button id="menu-btn" class="icon-btn" type="button" aria-label="Open navigation">&#9776;</button>
 
-          <button id="return-room" class="term-btn" hidden>← Room</button>
           <span id="session-title" class="title">tether</span>
           <button id="input-shortcut" hidden></button>
           <span id="status-pill" class="status-pill offline" role="status">Connecting</span>
@@ -78,10 +77,14 @@
             <div id="room-detail" hidden>
               <div class="room-head">
                 <h2 id="room-name"></h2>
-                <button id="room-new-terminal" type="button" aria-haspopup="dialog">New terminal</button>
-                <button id="rename-room">Rename</button>
-                <button id="delete-room" class="danger">Delete room</button>
-                <button id="toggle-agents" aria-expanded="false" aria-controls="roster">Agents</button>
+                <button id="show-terminals" aria-label="Terminals" aria-controls="room-terminals">Terminals</button>
+                <button id="return-room" aria-controls="room-terminals" hidden>← Room</button>
+                <div class="room-actions">
+                  <button id="room-new-terminal" type="button" aria-haspopup="dialog">New terminal</button>
+                  <button id="rename-room">Rename</button>
+                  <button id="delete-room" class="danger">Delete room</button>
+                  <button id="toggle-agents" aria-expanded="false" aria-controls="roster">Agents</button>
+                </div>
               </div>
               <div class="room-body">
                 <div class="conversation">
@@ -99,6 +102,14 @@
                     <div id="draft-note" role="status"></div>
                   </form>
                 </div>
+                <section id="room-terminals" aria-label="Room terminals" hidden>
+                  <div class="terminal-tools">
+                    <strong>Terminals</strong>
+                    <select id="room-session" aria-label="Open a live session"></select>
+                  </div>
+                  <div id="room-terminal-tabs" role="group" aria-label="Switch terminals"></div>
+                  <div id="room-terminal-empty" role="status"></div>
+                </section>
                 <aside id="roster">
                   <div class="room-row"><strong>Agents</strong><button id="add-agent">+ Add agent</button></div>
                   <div id="agents"></div>
@@ -243,7 +254,7 @@
             <div class="term-bar">
               <div class="term-label">
                 <span id="term-name" class="term-name"></span>
-                <span id="term-note" class="term-note"></span>
+                <span id="term-note" class="term-note" role="status"></span>
               </div>
               <button id="term-type" class="term-btn" type="button" aria-pressed="false">Enable typing</button>
               <button id="term-close" class="term-btn" type="button">Detach</button>
@@ -374,8 +385,8 @@
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=30"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=30"></script>
-    <script type="module" src="/app.js?v=30"></script>
+    <script src="/vendor/xterm/xterm.js?v=31"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=31"></script>
+    <script type="module" src="/app.js?v=31"></script>
   </body>
 </html>

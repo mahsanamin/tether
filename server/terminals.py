@@ -34,6 +34,7 @@ from server.prompts import matches, prompt
 ROOM_PROVIDERS = ("codex", "claude")
 MACHINE_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 SESSION_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+PROGRESS_RE = re.compile(r"room-[a-f0-9]{16}")
 
 # Bounds on what one browser can ask for and on what one frame may carry.
 MAX_STREAMS_PER_UI = 4
@@ -135,14 +136,26 @@ def _clamp(v: Any, lo: int, hi: int, default: int) -> int:
 
 
 class TermRelay:
-    def __init__(self, send: Send, ui_sockets: Callable[[], list[WebSocket]]):
+    def __init__(
+        self,
+        send: Send,
+        ui_sockets: Callable[[], list[WebSocket]],
+        has_progress: Callable[[str, str], bool] | None = None,
+    ):
         self._send = send
         self._ui_sockets = ui_sockets
+        self._has_progress = has_progress
         self.machines: dict[str, Machine] = {}
         self.by_ws: dict[WebSocket, str] = {}  # connector socket -> machine name
         self.streams: dict[str, Stream] = {}
         self.creations: dict[str, Creation] = {}  # by the id the connector sees
         self.create_seen: deque[str] = deque(maxlen=1024)  # browser request ids
+
+    def is_progress(self, machine: str, session: str) -> bool:
+        # The session list can arrive before the agent announces its display.
+        return bool(PROGRESS_RE.fullmatch(session)) or (
+            self._has_progress is not None and self._has_progress(machine, session)
+        )
 
     # ---- state the browser sees ----
     def machines_payload(self) -> dict[str, Any]:
@@ -478,6 +491,12 @@ class TermRelay:
             await self._close_stream(st.id, "closed", tell_connector=True)
             return
         if not m:
+            return
+        # An already open global session can be identified as progress later.
+        if type_ in (P.TERM_TYPING, P.TERM_INPUT) and self.is_progress(
+            st.machine, st.session
+        ):
+            st.typing = False
             return
         if type_ == P.TERM_TYPING:
             st.typing = p.get("on") is True

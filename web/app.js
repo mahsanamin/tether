@@ -1,8 +1,8 @@
-import { createRooms } from "./rooms.js?v=30";
+import { createRooms } from "./rooms.js?v=31";
 // tether chat client. One WebSocket, multiple sessions, images, voice notes,
 // live render, auto-reconnect. tether runs no LLM: this just sends and renders.
 
-import { createTerminals } from "./terminals.js?v=30";
+import { createTerminals } from "./terminals.js?v=31";
 
 const proto = location.protocol === "https:" ? "wss" : "ws";
 
@@ -1313,26 +1313,30 @@ const terms = createTerminals({
   navigate: setView,
   openLive,
   // Where the user is now, so a late answer never opens over another place.
-  place: () => view === "rooms" ? "rooms " + rooms.current() : view,
+  place,
+  isProgress: (machine, session) => rooms.isProgress(machine, session),
 });
 
-const rooms = createRooms(wsSend, setView, openLive);
+const rooms = createRooms(wsSend, setView, openLive, terms);
 
-function openLive(machine, session, pane) {
-  const fromRoom = view === "rooms";
+function place() {
+  return view === "rooms" ? "rooms " + rooms.current() : view;
+}
+
+function openLive(machine, session, pane, origin) {
+  if (view === "rooms" && rooms.current() && origin === place()) {
+    return rooms.openTerminal({ machine, session });
+  }
   setView("terminals");
-  document.getElementById("return-room").hidden = !fromRoom;
   terms.open(machine, session, pane);
 }
 
-document.getElementById("return-room").onclick = () => setView("rooms");
 const views = { rooms: "Rooms", terms: "Terminals", machines: "Machines", input: "Needs input", chats: "Chats" };
 function setView(next) {
   if (next === "chats" && document.body.classList.contains("terminal-only")) return;
   closeSidebar();
   if (next === view) return;
   view = next;
-  document.getElementById("return-room").hidden = true;
   renderStatus();
   for (const [key, label] of Object.entries(views)) {
     const active = (key === "terms" ? "terminals" : key) === view;
@@ -1344,9 +1348,9 @@ function setView(next) {
   chatsPane.hidden = view !== "chats";
   termsPane.hidden = view !== "terminals";
   mainEl.classList.toggle("terminals", view !== "chats");
-  if (view === "terminals") terms.show();
-  else terms.hide();
+  if (view !== "terminals") terms.hide();
   rooms.show(view);
+  if (view === "terminals") terms.show();
   if (view === "chats") renderSessions();
 }
 for (const key of Object.keys(views)) {

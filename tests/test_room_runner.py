@@ -63,6 +63,22 @@ def fixture_cli(path: Path, code: str) -> None:
     path.chmod(0o700)
 
 
+def test_progress_view_disables_first_run_overlays(tmp_path: Path) -> None:
+    binary = tmp_path / "zellij"
+    session = "room-0123456789abcdef"
+    fixture_cli(
+        binary,
+        f"assert sys.argv[1:] == ['-c', {str(tmp_path / 'config.kdl')!r}, "
+        f"'attach', '-b', {session!r}]\n"
+        "open('ready', 'w').close()",
+    )
+    asyncio.run(rooms._view(str(binary), session, tmp_path))
+    config = (tmp_path / "config.kdl").read_text().splitlines()
+    assert "show_release_notes false" in config
+    assert "show_startup_tips false" in config
+    assert "session_serialization false" in config
+
+
 @pytest.mark.parametrize("provider", ["codex", "claude"])
 def test_final_and_replay(harness: tuple, tmp_path: Path, provider: str) -> None:
     runner, events = harness

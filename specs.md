@@ -272,6 +272,21 @@ the owning connector can write to a stream. One socket registers one machine, an
 than 64 output frames behind, its stream is closed so other streams keep moving;
 the connector stops reading a session while its own send queue is full.
 
+**Room terminals.** Rooms and Terminals share one browser display and one
+attached stream. The browser waits for an outstanding `term_open` reply and
+closes any superseded stream before opening the latest choice. Switching
+rooms detaches. Returning to a room restores its shortcuts without attaching.
+Independent shortcuts live in browser memory by room ID. Progress and pins
+come from the room snapshot. Each target includes both machine and session.
+
+Every attachment starts view only. The relay rejects typing and input for
+progress, even if a client requests typing directly or the display is
+announced after a session opens. Both the reserved `room-` names with 16
+lowercase hexadecimal digits and the active machine and session pairs
+reported by agents are protected. Neither can be pinned. The connector
+suppresses Zellij startup tips and release notes in the temporary progress
+configuration so the display needs no keystrokes.
+
 **New sessions.** `term_machines` marks a machine with `create: true` only when
 its connector offered it at registration. Older connectors never do. For SSH,
 the flag must be given to `tether-ssh`, which passes it to the remote connector

@@ -114,6 +114,45 @@ def test_route_and_validation(tmp_path: Path):
     asyncio.run(check())
 
 
+def test_announced_progress_blocks_keys_on_an_existing_stream(tmp_path: Path) -> None:
+    async def check() -> None:
+        async with peers(tmp_path / "db") as (hub, ui, other, connector):
+            ids = await setup(hub, ui)
+            hub.term.machines["box"].name = "box"
+            hub.term.machines["box"].sessions = [{"name": "demo", "exited": False}]
+            await hub.ui_message(
+                other, request("term_open", machine="box", session="demo")
+            )
+            stream = other.last("term_opened")["stream"]
+            enable = request("term_typing", stream=stream, on=True)
+            await hub.ui_message(other, enable)
+            assert connector.last("term_typing")["on"]
+            await hub.ui_message(ui, request("room_send", **ids, text="Check"))
+            run = connector.last("room_run")
+            await hub.rooms.event(
+                connector,
+                dict(
+                    agent_id=ids["agent_id"],
+                    run_id=run["run_id"],
+                    state="working",
+                    session="demo",
+                ),
+            )
+            before = len(connector.frames)
+            await hub.ui_message(other, request("term_input", stream=stream, data="x"))
+            await hub.ui_message(other, enable)
+            await hub.ui_message(other, request("term_input", stream=stream, data="y"))
+            assert len(connector.frames) == before
+            await hub.ui_message(
+                ui, request("room_agent_terminal", **ids, terminal="demo")
+            )
+            assert ui.frames[-1]["type"] == "room_error"
+            await hub.ui_message(other, request("term_close", stream=stream))
+            assert connector.frames[-1]["type"] == "term_detach"
+
+    asyncio.run(check())
+
+
 def test_run_and_retries(tmp_path):
     async def check():
         path = tmp_path / "db"
