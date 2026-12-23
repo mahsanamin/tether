@@ -192,8 +192,10 @@ async function check(width, theme, modern) {
   await visit(link(2, 60));
   assert(el("room-modal").open && el("room-form").elements.title.value === "Half written" && hist.dataset.room === main.id
     && el("form-error").textContent.includes("Close this window"), "form protected");
+  const closedForm = new Promise(done => el("room-modal").addEventListener("close", done, { once: true }));
   click("room-cancel");
-  await wait(60);
+  await closedForm;
+  await painted();
   assert(hist.dataset.room === twin.id && turn(60).classList.contains("linked"), "opened after the form");
 
   // ---- groups, days, safe text ----
