@@ -53,9 +53,10 @@ On a phone, open the navigation menu first.
 
 ## Add another computer
 
-In **Machines**, choose **Connect a computer** or **Connect over SSH**.
-Select **Enable coding agents** to include a trusted project. Tether builds
-a command you run on the indicated computer and waits for it to connect. See [Rooms and SSH](docs/rooms.md) and
+In **Machines** or **Terminals**, choose **Connect a computer**, then connect
+directly or over SSH. Terminals need no project. To use agents too, select
+**Enable coding agents** and list the folders you trust. Tether builds a
+command, says where to run it and waits for the computer to connect. See [Rooms and SSH](docs/rooms.md) and
 [private phone access](docs/setup.md).
 
 **Protect every route with a private network or authenticated HTTPS proxy.**

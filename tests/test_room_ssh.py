@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import json
 import shlex
+from itertools import pairwise
 
 import pytest
 
@@ -29,6 +30,47 @@ def test_ssh_uses_verified_host_and_quotes_remote_argv():
         "--project",
         project,
     ]
+
+
+def test_the_machines_guide_command_survives_the_shell(monkeypatch, tmp_path):
+    """The quoting web/terminals.js uses, as asserted in tests/rooms_ui.html."""
+    folders = [tmp_path / "dev's app", tmp_path / "my site"]
+    for folder in folders:
+        folder.mkdir()
+    first, second = (str(f).replace("'", "'\\''") for f in folders)
+    line = (
+        "tether-ssh dev@far --machine far --url 'ws://127.0.0.1:9/ws/terminal'"
+        " --remote-bin '/opt/dev'\\''s app/tether-term'"
+        f" --project 'dev-s-app={first}/' --project 'site={second}'"
+        " --allow-new-terminals"
+    )
+    seen = []
+
+    class Recorder(ssh.Bridge):
+        async def _connect(self):
+            seen.append(self)
+
+    monkeypatch.setattr(ssh, "Bridge", Recorder)
+    monkeypatch.setattr("sys.argv", shlex.split(line))
+    ssh.main()
+    [bridge] = seen
+    assert bridge.argv[-2] == "dev@far"
+    assert bridge.allow_create and bridge.aliases == ["dev-s-app", "site"]
+    # The remote shell splits the last argument once more.
+    remote = shlex.split(bridge.argv[-1])
+    assert remote[0] == "/opt/dev's app/tether-term"
+    values = [v for k, v in pairwise(remote) if k == "--project"]
+    assert project_paths(values) == {
+        "dev-s-app": folders[0].resolve(),
+        "site": folders[1].resolve(),
+    }
+
+
+def test_the_folder_limit_in_the_machines_guide(tmp_path):
+    entries = [f"p{i}={tmp_path}" for i in range(100)]
+    assert len(project_paths(entries)) == 100
+    with pytest.raises(ValueError):
+        project_paths([*entries, f"last={tmp_path}"])
 
 
 @pytest.mark.parametrize("host", ["-V", "box; echo", "user@host x"])

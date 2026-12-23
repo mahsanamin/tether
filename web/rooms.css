@@ -179,21 +179,61 @@ summary {cursor:pointer}
 #workspace .agent-card button.address-agent {font:650 15px var(--font);padding:0;border:0;text-align:left;overflow-wrap:anywhere;background:none}
 #workspace .agent-card button.address-agent:hover {color:var(--accent-strong);text-decoration:underline}
 .portrait.self {font-size:11px}
-#machine-form,#ssh-options,#project-options {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:14px}
-#machine-form label {min-width:0;text-align:left;font-weight:550;font-size:14px}
-#machine-form :is(input:not([type=checkbox]),select) {display:block;width:100%;margin:6px 0 0;border:1px solid var(--border);padding:10px;border-radius:9px;font-size:16px;background:var(--bg);color:var(--text)}
-.setup-wide {grid-column:1/-1}
-#machine-form p {margin:0;font-size:14px}
-#show-command {justify-self:start;background:#116e4b;color:white}
 #waiting .room-card {gap:12px}
 #waiting .room-card .primary {justify-self:end}
 #waiting .prose {max-height:30vh;overflow:auto;line-height:1.5}
-#machines-view #setup {margin-top:18px}
-#machines-view #setup h3 {margin:0}
-#machines-view #machine-form {margin-top:12px}
-#machines-view #connector-command {background:var(--surface-2);white-space:pre-wrap;border-radius:8px;overflow-wrap:anywhere}
-#machines-view #connect-ssh {margin-top:10px;color:var(--accent-strong)}
-#machines-view #show-command {background:#116e4b;color:white}
+/* Connect a computer */
+#workspace #connect-from-rooms {background:#116e4b;color:white;border-color:transparent;min-height:42px}
+#workspace #connect-from-rooms:enabled:hover {background:#095238}
+#machines-view #machines-intro {margin:8px 0 18px}
+#setup {background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:20px;margin-bottom:18px;overflow-wrap:anywhere}
+#setup :is(h3,h4) {margin:0;font-size:18px;letter-spacing:-.3px;outline:none}
+#setup p,#setup :is(ol,ul) {margin:8px 0 0;font-size:14px;line-height:1.55;text-align:left}
+#setup :is(ol,ul) {padding-left:20px}
+#setup li+li {margin-top:8px}
+#setup small {display:block;font-size:13px;font-weight:400;line-height:1.45;color:var(--muted)}
+#setup a {color:var(--accent-strong)}
+#machine-form {counter-reset:step}
+.setup-step {counter-increment:step;border:0;border-top:1px solid var(--border-soft);margin:18px 0 0;padding:16px 0 0;min-width:0}
+.setup-step>legend {float:left;width:100%;padding:0;font-weight:650;font-size:15px}
+#setup .setup-step>legend+* {clear:both;margin-top:0;padding-top:12px}
+.setup-step>legend::before {content:counter(step);display:inline-block;width:24px;margin-right:10px;border-radius:50%;background:var(--accent-soft);color:var(--accent-strong);font-size:13px;line-height:24px;text-align:center}
+.setup-choices,.setup-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px}
+.setup-choices label {display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:12px;padding:12px 14px;cursor:pointer;font-size:14px}
+.setup-choices label:has(:checked) {border-color:var(--accent);background:var(--accent-soft)}
+.setup-choices label:has(:focus-visible) {outline:2px solid var(--accent);outline-offset:2px}
+#setup :is(input[type=radio],input[type=checkbox]) {flex:none;width:18px;height:18px;margin:1px 0 0;padding:0}
+#setup .setup-choices small {margin-top:3px}
+#setup :is(.setup-fields,.folder,details) label {display:block;min-width:0;font-weight:550;font-size:14px}
+#setup input:not([type=radio],[type=checkbox]) {display:block;width:100%;margin:6px 0 4px;border:1px solid var(--border);padding:10px;border-radius:9px;font:400 16px var(--font);letter-spacing:normal;background:var(--bg);color:var(--text)}
+#setup input[aria-invalid] {border-color:var(--danger)}
+#setup .field-error,#form-status {color:var(--danger)}
+#setup :is(.field-error,#form-status,#setup-status):empty {display:none}
+#setup .setup-where {color:var(--text)}
+#setup .setup-note {border-left:3px solid var(--warn);padding-left:12px;color:var(--text)}
+#setup code {font:13px/1.6 var(--mono)}
+#setup :is(.setup-code,#connector-command) {display:block;margin:8px 0 0;padding:10px 12px;border:1px solid var(--border);border-radius:9px;background:var(--surface-2);color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+#setup details {margin-top:12px;font-size:14px}
+#setup summary {cursor:pointer;color:var(--accent-strong);font-weight:600;padding:4px 0}
+#setup details label {margin-top:12px}
+#setup .setup-check {display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-size:14px;font-weight:550;cursor:pointer}
+#project-options {margin-top:4px}
+.folder {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:12px;align-items:start;border:1px solid var(--border);border-radius:12px;padding:12px;margin-top:12px}
+.folder .term-btn {margin-top:26px;min-height:42px}
+#add-folder {margin-top:12px;min-height:42px}
+#setup :is(#show-command,#copy-command) {background:#116e4b;color:white;border-color:transparent;min-height:44px;padding-inline:18px}
+#show-command {margin-top:20px}
+#edit-setup {min-height:44px}
+#copy-command {white-space:normal}
+#setup #instructions {border-top:1px solid var(--border-soft);margin-top:18px;padding-top:16px}
+#setup #run-access {list-style:none;padding:0;color:var(--muted)}
+#setup #run-access li {margin-top:2px}
+#setup-status {display:block;margin-top:14px;padding:12px 14px;border-radius:9px;background:var(--accent-soft);color:var(--accent-strong);font-size:14px;line-height:1.5}
+@media(max-width:600px) {
+  #setup {padding:16px 14px}
+  .folder {grid-template-columns:minmax(0,1fr)}
+  .folder .term-btn {margin-top:0;justify-self:start}
+}
 #room-questions {flex:none;max-height:40%;overflow:auto;display:grid;gap:8px;margin:8px max(18px,calc((100% - 720px)/2)) 0;overscroll-behavior:contain}
 #room-questions[hidden] {display:none}
 .question-card {background:var(--surface);border:1px solid var(--accent-line);border-left:4px solid var(--warn);border-radius:14px;padding:12px 14px;min-width:0}

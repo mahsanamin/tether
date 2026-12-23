@@ -5,6 +5,32 @@ a coding CLI only when you send a message. Use a separate room for each
 trust boundary. Providers can receive recent messages from other agents
 in the same room, even across machines.
 
+## Connect a computer
+
+Choose **Connect a computer** in **Machines** or **Terminals**. The guide
+builds a command. You run it yourself: Tether never connects, checks a host
+or sends what you type in the form.
+
+| | Run the command on | Choose it when |
+| --- | --- | --- |
+| **Directly** | The computer with your Zellij sessions | You can open a terminal there |
+| **Connect over SSH** | The Tether server | The server can log in to it with an SSH key |
+
+Both need Zellij and a Tether checkout on the computer with the sessions.
+Run `uv sync` in that checkout to install `tether-term`. A direct command
+uses the address you opened Tether at, so `127.0.0.1` only works on the
+server itself. It is fine for SSH, because that command runs on the server.
+
+Terminal access needs no project or coding CLI. Existing sessions open view
+only. **Allow new terminals from Tether** and **Enable coding agents** are
+separate options, both off at first. They turn off again if you switch the
+connection or the SSH host.
+
+For agents, list each folder by its full path. Tether suggests a label from
+the folder name, and you can change it. The label is the project name you pick
+when you add an agent. It does not limit terminals and is not a sandbox.
+To add, rename or remove folders later, stop the connector and run a new command.
+
 ## Connect a project
 
 Run the connector as the user who can run Zellij and the signed-in CLI.
@@ -25,9 +51,19 @@ exec policy rules to avoid inheriting local integrations and grants.
 
 ## Reach a computer over SSH
 
-First connect normally and verify the host key. Configure key-based
-login and any nonstandard port in OpenSSH. Install Zellij, Tether and the
-coding CLI on the remote host. Check the non-interactive SSH PATH.
+On the remote host, install Zellij and Tether, plus the coding CLI if you
+want agents. On the server, connect normally once and verify the host key.
+Configure key-based login and any nonstandard port in OpenSSH. Then check
+that SSH finds both programs. Replace `office` with your host.
+
+```sh
+ssh office 'command -v zellij && command -v tether-term'
+```
+
+- **Two paths:** ready.
+- **One path:** SSH cannot find tether-term. In the Tether checkout on the remote host, run `echo "$PWD/.venv/bin/tether-term"`. Enter the result under **Advanced**, or pass it as `--remote-bin`.
+- **No paths:** SSH cannot find Zellij. SSH commands can use a shorter PATH than your login shell. Add Zellij's folder to PATH in `~/.zshenv` for zsh, or near the top of `~/.bashrc` for bash.
+
 Start the bridge beside the server and leave it running.
 
 ```sh
