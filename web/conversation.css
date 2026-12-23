@@ -33,7 +33,8 @@
 /* Message actions */
 #workspace .turn>.turn-tools {position:absolute;top:6px;right:8px;display:flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:9px;background:var(--surface);opacity:0}
 #workspace .turn.joined>.turn-tools {top:-8px}
-.turn:is(:hover,:focus-within)>.turn-tools,.turn>.turn-tools:has([aria-expanded=true]) {opacity:1}
+#workspace .turn:is(:hover,:focus-within)>.turn-tools,
+#workspace .turn>.turn-tools:has([aria-expanded=true]) {opacity:1}
 #workspace .turn-tools button {min-height:26px;min-width:30px;padding:2px 9px;border:0;border-radius:7px;background:none;color:var(--muted);font-size:13px;line-height:1.4}
 #workspace .turn-tools button:is(:hover,:focus-visible) {background:var(--surface-3);color:var(--text)}
 #room-detail:has(#room-compose[hidden]) .reply-turn {display:none}

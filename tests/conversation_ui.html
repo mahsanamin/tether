@@ -247,7 +247,10 @@ async function check(width, theme, modern) {
   const more = turn(4).querySelector(".turn-more"), menu = el("turn-menu");
   assert(more.getClientRects().length && more.getAttribute("aria-haspopup") === "menu", "menu button");
   more.focus();
+  const toolsVisible = () => w.getComputedStyle(more.closest(".turn-tools")).opacity === "1";
+  assert(toolsVisible(), "message actions are visible on keyboard focus");
   more.click();
+  assert(toolsVisible(), "message actions stay visible while the menu has focus");
   assert(!menu.hidden && doc.activeElement.dataset.act === "link" && menu.textContent.includes("reviewer"), "menu takes focus");
   const m = menu.getBoundingClientRect();
   assert(m.left >= 0 && m.right <= width && m.bottom <= w.innerHeight, "menu on screen");
