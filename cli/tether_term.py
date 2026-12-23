@@ -50,6 +50,7 @@ from websockets.headers import build_authorization_basic
 from cli.prompt_socket import PromptSocket, check_directory
 from cli.tether_connect import TOKEN
 from server import protocol as P
+from server.agent_options import MAX_PROFILES, PROFILE_RE, ROOM_PROVIDERS
 
 DEFAULT_URL = "ws://127.0.0.1:4444/ws/terminal"
 SESSION_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
@@ -340,6 +341,7 @@ class Connector:
         backend: Zellij,
         projects: dict[str, Path] | None = None,
         allow_create: bool = False,
+        claude_profiles: dict[str, Path] | None = None,
     ):
         self.url = url
         self.proxy_auth: str | None = None
@@ -361,7 +363,12 @@ class Connector:
         if self.projects:
             from cli.room_runner import RoomRunner
 
-            self.runner = RoomRunner(self.projects, self._room_event)
+            self.runner = RoomRunner(
+                self.projects,
+                self._room_event,
+                zellij=backend.binary,
+                claude_profiles=claude_profiles,
+            )
 
     async def _room_event(self, type_: str, payload: dict) -> None:
         # The runner has confirmed the display is ready. A short turn can end
@@ -560,6 +567,13 @@ class Connector:
                         "token": "" if stdio else TOKEN,
                         "projects": list(self.projects),
                         "providers": self.runner.providers if self.runner else [],
+                        "agent_options": True,
+                        "provider_status": self.runner.provider_status
+                        if self.runner
+                        else {name: {"code": "no_projects"} for name in ROOM_PROVIDERS},
+                        "claude_profiles": self.runner.profile_names()
+                        if self.runner
+                        else [],
                         "create": self.allow_create and bool(self.backend.binary),
                     },
                 }
@@ -669,6 +683,32 @@ def project_paths(values: list[str]) -> dict[str, Path]:
     return projects
 
 
+def profile_paths(values: list[str], *, remote: bool = False) -> dict[str, Path]:
+    """Check SSH arguments locally, and directories only on the execution host."""
+    profiles = {}
+    error = "Use unique --claude-profile NAME=/absolute/directory entries"
+    for value in values:
+        alias, _, raw = value.partition("=")
+        path = Path(raw)
+        if (
+            not PROFILE_RE.fullmatch(alias)
+            or alias in profiles
+            or len(profiles) >= MAX_PROFILES
+            or not path.is_absolute()
+            or "\x00" in raw
+        ):
+            raise ValueError(error)
+        if not remote:
+            try:
+                if path.is_symlink() or not path.is_dir():
+                    raise ValueError(error)
+                path = path.resolve(strict=True)
+            except (OSError, RuntimeError):
+                raise ValueError(error) from None
+        profiles[alias] = path
+    return profiles
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="tether-term", description=__doc__.split("\n")[0])
     ap.add_argument("--url", default=DEFAULT_URL)
@@ -685,6 +725,13 @@ def main() -> None:
         default=[],
         metavar="NAME=/path",
         help="Allow room agents in this directory (repeatable)",
+    )
+    ap.add_argument(
+        "--claude-profile",
+        action="append",
+        default=[],
+        metavar="NAME=/absolute/path",
+        help="Offer a named Claude configuration directory (repeatable)",
     )
     ap.add_argument(
         "--allow-new-terminals",
@@ -705,6 +752,7 @@ def main() -> None:
             backend,
             project_paths(args.project),
             args.allow_new_terminals,
+            profile_paths(args.claude_profile),
         )
         if args.stdio:
             from cli.ssh import remote

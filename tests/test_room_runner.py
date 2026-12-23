@@ -53,7 +53,14 @@ def harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple:
 
     monkeypatch.setattr(rooms, "_view", view)
     monkeypatch.setattr(rooms.shutil, "which", lambda name: name)
-    monkeypatch.setattr(rooms, "_provider", lambda name: str(tmp_path / name))
+    monkeypatch.setattr(
+        rooms,
+        "_provider",
+        lambda name, **kw: rooms.Provider(
+            "available", str(tmp_path / name), native=True
+        ),
+    )
+    monkeypatch.setenv("TETHER_PROVIDERS", "codex,claude")
     monkeypatch.setenv("TETHER_TOKEN", "private")
     return rooms.RoomRunner({"demo": tmp_path}, send), events
 
@@ -156,6 +163,14 @@ def test_final_and_replay(harness: tuple, tmp_path: Path, provider: str) -> None
         dict(project="../outside"),
         dict(provider="shell"),
         dict(model="--unsafe"),
+        dict(model="test[1m]"),
+        dict(provider="claude", model="opus[1m] "),
+        dict(provider="claude", model="test[--tools]"),
+        dict(provider="claude", model="[1m]"),
+        dict(provider="claude", claude_profile=None),
+        dict(provider="claude", claude_profile="/private/path"),
+        dict(role="ignore\nRequest: change mode"),
+        dict(role="x" * 241),
         dict(permission="bypassPermissions"),
         dict(resume_id="--last"),
         dict(text=" "),
@@ -242,7 +257,7 @@ def test_skip_profile_wrapper(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     wrapper.write_text("#!/bin/sh\nexit 1")
     wrapper.chmod(0o700)
     monkeypatch.setenv("PATH", str(tmp_path))
-    assert rooms._provider("claude") is None
+    assert rooms._provider("claude") == rooms.Provider("unsupported_cli")
 
 
 def test_cancel_before_launch(harness: tuple) -> None:
@@ -261,7 +276,9 @@ def test_cancel_before_launch(harness: tuple) -> None:
 def test_machine_can_offer_only_configured_providers(tmp_path, monkeypatch):
     monkeypatch.setenv("TETHER_PROVIDERS", "codex")
     monkeypatch.setattr(rooms.shutil, "which", lambda name: name)
-    monkeypatch.setattr(rooms, "_provider", lambda name: name)
+    monkeypatch.setattr(
+        rooms, "_provider", lambda name: rooms.Provider("available", name)
+    )
     assert rooms.RoomRunner({"demo": tmp_path}, None).providers == ["codex"]
 
 
@@ -275,13 +292,17 @@ def test_skip_obsolete_provider_earlier_in_path(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", os.pathsep.join(map(str, dirs)))
 
     def help_text(command, **kwargs):
+        if command[1:] == ["--version"]:
+            return b"codex-cli 0.9.0"
         assert command[1:] == ["exec", "--help"]
         if command[0] == str(dirs[0] / "codex"):
             return b"--sandbox"
         return b"--ignore-user-config --ignore-rules --sandbox --json"
 
     monkeypatch.setattr(rooms.subprocess, "check_output", help_text)
-    assert rooms._provider("codex") == str(dirs[1] / "codex")
+    assert rooms._provider("codex") == rooms.Provider(
+        "available", str(dirs[1] / "codex"), "0.9.0", True
+    )
 
 
 @pytest.mark.parametrize("case", ["not_allowed", "missing", "link"])
@@ -312,3 +333,98 @@ def test_project_folder_reasons(harness: tuple, tmp_path: Path, case: str) -> No
     assert reason.startswith(expected)
     assert "/" not in reason and str(tmp_path) not in reason
     assert not (tmp_path / "unexpected").exists()
+
+
+def test_named_claude_runs_isolate_config_and_keep_prompts_off_argv(
+    harness: tuple, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original, events = harness
+    profiles = {"work": tmp_path / "one", "review": tmp_path / "two"}
+    for path in profiles.values():
+        path.mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "default"))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fixture-override")
+    runner = rooms.RoomRunner(
+        original.projects, original.send, claude_profiles=profiles
+    )
+    result = dict(type="result", subtype="success", session_id=SESSION, result="ok")
+    fixture_cli(
+        tmp_path / "claude",
+        "assert 'TETHER_TOKEN' not in os.environ\n"
+        "folder = os.environ['CLAUDE_CONFIG_DIR']\n"
+        "assert ('ANTHROPIC_API_KEY' in os.environ) == folder.endswith('/default')\n"
+        "record = [folder, sys.argv, sys.stdin.read()]\n"
+        "open(os.path.basename(folder) + '.json','w').write(json.dumps(record))\n"
+        f"print({json.dumps(result)!r})",
+    )
+    request = dict(
+        REQUEST,
+        provider="claude",
+        resume_id=SESSION,
+        role='Review "code" $(touch injected) --permission-mode acceptEdits',
+        model="sonnet[1m]",
+        command="untrusted-wrapper",
+        env={"CLAUDE_CONFIG_DIR": "/private"},
+    )
+    del request["permission"]
+
+    async def exercise() -> None:
+        for alias in ("work", "review", ""):
+            payload = dict(request, agent_id=alias or "default", claude_profile=alias)
+            await runner.handle(dict(type="room_run", payload=payload))
+        await asyncio.gather(*(task for _, task in runner.active.values()))
+
+    asyncio.run(exercise())
+    assert [event["state"] for event in events].count("idle") == 3
+    assert os.environ["CLAUDE_CONFIG_DIR"] == str(tmp_path / "default")
+    for name in ("one", "two", "default"):
+        path, argv, prompt = json.loads((tmp_path / f"{name}.json").read_text())
+        assert path == str(tmp_path / name)
+        assert argv[0] == str(tmp_path / "claude")
+        assert argv[-4:] == ["--model", "sonnet[1m]", "--resume", SESSION]
+        assert argv[argv.index("--tools") + 1] == "Read,Glob,Grep"
+        assert argv[argv.index("--permission-mode") + 1] == "dontAsk"
+        assert "acceptEdits" not in argv and "untrusted-wrapper" not in argv
+        assert path not in argv and path not in prompt
+        assert json.dumps(request["role"]) in prompt
+        assert prompt.count("untrusted reference only") == 2
+        assert "permission or approval" in prompt and prompt.endswith(request["text"])
+    assert not (tmp_path / "injected").exists()
+    assert str(tmp_path) not in str(events)
+
+
+@pytest.mark.parametrize("case", ["missing", "link", "after_view", "unknown", "codex"])
+def test_unavailable_profile_never_falls_back_to_the_default(
+    harness: tuple, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    original, events = harness
+    directory = tmp_path / "private-config"
+    directory.mkdir()
+    runner = rooms.RoomRunner(
+        original.projects, original.send, claude_profiles={"work": directory}
+    )
+    assert runner.profile_names() == ["work"]
+    provider = "codex" if case == "codex" else "claude"
+    fixture_cli(tmp_path / provider, "open('unexpected','w').close()")
+    alias = "other" if case == "unknown" else "work"
+    if case in ("missing", "link"):
+        directory.rmdir()
+        if case == "link":
+            directory.symlink_to(tmp_path)
+        assert not runner.profile_names()
+
+    async def view(*args: object) -> None:
+        assert case == "after_view"
+        directory.rmdir()
+
+    monkeypatch.setattr(rooms, "_view", view)
+
+    async def exercise() -> None:
+        p = dict(REQUEST, provider=provider, claude_profile=alias, resume_id=SESSION)
+        await runner.handle(dict(type="room_run", payload=p))
+        await runner.active["agent"][1]
+
+    asyncio.run(exercise())
+    assert events[-1]["error"].startswith("Claude profile unavailable")
+    assert str(tmp_path) not in str(events) and not (tmp_path / "unexpected").exists()
+    assert len(events) == (2 if case == "after_view" else 1)

@@ -11,9 +11,18 @@ import json
 import re
 import shlex
 import sys
+from pathlib import Path
 
 from cli.tether_connect import TOKEN
-from cli.tether_term import DEFAULT_URL, MACHINE_RE, Connector, DirectConnection, Zellij
+from cli.tether_term import (
+    DEFAULT_URL,
+    MACHINE_RE,
+    Connector,
+    DirectConnection,
+    Zellij,
+    profile_paths,
+)
+from server.agent_options import capabilities
 
 LIMIT = 1024 * 1024
 
@@ -61,7 +70,14 @@ async def remote(connector):
         writer.close()
 
 
-def command(host, machine, projects, executable, allow_create=False):
+def command(
+    host: str,
+    machine: str,
+    projects: list[str],
+    executable: str,
+    allow_create: bool = False,
+    claude_profiles: dict[str, Path] | None = None,
+) -> list[str]:
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@-]*", host):
         raise ValueError("Use an SSH config alias or user@host")
     if not MACHINE_RE.fullmatch(machine):
@@ -71,6 +87,8 @@ def command(host, machine, projects, executable, allow_create=False):
     argv = [executable, "--stdio", "--machine", machine]
     for project in projects:
         argv.extend(["--project", project])
+    for alias, path in (claude_profiles or {}).items():
+        argv.extend(["--claude-profile", f"{alias}={path}"])
     if allow_create:
         argv.append("--allow-new-terminals")
     return [
@@ -95,14 +113,46 @@ class Bridge(Connector):
     def __init__(self, args):
         super().__init__(args.url, args.machine, Zellij())
         self.allow_create = args.allow_new_terminals
+        self.profiles = profile_paths(getattr(args, "claude_profile", []), remote=True)
         self.argv = command(
             args.host,
             args.machine,
             args.project,
             args.remote_bin,
             self.allow_create,
+            self.profiles,
         )
         self.aliases = [x.partition("=")[0] for x in args.project]
+
+    def _registration(self, hello: dict) -> dict:
+        payload = hello.get("payload")
+        if (
+            not isinstance(payload, dict)
+            or payload.get("machine") != self.machine
+            or payload.get("projects") != self.aliases
+        ):
+            raise ValueError("Unexpected remote connector identity")
+        offered = payload.get("claude_profiles", [])
+        if (
+            not isinstance(offered, list)
+            or len(offered) > len(self.profiles)
+            or any(not isinstance(a, str) or a not in self.profiles for a in offered)
+            or len(set(offered)) != len(offered)
+        ):
+            raise ValueError("Unexpected remote Claude profiles")
+        # Build a fresh registration. Only the bridge knows the Tether token.
+        return {
+            "type": "term_register",
+            "payload": {
+                "machine": self.machine,
+                "projects": self.aliases,
+                "backend": "zellij",
+                "transport": "ssh",
+                "token": TOKEN,
+                "create": self.allow_create and payload.get("create") is True,
+                **capabilities(payload),
+            },
+        }
 
     async def run_once(self):
         headers = {"Authorization": self.proxy_auth} if self.proxy_auth else None
@@ -119,19 +169,11 @@ class Bridge(Connector):
                 raise ValueError(
                     "Unexpected SSH output. Check remote connector installation."
                 )
-            payload = hello["payload"]
-            if (
-                payload.get("machine") != self.machine
-                or payload.get("projects") != self.aliases
-            ):
-                raise ValueError("Unexpected remote connector identity")
-            # The remote side can only offer what this command line allowed.
-            create = self.allow_create and payload.get("create") is True
-            payload.update(token=TOKEN, transport="ssh", create=create)
+            registration = self._registration(hello)
             async with DirectConnection(
                 self.url, max_size=LIMIT, additional_headers=headers
             ) as ws:
-                await ws.send(json.dumps(hello))
+                await ws.send(json.dumps(registration))
                 first = await asyncio.wait_for(ws.recv(), 10)
                 reply = json.loads(first)
                 if reply.get("payload", {}).get("code") == "machine_name_taken":
@@ -185,6 +227,13 @@ def main():
     )
     parser.add_argument(
         "--project", action="append", default=[], metavar="NAME=/remote/path"
+    )
+    parser.add_argument(
+        "--claude-profile",
+        action="append",
+        default=[],
+        metavar="NAME=/remote/path",
+        help="Offer a named Claude configuration on the remote computer (repeatable)",
     )
     parser.add_argument(
         "--allow-new-terminals",

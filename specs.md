@@ -148,12 +148,18 @@ broadcasts changes to connected browsers. Provider resume IDs stay private.
 
 - `room_create` takes a `title` and an optional `agent` object with the
   `room_agent_add` fields (`name`, `machine`, `project`, `provider`, and
-  optional `model` and `permission`) plus an optional `terminal` to pin.
+  optional `model`, `permission`, `claude_profile`, `role`, `icon` and
+  `start_from`) plus an optional `terminal` to pin.
   The server checks every choice against the live connector, then saves the
   room, agent, pin and receipt in one statement. If any check fails it saves
   no room. The ack carries `room_id`, and `agent_id` when an agent was given.
   Creation sends nothing to the connector. `room_rename` changes the title.
 - `room_agent_add` selects a named agent on a connector and project.
+  Duplicating an agent copies its choices into a new add request. Each
+  addition gets a fresh agent ID, history boundary and provider session.
+  `room_agent_update` accepts `room_id`, `agent_id` and at least one of
+  `role` and `icon` while the agent is idle. Empty strings clear them.
+  See [Agent options](docs/agent-options.md) for field limits and errors.
   `room_agent_terminal` pins or clears a Zellij shortcut.
   `room_agent_stop` and `room_agent_start` control availability.
 - `room_agent_remove` takes `room_id` and `agent_id` and preserves prior messages.
@@ -163,6 +169,9 @@ broadcasts changes to connected browsers. Provider resume IDs stay private.
 - `room_send` targets one agent. `room_answer` also checks the question ID.
   A mutation carries a request UUID and receives `room_ack` or `room_error`.
 - The server sends `room_run` or `room_cancel` to the chosen connector.
+  A run includes a nonempty `role` or `claude_profile` only on a connector
+  advertising `agent_options: true`. The relay selects `context` using
+  `start_from`. The icon and history boundary stay with the room.
   A `room_event` must match the active socket, agent and run ID. Only the
   connector launches the coding CLI. See [Rooms](docs/rooms.md).
 
@@ -243,7 +252,7 @@ while the browser has typing switched on, so a session opens view only.
 
 | direction | type | payload | meaning |
 |---|---|---|---|
-| connector to server | `term_register` | `{ token, machine, backend?, create? }` | a connector joins (same token rule as routines); `create: true` offers new sessions |
+| connector to server | `term_register` | `{ token, machine, backend?, create?, transport?, projects?, providers?, provider_status?, agent_options?, claude_profiles? }` | a connector joins with the same token rule as routines. `create: true` offers new sessions |
 | connector to server | `term_sessions` | `{ sessions[], error? }` | this machine's zellij sessions, each `{ name, tabs[], exited, created }`; `error` when listing failed |
 | connector to server | `term_output` | `{ stream, data }` | bytes from an attached session |
 | connector to server | `term_closed` | `{ stream, reason? }` | the attachment ended |
@@ -271,6 +280,15 @@ the owning connector can write to a stream. One socket registers one machine, an
 `/ws/terminal` must be `term_register` within 10 seconds. If a browser falls more
 than 64 output frames behind, its stream is closed so other streams keep moving;
 the connector stops reading a session while its own send queue is full.
+
+**Agent options.** The relay publishes the validated registration fields
+in `welcome.terminals.machines` and `term_machines.machines`. A project
+and provider must both appear in the live connector's lists. Each entry
+in `provider_status` has a fixed code and an optional numeric version.
+Diagnostics never enable a provider. Older connectors retain their
+existing lists with unknown status and no profile or role support.
+The SSH bridge checks the requested machine, projects and profile aliases
+before registration. See [Agent options](docs/agent-options.md).
 
 **Room terminals.** Rooms and Terminals share one browser display and one
 attached stream. The browser waits for an outstanding `term_open` reply and
@@ -332,7 +350,10 @@ is stored.
 
 `room_records(kind, id, body)` stores JSON snapshots by room ID and
 request receipts by UUID. The composite key is `(kind, id)`. Each room
-retains up to 100 messages. The legacy tables follow.
+retains up to 100 messages. Agents keep their optional profile alias, role,
+icon and history choice in the existing JSON. For `latest`, the last
+message ID at creation stays private alongside the provider resume ID.
+The legacy tables follow.
 
 ```
 sessions(
@@ -504,7 +525,9 @@ disk. It keeps terminal streams in memory. Anyone with interactive terminal
 access can act as the connector user. View-only mode prevents accidental
 typing until the user enables input. It is not a permission boundary.
 
-Selected coding providers receive the prompt and recent room history.
+Selected coding providers receive the prompt and any selected role and
+room history. The connector labels role and history as untrusted reference
+text on stdin. Only the connector maps a profile alias to a directory.
 Use separate rooms for projects with different privacy boundaries.
 Browser speech recognition and routines may send content to external services.
 Review the programs you connect before sharing sensitive inputs.

@@ -11,7 +11,14 @@ from uuid import UUID, uuid4
 from fastapi import WebSocket
 
 from server import protocol as P
-from server.terminals import MACHINE_RE, ROOM_PROVIDERS, SESSION_RE
+from server.agent_options import (
+    ICONS,
+    PROFILE_RE,
+    ROOM_PROVIDERS,
+    valid_model,
+    valid_role,
+)
+from server.terminals import MACHINE_RE, SESSION_RE
 
 if TYPE_CHECKING:
     from server.hub import Hub
@@ -29,6 +36,7 @@ ACTIONS = (
     "room_delete",
     "room_agent_remove",
     "room_agent_add",
+    "room_agent_update",
     "room_agent_terminal",
     "room_agent_start",
     "room_agent_stop",
@@ -46,7 +54,9 @@ class Run(NamedTuple):
 
 
 class Invalid(ValueError):
-    pass
+    def __init__(self, message: str, code: str | None = None) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 def field(data: Data, key: str, limit: int, default: str | None = None) -> str:
@@ -82,13 +92,25 @@ def append(room: Data, agent: Data, author: str, text: str) -> None:
     del messages[:-HISTORY]
 
 
-def new_agent(data: Data) -> Data:
+def presentation(data: Data) -> Data:
+    if "role" in data and not valid_role(data["role"]):
+        raise Invalid(
+            "Use up to 240 printable characters for the role.", "invalid_role"
+        )
+    if "icon" in data and data["icon"] not in ICONS:
+        raise Invalid("Choose an agent icon from the list.", "invalid_icon")
+    return {k: data[k] for k in ("role", "icon") if k in data}
+
+
+def new_agent(data: Data, messages: list[Data]) -> Data:
     name = field(data, "name", 32)
     machine = field(data, "machine", 64)
     provider = field(data, "provider", 32)
     project = field(data, "project", 128)
     permission = field(data, "permission", 32, "read-only")
-    model = field(data, "model", 128, "").strip()
+    model = data.get("model", "")
+    profile = data.get("claude_profile", "")
+    start = data.get("start_from", "recent")
     if name.lower() == "you" or not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
         raise Invalid("Invalid agent name")
     if not MACHINE_RE.fullmatch(machine):
@@ -99,9 +121,25 @@ def new_agent(data: Data) -> Data:
         raise Invalid("Invalid project alias")
     if permission not in ("read-only", "workspace-write"):
         raise Invalid("Invalid permission")
-    if model and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]*", model):
-        raise Invalid("Invalid model")
-    return dict(
+    if not valid_model(provider, model):
+        raise Invalid(
+            "Use a model identifier without spaces or flags.", "invalid_model"
+        )
+    if profile != "" and (
+        provider != "claude"
+        or not isinstance(profile, str)
+        or not PROFILE_RE.fullmatch(profile)
+    ):
+        raise Invalid(
+            "Choose a listed Claude profile or the default.", "invalid_profile"
+        )
+    if start not in ("recent", "latest") and not any(
+        m["id"] == start for m in messages
+    ):
+        raise Invalid(
+            "Choose a starting message still in this room.", "invalid_start_from"
+        )
+    agent = dict(
         id=str(uuid4()),
         name=name,
         machine=machine,
@@ -109,11 +147,32 @@ def new_agent(data: Data) -> Data:
         project=project,
         permission=permission,
         model=model,
+        claude_profile=profile,
+        start_from=start,
         state="idle",
         session=None,
         error=None,
         resume_id=None,
+        **presentation(data),
     )
+    # Freeze "latest" when the agent joins, even across restarts and resumes.
+    if start == "latest" and messages:
+        agent["history_after"] = messages[-1]["id"]
+    return agent
+
+
+def context_for(agent: Data, messages: list[Data]) -> list[Data]:
+    recent = messages[-12:]
+    start = agent.get("start_from", "recent")
+    boundary = agent.get("history_after") if start == "latest" else start
+    # Only an existing id can be saved. Once it ages out of this window,
+    # everything still in the window is newer.
+    for i, message in enumerate(recent):
+        if message["id"] == boundary:
+            offset = i + 1 if start == "latest" else i
+            recent = recent[offset:]
+            break
+    return [dict(author=m["author"], text=m["text"][:2000]) for m in recent]
 
 
 class Rooms:
@@ -181,7 +240,11 @@ class Rooms:
             {
                 **room,
                 "agents": [
-                    {k: v for k, v in a.items() if k != "resume_id"}
+                    {
+                        k: v
+                        for k, v in a.items()
+                        if k not in ("resume_id", "history_after")
+                    }
                     for a in room["agents"]
                 ],
             }
@@ -208,6 +271,18 @@ class Rooms:
             "provider"
         ] not in getattr(machine, "providers", ()):
             raise Invalid("Project or provider unavailable")
+        profile = agent.get("claude_profile")
+        if (profile or agent.get("role") or agent["model"].endswith("[1m]")) and (
+            getattr(machine, "agent_options", False) is not True
+        ):
+            raise Invalid(
+                "Update the connector to use these agent options.", "connector_upgrade"
+            )
+        if profile and profile not in getattr(machine, "claude_profiles", ()):
+            raise Invalid(
+                "Claude profile unavailable. Restart the connector with that profile.",
+                "profile_unavailable",
+            )
         return machine.ws
 
     def has_progress(self, machine: str, session: str) -> bool:
@@ -233,7 +308,7 @@ class Rooms:
     def _first_agent(self, data: Any) -> Data:
         if not isinstance(data, dict):
             raise Invalid("Invalid agent")
-        agent = new_agent(data)
+        agent = new_agent(data, [])
         self._socket(agent)
         session = field(data, "terminal", 128, "")
         if session:
@@ -283,7 +358,7 @@ class Rooms:
             room["title"] = field(data, "title", 160).strip()
             return room, None
         if kind == "room_agent_add":
-            agent = new_agent(data)
+            agent = new_agent(data, room["messages"])
             if any(a["name"].lower() == agent["name"].lower() for a in agents):
                 raise Invalid("Agent name already in use")
             self._socket(agent)
@@ -292,6 +367,24 @@ class Rooms:
             return room, None
         agent = find(agents, data.get("agent_id"), "agent")
         aid = ack["agent_id"] = agent["id"]
+        if kind == "room_agent_update":
+            if agent["state"] != "idle" or aid in self.runs:
+                raise Invalid(
+                    "Wait until the agent is idle to edit it.", "agent_not_idle"
+                )
+            changes = presentation(data)
+            if not changes or data.keys() - {
+                "request_id",
+                "room_id",
+                "agent_id",
+                "role",
+                "icon",
+            }:
+                raise Invalid("Only the agent role and icon can be edited.")
+            agent.update(changes)
+            if changes.get("role"):
+                self._socket(agent)
+            return room, None
         if kind == "room_agent_remove":
             self._require_inactive(agent)
             agents.remove(agent)
@@ -335,20 +428,19 @@ class Rooms:
             ) != agent.get("question_id"):
                 raise Invalid("This question has changed. Check Needs input.")
         text = field(data, "text", 32768)
-        context = [
-            dict(author=m["author"], text=m["text"][:2000])
-            for m in room["messages"][-12:]
-        ]
         payload = {
             k: agent[k]
             for k in ("project", "provider", "model", "permission", "resume_id")
         }
+        for key in ("claude_profile", "role"):
+            if agent.get(key):
+                payload[key] = agent[key]
         payload.update(
             room_id=room["id"],
             agent_id=aid,
             run_id=str(uuid4()),
             text=text,
-            context=context,
+            context=context_for(agent, room["messages"]),
         )
         append(room, agent, "You", text)
         agent.update(
@@ -396,6 +488,8 @@ class Rooms:
                 )
             except Invalid as exc:
                 reply = P.frame("room_error", dict(request_id=rid, message=str(exc)))
+                if exc.code:
+                    reply["payload"]["code"] = exc.code
                 await self._save(None, reply)
                 await self._send(ws, reply)
                 return

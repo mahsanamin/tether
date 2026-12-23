@@ -29,9 +29,9 @@ from typing import Any
 from fastapi import WebSocket
 
 from server import protocol as P
+from server.agent_options import capabilities
 from server.prompts import matches, prompt
 
-ROOM_PROVIDERS = ("codex", "claude")
 MACHINE_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 SESSION_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
@@ -70,6 +70,9 @@ class Machine:
     reported: bool = False
     projects: list[str] = field(default_factory=list)
     providers: list[str] = field(default_factory=list)
+    provider_status: dict[str, dict[str, str]] = field(default_factory=dict)
+    agent_options: bool = False
+    claude_profiles: list[str] = field(default_factory=list)
     transport: str = "local"
     create: bool = False  # the owner allowed new sessions on the command line
     prompts: list[dict] | None = None
@@ -168,6 +171,9 @@ class TermRelay:
                     "reported": m.reported,
                     "projects": m.projects,
                     "providers": m.providers,
+                    "provider_status": m.provider_status,
+                    "agent_options": m.agent_options,
+                    "claude_profiles": m.claude_profiles,
                     "transport": m.transport,
                     "create": m.create,
                     "prompts": m.visible(),
@@ -309,11 +315,10 @@ class TermRelay:
                 await self._send(ws, P.frame(P.ERROR, {"code": "machine_name_taken"}))
                 await ws.close()
                 return
-            projects, providers = p.get("projects"), p.get("providers")
+            projects = p.get("projects")
             self.machines[name] = Machine(
                 name=name,
                 ws=ws,
-                backend=str(p.get("backend") or "zellij")[:20],
                 projects=sorted(
                     {
                         v
@@ -323,9 +328,7 @@ class TermRelay:
                 )
                 if isinstance(projects, list)
                 else [],
-                providers=[v for v in ROOM_PROVIDERS if v in providers]
-                if isinstance(providers, list)
-                else [],
+                **capabilities(p),
                 transport="ssh" if p.get("transport") == "ssh" else "local",
                 create=p.get("create") is True,
             )
