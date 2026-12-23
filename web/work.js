@@ -1,9 +1,10 @@
 // The room details panel: what the room is for, its plan and links, the shared
 // session it started from, and its life cycle. People write all of it. Nothing
 // is extracted, summarized or sent from here.
-import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=34";
-import { statusOf } from "./roomlist.js?v=34";
-import { briefName, createPlace, PURPOSES } from "./setup.js?v=34";
+import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=35";
+import { roomLink } from "./links.js?v=35";
+import { statusOf } from "./roomlist.js?v=35";
+import { briefName, createPlace, PURPOSES } from "./setup.js?v=35";
 
 const TEXT = ["title", "brief", "source_url", "intent", "context", "now", "next"];
 const LABELS = { title: "Title", brief: "Brief", source_url: "Source link", intent: "Intent", context: "Context", now: "Now",
@@ -301,13 +302,6 @@ export function createWork(ctx) {
 
   el("copy-id").onclick = e => copyField(el("room-id"), e.currentTarget, "Copy ID");
   el("copy-link").onclick = e => copyField(el("room-link"), e.currentTarget, "Copy link");
-  // The address alone, without a query or login. The token is never part of it.
-  function address(id) {
-    const url = new URL(document.baseURI);
-    url.username = url.password = url.search = "";
-    url.hash = "room=" + id;
-    return url.href;
-  }
 
   const ACTIONS = {
     open: [["room_rename", "Rename"], ["room_close", "Close room"], ["room_archive", "Archive"]],
@@ -358,7 +352,7 @@ export function createWork(ctx) {
     brief(r);
     if (el("room-id").value !== r.id) {
       el("room-id").value = r.id;
-      el("room-link").value = address(r.id);
+      el("room-link").value = roomLink(r.id);
     }
     life(r);
   }

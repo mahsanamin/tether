@@ -1,0 +1,102 @@
+/* The conversation: message groups, dividers, folding, previews, the message
+   menu, the quote above the message box, and activity. */
+:is(#link-notice,#to-newest,#turn-note,#turn-menu,#room-activity,#reply-quote)[hidden] {display:none}
+
+#history {position:relative;overflow-anchor:none;outline:none}
+#history:focus-visible {box-shadow:inset 0 0 0 2px var(--accent-line)}
+#workspace .turn {position:relative;border:0;margin:0 -10px;padding:12px 10px 3px;border-radius:10px;outline:none}
+#workspace .turn.joined {padding-top:3px}
+.turn .byline strong {overflow-wrap:anywhere;color:var(--text)}
+.turn .byline strong {color:color-mix(in srgb,var(--tone,var(--text)) 55%,var(--text))}
+.turn.joined:not(.linked) .portrait {visibility:hidden;height:0}
+.turn.joined:not(.linked) .byline {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.turn:is(:hover,:focus-within) {background:color-mix(in srgb,var(--surface-2) 60%,transparent)}
+#workspace .turn.linked {background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+#workspace .turn:focus-visible {box-shadow:0 0 0 2px var(--accent-line)}
+.turn-body {min-width:0;overflow-wrap:anywhere}
+.turn-body[data-folded] {max-height:19em;overflow:hidden;-webkit-mask-image:linear-gradient(#000 80%,transparent);mask-image:linear-gradient(#000 80%,transparent)}
+.turn pre {max-width:100%;overflow:auto;white-space:pre;overflow-wrap:normal}
+.turn pre:focus-visible {outline:2px solid var(--accent-line)}
+.prose a {color:var(--accent-strong);text-underline-offset:2px}
+.prose .room-link {font-weight:600;text-decoration:none}
+.prose .room-link:hover {text-decoration:underline}
+#workspace .turn .show-more {justify-self:start;min-height:0;margin:2px 0 4px;padding:4px 0;border:0;background:none;color:var(--accent-strong);font-size:13px}
+
+/* Dividers */
+.day-divider,.new-divider {display:flex;align-items:center;gap:12px;flex:none;margin:14px 0 4px;color:var(--muted);font-size:12px;font-weight:600}
+.day-divider:first-child {margin-top:0}
+:is(.day-divider,.new-divider)::before,:is(.day-divider,.new-divider)::after {content:"";flex:1;height:1px;background:var(--border)}
+.new-divider {color:var(--warn);margin:10px 0 2px}
+.new-divider::before {background:var(--warn)}
+.new-divider::after {display:none}
+
+/* Message actions */
+#workspace .turn>.turn-tools {position:absolute;top:6px;right:8px;display:flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:9px;background:var(--surface);opacity:0}
+#workspace .turn.joined>.turn-tools {top:-8px}
+.turn:is(:hover,:focus-within)>.turn-tools,.turn>.turn-tools:has([aria-expanded=true]) {opacity:1}
+#workspace .turn-tools button {min-height:26px;min-width:30px;padding:2px 9px;border:0;border-radius:7px;background:none;color:var(--muted);font-size:13px;line-height:1.4}
+#workspace .turn-tools button:is(:hover,:focus-visible) {background:var(--surface-3);color:var(--text)}
+#room-detail:has(#room-compose[hidden]) .reply-turn {display:none}
+#turn-menu {position:fixed;z-index:60;min-width:170px;max-width:min(280px,calc(100vw - 16px));padding:6px;border:1px solid var(--border);border-radius:12px;background:var(--surface);box-shadow:var(--shadow-menu)}
+#turn-menu .menu-head {padding:4px 10px 6px;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+#turn-menu button {display:block;width:100%;min-height:36px;padding:7px 10px;border:0;border-radius:8px;background:none;color:var(--text);font:15px var(--font);text-align:left;cursor:pointer}
+#turn-menu button:is(:hover,:focus) {background:var(--surface-3);outline:none}
+#workspace :is(#new-messages,#to-newest) {white-space:nowrap}
+#workspace #to-newest {align-self:center;position:relative;z-index:3;height:34px;min-height:34px;margin:-42px 0 8px;padding:0 14px;border-radius:17px;background:var(--surface);color:var(--muted);font-size:13px;box-shadow:var(--shadow-menu)}
+.conversation {position:relative}
+#turn-note {position:absolute;z-index:4;top:10px;left:50%;translate:-50% 0;width:max-content;display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:min(560px,92%);padding:7px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface);font-size:13px;box-shadow:var(--shadow-menu)}
+#turn-note textarea {flex:1 1 200px;min-width:0;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);font:16px var(--mono);resize:none}
+#link-notice {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 24px;border-bottom:1px solid var(--border);background:var(--surface-2);font-size:14px;line-height:1.45}
+#link-notice button {flex:none}
+
+/* Previews of a linked or quoted message */
+#history .quote-card {display:grid;gap:2px;min-width:0;max-width:560px;margin:6px 0;padding:8px 12px;border:1px solid var(--border);border-left:3px solid var(--accent-line);border-radius:8px;background:var(--surface-2);color:var(--text);font-size:14px;line-height:1.45;text-decoration:none}
+#history .quote-card:is(:hover,:focus-visible) {border-color:var(--accent-line);outline:none}
+#history .quote-card.gone {color:var(--muted);border-left-color:var(--border)}
+.quote-head {display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;color:var(--muted);font-size:12px}
+.quote-head strong {color:var(--text);font-size:13px}
+.quote-text {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere;color:var(--muted)}
+.quote-card.sent .quote-text {white-space:pre-wrap}
+
+/* The quote above the message box */
+#reply-quote {display:grid;gap:4px;margin-bottom:10px;padding:8px 12px;border-left:3px solid var(--accent-line);border-radius:8px;background:var(--surface-2);font-size:13px;line-height:1.45;min-width:0}
+.quote-line {display:flex;align-items:center;gap:8px;min-width:0}
+.quote-line>span {flex:1;min-width:0;overflow-wrap:anywhere}
+#workspace #reply-quote button {flex:none;min-height:28px;padding:3px 9px;font-size:12px}
+#workspace #reply-quote p {margin:0;font-size:12px}
+#quote-to {color:var(--text);font-weight:600}
+#reply-quote .quote-text {-webkit-line-clamp:2;white-space:pre-wrap}
+#reply-quote summary {width:max-content;color:var(--muted);font-size:12px;cursor:pointer}
+#reply-quote pre {max-height:140px;margin:6px 0 0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
+#reply-quote .ask {position:sticky;bottom:-8px;flex-wrap:wrap;padding:6px 0;background:var(--surface-2);border-top:1px solid var(--border)}
+
+/* Activity and questions */
+#room-activity {display:flex;align-items:center;gap:8px;flex:none;margin:4px max(18px,calc((100% - 720px)/2)) 0;color:var(--muted);font-size:13px}
+#room-activity>span:not(.dots) {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#workspace #room-activity button {flex:none;min-height:26px;padding:2px 9px;border:0;background:none;color:var(--accent-strong);font-size:13px}
+.dots {display:inline-flex;gap:3px;flex:none}
+.dots i {width:5px;height:5px;border-radius:50%;background:var(--accent-strong);animation:dots 1.2s infinite ease-in-out}
+.dots i:nth-child(2) {animation-delay:.15s}
+.dots i:nth-child(3) {animation-delay:.3s}
+@keyframes dots {0%,60%,100% {opacity:.3} 30% {opacity:1}}
+:is(.question-card,#waiting) .actions {flex-wrap:wrap;justify-content:flex-end}
+.dismiss-ask {order:1;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;flex:1 1 100%;font-size:13px;line-height:1.4}
+.dismiss-ask span {flex:1 1 200px}
+
+@media(hover:none),(max-width:720px) {
+  /* No hover: one small menu button per message, in the empty gutter of a group. */
+  #workspace .turn>.turn-tools {top:8px;right:4px;border:0;background:none;padding:0;opacity:1}
+  #workspace .turn.joined>.turn-tools {top:0;right:auto;left:8px}
+  #workspace .turn-tools .reply-turn {display:none}
+  #workspace .turn-tools button {min-width:32px;min-height:30px;padding:0}
+  .turn .byline {padding-right:36px}
+}
+@media(max-width:720px) {
+  #link-notice {padding:9px 12px}
+  #room-activity {margin-inline:14px}
+  #reply-quote {margin-bottom:6px;max-height:36dvh;overflow:auto}
+  #turn-menu button {min-height:44px}
+  html[data-keyboard] #reply-quote :is(.quote-text,details) {display:none}
+  #workspace .question-card .actions button {min-height:36px;padding:6px 10px;font-size:14px}
+}
+@media(prefers-reduced-motion:reduce) {.dots i {animation:none;opacity:.8}}

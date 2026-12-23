@@ -1,4 +1,4 @@
-import { createPrompts } from "./prompts.js?v=34";
+import { createPrompts } from "./prompts.js?v=35";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. View only until "Type" is switched on.
 // tether only relays the bytes; the tether-term connector on the machine attaches.

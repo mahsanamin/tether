@@ -148,6 +148,40 @@ sign-in that CLI already has on that machine.
 An older connector offers no profiles or roles until you update Tether on
 that machine. With an older server, icons, history and Edit are hidden too.
 
+## Read and reply in a room
+
+Right-click a message, or use its **...** button, for **Copy link**,
+**Copy text** and **Reply**. Hold Shift while right-clicking for the
+browser's own menu. With the keyboard, Tab to a **...** button, then use the
+arrow keys to move between messages.
+
+**Links.** A message link looks like
+`https://tether.example.com/#room=<room id>&m=<message id>`. Leave out `&m=`
+to link to the room. Links from `tether-mcp` and `tether-room` have the same
+form. Opening one shows the message and highlights it. It never sends,
+answers, attaches a terminal or changes your draft, and it never contains a
+token. The other person still needs access to your Tether. If the message has
+left the room's latest 100, or the room was deleted, Tether says so and does
+not open another room instead. A link opened while a form is on screen waits
+until you close the form.
+
+A message that links to another message in the same Tether shows a short
+plain text preview: who, when, which room and the first words. Tether never
+loads previews from other sites.
+
+**Replies.** **Reply** puts a quote above the message box. Your draft and
+the recipient stay as they are, so check **To @name** before sending. Names
+inside the quote never choose who gets the message. Open **What is added
+below your message** to see the exact text. The quote is limited to 600
+characters, marked as untrusted text, and sent below your own words to that
+one agent. **Cancel** removes the quote and keeps your draft. Each room keeps
+its own quote in the current tab until you send or cancel it.
+
+**New messages.** A **New** line marks where unread messages start. If you
+scroll up, the page stays where you are and a button counts what arrived
+below. A room counts as read when its newest message is on screen in a
+visible tab. Closed and archived rooms are not marked.
+
 ## Pin a terminal session
 
 For an interactive shell, choose **Pin a session** on the agent card.
@@ -157,9 +191,10 @@ unpin it.
 
 ## Manage a room
 
-The room list puts the room with the newest message first. Unread counts
-are per browser: each browser remembers the last message you saw in each
-room, so another device keeps its own counts.
+The room list puts the room with the newest message first. Each browser
+remembers the last message you saw in each room. Newer servers also share
+that position, so reading a room on one device clears its count on the
+others. On an older server, each browser keeps its own counts.
 
 - **Remove** on an agent card keeps the conversation. You can reuse the name, but the new agent starts a fresh provider session and receives recent room history.
 - **Duplicate** on an agent card opens Add agent filled with that agent's choices, including its profile, role, icon and history start, under a new name. The pin is not copied. Write access goes back to Read only if you pick another machine, project, agent or profile. Nothing is saved until you press Add agent.
@@ -181,7 +216,7 @@ process may still be running.
 
 - Type @ in the message box and pick an agent from the list, or tap the **To @name** label next to Send. On a phone, the agent chips above the box do the same. Only an @name at the start of the message chooses the recipient. Otherwise the message goes to the agent you last addressed in that room. Each agent has its own provider session. Tether sends up to 12 recent messages, each limited to 2,000 characters. The room retains the latest 100 messages in SQLite. Provider transcripts can last longer.
 - Read only is the default. Codex uses its sandbox without interactive approvals. Claude uses restricted file tools and adds Edit and Write for workspace write. Use separate OS accounts for stronger isolation. Keep credentials out of messages.
-- An agent can flag a question by starting its final reply with `[NEEDS_INPUT]`. The question appears in a card above the message box in its room, with a reply box and **See in chat**. **Needs input** on the agent card takes you to it. Answer it there, or under **Needs input**, which lists questions across all rooms. Both boxes share one draft, and either sends the same follow-up. Ordinary questions remain in the conversation. This does not approve CLI permissions or detect arbitrary shell prompts.
+- An agent can flag a question by starting its final reply with `[NEEDS_INPUT]`. The question appears in a card above the message box in its room, with a reply box and **See in chat**. **Needs input** on the agent card takes you to it. Answer it there, or under **Needs input**, which lists questions across all rooms. Both boxes share one draft, and either sends the same follow-up. **Dismiss** asks first, then stops the agent without an answer. It takes no new messages until you choose **Start**. If the agent has a pinned session or a progress view, a button on the card opens it. Ordinary questions remain in the conversation. This does not approve CLI permissions or detect arbitrary shell prompts.
 - **Stop** requests cancellation and disables new messages until **Start**. Changes already made can remain on disk. A dropped browser connection leaves a run alone. An interrupted connector run is never automatically replayed. Check the project before retrying.
 
 If a turn shows **Delivery unconfirmed**, the agent may already be working.

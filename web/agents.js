@@ -1,7 +1,7 @@
 // The agent chooser: which machine, coding agent and project, and how the agent
 // looks. It reads what connectors report and builds one request. It never starts
 // anything, and it never moves a choice the user made to something else.
-import { el, node } from "./dom.js?v=34";
+import { el, node } from "./dom.js?v=35";
 
 // Keep a command flag such as --project on one line.
 const phrase = text => text.split(/(--[a-z-]+)/).map((part, i) => i % 2 ? node("span", part, "flag") : part);
@@ -21,7 +21,7 @@ const ICONS = {
   terminal: ["Terminal", '<rect x="6" y="9" width="28" height="22" rx="4"/><path d="M12 16l5 4-5 4m8 1h7"/>'],
   spark: ["Spark", '<path d="M20 6l3.5 10.5L34 20l-10.5 3.5L20 34l-3.5-10.5L6 20l10.5-3.5z"/>'],
 };
-const COLORS = ["#6955c3", "#187868", "#aa5426", "#346abd", "#aa4276", "#407884"];
+export const COLORS = ["#6955c3", "#187868", "#aa5426", "#346abd", "#aa4276", "#407884"];
 
 // Only the local palette and geometry enter the SVG. Room data never does.
 function art(icon, name, slot) {
