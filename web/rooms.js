@@ -1,4 +1,5 @@
-import { createPrompts } from "./prompts.js?v=32";
+import { createPrompts } from "./prompts.js?v=33";
+import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=33";
 
 const el = id => document.getElementById(id);
 function node(tag, text, cls) {
@@ -56,53 +57,6 @@ export function applyMention(text, caret, name) {
   return { text: before + after, caret: before.length };
 }
 
-// A free name for a copy of an agent: name-copy, then name-copy-2 and so on,
-// cut to the 32 character limit. Names compare without case, like the server.
-export function copyName(name, taken) {
-  const used = new Set(taken.map(n => n.toLowerCase()));
-  const base = name.replace(/[^A-Za-z0-9_-]/g, "") || "agent";
-  for (let n = 1; ; n++) {
-    const suffix = n === 1 ? "-copy" : "-copy-" + n;
-    const next = base.slice(0, 32 - suffix.length) + suffix;
-    if (!used.has(next.toLowerCase())) return next;
-  }
-}
-
-// Distinct models already used with a provider, in any room.
-export function modelsFor(rooms, provider) {
-  const models = rooms.flatMap(r => r.agents)
-    .filter(a => a.provider === provider && a.model?.trim()).map(a => a.model.trim());
-  return [...new Set(models)].sort();
-}
-
-// Original geometric portraits. Only the local palette and geometry enter the SVG.
-function portrait(agent, roster) {
-  const badge = node("span", null, "portrait");
-  badge.setAttribute("aria-hidden", "true");
-  if (!agent) {
-    badge.textContent = "You";
-    badge.classList.add("self");
-    return badge;
-  }
-  let seed = 17;
-  for (const c of agent.name) seed = (seed * 31 + c.codePointAt(0)) >>> 0;
-  const colors = ["#6955c3", "#187868", "#aa5426", "#346abd", "#aa4276", "#407884"];
-  // Agents are appended in creation order, so an existing identity stays stable.
-  const slot = roster.indexOf(agent);
-  const color = colors[slot % colors.length];
-  const shape = ["M9 12L7 5L15 10H25L33 5L31 12", "M20 12V5M16 5H24", "M13 12L10 6M27 12L30 6"][(seed + slot) % 3];
-  const eyes = ["M14 19v3m12-3v3", "M12 21l3-2 2 2m6 0 2-2 3 2", "M13 20h3m9 0h2"][Math.floor(seed / 7) % 3];
-  badge.innerHTML = `<svg viewBox="0 0 40 40" fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <rect width="40" height="40" rx="13" fill="${color}"/>
-    <path d="${shape}" stroke="white" stroke-width="2.5"/>
-    <rect x="5" y="10" width="30" height="22" rx="${5 + seed % 7}" fill="#fafafa"/>
-    <rect x="8" y="14" width="24" height="13" rx="6" fill="#1d2434"/>
-    <path d="${eyes}" stroke="#9afbe3" stroke-width="2.5"/>
-    <path d="M18 29h4" stroke="${color}" stroke-width="1.6"/>
-  </svg>`;
-  return badge;
-}
-
 function prose(text) {
   const block = node("div", null, "prose");
   for (const piece of text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g)) {
@@ -143,10 +97,10 @@ export function createRooms(send, navigate, openLive, terms) {
   const sendTo = el("send-to"), list = el("mention-list"), chips = el("recipient-chips");
   const modal = el("room-modal"), form = el("room-form"), fields = form.elements;
   const prompts = createPrompts(el("git-input"), send, openLive);
-  let rooms = [], machines = [], selected, view, operation, pending, failure, notice = "";
+  let rooms = [], machines = [], selected, view, operation, pending, failure;
   let connected = false, ready = false, historyKey, timer;
   const room = () => rooms.find(r => r.id === selected);
-  const available = () => machines.filter(m => m.projects?.length && m.providers?.length && !m.error);
+  const available = () => machines.filter(usable);
   const online = () => connected && ready;
   const locked = () => !online() || !!pending;
 
@@ -242,7 +196,17 @@ export function createRooms(send, navigate, openLive, terms) {
   });
   document.addEventListener("visibilitychange", () => render());
 
-  let removal;
+  // The agent form. Joining flows can reuse it with the same calls.
+  const chooser = createChooser(form, {
+    rooms: () => rooms, room,
+    sessions: name => terminals({ machine: name }).map(s => s.name),
+    setup() {
+      modal.close();
+      navigate("machines");
+    },
+    changed: () => feedback(),
+  });
+  let target;
   function mustStop(a) {
     return ["working", "waiting", "question", "unconfirmed"].includes(a.state);
   }
@@ -260,15 +224,19 @@ export function createRooms(send, navigate, openLive, terms) {
       box.append(node("span", failure), button("Dismiss", () => finish()));
     }
     box.hidden = !box.childElementCount;
-    const target = removal && room()?.agents.find(a => a.id === removal.id);
-    const deleting = operation === "room_delete";
-    if (modal.open && ((removal && !target) || (deleting && room()?.title !== removalTitle))) modal.close();
-    const stale = stalePin();
-    const blocked = deleting ? room()?.agents.some(mustStop) : target && mustStop(target);
-    const warning = blocked ? "Stop active agents first, including any awaiting input or confirmation." : "";
-    el("room-submit").disabled = locked() || !!blocked || !!stale || (withAgent() && !available().length);
-    el("form-error").textContent = modal.open ? status || (pending ? "Waiting for confirmation…"
-      : stale || failure || warning || (operation !== "room_create" || (withAgent() && available().length) ? notice : "")) : "";
+    const agent = target && room()?.agents.find(a => a.id === target.id);
+    const deleting = operation === "room_delete", editing = operation === "room_agent_update";
+    if (modal.open && ((target && !agent) || (deleting && room()?.title !== shownTitle))) modal.close();
+    const choosing = withAgent(), some = available().length;
+    const problem = (choosing && some) || editing ? chooser.problem() : "";
+    const blocked = deleting ? room()?.agents.some(mustStop) : editing ? agent?.state !== "idle" : agent && mustStop(agent);
+    const warning = !blocked ? "" : editing ? "Wait until @" + target.name + " is ready before you save."
+      : "Stop active agents first, including any awaiting input or confirmation.";
+    el("room-submit").disabled = locked() || !!blocked || !!problem || (choosing && !some);
+    const text = !modal.open ? "" : status || (pending ? "Waiting for confirmation…"
+      : failure || warning || (choosing && some && chooser.notice()) || problem || "");
+    // An unchanged message is not announced again.
+    if (el("form-error").textContent !== text) el("form-error").textContent = text;
   }
   function finish(error) {
     clearTimeout(timer);
@@ -289,10 +257,10 @@ export function createRooms(send, navigate, openLive, terms) {
     timer = setTimeout(uncertain, 15000);
     render();
   }
-  function request(type, data) {
+  function request(type, data, extra) {
     if (locked()) return;
     failure = "";
-    pending = { type, payload: { ...data, request_id: uuid() }, raw: draft.value };
+    pending = { type, payload: { ...data, request_id: uuid() }, raw: draft.value, ...extra };
     transmit();
   }
   function response(type, p) {
@@ -300,9 +268,9 @@ export function createRooms(send, navigate, openLive, terms) {
     // A timed-out turn is recorded in the room. Its warning follows the
     // agent state so a late result can clear it without a manual dismissal.
     if (type === "room_error" && p.code !== "run_unconfirmed") {
-      return finish(p.message || "Request failed. Try again.");
+      return finish((pending.before || "") + (p.message || "Request failed. Try again."));
     }
-    const { type: action, payload, raw } = pending;
+    const { type: action, payload, raw, pin } = pending;
     if (action === "room_answer") answers.delete(payload.question_id);
     if (action === "room_send") {
       const saved = drafts.get(payload.room_id);
@@ -312,138 +280,58 @@ export function createRooms(send, navigate, openLive, terms) {
     modal.close();
     finish();
     if (action === "room_create" || action === "room_agent_add") select(p.room_id, p.agent_id);
+    // Adding takes no pin, so the chosen shortcut follows once the agent exists.
+    if (pin) request("room_agent_terminal", { room_id: p.room_id, agent_id: p.agent_id, terminal: pin },
+      { before: "@" + payload.name + " was added, but the terminal was not pinned. " });
   }
 
-  function choices() {
-    const machine = available().find(m => m.name === fields.machine.value);
-    for (const key of ["project", "provider"]) {
-      const input = fields[key];
-      options(input, (machine?.[key + "s"] || []).map(v => [v, v]), input.value);
-    }
-    suggest();
-    pins();
-  }
   // Create room can include its first agent. Add agent always has one.
   function withAgent() {
     return operation === "room_agent_add" || (operation === "room_create" && fields.start.value === "agent");
   }
-  // Sessions to pin on the selected machine. A choice never moves to another
-  // machine. One that ends stays listed as ended, so losing it is visible.
-  let pinnedOn = "";
-  function pins() {
-    const machine = fields.machine.value;
-    const live = machine ? terminals({ machine }).map(s => [s.name, s.name]) : [];
-    const chosen = pinnedOn === machine ? fields.terminal.value : "";
-    pinnedOn = machine;
-    if (chosen && !live.some(([name]) => name === chosen)) live.push([chosen, chosen + " (ended)"]);
-    options(fields.terminal, [["", live.length ? "No terminal" : machine ? "No live sessions on " + machine : "Choose a machine first"], ...live], chosen);
-    fields.terminal.disabled = operation !== "room_create" || !live.length;
-  }
-  function stalePin() {
-    const name = fields.terminal.value;
-    if (operation !== "room_create" || !withAgent() || !name || terminals({ machine: fields.machine.value }).some(s => s.name === name)) return "";
-    return "Session " + name + " has ended. Choose another or No terminal.";
-  }
   // Show the parts of the form that match the action and starting point.
   function layout() {
-    const creating = operation === "room_create", missing = creating && withAgent() && !available().length;
-    el("start-field").hidden = el("start-field").disabled = !creating;
-    el("agent-fields").hidden = el("agent-fields").disabled = !withAgent() || missing;
-    el("pin-field").hidden = !creating;
+    const creating = operation === "room_create", choosing = withAgent(), missing = choosing && !available().length;
+    const show = (id, on) => { el(id).hidden = el(id).disabled = !on; };
+    show("start-field", creating);
+    show("agent-fields", choosing && !missing);
+    show("extra-fields", choosing && !missing);
+    show("identity-fields", (choosing && !missing) || operation === "room_agent_update");
     el("no-machine").hidden = !missing;
     el("no-machine-title").textContent = machines.length ? "No connected machine is ready for agents." : "No machines connected.";
-    modal.toggleAttribute("data-wide", creating);
+    el("no-machine-reasons").replaceChildren(...machines.map(m => {
+      const item = node("li");
+      item.append(node("strong", m.name), node("span", machineReason(m)));
+      return item;
+    }));
+    el("no-machine-text").textContent = "An agent needs a connected machine with an allowed project and Codex or Claude Code installed."
+      + (creating ? " You can create an empty room now and add the agent later." : "");
+    modal.toggleAttribute("data-wide", creating || choosing);
   }
-  // Models used before with the selected provider. Free text still works.
-  function suggest() {
-    el("model-list").replaceChildren(...modelsFor(rooms, fields.provider.value).map(m => new Option(m)));
-  }
-  function permissionNote() {
-    el("permission-note").textContent = "This agent can edit files in the project.";
-    el("permission-note").hidden = fields.permission.value !== "workspace-write";
-  }
-  // Write access chosen for one project never carries over to another.
-  function readOnly() {
-    if (operation !== "room_create" || fields.permission.value === "read-only") return;
-    fields.permission.value = "read-only";
-    el("permission-note").textContent = "Permission is back to Read only because the machine or project changed.";
-    el("permission-note").hidden = false;
-  }
-  // Fill the add form from an agent. A machine, project or provider that is
-  // not available now stays unselected, and the message line names it.
-  function copyFrom(source) {
-    const missing = [];
-    for (const key of ["machine", "project", "provider"]) {
-      const input = fields[key];
-      if ([...input.options].some(o => o.value === source[key])) {
-        input.value = source[key];
-        if (key === "machine") choices();
-      } else {
-        input.selectedIndex = -1;
-        if (key === "machine") {
-          choices();
-          for (const other of [fields.project, fields.provider]) other.selectedIndex = -1;
-          missing.push("Machine " + source.machine);
-          break;
-        }
-        missing.push(key[0].toUpperCase() + key.slice(1) + " " + source[key]);
-      }
-    }
-    suggest();
-    fields.name.value = copyName(source.name, room().agents.map(a => a.name));
-    fields.model.value = source.model || "";
-    fields.permission.value = source.permission === "workspace-write" ? "workspace-write" : "read-only";
-    notice = missing.length ? missing.join(", ") + (missing.length > 1 ? " are" : " is") + " not available. Choose one to continue." : "";
-  }
-  function loadMachines() {
-    const before = fields.machine.value;
-    options(fields.machine, available().map(m => [m.name, m.name + ({ local: " · local", ssh: " · SSH" }[m.transport] || "")]), before);
-    if (before && before !== fields.machine.value) fields.machine.selectedIndex = -1;
-    choices();
-  }
-  // A notice about a missing or changed choice goes once all three are set.
-  function settle() {
-    if (!notice || ![fields.machine, fields.project, fields.provider].every(input => input.value)) return;
-    notice = "";
-    feedback();
-  }
-  fields.machine.onchange = () => {
-    choices();
-    readOnly();
-    settle();
-  };
-  fields.project.onchange = () => {
-    readOnly();
-    settle();
-  };
-  fields.terminal.onchange = pins;
-  // A refused setup stays open to fix. Its message goes with the next change.
+  // A refused form stays open to fix. Its message goes with the next change.
   form.onchange = () => {
-    if (operation !== "room_create") return;
     if (!pending) failure = "";
     layout();
     feedback();
   };
-  fields.provider.onchange = () => {
-    suggest();
-    settle();
-  };
-  fields.permission.onchange = permissionNote;
-  let removalTitle;
+  modal.addEventListener("close", () => chooser.close());
+  let shownTitle;
+  // agent is the one to remove or edit, source is the one to duplicate.
   function edit(type, agent, source) {
     if (locked()) return;
     if (type === "room_agent_add" && !source && !available().length) return navigate("machines");
     operation = type;
-    failure = notice = "";
+    failure = "";
     form.reset();
-    const adding = type === "room_agent_add";
-    removal = agent;
-    removalTitle = room()?.title;
-    const destructive = !!agent || type === "room_delete";
-    const label = agent ? "Remove agent" : destructive ? "Delete room" : adding ? "Add agent" : type === "room_create" ? "Create room" : "Rename room";
+    const adding = type === "room_agent_add", updating = type === "room_agent_update";
+    target = agent;
+    shownTitle = room()?.title;
+    const destructive = type === "room_agent_remove" || type === "room_delete";
+    const label = { room_agent_remove: "Remove agent", room_delete: "Delete room", room_agent_add: "Add agent",
+      room_agent_update: "Save", room_create: "Create room" }[type] || "Rename room";
     el("modal-heading").textContent = destructive
-      ? (agent ? "Remove @" + agent.name + " from “" : "Delete “") + removalTitle + "”?"
-      : source ? "Duplicate @" + source.name : label;
+      ? (agent ? "Remove @" + agent.name + " from “" : "Delete “") + shownTitle + "”?"
+      : updating ? "Edit @" + agent.name : source ? "Duplicate @" + source.name : label;
     const note = el("room-consequences");
     note.hidden = !destructive;
     note.textContent = agent
@@ -451,45 +339,36 @@ export function createRooms(send, navigate, openLive, terms) {
       : "This permanently deletes the room, its agents and all its messages from Tether. Processes, files and terminals stay untouched.";
     el("room-submit").className = destructive ? "danger" : "primary";
     el("room-submit").textContent = label;
-    el("title-field").hidden = fields.title.disabled = adding || destructive;
-    layout();
+    el("title-field").hidden = fields.title.disabled = adding || updating || destructive;
     if (type === "room_rename") fields.title.value = room().title;
-    if (adding || type === "room_create") {
-      fields.machine.replaceChildren();
-      fields.terminal.replaceChildren();
-      loadMachines();
-      if (source) copyFrom(source);
-      permissionNote();
+    if (adding || updating || type === "room_create") {
+      chooser.open(adding ? "add" : updating ? "edit" : "create", agent || source);
     }
+    layout();
     modal.showModal();
+    form.scrollTop = modal.scrollTop = 0;
     feedback();
-    (destructive ? el("room-cancel") : adding ? fields.name : fields.title).focus();
+    (destructive ? el("room-cancel") : adding ? fields.machine : updating ? fields.role : fields.title).focus();
   }
   form.onsubmit = event => {
     event.preventDefault();
     if (!modal.open || el("room-submit").disabled) return;
-    if (operation === "room_delete") return request(operation, { room_id: selected });
-    if (removal) return request(operation, { room_id: selected, agent_id: removal.id });
-    const data = Object.fromEntries(new FormData(form));
-    if (operation !== "room_create") data.room_id = selected;
-    if (operation === "room_agent_add") {
-      if (room().agents.some(a => a.name.toLowerCase() === data.name.toLowerCase())) {
-        el("form-error").textContent = "Choose a unique agent name.";
-        return;
-      }
-      data.model = data.model.trim();
-    } else {
-      data.title = data.title.trim();
-      if (!data.title) {
-        el("form-error").textContent = "Enter a room title.";
-        return;
-      }
+    const say = text => { el("form-error").textContent = text; };
+    const at = { room_id: selected };
+    if (operation === "room_delete") return request(operation, at);
+    if (operation === "room_agent_remove") return request(operation, { ...at, agent_id: target.id });
+    if (operation === "room_agent_update") {
+      const changes = chooser.changes();
+      return changes ? request(operation, { ...at, agent_id: target.id, ...changes }) : modal.close();
     }
-    if (operation === "room_create") {
-      const { title, start, ...agent } = data;
-      return request(operation, start === "agent" ? { title, agent: { ...agent, model: agent.model.trim() } } : { title });
-    }
-    request(operation, data);
+    const title = fields.title.value.trim();
+    if (operation !== "room_agent_add" && !title) return say("Enter a room title.");
+    if (operation === "room_rename") return request(operation, { title, ...at });
+    if (!withAgent()) return request(operation, { title });
+    if (chooser.nameProblem()) return say(chooser.nameProblem());
+    const agent = chooser.agent(), terminal = chooser.terminal();
+    if (operation === "room_agent_add") return request(operation, { ...agent, ...at }, { pin: terminal });
+    request(operation, { title, agent: terminal ? { ...agent, terminal } : agent });
   };
   el("room-cancel").onclick = () => modal.close();
   el("setup-machine").onclick = () => {
@@ -514,7 +393,7 @@ export function createRooms(send, navigate, openLive, terms) {
 
   function status(a) {
     if (online() && a.state === "unconfirmed") return a.state;
-    if (!online() || !machines.some(m => m.name === a.machine && m.projects?.includes(a.project) && m.providers?.includes(a.provider))) return "offline";
+    if (!online() || agentProblem(a, machines)) return "offline";
     return a.state === "offline" ? "error" : a.state;
   }
   function stateLabel(state) {
@@ -526,10 +405,7 @@ export function createRooms(send, navigate, openLive, terms) {
   function unavailableReason(a, state) {
     if (state === "offline") {
       if (!online()) return "Offline. Reconnecting…";
-      const machine = machines.find(m => m.name === a.machine);
-      if (!machine) return "Machine offline.";
-      if (!machine.projects?.includes(a.project)) return "Project unavailable.";
-      return "Provider unavailable.";
+      return agentProblem(a, machines);
     }
     if (a.state === "offline") return "Agent went offline. Send a message to retry.";
     if (state === "stopped") return "Stopped. Select Start to resume.";
@@ -713,6 +589,7 @@ export function createRooms(send, navigate, openLive, terms) {
     }));
   }
 
+  const opened = new Set(); // agent details left open
   function agentCard(a) {
     const card = node("article", null, "agent-card");
     const head = node("div", null, "room-row");
@@ -723,14 +600,30 @@ export function createRooms(send, navigate, openLive, terms) {
       address(a.id);
     }, "address-agent");
     name.title = "Message @" + a.name;
-    const label = a.provider === "codex" ? "Codex" : a.provider === "claude" ? "Claude" : a.provider;
-    identity.append(name, node("small", label + " · " + a.project));
+    identity.append(name, node("small", providerName(a.provider) + " · " + a.project));
     const badge = stateLabel(state);
-    head.append(portrait(a, room().agents), identity, node("span", badge, "state " + state));
-    const details = node("details", null, "agent-details");
-    details.append(node("summary", a.permission === "workspace-write" ? "Can edit" : "Read only"),
-      node("small", a.machine + " · " + (a.model || "Default model")));
-    card.append(head, details);
+    // A waiting question is one tap away from its reply box.
+    const waits = state === "question" && a.question;
+    const pill = waits ? button(badge, () => showQuestion(a)) : node("span", badge);
+    pill.className = "state " + state;
+    if (waits) pill.setAttribute("aria-label", badge + ". Go to the question from @" + a.name);
+    head.append(portrait(a, room().agents), identity, pill);
+    card.append(head);
+    if (a.role) {
+      const role = node("div", a.role, "agent-role");
+      role.title = a.role;
+      card.append(role);
+    }
+    const details = node("details", null, "agent-details"), facts = node("dl");
+    details.open = opened.has(a.id);
+    details.ontoggle = () => details.open ? opened.add(a.id) : opened.delete(a.id);
+    for (const [term, value] of [["Machine", a.machine], ["Project", a.project], ["Agent", providerName(a.provider)],
+      ["Profile", a.claude_profile], ["Model", a.model || "Default"], ["Permission", a.permission === "workspace-write" ? "Workspace write" : "Read only"],
+      ["Reads", a.start_from === "latest" ? "Messages after it joined" : ""]]) {
+      if (value) facts.append(node("dt", term), node("dd", value));
+    }
+    details.append(node("summary", (a.permission === "workspace-write" ? "Can edit" : "Read only") + " · " + a.machine), facts);
+    card.append(details);
     if (badge === "Unavailable") card.append(node("div", unavailableReason(a, state), "agent-reason"));
     if (a.error) card.append(node("div", a.error, "agent-error"));
     const actions = node("div", null, "actions");
@@ -758,6 +651,12 @@ export function createRooms(send, navigate, openLive, terms) {
     control.disabled = locked() || state === "offline";
     const copy = button("Duplicate", () => edit("room_agent_add", null, a), "duplicate-agent");
     copy.disabled = locked();
+    if (chooser.supported()) {
+      const change = button("Edit", () => edit("room_agent_update", a), "edit-agent");
+      change.disabled = locked() || a.state !== "idle";
+      change.title = a.state === "idle" ? "Change the role or icon" : "Role and icon can change when the agent is ready";
+      actions.append(change);
+    }
     const remove = button("Remove", () => edit("room_agent_remove", a), "danger remove-agent");
     remove.disabled = locked();
     actions.append(copy, remove, control);
@@ -777,8 +676,8 @@ export function createRooms(send, navigate, openLive, terms) {
   }
   function conversation(r) {
     const key = r.messages.length
-      ? JSON.stringify([r.id, r.agents.map(a => a.id), r.messages])
-      : JSON.stringify([r.id, r.agents.length, !!available().length, locked()]);
+      ? JSON.stringify([r.id, r.agents.map(a => [a.id, a.icon]), r.messages])
+      : JSON.stringify([r.id, r.agents.length, !!available().length, locked(), machines.map(m => [m.name, machineReason(m)])]);
     if (key === historyKey) return;
     const same = history.dataset.room === r.id;
     const bottom = !same || stick || atBottom();
@@ -790,7 +689,11 @@ export function createRooms(send, navigate, openLive, terms) {
     if (r.messages.length) history.replaceChildren(...r.messages.map(m => message(m, r.agents)));
     else if (r.agents.length) empty(history, "Start a conversation", "Type @ to pick an agent, then write your message.");
     else if (available().length) empty(history, "Add your first agent", "Choose a machine, project and provider. Agents start when you message them.", "Add agent", el("add-agent").onclick);
-    else empty(history, "Connect an agent", "Allow a project on a machine with a supported provider, then come back to add an agent.", "Set up a machine", () => navigate("machines"));
+    else empty(history, "Connect an agent", machines.length === 1
+      ? machines[0].name + " is connected but not ready for agents. " + machineReason(machines[0])
+      : machines.length ? "None of the connected machines is ready for agents. Machines shows what each one needs."
+      : "Connect a machine with an allowed project and Codex or Claude Code, then come back to add an agent.",
+      "Open Machines", () => navigate("machines"));
     history.scrollTop = bottom ? history.scrollHeight : top;
     stick = bottom;
     if (bottom) newer.hidden = true;
@@ -1048,6 +951,7 @@ export function createRooms(send, navigate, openLive, terms) {
       else empty(el("room-empty"), "Create your first room", "Bring your agents and terminals together for one project.", "Create room", el("new-room").onclick);
       return;
     }
+    chooser.refresh();
     if (picker.open) refreshLinks();
     el("room-name").textContent = r.title;
     el("toggle-agents").textContent = "Agents (" + r.agents.length + ")";
@@ -1148,12 +1052,13 @@ export function createRooms(send, navigate, openLive, terms) {
     for (const id of expanded) if (!list.some(a => a.question_id === id)) expanded.delete(id);
     // Skip unchanged redraws so a phone keyboard and caret stay put while typing.
     const key = JSON.stringify([r?.id, list.map(a => [a.id, a.name, a.question_id, a.question, status(a)]),
-      locked(), narrow.matches, r?.agents.map(a => a.id)]);
+      locked(), narrow.matches, r?.agents.map(a => [a.id, a.icon])]);
     if (key === questionsKey) return;
     questionsKey = key;
     const focus = focused(box), top = box.scrollTop;
     box.replaceChildren(...list.map(a => {
       const card = node("details", null, "question-card");
+      card.dataset.agent = a.id;
       card.open = !narrow.matches || expanded.has(a.question_id);
       card.ontoggle = () => {
         if (!narrow.matches) return;
@@ -1183,6 +1088,16 @@ export function createRooms(send, navigate, openLive, terms) {
     }));
     box.hidden = !list.length;
     box.scrollTop = top;
+  }
+  // From an agent card to its question and reply box.
+  function showQuestion(a) {
+    el("toggle-agents").setAttribute("aria-expanded", "false");
+    if (narrow.matches && !dock.hidden) leaveTerminals();
+    const card = [...el("room-questions").children].find(c => c.dataset.agent === a.id);
+    if (!card) return;
+    card.open = true;
+    card.scrollIntoView({ block: "nearest" });
+    card.querySelector("textarea").focus({ preventScroll: true });
   }
   function attention() {
     const list = el("waiting");
@@ -1215,37 +1130,25 @@ export function createRooms(send, navigate, openLive, terms) {
   }
   function updateMachines(payload) {
     const next = payload?.machines || [];
-    const changed = JSON.stringify(machines.map(m => [m.name, m.projects, m.providers, m.error, m.prompts, m.sessions.map(s => [s.name, s.exited])]))
-      !== JSON.stringify(next.map(m => [m.name, m.projects, m.providers, m.error, m.prompts, m.sessions.map(s => [s.name, s.exited])]));
+    const shape = list => JSON.stringify(list.map(m => [m.name, m.transport, m.projects, m.providers, m.error, m.prompts, m.provider_status,
+      m.agent_options, m.claude_profiles, m.sessions.map(s => [s.name, s.exited])]));
+    const changed = shape(machines) !== shape(next);
     machines = next;
     if (picker.open) refreshLinks();
     prompts(machines);
     el("machines").replaceChildren(...machines.map(m => {
       const card = node("article", null, "room-card");
       card.append(node("strong", m.name), node("small", [m.transport, m.sessions.length + " sessions"].filter(Boolean).join(" · ")),
-        node("div", "Projects · " + (m.projects?.join(", ") || "None allowed")),
-        node("div", "Providers · " + (m.providers?.join(", ") || "None available")),
+        node("div", "Projects · " + (m.projects?.join(", ") || "None allowed. Agents need one. Terminals do not.")),
+        ...["codex", "claude"].map(id => node("div", providerName(id) + " · " + providerNote(m, id))),
+        ...(m.claude_profiles?.length ? [node("div", "Claude profiles · " + m.claude_profiles.join(", "))] : []),
         node("div", "New terminals · " + (m.create ? "Allowed" : "Off")));
       if (m.error) card.append(node("div", m.error, "agent-error"));
       return card;
     }));
     if (!machines.length) el("machines").append(node("p", connected ? "No machines connected." : "Waiting for the server."));
-    if (changed && modal.open && ["room_agent_add", "room_create"].includes(operation)) {
-      // With nothing listed before, the first machine to connect is a default,
-      // not a switch. A notice means an earlier choice was lost.
-      const fresh = !fields.machine.options.length && !notice;
-      const pinned = fields.terminal.value;
-      const previous = [fields.machine, fields.project, fields.provider].map(input => input.value);
-      loadMachines();
-      if (!fresh && previous.some((value, i) => value !== [fields.machine, fields.project, fields.provider][i].value)) {
-        fields.machine.selectedIndex = -1;
-        choices();
-        readOnly();
-        // Through notice, so the next render keeps it instead of clearing it.
-        notice = "Machine availability changed. Select a machine " + (pinned ? "and terminal " : "") + "again.";
-      }
-      layout();
-    }
+    chooser.machines(machines);
+    if (changed && modal.open) layout();
     if (changed) render();
   }
   return {

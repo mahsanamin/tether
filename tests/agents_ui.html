@@ -1,0 +1,421 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Agent chooser checks</title>
+<!-- Serve the repository locally and open /tests/agents_ui.html. No server or provider is used. -->
+<style>
+body {font:16px system-ui;margin:8px}
+iframe {border:0;height:844px;display:block}
+#cases {display:flex;gap:10px}
+</style>
+<div id="result">Running…</div>
+<div id="cases"></div>
+<script type="module">
+const result = document.querySelector("#result");
+const source = await (await fetch("/web/index.html")).text();
+const assert = (ok, label) => { if (!ok) throw Error(label); };
+async function check(width, theme) {
+  const frame = document.createElement("iframe");
+  frame.width = width;
+  document.querySelector("#cases").append(frame);
+  const loaded = new Promise(resolve => frame.onload = resolve);
+  frame.srcdoc = source.replaceAll('="/', '="/web/').replace(/<script type="module"[^>]*><\/script>/, "");
+  await loaded;
+  const w = frame.contentWindow, doc = frame.contentDocument;
+  doc.documentElement.dataset.theme = theme;
+  const store = new Map();
+  Object.defineProperty(w, "localStorage", {configurable:true, value:{
+    getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k)}});
+  let socket;
+  const sent = [];
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      super();
+      socket = this;
+      queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
+    }
+    send(data) { sent.push(JSON.parse(data)); }
+  };
+  const script = doc.createElement("script");
+  script.type = "module";
+  script.src = "/web/app.js";
+  const started = new Promise(resolve => script.onload = resolve);
+  doc.body.append(script);
+  await started;
+  const receive = (type, payload) => socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload})}));
+  const el = id => doc.getElementById(id), last = () => sent.at(-1);
+  const click = id => el(id).click(), shown = id => el(id).offsetHeight > 0;
+  const f = el("room-form").elements, dialog = el("room-modal");
+  const say = () => el("form-error").textContent, blocked = () => el("room-submit").disabled;
+  const set = (name, value) => {
+    f[name].value = value;
+    f[name].dispatchEvent(new w.Event("change",{bubbles:true}));
+  };
+  const type = (name, value) => {
+    f[name].value = value;
+    f[name].dispatchEvent(new w.Event("input",{bubbles:true}));
+  };
+  const radio = (name, value) => [...f[name]].find(i => i.value === value);
+  const card = id => radio("provider", id).closest("label");
+  const help = () => el("provider-help").textContent;
+  const use = name => [...el("provider-help").querySelectorAll("button")].find(b => b.textContent === "Use " + name);
+  const key = (node, k) => {
+    const e = new w.KeyboardEvent("keydown",{key:k,bubbles:true,cancelable:true});
+    node.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  const fits = label => {
+    assert(doc.documentElement.scrollWidth <= width && dialog.scrollWidth <= dialog.clientWidth, label + " overflow");
+    for (const n of dialog.querySelectorAll("button,input:not([type=radio]),select,label,small,span")) {
+      const r = n.getBoundingClientRect(), box = dialog.getBoundingClientRect();
+      assert(!r.width || (r.left >= box.left - 1 && r.right <= box.right + 1), label + " cut off: " + (n.id || n.textContent));
+    }
+  };
+  const session = name => ({name,tabs:[]});
+  const status = (codex, claude) => ({codex:codex.code ? codex : {code:codex}, claude:claude.code ? claude : {code:claude}});
+  const base = {prompts:[],sessions:[],transport:"local",reported:true,projects:["api"],agent_options:true,claude_profiles:[]};
+  const codexOnly = {...base,name:"studio",providers:["codex"],provider_status:status({code:"available",version:"0.98.0"},"disabled")};
+  const claudeOnly = {...base,name:"lab",transport:"ssh",projects:["api","site"],providers:["claude"],claude_profiles:["work","home"],
+    provider_status:status("missing_cli",{code:"available",version:"2.1.23"}),sessions:[session("build")]};
+  const both = {...claudeOnly,name:"mini",providers:["codex","claude"],claude_profiles:["work"],
+    provider_status:status("available",{code:"available",version:"2.1.9"}),sessions:[session("shell"),session("logs")]};
+  const neither = {...base,name:"old-laptop",providers:[],provider_status:status("missing_cli",{code:"unsupported_cli",version:"1.0.4"})};
+  const bare = {...base,name:"nas",projects:[],providers:[],provider_status:status("no_projects","no_projects")};
+  const legacy = {prompts:[],sessions:[],transport:"local",reported:true,name:"attic",projects:["api"],providers:["codex"]};
+  const terms = (...machines) => receive("term_machines",{machines});
+  const at = i => new Date(Date.UTC(2026,0,1,9,i)).toISOString();
+  const room = {id:"a",title:"Checkout",agents:[],messages:[]};
+  const state = () => receive("rooms_state",{rooms:[room]});
+  const ack = extra => receive("room_ack",{request_id:last().payload.request_id,room_id:"a",...extra});
+  const body = () => { const {request_id, ...rest} = last().payload; return JSON.stringify(rest); };
+  const add = () => click("add-agent");
+  const cancel = () => { click("room-cancel"); assert(!dialog.open, "Cancel closes"); };
+
+  receive("welcome",{legacy:false,terminals:{machines:[]}});
+  state();
+  {
+    // Nothing is ready: every way in says why and leads to Machines.
+    assert(el("history").textContent.includes("Connect a machine"), "no machines explained");
+    terms(bare);
+    assert(el("history").textContent.includes("nas is connected but not ready") && el("history").textContent.includes("--project"), "the one machine's reason");
+    terms(bare, neither, {...both,error:"zellij is not installed on this machine"});
+    click("new-room");
+    radio("start","agent").click();
+    const why = el("no-machine-reasons").textContent;
+    assert(blocked() && !shown("agent-fields") && why.includes("nas") && why.includes("old-laptop") && why.includes("zellij is not installed"), "a reason for each machine");
+    fits("no machine");
+    click("setup-machine");
+    assert(!dialog.open && shown("machines-view"), "to Machines");
+    const page = el("machines").textContent;
+    assert(page.includes("Codex · Not found on old-laptop") && page.includes("Claude Code · Version 1.0.4 is not supported") &&
+      page.includes("Agents need one"), "Machines says what is missing");
+    click("nav-rooms");
+    add();
+    assert(!dialog.open && shown("machines-view"), "Add agent leads to Machines when nothing is ready");
+    click("nav-rooms");
+  }
+  {
+    // Both providers are always listed. Codex only, then Claude only.
+    terms(codexOnly, claudeOnly, neither, bare);
+    add();
+    assert(doc.activeElement === f.machine && f.machine.value === "studio", "starts at the machine");
+    assert(f.provider.value === "codex" && !radio("provider","codex").disabled && card("codex").textContent.includes("Version 0.98.0"), "Codex with its version");
+    assert(card("claude").offsetHeight && radio("provider","claude").disabled && card("claude").textContent.includes("Claude Code") &&
+      card("claude").textContent.includes("TETHER_PROVIDERS"), "Claude Code is listed with the reason");
+    assert(use("lab") && help().includes("Claude Code is available on"), "where it is available");
+    const groups = [...f.machine.querySelectorAll("optgroup")].map(g => g.label + ":" + [...g.children].map(o => o.text).join());
+    assert(groups.join("|") === "Ready:studio · local,lab · SSH|Needs setup:old-laptop · local · no agents,nas · local · no projects", "machines that need setup stay listed");
+    fits("codex only");
+    set("permission","workspace-write");
+    use("lab").click();
+    assert(f.machine.value === "lab" && f.provider.value === "claude" && f.permission.value === "read-only" &&
+      doc.activeElement === radio("provider","claude"), "one click to the machine that has it, read only");
+    assert(f.project.value === "api" && radio("provider","codex").disabled && card("codex").textContent.includes("Not found on lab"), "Claude only");
+    // A provider the user chose never becomes another one.
+    set("machine","studio");
+    assert(!f.provider.value && say().includes("Claude Code is not available on studio"), "no silent provider switch");
+    const count = sent.length;
+    type("name","reviewer");
+    click("room-submit");
+    assert(sent.length === count, "no agent without a provider");
+    set("machine","nas");
+    assert(shown("agent-machine-note") && el("agent-machine-reason").textContent.includes("--project") && blocked() && say().includes("not ready"), "a machine without projects says so");
+    fits("not ready");
+    set("machine","old-laptop");
+    assert(card("claude").textContent.includes("1.0.4 is not supported") && blocked(), "neither provider");
+    click("open-machines");
+    assert(!dialog.open && shown("machines-view"), "setup from the form");
+    click("nav-rooms");
+    assert(sent.length === count, "looking sends nothing");
+  }
+  {
+    // A project the user chose never becomes another one, unless it is the only one.
+    terms(both, {...claudeOnly,projects:["docs","web"]}, codexOnly);
+    add();
+    assert(f.machine.value === "mini" && f.provider.value === "codex" && f.project.value === "api", "defaults");
+    set("project","site");
+    set("machine","lab");
+    assert(f.project.selectedIndex === -1 && say().includes("Project site"), "no silent project switch");
+    set("project","web");
+    assert(f.project.value === "web", "project chosen");
+    cancel();
+  }
+  {
+    // Model, profile, role and icon.
+    terms(both, claudeOnly, codexOnly);
+    room.agents = [{id:"1",name:"reviewer",machine:"mini",project:"api",provider:"codex",model:"gpt-x",permission:"read-only",state:"idle",session:null},
+      {id:"2",name:"writer",machine:"mini",project:"api",provider:"claude",model:"opus",permission:"read-only",state:"idle",session:null,start_from:"recent"}];
+    state();
+    add();
+    click("suggest-name");
+    assert(f.name.value === "builder", "a free name is suggested");
+    click("suggest-name");
+    assert(f.name.value === "tester", "another suggestion");
+    type("name","Release");
+    assert(!shown("suggest-name"), "a typed name is left alone");
+    type("name","REVIEWER");
+    assert(el("name-note").textContent.includes("Already used") && shown("suggest-name"), "used name shown at once");
+    click("suggest-name");
+    assert(f.name.value === "REVIEWER-2" && !el("name-note").textContent, "made unique");
+    set("name","you");
+    click("room-submit");
+    assert(say().includes("unique"), "reserved name");
+    type("name","helper");
+    el("more-fields").open = true;
+    const chips = () => [...el("model-choices").children].map(b => b.textContent + (b.getAttribute("aria-pressed") === "true" ? "*" : "")).join();
+    assert(chips() === "Default*,gpt-x", "default and used models only");
+    el("model-choices").children[1].click();
+    assert(f.model.value === "gpt-x" && el("more-summary").textContent.includes("gpt-x"), "used model");
+    for (const bad of ["--help","two words","gpt-x[1m]","$(id)"]) {
+      type("model",bad);
+      assert(blocked() && say().includes("model name"), "reject " + bad);
+    }
+    type("model","gpt-y");
+    radio("provider","claude").click();
+    assert(!f.model.value && chips() === "Default*,opus" && shown("profile-field") && [...f.claude_profile.options].map(o => o.value).join() === ",work", "Claude settings start clean");
+    type("model","opus[1m]");
+    assert(!blocked() && !say(), "1M context for Claude");
+    set("permission","workspace-write");
+    set("claude_profile","work");
+    assert(f.permission.value === "read-only" && el("permission-note").textContent.includes("profile changed"), "profile resets write access");
+    radio("provider","codex").click();
+    assert(f.model.value === "gpt-y" && !shown("profile-field"), "each provider keeps its own model");
+    radio("provider","claude").click();
+    assert(f.model.value === "opus[1m]" && f.claude_profile.value === "work", "back to the Claude settings");
+    type("role","  Checks\t releases\u200b ");
+    const icons = [...f.icon];
+    assert(icons.map(i => i.value).join() === ",bot,code,search,shield,bug,pen,terminal,spark" && icons.every(i => i.getAttribute("aria-label")), "named icons");
+    radio("icon","shield").click();
+    const pictures = [...el("icon-tiles").querySelectorAll("svg")].map(s => s.innerHTML);
+    assert(new Set(pictures).size === 9, "icons differ");
+    fits("all options");
+    // The profile leaves while the form is open: named, blocked, never the default.
+    terms({...both,claude_profiles:[]}, claudeOnly, codexOnly);
+    assert(f.claude_profile.value === "work" && f.claude_profile.selectedOptions[0].text.includes("not on mini") && blocked() && say().includes("profile work"), "missing profile");
+    fits("missing profile");
+    terms(both, claudeOnly, codexOnly);
+    assert(!blocked() && !say() && f.claude_profile.value === "work", "profile returns");
+    const count = sent.length;
+    set("terminal","logs");
+    click("room-submit");
+    assert(sent.length === count + 1 && last().type === "room_agent_add" && body() === JSON.stringify({name:"helper",machine:"mini",project:"api",provider:"claude",
+      model:"opus[1m]",permission:"read-only",role:"Checks releases",claude_profile:"work",icon:"shield",room_id:"a"}), "one add with every choice: " + body());
+    ack({agent_id:"3"});
+    assert(!dialog.open && sent.length === count + 2 && last().type === "room_agent_terminal" && last().payload.agent_id === "3" && last().payload.terminal === "logs", "the pin follows");
+    receive("room_error",{request_id:last().payload.request_id,message:"Terminal unavailable on this machine"});
+    assert(el("room-feedback").textContent.includes("@helper was added, but the terminal was not pinned"), "a refused pin does not hide the agent");
+    el("room-feedback").querySelector("button").click();
+  }
+  {
+    // History start, cards, edit, duplicate.
+    room.messages = Array.from({length:20}, (_, i) => ({id:"m" + i,author:i % 2 ? "reviewer" : "You",agent_id:"1",text:"Message number " + i + " about the release",at:at(i)}));
+    const full = {id:"3",name:"helper",machine:"mini",project:"site",provider:"claude",model:"opus",permission:"workspace-write",state:"idle",session:null,
+      role:"Checks releases",claude_profile:"work",icon:"shield",start_from:"m15"};
+    room.agents.push(full);
+    room.messages.push({id:"m20",author:"helper",agent_id:"3",text:"Done",at:at(20)});
+    state();
+    if (width <= 1100) click("toggle-agents");
+    const helper = () => el("agents").children[2], button = (c, label) => [...c.querySelectorAll("button")].find(b => b.textContent === label);
+    const svg = helper().querySelector(".portrait").innerHTML;
+    assert(svg.includes("M15 20l4 4 7-8") && [...el("history").querySelectorAll(".turn")].at(-1).querySelector(".portrait").innerHTML === svg, "same portrait on card and message");
+    helper().querySelector("summary").click();
+    await new Promise(resolve => setTimeout(resolve));
+    state();
+    const facts = helper().querySelector("dl");
+    assert(facts.offsetHeight && ["mini","site","Claude Code","work","opus","Workspace write"].every(t => facts.textContent.includes(t)) &&
+      helper().querySelector(".agent-role").textContent === "Checks releases", "details stay open and complete");
+    assert(helper().scrollWidth <= helper().clientWidth, "card overflow");
+    add();
+    el("more-fields").open = true;
+    assert(shown("history-field") && f.start_from.value === "recent", "recent by default");
+    assert([...f.start_from.options].map(o => o.value).slice(0, 3).join() === "recent,latest,m20" && f.start_from.options.length === 14, "at most the latest 12");
+    set("start_from","m18");
+    assert(el("history-note").textContent.includes("Message number 18") && el("history-note").textContent.includes("3 messages"), "message shown in context");
+    room.messages.push({id:"m21",author:"You",agent_id:"1",text:"One more",at:at(21)});
+    state();
+    assert(f.start_from.value === "m18" && el("history-note").textContent.includes("4 messages"), "room updates keep the choice");
+    const kept = room.messages;
+    room.messages = kept.slice(-2);
+    state();
+    assert(blocked() && say().includes("no longer in this room"), "start message gone");
+    room.messages = kept;
+    state();
+    set("start_from","latest");
+    type("name","late");
+    click("room-submit");
+    assert(last().payload.start_from === "latest" && !("role" in last().payload) && !("icon" in last().payload) && !("claude_profile" in last().payload), "only set options are sent");
+    receive("room_error",{request_id:last().payload.request_id,code:"invalid_start_from",message:"Choose a starting message still in this room."});
+    assert(dialog.open && say().includes("starting message") && f.name.value === "late", "refusal keeps the form");
+    cancel();
+    // Duplicate copies everything, and drops write access on another destination.
+    button(helper(), "Duplicate").click();
+    assert([f.name.value,f.machine.value,f.project.value,f.provider.value,f.model.value,f.permission.value,f.role.value,f.claude_profile.value,f.icon.value,f.start_from.value].join("|") ===
+      "helper-copy|mini|site|claude|opus|workspace-write|Checks releases|work|shield|m15" && el("more-fields").open && !f.terminal.value, "duplicate");
+    fits("duplicate");
+    set("machine","lab");
+    assert(f.permission.value === "read-only" && f.project.value === "site" && f.provider.value === "claude" && f.claude_profile.value === "work", "same choices elsewhere, read only");
+    click("room-submit");
+    assert(last().payload.permission === "read-only" && last().payload.start_from === "m15" && last().payload.claude_profile === "work" && !("resume_id" in last().payload), "duplicate request");
+    receive("room_error",{request_id:last().payload.request_id,message:"No"});
+    cancel();
+    terms({...both,claude_profiles:[]}, claudeOnly);
+    assert(helper().querySelector(".agent-reason").textContent.includes("Claude profile work is not available on mini"), "card names the missing profile");
+    button(helper(), "Duplicate").click();
+    assert(f.claude_profile.value === "work" && blocked() && say().includes("profile work"), "a copy never falls back to the default profile");
+    cancel();
+    // The source machine is offline: listed, not selectable, and nothing replaces it.
+    terms(claudeOnly);
+    button(helper(), "Duplicate").click();
+    const gone = [...f.machine.options].find(o => o.value === "mini");
+    assert(gone.disabled && gone.text.includes("offline") && f.machine.selectedIndex === -1 && say().includes("Machine mini"), "offline source");
+    assert(use("lab"), "an offline source still shows where Claude Code is");
+    terms(claudeOnly, both);
+    assert(f.machine.selectedIndex === -1, "a returning machine is not picked by itself");
+    cancel();
+    // Edit role and icon only while idle.
+    const count = sent.length;
+    button(helper(), "Edit").click();
+    assert(!shown("agent-fields") && !shown("extra-fields") && shown("identity-fields") && f.role.value === "Checks releases" && f.icon.value === "shield" && doc.activeElement === f.role, "edit form");
+    fits("edit");
+    click("room-submit");
+    assert(!dialog.open && sent.length === count, "nothing changed, nothing sent");
+    button(helper(), "Edit").click();
+    radio("icon","bug").click();
+    full.state = "working";
+    state();
+    assert(blocked() && say().includes("ready"), "busy agent cannot be edited");
+    full.state = "idle";
+    state();
+    assert(f.icon.value === "bug" && !blocked(), "room updates keep the edit");
+    click("room-submit");
+    assert(last().type === "room_agent_update" && body() === JSON.stringify({room_id:"a",agent_id:"3",icon:"bug"}), "only the change");
+    ack({agent_id:"3"});
+    full.icon = "bug";
+    state();
+    assert(!el("history").innerHTML.includes("M15 20l4 4 7-8"), "messages follow the new icon");
+    button(helper(), "Edit").click();
+    type("role","");
+    click("room-submit");
+    assert(last().payload.role === "" && !("icon" in last().payload), "clear the role");
+    receive("room_error",{request_id:last().payload.request_id,code:"agent_not_idle",message:"Wait until the agent is idle to edit it."});
+    assert(dialog.open && say().includes("idle"), "server refusal shown");
+    cancel();
+    // The question badge leads to its reply box.
+    Object.assign(full, {state:"question",question:"Which port?",question_id:"m20"});
+    state();
+    assert(button(helper(), "Edit").disabled, "no edit while a question waits");
+    helper().querySelector("button.state").click();
+    assert(doc.activeElement.dataset.question === "m20", "badge opens the question");
+    Object.assign(full, {state:"idle",question:null,question_id:null});
+    state();
+  }
+  {
+    // Long lists get a search box. Searching never changes a choice.
+    const many = Array.from({length:40}, (_, i) => ({...both,name:"host-" + String(i).padStart(2,"0"),projects:Array.from({length:30}, (_, n) => "project-" + n),
+      sessions:Array.from({length:20}, (_, n) => session("session-" + n))}));
+    terms(...many);
+    add();
+    const search = name => f[name].parentElement.querySelector("[type=search]");
+    assert([search("machine"),search("project")].every(s => s.offsetHeight), "search for long lists");
+    const box = search("machine");
+    box.focus();
+    box.value = "host-3";
+    box.dispatchEvent(new w.Event("input",{bubbles:true}));
+    assert(f.machine.value === "host-00" && f.machine.options.length === 11 && f.machine.size === 6 && f.machine.parentElement.textContent.includes("10 of 41"), "matches plus the current choice, with offline mini in the total: " + f.machine.parentElement.textContent.slice(-40));
+    fits("search");
+    assert(key(box, "Escape") && dialog.open && !box.value && f.machine.options.length === 41, "Escape clears the search first");
+    box.value = "host-37";
+    box.dispatchEvent(new w.Event("input",{bubbles:true}));
+    set("permission","workspace-write");
+    assert(key(box, "Enter") && f.machine.value === "host-37" && doc.activeElement === f.machine && f.machine.size === 0 && f.permission.value === "read-only", "Enter picks the match");
+    const before = sent.length;
+    box.value = "nothing here";
+    box.dispatchEvent(new w.Event("input",{bubbles:true}));
+    key(box, "Enter");
+    assert(f.machine.value === "host-37" && sent.length === before && f.machine.parentElement.textContent.includes("No match"), "no match changes nothing");
+    cancel();
+    terms(both);
+    add();
+    assert(!search("machine").offsetHeight && !search("project").offsetHeight, "short lists stay simple");
+    cancel();
+  }
+  {
+    // A mixed setup: a newer server with an older connector.
+    const older = {...legacy,agent_options:false,claude_profiles:[],provider_status:status("available","unknown")};
+    terms(both, older);
+    add();
+    type("role","Checks releases");
+    set("machine","attic");
+    assert(blocked() && say().includes("Update Tether on attic") && f.role.value === "Checks releases", "a role is not dropped in silence");
+    type("role","");
+    assert(!blocked() && f.role.disabled && el("role-note").textContent.includes("Update Tether on attic"), "older connector explained");
+    assert(card("claude").textContent.includes("Not confirmed on attic"), "unknown status");
+    radio("icon","pen").click();
+    type("name","mixed");
+    click("room-submit");
+    assert(last().payload.icon === "pen" && !("role" in last().payload), "icons belong to the server");
+    receive("room_error",{request_id:last().payload.request_id,message:"No"});
+    cancel();
+    // An older server: nothing new is shown or sent.
+    room.agents = [{id:"1",name:"reviewer",machine:"attic",project:"api",provider:"codex",model:"",permission:"read-only",state:"idle",session:null}];
+    terms(legacy);
+    state();
+    assert(!doc.querySelector(".edit-agent"), "no edit on an older server");
+    add();
+    el("more-fields").open = true;
+    assert(!shown("icon-field") && !shown("history-field") && f.role.disabled && card("claude").textContent.includes("Not offered by attic"), "older server");
+    fits("older server");
+    type("name","plain");
+    click("room-submit");
+    assert(body() === JSON.stringify({name:"plain",machine:"attic",project:"api",provider:"codex",model:"",permission:"read-only",room_id:"a"}), "the same request as before");
+    ack({agent_id:"9"});
+    assert(last().type === "room_agent_add", "no pin, no second request");
+    // New room uses the same chooser, and closing the connection keeps nothing selected.
+    terms(both);
+    click("new-room");
+    radio("start","agent").click();
+    f.title.value = "Launch";
+    type("name","first");
+    type("role","Plans the launch");
+    radio("icon","spark").click();
+    assert(!shown("history-field"), "a new room has no history");
+    set("terminal","shell");
+    click("room-submit");
+    assert(last().type === "room_create" && body() === JSON.stringify({title:"Launch",agent:{name:"first",machine:"mini",project:"api",provider:"codex",model:"",
+      permission:"read-only",role:"Plans the launch",icon:"spark",terminal:"shell"}}), "one step with every option");
+    receive("room_error",{request_id:last().payload.request_id,message:"No"});
+    socket.dispatchEvent(new w.Event("close"));
+    assert(dialog.open && blocked() && say().includes("Offline") && f.title.value === "Launch" && f.name.value === "first", "offline keeps what was typed");
+    cancel();
+  }
+  assert(sent.every(m => ["hello","rooms_list","term_list","room_create","room_agent_add","room_agent_update","room_agent_terminal"].includes(m.type)),
+    "nothing starts an agent or types into a terminal");
+}
+try {
+  const theme = location.search === "?dark" ? "dark" : "light";
+  await Promise.all([390,1440].map(width => check(width,theme)));
+  result.textContent = "PASS · 390, 1440 · " + theme;
+} catch (e) { result.textContent = e + " " + e.stack; }
+document.title = result.textContent.slice(0, 120);
+</script>

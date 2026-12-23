@@ -7,16 +7,16 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=32"></script>
-    <meta name="app-version" content="32" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=32" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=32" />
-    <link rel="manifest" href="/manifest.webmanifest?v=32" />
+    <script src="/appearance.js?v=33"></script>
+    <meta name="app-version" content="33" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=33" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=33" />
+    <link rel="manifest" href="/manifest.webmanifest?v=33" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=32" />
-    <link rel="stylesheet" href="/style.css?v=32" />
-    <link rel="stylesheet" href="/rooms.css?v=32" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=33" />
+    <link rel="stylesheet" href="/style.css?v=33" />
+    <link rel="stylesheet" href="/rooms.css?v=33" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -271,23 +271,39 @@ uv run tether-term --help</code></li>
             </fieldset>
             <div id="no-machine" hidden>
               <strong id="no-machine-title"></strong>
-              <p>An agent needs a connected machine with an allowed project and a signed-in Codex or Claude Code. You can create an empty room now and add the agent later.</p>
-              <button type="button" id="setup-machine">Set up a machine</button>
+              <ul id="no-machine-reasons"></ul>
+              <p id="no-machine-text">An agent needs a connected machine with an allowed project and Codex or Claude Code installed. You can create an empty room now and add the agent later.</p>
+              <button type="button" id="setup-machine">Open Machines</button>
             </div>
             <fieldset id="agent-fields">
-              <label>Agent name<input name="name" required maxlength="32" pattern="[a-zA-Z0-9_\-]+" placeholder="reviewer" autocapitalize="none" /></label>
-              <label>Machine<select name="machine" required></select></label>
-              <label>Project<select name="project" required></select></label>
-              <label>Provider<select name="provider" required></select></label>
-              <label>Model (optional)<input name="model" list="model-list" placeholder="Provider default" autocapitalize="none" /></label>
-              <datalist id="model-list"></datalist>
-              <label>Permission<select name="permission"><option value="read-only">Read only</option><option value="workspace-write">Workspace write</option></select></label>
-              <strong id="permission-note" hidden>This agent can edit files in the project.</strong>
-              <small>Starts on your first message. Recent room messages go to this provider. Workspace write lets the agent edit files. Use trusted projects only.</small>
-              <div id="pin-field">
-                <label>Pin a terminal (optional)<select name="terminal" aria-describedby="pin-note"></select></label>
-                <small id="pin-note">The agent answers messages in this room. A terminal is a live session you open and type in yourself. A pin is only a shortcut to it, and nothing is typed into it.</small>
+              <div class="field"><label for="agent-machine">Machine</label><select name="machine" id="agent-machine" required aria-describedby="agent-machine-reason"></select></div>
+              <div class="field"><label for="agent-project">Project</label><select name="project" id="agent-project" required></select></div>
+              <div id="agent-machine-note" class="full" hidden><span id="agent-machine-reason"></span><button type="button" id="open-machines">Open Machines</button></div>
+              <fieldset id="provider-field" class="full">
+                <legend>Agent</legend>
+                <div id="provider-cards"></div>
+                <div id="provider-help"></div>
+              </fieldset>
+              <div class="field full" id="profile-field" hidden><label for="agent-profile">Claude profile</label><select name="claude_profile" id="agent-profile" aria-describedby="profile-note"></select><small id="profile-note">Set up by the owner of that connector.</small></div>
+              <div class="field"><label for="agent-name">Name</label>
+                <div class="with-button"><input name="name" id="agent-name" required maxlength="32" pattern="[a-zA-Z0-9_\-]+" title="Letters, numbers, - and _" placeholder="reviewer" autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="name-note" /><button type="button" id="suggest-name">Suggest</button></div>
+                <span id="name-note" class="field-note" role="status"></span>
               </div>
+              <div class="field"><label for="agent-permission">Permission</label><select name="permission" id="agent-permission"><option value="read-only">Read only</option><option value="workspace-write">Workspace write</option></select></div>
+              <strong id="permission-note" class="full" role="status" hidden>This agent can edit files in the project.</strong>
+            </fieldset>
+            <fieldset id="identity-fields">
+              <div class="field"><label for="agent-role">Role (optional)</label><input name="role" id="agent-role" maxlength="240" placeholder="Checks changes for missing tests" autocomplete="off" aria-describedby="role-note" /><small id="role-note"></small></div>
+              <fieldset id="icon-field"><legend>Icon</legend><div id="icon-tiles"></div></fieldset>
+            </fieldset>
+            <fieldset id="extra-fields">
+              <details id="more-fields">
+                <summary>More options <span id="more-summary"></span></summary>
+                <div class="field"><label for="agent-model">Model</label><input name="model" id="agent-model" list="model-list" maxlength="128" autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="model-note" /><datalist id="model-list"></datalist><div id="model-choices" role="group" aria-label="Models used before"></div><small id="model-note">Leave it empty for the default, or type any model name that CLI accepts.</small></div>
+                <div class="field" id="history-field"><label for="agent-history">Room history it reads</label><select name="start_from" id="agent-history" aria-describedby="history-note"></select><small id="history-note"></small></div>
+                <div class="field" id="pin-field"><label for="agent-terminal">Pin a live terminal</label><select name="terminal" id="agent-terminal" aria-describedby="pin-note"></select><small id="pin-note">A shortcut to a session you open and type in yourself. Messages still go to the agent, and nothing is typed into the terminal.</small></div>
+              </details>
+              <small id="start-note">Nothing starts now. The agent runs when you send it a message, and the CLI’s own sign-in is used then. Room messages go to that provider. Use trusted projects only.</small>
             </fieldset>
             <p id="room-consequences" hidden></p>
             <div class="modal-foot">
@@ -449,8 +465,8 @@ uv run tether-term --help</code></li>
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=32"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=32"></script>
-    <script type="module" src="/app.js?v=32"></script>
+    <script src="/vendor/xterm/xterm.js?v=33"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=33"></script>
+    <script type="module" src="/app.js?v=33"></script>
   </body>
 </html>
