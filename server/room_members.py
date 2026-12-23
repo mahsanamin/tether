@@ -22,16 +22,19 @@ OWNER_ACTIONS = (
     "room_agent_request_approve",
     "room_agent_request_reject",
 )
-MEMBER_CHANGES = ("room_post", "room_request_agent", "room_pause", "room_leave")
+LISTED_CHANGES = ("room_post", "room_request_agent", "room_pause", "room_leave")
+# Only the private join advertises room_intent, outside owner discovery.
+MEMBER_CHANGES = (*LISTED_CHANGES, "room_intent")
 FEATURES = (
     *OWNER_ACTIONS,
     "room_create_member",
     "room_join",
     "room_read",
     "room_agents",
-    *MEMBER_CHANGES,
+    *LISTED_CHANGES,
 )
 MEMBER_FIELDS = ("id", "name", "kind", "read_id", "lead")
+INTENT_FIELDS = ("text", "at")
 MESSAGE_FIELDS = ("id", "author", "author_id", "author_kind", "text", "at")
 AGENT_FIELDS = ("id", "name", "provider", "state", "paused")
 REQUIRED_AGENT = {"name", "provider", "machine", "project", "permission"}
@@ -127,6 +130,21 @@ def plain_text(value: Any) -> str:
     ):
         raise Invalid("Use 1 to 32768 characters of plain text.", "invalid_request")
     return value
+
+
+def intent_text(value: Any) -> str:
+    if value == "":
+        return ""
+    # Check the original line. Stripping first would hide tabs and line breaks.
+    if isinstance(value, str) and not re.search(
+        r"[\x00-\x1f\x7f-\x9f\ud800-\udfff\u2028\u2029"
+        r"\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]",
+        value,
+    ):
+        text = value.strip()
+        if 1 <= len(text) <= 300:
+            return text
+    raise Invalid("Use one line of 1 to 300 characters or clear it.", "invalid_request")
 
 
 class _KeyParameter(str):
@@ -387,6 +405,14 @@ def _visible(room: Data, member: Data) -> list[Data]:
             return messages[i + 1 :]
     # Once the boundary ages out, the entire retained window is newer.
     return messages
+
+
+def intents(room: Data) -> list[Data]:
+    return [
+        dict(member_id=m["id"], **select(intent, INTENT_FIELDS))
+        for m in room["members"]
+        if m["state"] == "joined" and (intent := m.get("intent"))
+    ]
 
 
 def progress(room: Data) -> list[Data]:

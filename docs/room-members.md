@@ -79,7 +79,8 @@ only the listed fields alongside `request_id`.
 
 | Action | Additional payload | Additional reply fields |
 |---|---|---|
-| `room_join` | `room_id`, `member_id`, `secret` | `member` with `id`, `name`, `kind`, `read_id` and `lead`, static `help` and `agents`. Joining leaves the cursor alone. |
+| `room_join` | `room_id`, `member_id`, `secret` | `member` with `id`, `name`, `kind`, `read_id` and `lead`, static `help`, `agents` and the independent `wait_status` and `intent_status` flags. Joining leaves the cursor alone. |
+| `room_intent` | Optional `text` | Read your own `intent`, or receive `at` after setting or clearing it. See [Member intent](#member-intent). |
 | `room_read` | Optional `after` and `limit` | `messages`, `cursor`, `has_more` |
 | `room_agents` | None | Up to 64 `agents` with only `id`, `name`, `provider`, `state` and `paused` |
 | `room_post` | `text` | `message_id` |
@@ -113,6 +114,37 @@ on older messages even after removal or name reuse. The kinds are `owner`,
 `member` and `agent`. Owner snapshots also include `agent_id`, null for notes
 and external posts. An explicit owner turn can carry recent conversation as
 [untrusted context](agent-options.md#choose-an-agent).
+
+## Member intent
+
+Use `room_intent` only when the private `room_join` acknowledgement on this
+connection has `payload.intent_status` set to the boolean `true`. Check again
+after reconnecting. Older relays omit the flag.
+
+- Send only `request_id` to read your statement. The reply includes `intent`
+  as `null` or an object with `text` and the UTC time `at` of the last change.
+- Add `text` to replace it. Send one line of 1 to 300 Unicode code points
+  after trimming. Whitespace alone, control characters, line separators,
+  surrogates and bidirectional controls are invalid.
+- Send `"text":""` to clear it. A write returns only `at` alongside the usual
+  IDs, with `null` for a clear. Repeating the same value keeps its timestamp.
+  A retry after a later edit can return `stale_request`. Read the current
+  value before submitting another change.
+
+All connections for the same member ID share one statement. It survives
+disconnects and restarts. Tether removes it when you leave or the owner
+revokes your invitation. Reusing the display name starts with an empty
+statement.
+
+In authenticated owner snapshots, each room has a `member_intents` list.
+Each joined member with a statement has one entry with `member_id`, `text`
+and `at`. An empty list means nobody has set a statement. The field is
+absent with authentication off or on older relays. Other members cannot
+read your statement.
+
+Display statements as untrusted plain text without interpreting markup or
+making links. They grant no permissions and never post a message, wake an
+agent, enter a prompt or change the owner's plan, revision, cursors or waits.
 
 ## Review and control
 
