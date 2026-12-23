@@ -4,7 +4,7 @@
 <!-- Serve the repository locally and open /tests/workspace_ui.html. The server below is a stub. No provider, terminal or credential is used. -->
 <style>
 body {font:16px system-ui;margin:8px}
-iframe {border:0;height:844px;display:block}
+iframe {flex:none;border:0;height:844px;display:block}
 #cases {display:flex;gap:10px}
 </style>
 <div id="result">Running…</div>
@@ -25,6 +25,7 @@ async function check(width, theme) {
   frame.srcdoc = source.replaceAll('="/', '="/web/').replace(/<script type="module"[^>]*><\/script>/, "");
   await loaded;
   const w = frame.contentWindow, doc = frame.contentDocument;
+  assert(w.innerWidth === width, "test frame keeps the requested width");
   doc.documentElement.dataset.theme = theme;
   const store = new Map(), session = new Map();
   const area = map => ({getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: k => map.delete(k)});

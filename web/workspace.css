@@ -43,6 +43,8 @@
 
 /* Room details */
 #room-work {flex:none;width:380px;padding:18px;overflow:auto;border-left:1px solid var(--border);background:var(--surface);font-size:14px;line-height:1.5}
+/* Reserve the editor scrollbar before WebKit measures its full-width fields. */
+#room-work:has(#work-form:not([hidden])) {overflow-y:scroll}
 #room-detail:has(#room-work:not([hidden])) #toggle-agents {display:block}
 #room-detail:has(#room-work:not([hidden])) #roster {display:none}
 #room-work :is(h3,h4) {margin:0;letter-spacing:-.2px;outline:none}
