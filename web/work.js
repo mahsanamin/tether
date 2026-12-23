@@ -18,7 +18,7 @@ const plain = v => typeof v === "string" ? v : Array.isArray(v) ? v.join("\n") :
 
 // ctx: room(), rooms(), supports(name), online(), locked(), request(type, data, extra),
 // edit(type) for a named confirmation, live(pair), sessions(), openShared(pair),
-// share(machine, session), keep(pair) and unshare(pair) which ask first,
+// keep(pair) and unshare(pair) confirm replacement or removal,
 // addressed(agentId, text), closed() after the panel hides.
 export function createWork(ctx) {
   const panel = el("room-work"), form = el("work-form"), fields = form.elements;
@@ -241,17 +241,17 @@ export function createWork(ctx) {
     if (open) {
       const actions = node("div", null, "actions");
       for (const p of links) {
-        const b = button(links.length > 1 ? "Open " + p.session : "Open session", () => ctx.openShared(p), "open-shared");
+        const b = button(links.length > 1 ? "Open " + name(p) : "Open session", () => ctx.openShared(p), "open-shared");
         b.disabled = !ctx.online() || ctx.live(p) !== "live";
         b.setAttribute("aria-label", "Open " + name(p));
-        const stop = button(links.length > 1 ? "Stop sharing " + p.session : "Stop sharing", () => ctx.unshare(p), "unlink-shared");
+        const stop = button(links.length > 1 ? "Stop sharing " + name(p) : "Stop sharing", () => ctx.unshare(p), "unlink-shared");
         stop.disabled = ctx.locked();
         stop.hidden = !ctx.supports("room_terminal_unlink");
         stop.setAttribute("aria-label", "Stop sharing " + name(p));
         actions.append(b, stop);
       }
       if (source && !using) {
-        const back = button("Return to " + source.session, () => ctx.share(source.machine, source.session), "return-session");
+        const back = button("Return to " + name(source), () => ctx.keep(source), "return-session");
         back.disabled = !can || ctx.live(source) !== "live";
         actions.append(back);
       }
@@ -267,9 +267,7 @@ export function createWork(ctx) {
           const use = button("Share", () => {
             const s = spare[Number(select.value)];
             if (!select.value || !s) return;
-            // Taking the place of one that still runs asks first.
-            if (links.some(p => p.machine === s.machine && ctx.live(p) === "live")) ctx.keep(s);
-            else ctx.share(s.machine, s.session);
+            ctx.keep(s);
           });
           use.id = "replace-save";
           use.disabled = true;

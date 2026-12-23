@@ -1364,7 +1364,7 @@ export function createRooms(send, navigate, openLive, terms) {
   }
 
   const work = createWork({
-    room, supports, online, locked, request, edit, share,
+    room, supports, online, locked, request, edit,
     sessions: liveSessions,
     live(p) {
       const host = machines.find(m => m.name === p.machine);

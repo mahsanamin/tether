@@ -217,7 +217,7 @@ export function createDock(ctx) {
     if (samePair(linked, pair)) return;
     ask({ expect: linked, pair, title: "Replace the shared session?", act: "Replace",
       text: "This room shares " + pairName(linked) + ". Share " + pairName(pair) + " instead, for everyone in this room? "
-        + linked.session + " keeps running.",
+        + "This only changes the link.",
       run: () => ctx.share(pair.machine, pair.session) });
   }
   function unshare(pair) {

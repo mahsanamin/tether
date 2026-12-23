@@ -153,7 +153,7 @@ A room can share one session per computer, with or without an agent.
 - After **New terminal** in a room, choose **Keep in room** to share it. Otherwise it stays yours.
 - For any other open session, choose **More**, then **Share with this room**. If the room already shares one on that computer, Tether names both and asks before replacing it.
 - **More**, then **Stop sharing with this room**, removes the link for everyone after you confirm. The session keeps running.
-- If the computer is offline or the session ended, open **Details** to share another session or remove the link.
+- If the computer is offline or the session ended, open **Details** to share another session or remove the link. Check both names before confirming a replacement, including a return to the original session.
 - If someone else changes the link first, your change is refused. Check the room and choose again.
 
 Sharing gives nobody typing access. Each browser turns typing on for its own connection.
