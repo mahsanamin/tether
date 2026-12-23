@@ -211,6 +211,15 @@ managed agent at a time. A current turn can finish. Only the owner can
 resume it. Closing or archiving a room disconnects members. Access,
 including lead permission, is checked before replaying a mutation.
 
+### Room files
+
+With a configured owner token, a feature list can advertise `room_files`
+and return `room_file_limits`. An explicit multipart HTTP post appends
+one owner note with an optional caption. Only an authenticated owner can
+preview, download or remove files. See the [room file protocol](docs/room-files.md)
+for the request fields, retry rules and visibility of each message.
+Posting a file sends no turn, task or terminal input.
+
 The following message, media and routine examples describe legacy mode.
 
 ### Envelope
@@ -400,7 +409,14 @@ live in the room. Messages retain the author's name, kind and stable ID.
 The `member_key` rows hold only a unique credential digest per member UUID.
 The digest stays reserved after removal to prevent reuse. Member receipts
 use a separate namespace per member. A single SQLite statement commits a
-change with its receipt and any new key. The legacy tables follow.
+change with its receipt and any new key.
+
+Room file notes store ordered attachment metadata in the same snapshot,
+including a private content digest. The bytes live in a separate private
+directory under `uploads.dir`. Removing a file or reaching its 14-day
+expiry leaves a historical entry without a download handle. Trimming the
+note or deleting the room drops the entry as well. A startup and periodic
+sweep removes abandoned files. The legacy tables follow.
 
 ```
 sessions(
@@ -443,7 +459,8 @@ keeps history and live streaming on one path. Session titles are derived cheaply
 
 ## 7. Messages and media
 
-The routine decides how to handle the message and which inputs it supports.
+In legacy mode the routine decides how to handle the message and which
+inputs it supports. [Room files](docs/room-files.md) stay separate.
 
 What the routine receives in `task_available`:
 
@@ -464,7 +481,7 @@ an `audio` attachment. A routine that consumes text needs a transcript.
 - `voice = none`: voice notes are stored and playable but not transcribed (a
   routine can transcribe them itself if it wants).
 
-### Images and files
+### Legacy images and files
 
 Stored as attachments and passed to the routine by url and by real host path. A
 compatible routine reads images directly. Because tether runs natively,
@@ -507,8 +524,10 @@ a command runner. Do not load the templates directly.
   trusted private network. The server has no per-user authorization.
 - A blank token or `change-me` disables authentication. A configured token
   gates browser and connector registration and routine messages. Selected
-  HTTP routes check `X-Tether-Token`. Session history, replies, uploads and
-  attachment downloads lack that check. Protect all routes at the perimeter.
+  HTTP routes check `X-Tether-Token`. Room file requests always require that
+  header, a real owner token and a matching browser origin. Legacy session
+  history, replies, uploads and attachment downloads lack that check.
+  Protect all routes at the perimeter.
 - Every WebSocket (UI, member, routine, terminal) refuses a browser page from
   another site. When an `Origin` header is present, its host must match the `Host` the
   request was sent to. Browsers do not apply the same-origin rule to WebSockets,
@@ -579,8 +598,10 @@ typing until the user enables input. It is not a permission boundary.
 Selected coding providers receive the prompt and any selected role and
 room history, including recent owner notes and external posts. The
 connector labels role and history as untrusted reference
-text on stdin. The room brief, work fields, links and outcomes stay out
-of provider context. Only the connector maps a profile alias to a directory.
+text on stdin. Room file captions follow the same rule as notes. The
+files, their names and IDs, file-only notes, the room brief, work fields,
+links and outcomes stay out of provider context. Only the connector
+maps a profile alias to a directory.
 Use separate rooms for projects with different privacy boundaries.
 Browser speech recognition and routines may send content to external services.
 Review the programs you connect before sharing sensitive inputs.

@@ -19,6 +19,7 @@ from server.agent_options import (
     valid_model,
     valid_role,
 )
+from server.room_file_store import Store, owner_messages
 from server.room_records import (
     RECORD_ACTIONS,
     TRANSITIONS,
@@ -186,7 +187,9 @@ def context_for(agent: Data, messages: list[Data]) -> list[Data]:
             offset = i + 1 if start == "latest" else i
             recent = recent[offset:]
             break
-    return [dict(author=m["author"], text=m["text"][:2000]) for m in recent]
+    return [
+        dict(author=m["author"], text=m["text"][:2000]) for m in recent if m["text"]
+    ]
 
 
 class Rooms:
@@ -194,6 +197,7 @@ class Rooms:
         self.hub = hub
         self.lock = asyncio.Lock()
         self.rooms: list[Data] = []
+        self.files: Store | None = None
         self.loaded = False
         self.runs: dict[str, Run] = {}
         self.member_sockets: dict[WebSocket, tuple[str, str]] = {}
@@ -291,9 +295,14 @@ class Rooms:
         features: bool = False,
         membership: bool = False,
     ) -> None:
+        enabled = members.enabled(self.hub.auth_token)
+        if self.files:
+            await self.files.refresh(self.rooms, inspect=target is not None)
+        files = self.files if enabled else None
         rooms = [
             {
                 **room,
+                "messages": owner_messages(room, files),
                 "members": [
                     members.select(m, (*members.MEMBER_FIELDS, "start_from", "state"))
                     for m in room["members"]
@@ -311,12 +320,14 @@ class Rooms:
         ]
         payload: Data = {"rooms": rooms}
         if features:
-            enabled = members.enabled(self.hub.auth_token)
             payload["features"] = [
                 *FEATURES,
                 *(("room_note",) if enabled or membership else ()),
                 *(members.FEATURES if enabled else ()),
             ]
+            if files:
+                payload["features"].append("room_files")
+                payload["room_file_limits"] = files.policy
         frame = P.frame("rooms_state", payload)
         clients = [target] if target is not None else list(self.hub.ui)
 
