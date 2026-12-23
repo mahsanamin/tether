@@ -104,6 +104,7 @@ async function check(width, theme) {
     radio("start","agent").click();
     const why = el("no-machine-reasons").textContent;
     assert(blocked() && !shown("agent-fields") && why.includes("nas") && why.includes("old-laptop") && why.includes("zellij is not installed"), "a reason for each machine");
+    assert(why.includes("Codex · Not found on old-laptop") && why.includes("Claude Code · Version 1.0.4 is not supported"), "both providers explained with none ready");
     fits("no machine");
     click("setup-machine");
     assert(!dialog.open && shown("machines-view"), "to Machines");
@@ -358,6 +359,20 @@ async function check(width, theme) {
     terms(both);
     add();
     assert(!search("machine").offsetHeight && !search("project").offsetHeight, "short lists stay simple");
+    cancel();
+  }
+  {
+    // Default is a valid public alias. A connector downgrade must not switch accounts.
+    terms({...claudeOnly,claude_profiles:["Default","work"]});
+    add();
+    const [plain, named] = f.claude_profile.options;
+    assert(plain.value === "" && named.value === "Default" && plain.text !== named.text, "distinguish the default from a profile called Default");
+    set("claude_profile","Default");
+    set("permission","workspace-write");
+    terms({...claudeOnly,agent_options:false,claude_profiles:[]});
+    assert(f.claude_profile.value === "Default" && blocked() && say().includes("profile Default"), "older connector cannot silently use the default sign-in");
+    set("claude_profile","");
+    assert(f.permission.value === "read-only" && !shown("profile-field") && !blocked(), "explicitly returning to the default resets access");
     cancel();
   }
   {
