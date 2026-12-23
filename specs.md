@@ -219,6 +219,22 @@ managed agent at a time. A current turn can finish. Only the owner can
 resume it. Closing or archiving a room disconnects members. Access,
 including lead permission, is checked before replaying a mutation.
 
+The private `room_join` acknowledgement includes `wait_status: true` in
+the `room_ack` payload. Only that literal boolean on this connection
+enables a client to include `wait_mode` on its existing `room_read`
+requests during a wait. The only valid values are `"all"` and
+`"mentions"`. A successful read sets the connection's mode or clears it
+when omitted. A refused read changes neither the mode nor the cursor.
+This adds no requests or message filtering.
+
+Only authenticated owner browsers receive `room.member_waits` in
+`rooms_state`. Each entry has `member_id` and `mode`. A member appears
+once if any connection reports a wait. An `"all"` wait takes precedence
+over `"mentions"`. An empty list means no reported waits. An absent field
+means unknown. A report describes a request on an open connection and
+proves nothing about agent activity or delivery. It lives only in memory
+and ends on disconnect, loss of access or server restart.
+
 Each room in an owner `rooms_state` also has two lists that no member reply
 or prompt includes. Older rooms start with an empty decision history.
 

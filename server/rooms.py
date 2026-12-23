@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, NamedTuple
 from uuid import uuid4
@@ -75,6 +75,24 @@ class Run(NamedTuple):
     ws: WebSocket
     id: str
     room_id: str
+
+
+async def finish_member_update(update: Awaitable[object]) -> None:
+    """Finish cleanup or its bounded owner writes before propagating cancellation."""
+    pending = asyncio.ensure_future(update)
+    cancelled = None
+    while True:
+        try:
+            await asyncio.shield(pending)
+            break
+        except asyncio.CancelledError as exc:
+            if pending.cancelled():
+                raise
+            # The socket handler can be cancelled again while queued for
+            # the lock. Keep awaiting the same update without restarting it.
+            cancelled = exc
+    if cancelled is not None:
+        raise cancelled
 
 
 async def _close_member(ws: WebSocket, code: int) -> None:
@@ -226,6 +244,34 @@ class Rooms:
         self.loaded = False
         self.runs: dict[str, Run] = {}
         self.member_sockets: dict[WebSocket, tuple[str, str]] = {}
+        self._member_waits: dict[tuple[str, str], dict[WebSocket, str]] = {}
+
+    def _wait_mode(self, room_id: str, member_id: str) -> str | None:
+        waits = self._member_waits.get((room_id, member_id))
+        if not waits:
+            return None
+        return "all" if "all" in waits.values() else "mentions"
+
+    def set_member_wait(self, ws: WebSocket, mode: str | None) -> bool:
+        """Update one socket under the room lock. Only a visible change needs a push."""
+        identity = self.member_sockets[ws]
+        waits = self._member_waits.get(identity, {})
+        if waits.get(ws) == mode:
+            return False
+        before = self._wait_mode(*identity)
+        if mode is None:
+            del waits[ws]
+            if not waits:
+                del self._member_waits[identity]
+        else:
+            waits[ws] = mode
+            self._member_waits[identity] = waits
+        return before != self._wait_mode(*identity)
+
+    def detach_member(self, ws: WebSocket) -> bool:
+        changed = self.set_member_wait(ws, None)
+        del self.member_sockets[ws]
+        return changed
 
     def detach_members(self, room_id: str, member_id: str | None = None) -> CloseCodes:
         """Invalidate every matching socket under the lock, before any further I/O."""
@@ -235,7 +281,7 @@ class Rooms:
             if rid == room_id and (member_id is None or member_id == mid)
         }
         for ws in removed:
-            del self.member_sockets[ws]
+            self.detach_member(ws)
         return removed
 
     async def _load(self) -> None:
@@ -338,6 +384,13 @@ class Rooms:
             }
             for room in self.rooms
         ]
+        if enabled:
+            for room in rooms:
+                room["member_waits"] = [
+                    dict(member_id=m["id"], mode=mode)
+                    for m in room["members"]
+                    if (mode := self._wait_mode(room["id"], m["id"]))
+                ]
         payload: Data = {"rooms": rooms}
         if features:
             payload["features"] = [
@@ -351,15 +404,26 @@ class Rooms:
         frame = P.frame("rooms_state", payload)
         clients = [target] if target is not None else list(self.hub.ui)
 
-        await asyncio.gather(*(self._send(ws, frame) for ws in clients))
+        writes = asyncio.gather(*(self._send(ws, frame) for ws in clients))
+        if target is None and enabled:
+            # A cancelled socket can be the last one reporting a wait.
+            await finish_member_update(writes)
+        else:
+            await writes
 
     async def _send(self, ws: WebSocket, frame: Data) -> None:
-        # Bound every UI write while preserving snapshot order under the lock.
+        # A failed member reply must end the connection and its wait. UI
+        # broadcasts remain best effort, with the same bound on each write.
+        member = ws in self.member_sockets
         try:
             async with asyncio.timeout(5):
-                await self.hub._send(ws, frame)
+                if member:
+                    await ws.send_text(json.dumps(frame))
+                else:
+                    await self.hub._send(ws, frame)
         except TimeoutError:
-            pass
+            if member:
+                raise
 
     def _socket(self, agent: Data) -> WebSocket:
         machine = self.hub.term.machines.get(agent["machine"])
@@ -707,8 +771,10 @@ class Rooms:
                 closing.update(self.detach_members(room["id"]))
             elif kind == "room_member_revoke":
                 closing.update(self.detach_members(room["id"], ack["member_id"]))
-            await self._send(ws, reply)
-            await self._publish()
+            try:
+                await self._send(ws, reply)
+            finally:
+                await self._publish()
 
     async def _dispatch(self, room: Data, ack: Data, dispatch: Dispatch) -> Data:
         # Reserve before network I/O. A crash between send and commit must
