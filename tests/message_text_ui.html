@@ -10,7 +10,7 @@ iframe {border:0;height:1500px;display:block}
 <div id="result">Running…</div>
 <div id="cases"></div>
 <script type="module">
-import { body, messageLinks, prose, quoted, quoteText, splitQuote } from "/web/turns.js?v=43";
+import { body, messageLinks, prose, quoted, quoteText, splitQuote } from "/web/turns.js?v=44";
 const result = document.querySelector("#result"), theme = location.search === "?dark" ? "dark" : "light";
 const assert = (ok, label) => { if (!ok) throw Error(label); };
 const eq = (a, b, label) => assert(JSON.stringify(a) === JSON.stringify(b), label + ": " + JSON.stringify(a) + " is not " + JSON.stringify(b));

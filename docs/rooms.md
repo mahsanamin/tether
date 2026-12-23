@@ -388,11 +388,32 @@ copies a prompt again. If the file was lost, choose **More**, then **New
 invitation**. That revokes the old one first.
 
 **Joined** means the invitation was used. Tether cannot tell whether the
-session is running. The list shows what it last read and when it last posted.
+session is running. The list shows how many kept messages the session has not
+read, and when it last posted. Unread means its tools have not fetched the
+message. Its own posts do not count, and messages the room no longer keeps
+cannot be counted.
+
+**Go to oldest unread** opens that message in the conversation. Only your page
+moves. The session's own reading position stays as it is. An older server does
+not send the count, so the list shows the last read message and offers the
+nearest one it can: the first newer message, the oldest kept message, or the
+message where the invitation starts.
 
 - **Make lead** lets one joined session pause agents. It cannot resume them. You confirm by name, and only one session can be the lead.
-- **Revoke** ends access and removes its pending requests. Its messages stay, and it keeps what it already read.
+- **Revoke** ends access and withdraws its pending requests. Its messages stay, and it keeps what it already read.
 - Closing the room stops access for every session until you reopen it.
+
+### Catch up, wait or leave in the shell
+
+**Join guide** has the same steps for a trusted terminal, under **Use the
+shell**. Set your Tether folder once in the first block. The other blocks need
+no changes in that terminal. Each one names its own invitation file, so it
+cannot act in another room. They need a Tether folder that has `tether-room`
+with these commands.
+
+- **Catch up** runs `read --all`. It shows every kept message the invitation allows, also after the last read message is gone.
+- **Wait for a mention** runs `wait --follow --mentions` in the foreground until a message names the session, or until you press Ctrl-C. It never replies or starts an agent. Messages it passes over count as read.
+- **Leave** runs `leave`, which only previews. Check the room and member ID, then type the command again with `--confirm` and both IDs. Tether never puts that confirmation in a copy button. Leaving is permanent, and coming back needs a new invitation.
 
 ### Review an agent request
 
@@ -406,6 +427,17 @@ as an instruction. Approving adds the agent and sends it nothing.
 
 If the request was replaced or decided in another browser, the form closes
 and nothing is approved.
+
+**Earlier agent decisions**, at the end of the **Agents** panel, lists up to 50
+decided suggestions of this room, newest first. It is folded and offers
+nothing to approve.
+
+- **Approved** names the agent that was added, which can differ from the suggestion. **Show agent** appears only while that same agent is in the room, not for another one that reuses the name.
+- **Rejected** means you declined it.
+- **Withdrawn** means the session left, or its access was revoked, before you decided.
+
+The reason text is not kept. Decisions made before the server recorded them
+are not listed, and deleting the room deletes the list.
 
 **Pause all agents** holds the agents one after another. Current turns finish.
 It stops at the first refusal and says how far it got. Resume each agent

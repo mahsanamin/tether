@@ -1,0 +1,272 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Session history checks</title>
+<!-- Serve the repository locally and open /tests/member_history_ui.html. Two owner browsers share one stub server. No provider, terminal or credential is used. -->
+<style>
+body {font:16px system-ui;margin:8px}
+iframe {border:0;height:844px;display:block}
+#cases {display:flex;gap:10px}
+</style>
+<div id="result">Running…</div>
+<div id="cases"></div>
+<script type="module">
+const result = document.querySelector("#result");
+const source = await (await fetch("/web/index.html")).text();
+const assert = (ok, label) => { if (!ok) throw Error(label); };
+const eq = (a, b, label) => assert(JSON.stringify(a) === JSON.stringify(b), label + ": " + JSON.stringify(a) + " is not " + JSON.stringify(b));
+const FEATURES = ["room_update","room_close","room_reopen","room_agent_pause","room_agent_resume","room_agent_permission","room_note",
+  "room_member_invite","room_member_revoke","room_member_lead","room_agent_request_approve","room_agent_request_reject"];
+const copy = value => JSON.parse(JSON.stringify(value));
+const uid = (kind, n) => kind.repeat(8) + "-0000-4000-8000-" + String(n).padStart(12, "0");
+const wait = ms => new Promise(done => setTimeout(done, ms));
+const tick = () => wait(20);
+const start = Date.now() - 3600000;
+const say = (n, author, kind, id) => ({id:uid("b", n), author, author_kind:kind, author_id:id, agent_id:null, text:"Message " + n + " " + "with some more words ".repeat(8), at:new Date(start + n * 1000).toISOString()});
+const worker = (id, name, extra = {}) => ({id, name, machine:"studio", project:"api", provider:"codex", model:"", permission:"read-only",
+  state:"idle", session:null, terminal:"", paused:false, start_from:"recent", ...extra});
+const member = (id, name, extra = {}) => ({id, name, kind:"claude", start_from:"latest", state:"joined", read_id:null, lead:false, ...extra});
+const make = (n, title, extra) => ({purpose:"general",brief:"",source_url:"",machine:"",project:"",intent:"",context:"",now:"",next:"",links:[],outcomes:[],
+  revision:0,status:"open",terminals:[],live_source:null,read_id:null,id:uid("c", n),title,agents:[],messages:[],members:[],agent_requests:[],
+  agent_decisions:[],member_progress:[], ...extra});
+const HOSTILE = "<img src=x onerror=alert(1)>";
+
+// ---- one server with the rules for decisions, for every browser ----
+const browsers = [];
+let rooms = [], features = FEATURES;
+const everyone = extra => browsers.forEach(b => b.state(extra));
+function resolve(r, q, decision, extra) {
+  const m = r.members.find(o => o.id === q.member_id);
+  r.agent_requests = r.agent_requests.filter(o => o !== q);
+  r.agent_decisions.push({id:q.id, decision, at:new Date().toISOString(), member_id:m.id, member_name:m.name, suggested_name:q.name, suggested_provider:q.provider, ...extra});
+}
+function remove(r, m, by) {
+  r.agent_requests.filter(q => q.member_id === m.id).forEach(q => resolve(r, q, "withdrawn", {withdrawn_by:by}));
+  r.members = r.members.filter(o => o !== m);
+  r.member_progress = r.member_progress.filter(p => p.member_id !== m.id);
+}
+function act(type, p) {
+  const r = rooms.find(o => o.id === p.room_id), q = r.agent_requests.find(o => o.id === p.agent_request_id);
+  if (type === "room_agent_request_reject") resolve(r, q, "rejected");
+  else if (type === "room_agent_request_approve") {
+    const a = worker(uid("a", 900), p.agent.name, p.agent);
+    r.agents.push(a);
+    resolve(r, q, "approved", {agent:{id:a.id, name:a.name, provider:a.provider}});
+  } else if (type === "room_member_revoke") remove(r, r.members.find(o => o.id === p.member_id), "revocation");
+  else throw Error("unexpected " + type);
+}
+
+async function browser(width, theme) {
+  const frame = document.createElement("iframe");
+  frame.width = width;
+  document.querySelector("#cases").append(frame);
+  await new Promise(done => { frame.onload = done; frame.src = location.pathname + "?frame"; });
+  const w = frame.contentWindow, doc = frame.contentDocument, root = doc.documentElement;
+  root.innerHTML = source.replaceAll('="/', '="/web/').replace(/<script[^>]*><\/script>/g, "").replace(/^[\s\S]*?<html[^>]*>/, "");
+  await Promise.all([...root.querySelectorAll("link[rel=stylesheet]")].map(l => l.sheet || new Promise(done => l.onload = done)));
+  root.dataset.theme = theme;
+  const area = map => ({getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: k => map.delete(k)});
+  for (const name of ["localStorage", "sessionStorage"]) Object.defineProperty(w, name, {configurable:true, value:area(new Map())});
+  w.fetch = () => new Promise(() => {});
+  const b = {sent:[], width, doc, phone:width <= 720};
+  const receive = (type, payload) => b.socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload:copy(payload)})}));
+  b.state = extra => receive("rooms_state", {rooms, ...extra});
+  b.connect = async () => {
+    receive("welcome", {legacy:false, terminals:{machines:[{name:"studio",transport:"local",sessions:[],prompts:[],reported:true,agent_options:true,claude_profiles:[],
+      projects:["api"],providers:["codex","claude"],create:false}]}});
+    b.state({features});
+    await tick();
+  };
+  b.drop = () => b.socket.dispatchEvent(new w.Event("close"));
+  b.hellos = () => b.sent.filter(f => f.type === "hello").length;
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      super();
+      b.socket = this;
+      queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
+    }
+    send(data) {
+      const f = JSON.parse(data);
+      b.sent.push(f);
+      if (["hello","rooms_list","room_mark_read","term_list"].includes(f.type)) return;
+      queueMicrotask(() => {
+        act(f.type, f.payload);
+        receive("room_ack", {request_id:f.payload.request_id, room_id:f.payload.room_id});
+        everyone();
+      });
+    }
+  };
+  b.el = id => doc.getElementById(id);
+  b.shown = item => !!item && item.getClientRects().length > 0;
+  b.writes = () => b.sent.filter(f => !["hello","rooms_list","room_mark_read","term_list"].includes(f.type));
+  b.open = r => b.el("room-list").querySelector('[data-room="' + r.id + '"]').click();
+  b.panel = () => { if (b.phone && b.el("toggle-agents").getAttribute("aria-expanded") !== "true") b.el("toggle-agents").click(); };
+  b.row = id => b.el("room-members").querySelector('[data-member="' + id + '"]');
+  b.decision = n => b.el("agent-decisions").querySelector('[data-decision="' + uid("e", n) + '"]');
+  b.unfold = () => { b.panel(); b.el("agent-decisions").querySelector("details").open = true; };
+  b.fits = label => assert(doc.documentElement.scrollWidth <= width && b.el("roster").scrollWidth <= b.el("roster").clientWidth, width + " fits: " + label);
+  const script = doc.createElement("script");
+  script.type = "module";
+  script.src = "/web/app.js";
+  const started = new Promise(done => script.onload = done);
+  doc.body.append(script);
+  await started;
+  await tick();
+  browsers.push(b);
+  await b.connect();
+  return b;
+}
+
+async function check(theme) {
+  const reader = member(uid("d", 1), "Reader", {read_id:uid("b", 2)}), fresh = member(uid("d", 2), "Fresh", {start_from:uid("b", 30)});
+  const behind = member(uid("d", 3), "Behind", {read_id:uid("b", 999)}), invited = member(uid("d", 4), "Later", {state:"invited"});
+  const ask = (n, name, m = reader) => ({id:uid("e", n), member_id:m.id, name, provider:"claude", reason:"A reason " + n, at:new Date().toISOString()});
+  const main = make(1, "Release", {members:[reader, fresh, behind, invited], agents:[worker(uid("a", 1), "builder")],
+    messages:Array.from({length:40}, (_, i) => i === 3 ? say(i, "Reader", "member", reader.id) : say(i, "builder", "agent", uid("a", 1))),
+    agent_requests:[ask(1, "Extra"), ask(2, HOSTILE.slice(0, 32)), ask(3, "Third", behind), ask(4, "Fourth", fresh)],
+    member_progress:[{member_id:reader.id, unread:36, oldest_unread_id:uid("b", 4)}, {member_id:fresh.id, unread:10, oldest_unread_id:uid("b", 30)},
+      {member_id:behind.id, unread:0, oldest_unread_id:null}]});
+  // The same names in another room belong to other people and agents.
+  const other = make(2, "Other", {members:[member(uid("d", 9), "Reader")], agents:[worker(uid("a", 9), "Blue")], messages:[say(90, "Blue", "agent", uid("a", 9))]});
+  rooms = [main, other];
+  const phone = await browser(390, theme), desk = await browser(1440, theme), both = [phone, desk];
+  for (const b of both) { b.open(main); b.panel(); }
+
+  // ---- unread, as the server counted it ----
+  for (const b of both) {
+    const text = id => b.row(id).querySelector(".member-progress").textContent, go = id => b.row(id).querySelector(".member-unread");
+    assert(text(reader.id).startsWith("36 unread messages, oldest from "), "server count: " + text(reader.id));
+    assert(text(fresh.id).startsWith("Has not read anything yet. 10 unread"), "no cursor");
+    eq([text(behind.id), go(behind.id)], ["Last read a message that is no longer kept.", null], "expired cursor, nothing unread");
+    assert(!go(invited.id), "an unused invitation has no count");
+    b.fits("sessions");
+    const before = JSON.stringify(rooms), writes = b.sent.length;
+    go(reader.id).focus();
+    assert(b.doc.activeElement === go(reader.id) && go(reader.id).getAttribute("aria-label").includes("Reader"), "reached by keyboard");
+    go(reader.id).click();
+    await tick();
+    const turn = b.el("history").querySelector('[data-message="' + uid("b", 4) + '"]'), box = turn.getBoundingClientRect(), view = b.el("history").getBoundingClientRect();
+    assert(turn.classList.contains("linked") && b.shown(turn) && box.top >= view.top - 1 && box.top < view.bottom, "the exact message is in view");
+    assert(!b.phone || !b.shown(b.el("roster")), "the panel makes room on a phone");
+    eq([JSON.stringify(rooms) === before, b.sent.slice(writes).filter(f => f.type !== "room_mark_read"), reader.read_id], [true, [], uid("b", 2)], "a jump changes nothing for the session");
+  }
+  // The oldest message ages out while the panel is open.
+  main.messages.splice(0, 5);
+  main.member_progress[0] = {member_id:reader.id, unread:35, oldest_unread_id:uid("b", 5)};
+  main.member_progress[1].oldest_unread_id = uid("b", 1);
+  everyone();
+  for (const b of both) {
+    b.panel();
+    assert(b.row(reader.id).querySelector(".member-progress").textContent.startsWith("Last read a message that is no longer kept. 35 unread"), "expired cursor with a count");
+    assert(!b.row(fresh.id).querySelector(".member-unread"), "no jump to a message that is gone");
+  }
+
+  // ---- decisions ----
+  for (const b of both) assert(!b.shown(b.el("agent-decisions")) && b.el("agent-requests").querySelectorAll(".request-card").length === 4, "only pending requests at first");
+  const form = desk.el("room-form").elements;
+  desk.el("agent-requests").querySelector('[data-request="' + uid("e", 1) + '"] .review-request').click();
+  form.name.value = "Blue";
+  form.name.dispatchEvent(new desk.doc.defaultView.Event("input", {bubbles:true}));
+  form.machine.value = "studio";
+  form.machine.dispatchEvent(new desk.doc.defaultView.Event("change", {bubbles:true}));
+  form.project.value = "api";
+  form.project.dispatchEvent(new desk.doc.defaultView.Event("change", {bubbles:true}));
+  desk.el("room-submit").click();
+  await tick();
+  phone.panel();
+  phone.el("agent-requests").querySelector('[data-request="' + uid("e", 2) + '"] .reject-request').click();
+  await tick();
+  remove(main, behind, "departure");
+  remove(main, fresh, "revocation");
+  everyone();
+  for (const b of both) {
+    const list = b.el("agent-decisions");
+    b.panel();
+    assert(b.shown(list) && !list.querySelector("details").open && list.querySelector("summary").textContent === "Earlier agent decisions (4)", "folded and counted");
+    assert(!b.shown(b.el("agent-requests")) && !b.shown(b.el("request-notice")), "nothing is pending");
+    b.unfold();
+    eq([...list.querySelectorAll(".decision-row")].map(r => r.dataset.outcome), ["withdrawn", "withdrawn", "rejected", "approved"], "newest first");
+    const [approved, rejected, left, revoked] = [1, 2, 3, 4].map(b.decision), said = r => r.textContent;
+    eq(approved.querySelector("strong").textContent, "@Blue · Codex", "the agent that was added");
+    assert(said(approved).includes("Suggested by Reader as Extra · Claude Code."), "the suggestion is named apart");
+    assert(said(rejected).includes("Rejected") && !rejected.querySelector("img") && !rejected.querySelector("button"), "rejected, plain text");
+    assert(said(left).includes("Withdrawn") && said(left).includes("Behind (no longer here)") && said(left).includes("left the room") && !said(left).includes("Rejected"), "a departure");
+    assert(said(revoked).includes("Withdrawn") && said(revoked).includes("revoked"), "a revocation");
+    assert([approved, rejected, left, revoked].every(r => r.querySelector("time").dateTime), "every decision has a time");
+    b.fits("decisions");
+    const count = b.sent.length;
+    approved.querySelector(".decision-agent").click();
+    assert(b.shown(b.el("agents").querySelector('[data-agent="' + uid("a", 900) + '"]')) && b.doc.activeElement.closest(".agent-card")?.dataset.agent === uid("a", 900) && b.sent.length === count, "shows the agent itself");
+  }
+  // Unrelated news keeps the list open and the focus in place.
+  await tick();
+  desk.decision(1).querySelector(".decision-agent").focus();
+  main.agent_decisions.push({...main.agent_decisions[1], id:uid("e", 5)});
+  everyone();
+  assert(desk.el("agent-decisions").querySelector("details").open && desk.doc.activeElement.closest(".decision-row")?.dataset.decision === uid("e", 1), "focus is kept");
+
+  // ---- names that are used again ----
+  main.agents = [main.agents[0], worker(uid("a", 901), "blue")];
+  main.members = [invited, member(uid("d", 5), "reader")];
+  everyone();
+  for (const b of both) {
+    const row = b.decision(1);
+    assert(row.textContent.includes("Reader (an earlier session)") && row.textContent.includes("removed later. Another agent has its name now.") && !row.querySelector("button"), "no link to a reused name");
+    b.open(other);
+    assert(!b.shown(b.el("agent-decisions")), "another room has its own history");
+    b.open(main);
+    b.panel();
+    assert(b.el("agent-decisions").querySelector("details").open, "the fold is kept per room");
+  }
+
+  // ---- closed, offline and back ----
+  main.status = "closed";
+  main.members = [reader];
+  main.member_progress = [{member_id:reader.id, unread:35, oldest_unread_id:uid("b", 5)}];
+  everyone();
+  for (const b of both) {
+    b.panel();
+    assert(b.shown(b.decision(1)) && b.row(reader.id).querySelector(".member-unread") && !b.el("agent-decisions").querySelector("button"), "a closed room keeps its history");
+    b.drop();
+    b.row(reader.id).querySelector(".member-unread").click();
+    assert(b.el("history").querySelector(".turn.linked").dataset.message === uid("b", 5), "a jump works offline");
+  }
+  const hellos = both.map(b => b.hellos());
+  for (let i = 0; i < 60 && both.some((b, n) => b.hellos() === hellos[n]); i++) await wait(100);
+  for (const b of both) {
+    await b.connect();
+    eq(b.el("agent-decisions").querySelectorAll(".decision-row").length, 5, "the same history after a reconnect");
+  }
+
+  // ---- an older server ----
+  main.status = "open";
+  const bare = ({agent_decisions, member_progress, ...r}) => r;
+  main.members = [{...reader, read_id:uid("b", 37)}, {...fresh, read_id:null}, {...behind, id:uid("d", 3)}, member(uid("d", 6), "Done", {read_id:uid("b", 39)}), member(uid("d", 7), "Blank")];
+  rooms = [bare(main), bare(other)];
+  everyone();
+  for (const b of both) {
+    const state = n => { const row = b.row(uid("d", n)); return [row.querySelector(".member-progress").textContent, row.querySelector(".member-unread")?.textContent || ""]; };
+    assert(!b.shown(b.el("agent-decisions")), "no history, no list");
+    b.panel();
+    assert(state(1)[0].includes("2 newer") && state(1)[1] === "Go to first newer message", "a kept cursor");
+    eq(state(2), ["Has not read anything yet.", "Go to where it starts"], "no cursor, known start");
+    eq(state(3), ["Last read a message that is no longer kept.", "Go to oldest kept message"], "expired cursor");
+    eq(state(6), ["Has read everything so far.", ""], "all read");
+    eq(state(7), ["Has not read anything yet.", ""], "no cursor, unknown start");
+    b.row(uid("d", 3)).querySelector(".member-unread").click();
+    assert(b.el("history").querySelector(".turn.linked").dataset.message === uid("b", 5), "the oldest kept message");
+  }
+  eq(both.map(b => b.writes().map(f => f.type)), [["room_agent_request_reject"], ["room_agent_request_approve"]], "nothing else was sent, dispatched or typed");
+}
+
+const params = new URLSearchParams(location.search), theme = params.has("dark") ? "dark" : "light";
+if (!params.has("frame")) {
+  try {
+    await check(theme);
+    result.textContent = "PASS · 390, 1440, two browsers, new and old server · " + theme;
+  } catch (e) {
+    result.textContent = "FAIL " + (e.stack || e);
+  }
+}
+</script>

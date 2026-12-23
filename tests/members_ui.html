@@ -42,6 +42,8 @@ const wait = ms => new Promise(done => setTimeout(done, ms));
   }
   const [a, b] = [1, 2].map(n => commands("codex", "wss://tether.example.com/ws/ui", uid("d", n)));
   assert(a.file !== b.file && a.connect !== b.connect && a.shell !== b.shell, "two rooms stay apart");
+  assert(a.read.endsWith('/tether-room" read --all') && a.wait.endsWith('/tether-room" wait --follow --mentions') && a.leave.endsWith('/tether-room" leave'), "catch up, wait and a leave preview");
+  assert(!Object.values(a).some(t => /--confirm|export /.test(t)), "leaving is never confirmed by a copy, and nothing is exported");
   eq(commands("codex", "wss://tether.example.com/ws/ui", "$(id)"), {}, "only a checked member id enters a path");
   assert(a.file.includes("set -C") && a.file.includes('cat "$SRC" > "$DEST"'), "never replaces a file");
 }
@@ -281,6 +283,9 @@ async function check(width, theme) {
   // ---- the guide ----
   const blocks = () => Object.fromEntries([...el("guide").querySelectorAll(".guide-block")].map(b => [b.dataset.block, b.querySelector("pre").textContent]));
   assert(blocks().connect.includes("codex resume") && blocks().connect.includes(first.id) && blocks().prompt.includes(busy.id) && blocks().prompt.includes("scout"), "Codex guide");
+  el("guide").querySelector("details").open = true;
+  eq([...el("guide").querySelectorAll("details .guide-block")].map(b => b.dataset.block), ["shell", "read", "wait", "leave"], "shell commands");
+  assert(el("guide").querySelector("details").textContent.includes("room " + busy.id + " and member " + first.id), "says which IDs the preview must show");
   assert(el("invite-dialog").scrollWidth <= el("invite-dialog").clientWidth, "guide fits");
   const count = sent.length;
   el("guide").querySelector("[data-block=prompt] .copy-block").click();

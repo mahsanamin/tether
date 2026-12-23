@@ -1,5 +1,5 @@
 /* Invited sessions, their agent requests, room notes and the join guide. */
-:is(#room-members,#agent-requests,#request-notice,#note-actions,#note-hint,#hold-agents,#invite-form,#guide,#invite-file)[hidden],
+:is(#room-members,#agent-requests,#request-notice,#note-actions,#note-hint,#hold-agents,#invite-form,#guide,#invite-file,#agent-decisions)[hidden],
 :is(#invite-dialog,#member-dialog) [hidden] {display:none}
 
 /* Notes */
@@ -35,7 +35,15 @@ html[data-keyboard] #note-hint {display:none}
 .member-state {color:var(--muted)}
 .member-lead-note {margin-top:6px;color:var(--accent-strong);font-size:13px;line-height:1.4}
 .member-more,#recent-prompts {margin-top:8px;font-size:13px}
-:is(.member-more,#recent-prompts)>summary {width:max-content;padding:4px 0;color:var(--accent-strong);font-weight:550;cursor:pointer}
+:is(.member-more,#recent-prompts,#agent-decisions>details)>summary {width:max-content;padding:4px 0;color:var(--accent-strong);font-weight:550;cursor:pointer}
+#workspace .member-unread,#workspace .decision-agent {margin-top:6px;padding:5px 10px;font-size:13px}
+#agent-decisions {margin-top:14px;font-size:13px}
+.decision-row {padding:10px 0;border-bottom:1px solid var(--border-soft)}
+.decision-row:last-child {border-bottom:0}
+.decision-row .room-row {align-items:baseline}
+.decision-row strong {min-width:0;font-weight:600;overflow-wrap:anywhere}
+.decision-row .state {flex:none;color:var(--muted)}
+.decision-row :is(small,time) {display:block;margin-top:3px;color:var(--muted);font-size:12px;line-height:1.4;overflow-wrap:anywhere}
 .recent-row {display:flex;align-items:center;gap:10px;padding:6px 0}
 .recent-row small {display:block;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
 #workspace .recent-row button {flex:none;padding:5px 9px;font-size:12px}
@@ -76,8 +84,11 @@ html[data-keyboard] #note-hint {display:none}
 .guide-block {position:relative;margin-top:8px}
 .guide-block pre {margin:0;padding:12px 12px 44px;overflow:auto;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);font:13px/1.5 var(--mono);white-space:pre}
 .guide-block:is([data-block=prompt],[data-block=again]) pre {white-space:pre-wrap;font-family:var(--font);font-size:14px}
+/* The end of a line says what a command does, so it stays in view. */
+#guide details .guide-block pre {white-space:pre-wrap;overflow-wrap:anywhere}
 .guide-block .copy-block {position:absolute;right:8px;bottom:8px;min-height:30px;padding:4px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:550 13px var(--font);cursor:pointer}
 #guide details>summary {width:max-content;color:var(--accent-strong);font-weight:550;cursor:pointer}
+#guide details>strong {display:block;margin-top:16px}
 #guide>.actions {position:sticky;bottom:-22px;margin:12px -22px -22px;padding:12px 22px 18px;border-top:1px solid var(--border-soft);background:var(--surface)}
 @media(max-width:720px) {
   #request-notice {margin-inline:10px}

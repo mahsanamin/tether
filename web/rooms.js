@@ -1,21 +1,21 @@
-import { createPrompts } from "./prompts.js?v=43";
-import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=43";
-import { button, el, node, options, uuid } from "./dom.js?v=43";
-import { createConversation } from "./conversation.js?v=43";
-import { createFileCards } from "./filecards.js?v=43";
-import { createTray } from "./filetray.js?v=43";
-import { agentTab, createDock, sharedTab } from "./dock.js?v=43";
-import { createAddress } from "./links.js?v=43";
-import { createQuotes } from "./quotes.js?v=43";
-import { createMembers } from "./members.js?v=43";
-import { createReply } from "./reply.js?v=43";
-import { createReuse } from "./reuse.js?v=43";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=43";
-import { createRoomMenu } from "./roommenu.js?v=43";
-import { createSetup, PURPOSES } from "./setup.js?v=43";
-import { countText } from "./files.js?v=43";
-import { excerpt, prose, sender } from "./turns.js?v=43";
-import { createWork, roomActions } from "./work.js?v=43";
+import { createPrompts } from "./prompts.js?v=44";
+import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=44";
+import { button, el, node, options, uuid } from "./dom.js?v=44";
+import { createConversation } from "./conversation.js?v=44";
+import { createFileCards } from "./filecards.js?v=44";
+import { createTray } from "./filetray.js?v=44";
+import { agentTab, createDock, sharedTab } from "./dock.js?v=44";
+import { createAddress } from "./links.js?v=44";
+import { createQuotes } from "./quotes.js?v=44";
+import { createMembers } from "./members.js?v=44";
+import { createReply } from "./reply.js?v=44";
+import { createReuse } from "./reuse.js?v=44";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=44";
+import { createRoomMenu } from "./roommenu.js?v=44";
+import { createSetup, PURPOSES } from "./setup.js?v=44";
+import { countText } from "./files.js?v=44";
+import { excerpt, prose, sender } from "./turns.js?v=44";
+import { createWork, roomActions } from "./work.js?v=44";
 
 export function directed(agents, selected, raw) {
   const input = raw.trim();
@@ -1060,6 +1060,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
     clear() { if (!pending && failure) finish(); },
     review: q => edit("room_agent_request_approve", null, null, null, q),
     reveal: revealPeople,
+    open: target => visit(target, true), showAgent: (id, agent) => showPerson(id, "agent", agent),
   });
   // Bring the panel with sessions and agents into view.
   function revealPeople() {

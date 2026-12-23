@@ -1,11 +1,12 @@
 // Invited sessions of a room: who they are, what they last read, the agents
 // they suggest and how to invite another one. Every change is one choice by the
 // person here. Nothing a session writes can approve, resume or start anything.
-import { providerName } from "./agents.js?v=43";
-import { button, el, node, same } from "./dom.js?v=43";
-import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=43";
-import { copyText, isUuid } from "./links.js?v=43";
-import { excerpt, sender } from "./turns.js?v=43";
+import { providerName } from "./agents.js?v=44";
+import { button, el, node, same } from "./dom.js?v=44";
+import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=44";
+import { copyText, isUuid } from "./links.js?v=44";
+import { decided, unread } from "./records.js?v=44";
+import { excerpt, sender } from "./turns.js?v=44";
 
 const count = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 
@@ -13,9 +14,10 @@ const count = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 // when(time), request(type, data, extra), waiting(type) for a request of that
 // type in flight, retry() and dismiss() for it, clear() for an old error,
 // review(request) to open the agent form, reveal() to show the panel,
+// open(target) to go to a message, showAgent(room id, agent id) for its card,
 // notice(text) for something that changed elsewhere.
 export function createMembers(ctx) {
-  const panel = el("room-members"), asks = el("agent-requests"), bar = el("request-notice");
+  const panel = el("room-members"), asks = el("agent-requests"), past = el("agent-decisions"), bar = el("request-notice");
   const dialog = el("invite-dialog"), form = el("invite-form"), fields = form.elements, confirm = el("member-dialog");
   const here = address(location), opened = new Set();
   const members = r => r?.members || [], requests = r => r?.agent_requests || [];
@@ -47,21 +49,25 @@ export function createMembers(ctx) {
   }
   // What the room knows. A session can be closed without Tether noticing.
   function progress(r, m) {
-    if (m.state !== "joined") return "The invitation has not been used yet.";
-    const at = r.messages.findIndex(item => item.id === m.read_id), last = r.messages.findLast(item => sender(item).id === m.id);
-    const newer = r.messages.slice(at + 1).filter(item => sender(item).id !== m.id).length;
-    return (!m.read_id ? "Has not read anything yet." : at < 0 ? "Last read a message that is no longer kept."
-      : newer ? "Last read " + ctx.when(r.messages[at].at) + " message, " + newer + " newer." : "Has read everything so far.")
-      + (last ? " Last post " + ctx.when(last.at) + "." : "");
+    if (m.state !== "joined") return { text: "The invitation has not been used yet." };
+    const last = r.messages.findLast(item => sender(item).id === m.id), state = unread(r, m, ctx.when);
+    return { ...state, text: state.text + (last ? " Last post " + ctx.when(last.at) + "." : "") };
   }
   function row(r, m) {
-    const item = node("article", null, "member-row"), head = node("div", null, "room-row"), who = node("div", null, "identity");
+    const state = progress(r, m), item = node("article", null, "member-row"), head = node("div", null, "room-row"), who = node("div", null, "identity");
     item.dataset.member = m.id;
     who.append(node("strong", m.name), node("small", (KINDS[m.kind] || "Session") + " session"));
     head.append(sessionMark(m.name), who, node("span", m.state === "joined" ? "Joined" : "Invited", "state member-state " + m.state));
     item.append(head);
     if (m.lead) item.append(node("div", "Lead. It can pause agents, and only you can resume them.", "member-lead-note"));
-    item.append(node("small", progress(r, m)), node("small", reads(r, m)));
+    item.append(node("small", state.text, "member-progress"));
+    if (state.message) {
+      // Only this page moves. What the session has read stays as it is.
+      const go = act(state.label, m.id, "member-unread", true, () => ctx.open({ room: r.id, message: state.message }));
+      go.setAttribute("aria-label", state.label + " for " + m.name);
+      item.append(go);
+    }
+    item.append(node("small", reads(r, m)));
     if (!ctx.isOpen(r)) return item;
     const guideButton = act("Join guide", m.id, "member-guide", true, () => showGuide({ room: r.id, member: m.id, name: m.name, kind: m.kind }));
     guideButton.setAttribute("aria-label", "Join guide for " + m.name);
@@ -110,7 +116,7 @@ export function createMembers(ctx) {
       else if (!list.length) parts.push(node("p", "A Codex or Claude Code session you already use can read this room and post in it. A pinned or shared terminal has not joined."));
       if (list.length && !ctx.isOpen(r)) parts.push(node("p", "Sessions have no access until you reopen the room."));
       parts.push(...list.map(m => row(r, m)));
-      if (list.some(m => m.state === "joined")) parts.push(node("p", "Joined means the invitation was used. Tether cannot tell whether the session is running now."));
+      if (list.some(m => m.state === "joined")) parts.push(node("p", "Joined means the invitation was used. Unread means its tools have not fetched the message. Tether cannot tell whether the session is running now."));
       if (states.length) parts.push(history(states));
       return parts;
     });
@@ -167,6 +173,38 @@ export function createMembers(ctx) {
         first?.scrollIntoView({ block: "nearest" });
         first?.focus({ preventScroll: true });
       })]);
+  }
+
+  // Decided suggestions stay apart from pending ones, newest first and folded.
+  function decisions(r) {
+    const list = (r.agent_decisions || []).map(d => ({ ...decided(r, d), id: d.id, at: d.at })).reverse(), fold = "decisions" + r.id;
+    past.hidden = !list.length;
+    redraw(past, [r.id, list], () => {
+      if (!list.length) return [];
+      const box = node("details"), summary = node("summary", "Earlier agent decisions (" + list.length + ")");
+      box.open = opened.has(fold);
+      box.ontoggle = () => box.open ? opened.add(fold) : opened.delete(fold);
+      summary.dataset.focus = "decisions";
+      box.append(summary, ...list.map(d => {
+        const item = node("article", null, "decision-row"), head = node("div", null, "room-row"), at = new Date(d.at);
+        item.dataset.decision = d.id;
+        item.dataset.outcome = d.outcome;
+        head.append(node("strong", d.title), node("span", d.state, "state"));
+        item.append(head, ...d.lines.map(text => node("small", text)));
+        if (!Number.isNaN(at.getTime())) {
+          const time = node("time", at.toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }));
+          time.dateTime = d.at;
+          item.append(time);
+        }
+        if (d.agent) {
+          const go = act("Show agent", d.id, "decision-agent", true, () => ctx.showAgent(r.id, d.agent));
+          go.setAttribute("aria-label", "Show agent " + d.title);
+          item.append(go);
+        }
+        return item;
+      }));
+      return [box];
+    });
   }
 
   // ---------- named confirmations ----------
@@ -364,8 +402,16 @@ export function createMembers(ctx) {
   function guide(p) {
     shown = p;
     warned = false;
-    const text = commands(p.kind, here.socket, p.member), codex = p.kind === "codex", shell = node("details");
-    shell.append(node("summary", "Use the shell instead"), node("p", "In a trusted terminal, not one the session can use."), block("shell", text.shell));
+    const text = commands(p.kind, here.socket, p.member), codex = p.kind === "codex";
+    const shell = node("details"), part = (title, about, name) => [node("strong", title), node("p", about), block(name, text[name])];
+    shell.append(node("summary", "Use the shell: catch up, wait or leave"),
+      node("p", "In a trusted terminal, not one the session can use. The shell and the session share this invitation and what it has read. If a command is not known, update the Tether folder and run uv sync there."),
+      ...part("Join", "Set your Tether folder in the first line. The other commands use it for as long as this terminal is open.", "shell"),
+      ...part("Catch up", "Shows every kept message the invitation allows, also those already read. Use it too when the last read message is no longer kept.", "read"),
+      ...part("Wait for a mention", "Runs until a message says @" + p.name + ", then shows it and stops. Press Ctrl-C to stop earlier. It never replies or starts anything. Messages it passes over count as read, and Catch up shows them again.", "wait"),
+      ...part("Leave", "This is only a preview and changes nothing.", "leave"),
+      node("p", "To leave for good, check that the preview names room " + p.room + " and member " + p.member
+        + ". Then type the command again yourself and add --confirm, the room ID and the member ID. Leaving ends this invitation and removes its pending agent requests. Coming back needs a new one."));
     el("guide-steps").replaceChildren(
       step("Put the file away", "In your own terminal on the computer where the session runs, not in the session itself. If you downloaded the file on another computer, move it there privately first. If your browser used another folder or added a number to the name, change the SRC line.",
         block("file", text.file)),
@@ -447,6 +493,7 @@ export function createMembers(ctx) {
       }
       suggestions(r);
       people(r);
+      decisions(r);
       // The new invitation follows the one that was just revoked.
       if (again && !ctx.locked()) {
         if (again.room !== r.id) again = null;
