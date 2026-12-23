@@ -1,11 +1,11 @@
 // Invited sessions of a room: who they are, what they last read, the agents
 // they suggest and how to invite another one. Every change is one choice by the
 // person here. Nothing a session writes can approve, resume or start anything.
-import { providerName } from "./agents.js?v=37";
-import { button, el, node, same } from "./dom.js?v=37";
-import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=37";
-import { copyText, isUuid } from "./links.js?v=37";
-import { excerpt, sender } from "./turns.js?v=37";
+import { providerName } from "./agents.js?v=38";
+import { button, el, node, same } from "./dom.js?v=38";
+import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=38";
+import { copyText, isUuid } from "./links.js?v=38";
+import { excerpt, sender } from "./turns.js?v=38";
 
 const count = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 

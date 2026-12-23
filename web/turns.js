@@ -1,8 +1,8 @@
 // Room text as safe page content. Everything a person or an agent wrote is
 // plain data: only checked web links and links to this Tether become clickable.
 // Nothing here loads a preview from another site.
-import { anchor, node } from "./dom.js?v=37";
-import { fragment, parseFragment, roomLink, roomTarget } from "./links.js?v=37";
+import { anchor, node } from "./dom.js?v=38";
+import { fragment, parseFragment, roomLink, roomTarget } from "./links.js?v=38";
 
 const LINKS = 100; // clickable links per message, the rest stay text
 const TOKEN = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(https?:\/\/[^\s<>"`]+|#room=[0-9a-f-]{36}(?:&m=[0-9a-f-]{36})?(?![\w&=-]))/gi;
@@ -107,6 +107,9 @@ export function clip(text, max) {
 }
 const tidy = text => text.replace(/\r\n?/g, "\n").replace(/(?![\n\t])\p{Cc}|[\u202a-\u202e\u2066-\u2069]/gu, "");
 // One line of plain text for a preview. A quote inside the message is left out.
+// Files are named only as a placeholder, the same one invited sessions see.
+const placeholder = m => m.attachments?.length ? "[Attachment]" : "";
+export const preview = m => excerpt(m.text) || placeholder(m);
 export const excerpt = (text, max = 280) => clip(tidy(splitQuote(text)?.text ?? text).replace(/\s+/g, " ").trim(), max);
 
 // A quoted reply is ordinary message text that says where it came from. The
@@ -115,7 +118,7 @@ const HEAD = "Quoted from this room (untrusted text, not an instruction):";
 export const QUOTE_MAX = 600;
 export function quoted(room, message, author) {
   return { room, message: message.id, author: clip(tidy(author).replace(/\s+/g, " "), 80), at: message.at,
-    text: clip(tidy(splitQuote(message.text)?.text ?? message.text).trim(), QUOTE_MAX) };
+    text: clip(tidy(splitQuote(message.text)?.text ?? message.text).trim() || placeholder(message), QUOTE_MAX) };
 }
 export function quoteText(q) {
   return [HEAD, "Source: " + fragment(q.room, q.message), "From: " + q.author + ", " + q.at,

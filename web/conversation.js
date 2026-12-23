@@ -2,11 +2,11 @@
 // folding, previews of linked messages, the message menu, and where the reader
 // is. A message already on screen is never rebuilt for unrelated news, so a
 // selection, focus or an open fold survives. It shows messages. It never sends.
-import { COLORS, portrait } from "./agents.js?v=37";
-import { button, el, node, same } from "./dom.js?v=37";
-import { copyText, roomLink } from "./links.js?v=37";
-import { sessionMark } from "./members.js?v=37";
-import { authorOf, body, excerpt, messageLinks, roomAnchor, sender, splitQuote } from "./turns.js?v=37";
+import { COLORS, portrait } from "./agents.js?v=38";
+import { button, el, node, same } from "./dom.js?v=38";
+import { copyText, roomLink } from "./links.js?v=38";
+import { sessionMark } from "./members.js?v=38";
+import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=38";
 
 const LONG_CHARS = 1600, LONG_LINES = 20, GAP = 5 * 60000, NEAR = 64;
 
@@ -34,7 +34,8 @@ function byline(m, r) {
 // ctx: rooms(), fresh(room) for unread messages from others, watching(room)
 // when the page and view are on screen, canReply(room), reply(message),
 // canInvite(room) and invite(message) to let a session read from there,
-// open(target) to follow a link, caught() once the newest message is in view.
+// files for the files of a message, open(target) to follow a link, caught()
+// once the newest message is in view.
 export function createConversation(ctx) {
   const history = el("history"), newer = el("new-messages"), newest = el("to-newest");
   const menu = el("turn-menu"), note = el("turn-note");
@@ -78,7 +79,7 @@ export function createConversation(ctx) {
     time.dateTime = m.at;
     head.append(node("strong", authorOf(m)), time);
     if (from) head.append(node("span", from.trim(), "quote-room"));
-    a.append(head, node("span", excerpt(m.text) || "No text.", "quote-text"));
+    a.append(head, node("span", glance(m) || "No text.", "quote-text"));
     a.setAttribute("aria-label", "Message from " + authorOf(m) + from + ". Open the original.");
     return a;
   }
@@ -156,6 +157,8 @@ export function createConversation(ctx) {
         fold(item, key);
       });
     }
+    const files = ctx.files?.list(m, r);
+    if (files) item.append(files);
     for (const p of links) item.append(card(p, room.id));
     item.oncontextmenu = e => {
       // Keep the browser's own menu for Shift, touch, links and selected text.
@@ -203,7 +206,7 @@ export function createConversation(ctx) {
       const links = targets.map(preview), named = old?.text === m.text ? old.named : /#room=/i.test(m.text);
       const { label: by, tag, agent } = byline(m, r);
       list.push({ key, text: m.text, targets, named,
-        sig: JSON.stringify([by, tag, agent && [agent.icon, r.agents.indexOf(agent)], m.at, joined, links.map(p => p.key), named && titles(m.text)]),
+        sig: JSON.stringify([by, tag, agent && [agent.icon, r.agents.indexOf(agent)], m.at, joined, links.map(p => p.key), named && titles(m.text), m.attachments]),
         make: () => build(m, key, r, joined, links) });
       last = m;
       day = today;
@@ -421,7 +424,7 @@ export function createConversation(ctx) {
       return b;
     };
     const items = [act("link", "Copy link", () => copy(roomLink(room.id, m.id), "Link copied")),
-      act("text", "Copy text", () => copy(m.text, "Text copied"))];
+      ...(m.text ? [act("text", "Copy text", () => copy(m.text, "Text copied"))] : [])];
     if (ctx.canReply(room)) items.push(act("reply", "Reply", () => ctx.reply(m)));
     if (ctx.canInvite(room)) items.push(act("invite", "Invite a session from here", () => ctx.invite(m)));
     const head = node("div", [authorOf(m), stamp(m)].filter(Boolean).join(" · "), "menu-head");
