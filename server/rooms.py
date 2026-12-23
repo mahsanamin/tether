@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, NamedTuple
 from uuid import uuid4
 
-from fastapi import WebSocket
+from fastapi import WebSocket, WebSocketDisconnect
 
 from server import protocol as P
 from server import room_members as members
@@ -37,6 +39,7 @@ if TYPE_CHECKING:
     from server.hub import Hub
 
 type Dispatch = tuple[WebSocket, Data]
+type CloseCodes = dict[WebSocket, int]
 UNCONFIRMED = (
     "Delivery unconfirmed. Wait for the result or choose Stop. "
     "Check the project before retrying."
@@ -65,12 +68,34 @@ ACTIONS = (
 )
 HISTORY = 100
 DISPATCH_TIMEOUT = 5
+MEMBER_CLOSE_TIMEOUT = 2
 
 
 class Run(NamedTuple):
     ws: WebSocket
     id: str
     room_id: str
+
+
+async def _close_member(ws: WebSocket, code: int) -> None:
+    try:
+        async with asyncio.timeout(MEMBER_CLOSE_TIMEOUT):
+            await ws.close(code=code)
+    except (WebSocketDisconnect, OSError, RuntimeError, TimeoutError):
+        pass
+
+
+@asynccontextmanager
+async def defer_member_closes() -> AsyncIterator[CloseCodes]:
+    """Finish detached connections together after releasing the room lock."""
+    pending: CloseCodes = {}
+    try:
+        yield pending
+    finally:
+        if pending:
+            async with asyncio.TaskGroup() as tasks:
+                for ws, code in pending.items():
+                    tasks.create_task(_close_member(ws, code))
 
 
 def find(items: list[Data], key: Any, label: str) -> Data:
@@ -202,22 +227,16 @@ class Rooms:
         self.runs: dict[str, Run] = {}
         self.member_sockets: dict[WebSocket, tuple[str, str]] = {}
 
-    async def close_members(self, room_id: str, member_id: str | None = None) -> None:
-        async def close(ws: WebSocket) -> None:
-            self.member_sockets.pop(ws, None)
-            try:
-                async with asyncio.timeout(2):
-                    await ws.close(code=1008)
-            except (OSError, RuntimeError, TimeoutError):
-                pass
-
-        await asyncio.gather(
-            *(
-                close(ws)
-                for ws, (rid, mid) in self.member_sockets.items()
-                if rid == room_id and (member_id is None or member_id == mid)
-            )
-        )
+    def detach_members(self, room_id: str, member_id: str | None = None) -> CloseCodes:
+        """Invalidate every matching socket under the lock, before any further I/O."""
+        removed = {
+            ws: 1008
+            for ws, (rid, mid) in self.member_sockets.items()
+            if rid == room_id and (member_id is None or member_id == mid)
+        }
+        for ws in removed:
+            del self.member_sockets[ws]
+        return removed
 
     async def _load(self) -> None:
         if self.loaded:
@@ -614,7 +633,7 @@ class Rooms:
         return room, (ws, P.frame("room_run", payload))
 
     async def ui_message(self, ws: WebSocket, kind: str, data: Data) -> None:
-        async with self.lock:
+        async with defer_member_closes() as closing, self.lock:
             await self._load()
             if kind == "rooms_list":
                 await self._publish(
@@ -685,9 +704,9 @@ class Rooms:
             if kind == "room_agent_stop":
                 self.runs.pop(ack["agent_id"], None)
             if kind in ("room_delete", "room_archive", "room_close"):
-                await self.close_members(room["id"])
-            if kind == "room_member_revoke":
-                await self.close_members(room["id"], ack["member_id"])
+                closing.update(self.detach_members(room["id"]))
+            elif kind == "room_member_revoke":
+                closing.update(self.detach_members(room["id"], ack["member_id"]))
             await self._send(ws, reply)
             await self._publish()
 
