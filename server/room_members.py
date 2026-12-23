@@ -39,6 +39,7 @@ OPTIONAL_AGENT = {"model", "role", "icon", "claude_profile", "start_from", "term
 RESERVED = ("you", "owner", "human", "user", "system")
 MAX_MEMBERS = 32
 MAX_REQUESTS = 16
+MAX_DECISIONS = 50
 
 
 def enabled(token: Any) -> bool:
@@ -66,6 +67,7 @@ def owner_action(kind: str, data: Data) -> str | None:
 def initialize(room: Data) -> Data:
     room.setdefault("members", [])
     room.setdefault("agent_requests", [])
+    room.setdefault("agent_decisions", [])
     for message in room["messages"]:
         if "author_id" not in message:
             # Older messages have a target agent_id even when the owner wrote them.
@@ -78,7 +80,7 @@ def initialize(room: Data) -> Data:
 
 
 def stage(room: Data) -> Data:
-    """Edit copies only. Messages and pending suggestions are immutable."""
+    """Edit copies only. Messages, suggestions and decisions are immutable."""
     return {
         **room,
         "agents": [a.copy() for a in room["agents"]],
@@ -277,11 +279,38 @@ def invite(room: Data, data: Any) -> str:
     return mid
 
 
-def remove(room: Data, member: Data) -> None:
-    room["members"].remove(member)
+def _resolve(room: Data, request: Data, decision: str, **outcome: Any) -> None:
+    """Move one pending request to the bounded history that only owners see."""
+    member = member_in(room, request["member_id"])
+    record = dict(
+        id=request["id"],
+        decision=decision,
+        at=P.now_iso(),
+        member_id=member["id"],
+        member_name=member["name"],
+        suggested_name=request["name"],
+        suggested_provider=request["provider"],
+        **outcome,
+    )
+    # Replace both lists. The staged room still shares the saved history.
     room["agent_requests"] = [
-        r for r in room["agent_requests"] if r["member_id"] != member["id"]
+        r for r in room["agent_requests"] if r["id"] != request["id"]
     ]
+    room["agent_decisions"] = [*room["agent_decisions"], record][-MAX_DECISIONS:]
+
+
+def approve(room: Data, request_id: str, agent_id: str) -> None:
+    """Record an approval only once its agent is in the same staged room."""
+    request = next(r for r in room["agent_requests"] if r["id"] == request_id)
+    agent = next(a for a in room["agents"] if a["id"] == agent_id)
+    _resolve(room, request, "approved", agent=select(agent, ("id", "name", "provider")))
+
+
+def remove(room: Data, member: Data, withdrawn_by: str) -> None:
+    for request in room["agent_requests"]:
+        if request["member_id"] == member["id"]:
+            _resolve(room, request, "withdrawn", withdrawn_by=withdrawn_by)
+    room["members"].remove(member)
 
 
 def manage(room: Data, action: str, data: Data, ack: Data) -> Data | None:
@@ -296,7 +325,7 @@ def manage(room: Data, action: str, data: Data, ack: Data) -> Data | None:
             raise Invalid("Check the current member list.", "stale_request")
         ack["member_id"] = member["id"]
         if action == "room_member_revoke" and fields == {"member_id"}:
-            remove(room, member)
+            remove(room, member, "revocation")
             return None
         if (
             action != "room_member_lead"
@@ -310,15 +339,13 @@ def manage(room: Data, action: str, data: Data, ack: Data) -> Data | None:
         member["lead"] = data["lead"]
         return None
 
-    pending = room["agent_requests"]
-    request = next(
-        (r for r in pending if r["id"] == data.get("agent_request_id")), None
-    )
+    key = data.get("agent_request_id")
+    request = next((r for r in room["agent_requests"] if r["id"] == key), None)
     if not request or not member_in(room, request["member_id"]):
         raise Invalid("This request is no longer pending.", "stale_request")
     ack["agent_request_id"] = request["id"]
     if action == "room_agent_request_reject" and fields == {"agent_request_id"}:
-        pending.remove(request)
+        _resolve(room, request, "rejected")
         return None
     agent = data.get("agent")
     if (
@@ -327,7 +354,6 @@ def manage(room: Data, action: str, data: Data, ack: Data) -> Data | None:
         or not _valid_fields(agent)
     ):
         raise Invalid("Choose the agent and its permission.", "invalid_request")
-    pending.remove(request)
     return agent
 
 
@@ -353,6 +379,38 @@ def request_agent(room: Data, member: Data, data: Data) -> str:
     return key
 
 
+def _visible(room: Data, member: Data) -> list[Data]:
+    messages = room["messages"]
+    boundary = member["history_after"]
+    for i, message in enumerate(messages):
+        if message["id"] == boundary:
+            return messages[i + 1 :]
+    # Once the boundary ages out, the entire retained window is newer.
+    return messages
+
+
+def progress(room: Data) -> list[Data]:
+    """Count what each joined member has yet to fetch, except its own posts."""
+    result = []
+    for member in room["members"]:
+        if member["state"] != "joined":
+            continue
+        unread = []
+        for message in _visible(room, member):
+            if message["id"] == member["read_id"]:
+                unread = []
+            elif message["author_id"] != member["id"]:
+                unread.append(message["id"])
+        result.append(
+            dict(
+                member_id=member["id"],
+                unread=len(unread),
+                oldest_unread_id=unread[0] if unread else None,
+            )
+        )
+    return result
+
+
 def read_page(room: Data, member: Data, data: Data) -> Data:
     limit = data.get("limit", 12)
     if (
@@ -361,12 +419,9 @@ def read_page(room: Data, member: Data, data: Data) -> Data:
         or not 1 <= limit <= 20
     ):
         raise Invalid("Use a page size from 1 to 20.", "invalid_request")
-    messages = room["messages"]
-    ids = [m["id"] for m in messages]
-    boundary = member["history_after"]
-    # Once the boundary ages out, the entire retained window is newer.
-    start = ids.index(boundary) + 1 if boundary in ids else 0
-    visible = ids[start:]
+    messages = _visible(room, member)
+    visible = [m["id"] for m in messages]
+    start = 0
     old = member["read_id"]
     after = data.get("after", old if old in visible else None)
     if after is not None:
@@ -374,7 +429,7 @@ def read_page(room: Data, member: Data, data: Data) -> Data:
             raise Invalid(
                 "Choose a visible message or reset the cursor.", "invalid_cursor"
             )
-        start += visible.index(after) + 1
+        start = visible.index(after) + 1
     page = []
     size = 0
     for message in messages[start : start + limit]:
@@ -388,4 +443,4 @@ def read_page(room: Data, member: Data, data: Data) -> Data:
     cursor = page[-1]["id"] if page else after
     if page and (old not in visible or visible.index(cursor) > visible.index(old)):
         member["read_id"] = cursor
-    return dict(messages=page, cursor=cursor, has_more=start + len(page) < len(ids))
+    return dict(messages=page, cursor=cursor, has_more=start + len(page) < len(visible))

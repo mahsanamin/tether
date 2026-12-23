@@ -307,6 +307,7 @@ class Rooms:
                     members.select(m, (*members.MEMBER_FIELDS, "start_from", "state"))
                     for m in room["members"]
                 ],
+                "member_progress": members.progress(room),
                 "agents": [
                     {
                         k: v
@@ -513,6 +514,7 @@ class Rooms:
             settings = members.manage(room, kind, data, ack)
             if settings is not None:
                 ack["agent_id"] = self._add_agent(room, settings)
+                members.approve(room, ack["agent_request_id"], ack["agent_id"])
             return room, None
         if kind == "room_agent_add":
             ack["agent_id"] = self._add_agent(room, data)
