@@ -1,0 +1,389 @@
+"""Room invitations, owner decisions and bounded conversation views."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import re
+from typing import Any
+from uuid import UUID, uuid4
+
+import aiosqlite
+
+from server import protocol as P
+from server.agent_options import ROOM_PROVIDERS
+from server.room_records import Data, Invalid
+
+OWNER_ACTIONS = (
+    "room_member_invite",
+    "room_member_revoke",
+    "room_member_lead",
+    "room_agent_request_approve",
+    "room_agent_request_reject",
+)
+MEMBER_CHANGES = ("room_post", "room_request_agent", "room_pause", "room_leave")
+FEATURES = (
+    *OWNER_ACTIONS,
+    "room_create_member",
+    "room_join",
+    "room_read",
+    "room_agents",
+    *MEMBER_CHANGES,
+)
+MEMBER_FIELDS = ("id", "name", "kind", "read_id", "lead")
+MESSAGE_FIELDS = ("id", "author", "author_id", "author_kind", "text", "at")
+AGENT_FIELDS = ("id", "name", "provider", "state", "paused")
+REQUIRED_AGENT = {"name", "provider", "machine", "project", "permission"}
+OPTIONAL_AGENT = {"model", "role", "icon", "claude_profile", "start_from", "terminal"}
+RESERVED = ("you", "owner", "human", "user", "system")
+MAX_MEMBERS = 32
+MAX_REQUESTS = 16
+
+
+def enabled(token: Any) -> bool:
+    return isinstance(token, str) and token.strip() not in ("", "change-me")
+
+
+def uuid_string(value: Any, *, legacy: bool = False) -> str:
+    if isinstance(value, str) and len(value) == 36:
+        try:
+            if str(UUID(value)) == (value.lower() if legacy else value):
+                return value
+        except ValueError:
+            pass
+    return ""
+
+
+def owner_action(kind: str, data: Data) -> str | None:
+    if kind == "room_create" and "member" in data:
+        return "room_create_member"
+    if kind == "room_note" or kind in OWNER_ACTIONS:
+        return kind
+    return None
+
+
+def initialize(room: Data) -> Data:
+    room.setdefault("members", [])
+    room.setdefault("agent_requests", [])
+    for message in room["messages"]:
+        if "author_id" not in message:
+            # Older messages have a target agent_id even when the owner wrote them.
+            owner = message["author"] == "You"
+            message.update(
+                author_kind="owner" if owner else "agent",
+                author_id="owner" if owner else message["agent_id"],
+            )
+    return room
+
+
+def stage(room: Data) -> Data:
+    """Edit copies only. Messages and pending suggestions are immutable."""
+    return {
+        **room,
+        "agents": [a.copy() for a in room["agents"]],
+        "messages": room["messages"].copy(),
+        "members": [m.copy() for m in room["members"]],
+        "agent_requests": room["agent_requests"].copy(),
+    }
+
+
+def select(record: Data, fields: tuple[str, ...]) -> Data:
+    return {key: record[key] for key in fields}
+
+
+def member_in(room: Data, member_id: Any) -> Data | None:
+    return next((m for m in room["members"] if m["id"] == member_id), None)
+
+
+def check_name(room: Data, name: str) -> None:
+    if any(
+        item["name"].lower() == name.lower()
+        for group in ("agents", "members")
+        for item in room[group]
+    ):
+        raise Invalid("That name is already in use.", "name_conflict")
+
+
+def _name(room: Data, name: Any) -> str:
+    if (
+        not isinstance(name, str)
+        or not re.fullmatch("[a-zA-Z0-9_-]{1,32}", name)
+        or name.lower() in RESERVED
+    ):
+        raise Invalid("Choose a different display name.", "invalid_member")
+    check_name(room, name)
+    return name
+
+
+def plain_text(value: Any) -> str:
+    if (
+        not isinstance(value, str)
+        or len(value) > 32768
+        or not value.strip()
+        or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]", value)
+    ):
+        raise Invalid("Use 1 to 32768 characters of plain text.", "invalid_request")
+    return value
+
+
+class _KeyParameter(str):
+    """aiosqlite includes repr(bound parameters) in debug logs."""
+
+    def __repr__(self) -> str:
+        return "<private member key>"
+
+
+def _key_body(secret: Any) -> str:
+    if not isinstance(secret, str) or not re.fullmatch("[0-9a-f]{64}", secret):
+        raise Invalid("Use a new random invitation secret.", "invalid_member")
+    return _KeyParameter(json.dumps(hashlib.sha256(secret.encode()).hexdigest()))
+
+
+async def key_matches(conn: aiosqlite.Connection, mid: str, secret: Any) -> bool:
+    candidate = _key_body(secret)
+    rows = await conn.execute_fetchall(
+        "SELECT body FROM room_records WHERE kind='member_key' AND id=?", (mid,)
+    )
+    saved = rows[0][0] if rows else " " * len(candidate)
+    return hmac.compare_digest(saved, candidate)
+
+
+async def new_key(
+    conn: aiosqlite.Connection, action: str | None, data: Data, owner_token: str
+) -> str | None:
+    if action not in ("room_create_member", "room_member_invite"):
+        return None
+    invitation = data["member"] if action == "room_create_member" else data
+    secret = invitation.get("secret") if isinstance(invitation, dict) else None
+    key = _key_body(secret)
+    # A removed key must never authorize a different invitation, even after deletion.
+    used = await conn.execute_fetchall(
+        "SELECT 1 FROM room_records WHERE kind='member_key' AND body=?",
+        (key,),
+    )
+    if used or hmac.compare_digest(secret.encode(), owner_token.encode()):
+        raise Invalid("Use a new random invitation secret.", "invalid_member")
+    return key
+
+
+def _valid_fields(agent: Any) -> bool:
+    return (
+        isinstance(agent, dict)
+        and REQUIRED_AGENT <= agent.keys()
+        and not agent.keys() - REQUIRED_AGENT - OPTIONAL_AGENT
+    )
+
+
+async def owner_retry(
+    conn: aiosqlite.Connection,
+    rooms: list[Data],
+    action: str | None,
+    data: Data,
+    reply: Data,
+) -> Data:
+    """Never confirm a stale invitation or a different operation with an old UUID."""
+    original = reply.pop("_action", None)
+    if not action and not original:
+        return reply
+    stale = Invalid(
+        "Review current room state and use a new request ID.", "stale_request"
+    )
+    if original != action:
+        raise stale
+    if reply["type"] == "room_error":
+        return reply
+    ack = reply["payload"]
+    if action != "room_create_member" and ack["room_id"] != data.get("room_id"):
+        raise stale
+    room = next((r for r in rooms if r["id"] == ack["room_id"]), None)
+    if not room or room["status"] != "open":
+        raise stale
+    member = member_in(room, ack.get("member_id"))
+    if action in ("room_create_member", "room_member_invite"):
+        invite = data["member"] if action == "room_create_member" else data
+        if (
+            not member
+            or not isinstance(invite, dict)
+            or member["name"] != invite.get("name")
+            or member["kind"] != invite.get("kind")
+            or member["start_from"] != invite.get("start_from", "latest")
+            or not await key_matches(conn, member["id"], invite.get("secret"))
+        ):
+            raise stale
+    elif action == "room_member_lead":
+        if not member or member["lead"] is not data.get("lead"):
+            raise stale
+    elif action == "room_note":
+        if not any(
+            m["id"] == ack["message_id"] and m["text"] == data.get("text")
+            for m in room["messages"]
+        ):
+            raise stale
+    elif action == "room_agent_request_approve":
+        agent = next((a for a in room["agents"] if a["id"] == ack["agent_id"]), None)
+        choice = data.get("agent")
+        if (
+            not agent
+            or not _valid_fields(choice)
+            or any(
+                choice.get(key, "recent" if key == "start_from" else "")
+                != (agent.get(key) or "")
+                for key in REQUIRED_AGENT | OPTIONAL_AGENT
+            )
+        ):
+            raise stale
+    if action not in ("room_create_member", "room_member_invite"):
+        if any(data.get(k) != ack.get(k) for k in ("member_id", "agent_request_id")):
+            raise stale
+    return reply
+
+
+def invite(room: Data, data: Any) -> str:
+    if (
+        not isinstance(data, dict)
+        or data.keys() - {"name", "kind", "secret", "start_from"}
+        or data.get("kind") not in ROOM_PROVIDERS
+    ):
+        raise Invalid("Check the invitation fields.", "invalid_member")
+    if len(room["members"]) >= MAX_MEMBERS:
+        raise Invalid("Remove an invitation or member first.", "limit")
+    name = _name(room, data.get("name"))
+    start = data.get("start_from", "latest")
+    ids = [m["id"] for m in room["messages"]]
+    if start == "latest":
+        offset = len(ids)
+    elif start == "recent":
+        offset = max(0, len(ids) - 12)
+    elif start in ids:
+        offset = ids.index(start)
+    else:
+        raise Invalid("Choose a retained message in this room.", "invalid_start_from")
+
+    # Freeze the last excluded message at invitation time, even for a late join.
+    mid = str(uuid4())
+    room["members"].append(
+        dict(
+            id=mid,
+            name=name,
+            kind=data["kind"],
+            start_from=start,
+            history_after=ids[offset - 1] if offset else None,
+            state="invited",
+            read_id=None,
+            lead=False,
+        )
+    )
+    return mid
+
+
+def remove(room: Data, member: Data) -> None:
+    room["members"].remove(member)
+    room["agent_requests"] = [
+        r for r in room["agent_requests"] if r["member_id"] != member["id"]
+    ]
+
+
+def manage(room: Data, action: str, data: Data, ack: Data) -> Data | None:
+    """Return only the fresh agent settings supplied by an approving owner."""
+    fields = data.keys() - {"request_id", "room_id"}
+    if action == "room_member_invite":
+        ack["member_id"] = invite(room, {k: data[k] for k in fields})
+        return None
+    if action in ("room_member_revoke", "room_member_lead"):
+        member = member_in(room, data.get("member_id"))
+        if not member:
+            raise Invalid("Check the current member list.", "stale_request")
+        ack["member_id"] = member["id"]
+        if action == "room_member_revoke" and fields == {"member_id"}:
+            remove(room, member)
+            return None
+        if (
+            action != "room_member_lead"
+            or fields != {"member_id", "lead"}
+            or type(data["lead"]) is not bool
+            or member["state"] != "joined"
+            or member["lead"] == data["lead"]
+            or (data["lead"] and any(m["lead"] for m in room["members"]))
+        ):
+            raise Invalid("Review the current room lead.", "stale_request")
+        member["lead"] = data["lead"]
+        return None
+
+    pending = room["agent_requests"]
+    request = next(
+        (r for r in pending if r["id"] == data.get("agent_request_id")), None
+    )
+    if not request or not member_in(room, request["member_id"]):
+        raise Invalid("This request is no longer pending.", "stale_request")
+    ack["agent_request_id"] = request["id"]
+    if action == "room_agent_request_reject" and fields == {"agent_request_id"}:
+        pending.remove(request)
+        return None
+    agent = data.get("agent")
+    if (
+        action != "room_agent_request_approve"
+        or fields != {"agent_request_id", "agent"}
+        or not _valid_fields(agent)
+    ):
+        raise Invalid("Choose the agent and its permission.", "invalid_request")
+    pending.remove(request)
+    return agent
+
+
+def request_agent(room: Data, member: Data, data: Data) -> str:
+    reason = data.get("reason")
+    if (
+        data.keys() != {"name", "reason", "provider"}
+        or data["provider"] not in ROOM_PROVIDERS
+        or not isinstance(reason, str)
+        or len(reason) > 512
+        or not reason.strip()
+        or not reason.isprintable()
+    ):
+        raise Invalid("Check the name, provider and short reason.", "invalid_request")
+    name = _name(room, data["name"])
+    pending = room["agent_requests"]
+    if any(r["name"].lower() == name.lower() for r in pending):
+        raise Invalid("That name is already requested.", "name_conflict")
+    if len(pending) >= MAX_REQUESTS:
+        raise Invalid("The room has too many pending requests.", "limit")
+    key = str(uuid4())
+    pending.append(dict(id=key, member_id=member["id"], at=P.now_iso(), **data))
+    return key
+
+
+def read_page(room: Data, member: Data, data: Data) -> Data:
+    limit = data.get("limit", 12)
+    if (
+        data.keys() - {"after", "limit"}
+        or type(limit) is not int
+        or not 1 <= limit <= 20
+    ):
+        raise Invalid("Use a page size from 1 to 20.", "invalid_request")
+    messages = room["messages"]
+    ids = [m["id"] for m in messages]
+    boundary = member["history_after"]
+    # Once the boundary ages out, the entire retained window is newer.
+    start = ids.index(boundary) + 1 if boundary in ids else 0
+    visible = ids[start:]
+    old = member["read_id"]
+    after = data.get("after", old if old in visible else None)
+    if after is not None:
+        if after not in visible:
+            raise Invalid(
+                "Choose a visible message or reset the cursor.", "invalid_cursor"
+            )
+        start += visible.index(after) + 1
+    page = []
+    size = 0
+    for message in messages[start : start + limit]:
+        item = select(message, MESSAGE_FIELDS)
+        size += len(json.dumps(item))
+        if page and size > 512 * 1024:
+            break
+        page.append(item)
+    cursor = page[-1]["id"] if page else after
+    if page and (old not in visible or visible.index(cursor) > visible.index(old)):
+        member["read_id"] = cursor
+    return dict(messages=page, cursor=cursor, has_more=start + len(page) < len(ids))

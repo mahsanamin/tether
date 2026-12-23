@@ -6,11 +6,12 @@ import asyncio
 import json
 import re
 from typing import TYPE_CHECKING, Any, NamedTuple
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from fastapi import WebSocket
 
 from server import protocol as P
+from server import room_members as members
 from server.agent_options import (
     ICONS,
     PROFILE_RE,
@@ -47,6 +48,8 @@ FEATURES = (*RECORD_ACTIONS, *AGENT_CONTROLS, "room_agent_add_terminal")
 ACTIONS = (
     *RECORD_ACTIONS,
     *AGENT_CONTROLS,
+    *members.OWNER_ACTIONS,
+    "room_note",
     "room_create",
     "room_rename",
     "room_delete",
@@ -76,18 +79,30 @@ def find(items: list[Data], key: Any, label: str) -> Data:
     raise Invalid(f"Unknown {label}")
 
 
-def append(room: Data, agent: Data, author: str, text: str) -> None:
+def append(
+    room: Data,
+    agent: Data | None,
+    author: str,
+    text: str,
+    *,
+    member_id: str | None = None,
+) -> str:
     messages = room["messages"]
+    aid = agent["id"] if agent else None
+    owner = author == "You"
     messages.append(
         dict(
             id=str(uuid4()),
             author=author,
-            agent_id=agent["id"],
+            author_id="owner" if owner else member_id or aid,
+            author_kind="owner" if owner else "member" if member_id else "agent",
+            agent_id=aid,
             text=text,
             at=P.now_iso(),
         )
     )
     del messages[:-HISTORY]
+    return messages[-1]["id"]
 
 
 def presentation(data: Data) -> Data:
@@ -181,6 +196,24 @@ class Rooms:
         self.rooms: list[Data] = []
         self.loaded = False
         self.runs: dict[str, Run] = {}
+        self.member_sockets: dict[WebSocket, tuple[str, str]] = {}
+
+    async def close_members(self, room_id: str, member_id: str | None = None) -> None:
+        async def close(ws: WebSocket) -> None:
+            self.member_sockets.pop(ws, None)
+            try:
+                async with asyncio.timeout(2):
+                    await ws.close(code=1008)
+            except (OSError, RuntimeError, TimeoutError):
+                pass
+
+        await asyncio.gather(
+            *(
+                close(ws)
+                for ws, (rid, mid) in self.member_sockets.items()
+                if rid == room_id and (member_id is None or member_id == mid)
+            )
+        )
 
     async def _load(self) -> None:
         if self.loaded:
@@ -190,10 +223,16 @@ class Rooms:
             "CREATE TABLE IF NOT EXISTS room_records (kind TEXT, id TEXT,"
             " body TEXT NOT NULL, PRIMARY KEY(kind,id))"
         )
+        await conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS unique_member_key"
+            " ON room_records(body) WHERE kind='member_key'"
+        )
         rows = await conn.execute_fetchall(
             "SELECT body FROM room_records WHERE kind='room' ORDER BY rowid"
         )
-        self.rooms = [with_defaults(json.loads(row[0])) for row in rows]
+        self.rooms = [
+            members.initialize(with_defaults(json.loads(row[0]))) for row in rows
+        ]
         for room in self.rooms:
             for agent in room["agents"]:
                 if agent["state"] == "question" and not agent.get("question_id"):
@@ -204,18 +243,29 @@ class Rooms:
                     await self._save(room)
         self.loaded = True
 
-    async def _save(self, room: Data | None, reply: Data | None = None) -> None:
+    async def _save(
+        self,
+        room: Data | None,
+        reply: Data | None = None,
+        member_key: str | None = None,
+        *,
+        receipt_kind: str = "receipt",
+    ) -> None:
         # A single statement commits the snapshot and receipt together, even
         # with unrelated writes queued on the shared connection.
         rows = []
         if room:
             rows.append(("room", room["id"], json.dumps(room)))
         if reply:
-            rows.append(("receipt", reply["payload"]["request_id"], json.dumps(reply)))
+            rows.append(
+                (receipt_kind, reply["payload"]["request_id"], json.dumps(reply))
+            )
+            if member_key:
+                rows.append(("member_key", reply["payload"]["member_id"], member_key))
         conn = self.hub.db.conn
         await conn.execute(
-            "INSERT INTO room_records(kind,id,body) VALUES (?,?,?)"
-            + (",(?,?,?)" if len(rows) == 2 else "")
+            "INSERT INTO room_records(kind,id,body) VALUES "
+            + ",".join("(?,?,?)" for _ in rows)
             + " ON CONFLICT(kind,id) DO UPDATE SET body=excluded.body",
             [value for row in rows for value in row],
         )
@@ -235,11 +285,19 @@ class Rooms:
         await conn.commit()
 
     async def _publish(
-        self, target: WebSocket | None = None, *, features: bool = False
+        self,
+        target: WebSocket | None = None,
+        *,
+        features: bool = False,
+        membership: bool = False,
     ) -> None:
         rooms = [
             {
                 **room,
+                "members": [
+                    members.select(m, (*members.MEMBER_FIELDS, "start_from", "state"))
+                    for m in room["members"]
+                ],
                 "agents": [
                     {
                         k: v
@@ -253,7 +311,12 @@ class Rooms:
         ]
         payload: Data = {"rooms": rooms}
         if features:
-            payload["features"] = FEATURES
+            enabled = members.enabled(self.hub.auth_token)
+            payload["features"] = [
+                *FEATURES,
+                *(("room_note",) if enabled or membership else ()),
+                *(members.FEATURES if enabled else ()),
+            ]
         frame = P.frame("rooms_state", payload)
         clients = [target] if target is not None else list(self.hub.ui)
 
@@ -300,8 +363,7 @@ class Rooms:
         if not isinstance(data, dict):
             raise Invalid("Invalid agent")
         agent = new_agent(data, room["messages"])
-        if any(a["name"].lower() == agent["name"].lower() for a in room["agents"]):
-            raise Invalid("Agent name already in use")
+        members.check_name(room, agent["name"])
         self._socket(agent)
         session = field(data, "terminal", 128, "")
         if session:
@@ -359,18 +421,17 @@ class Rooms:
         if kind not in ACTIONS:
             raise Invalid("Unknown room request")
         if kind == "room_create":
-            room = new_room(data, self.hub.term)
+            setup = {k: v for k, v in data.items() if k != "member"}
+            room = members.initialize(new_room(setup, self.hub.term))
             if "agent" in data:
                 ack["agent_id"] = self._add_agent(room, data["agent"])
+            if "member" in data:
+                ack["member_id"] = members.invite(room, data["member"])
             ack["room_id"] = room["id"]
             return room, None
         original = find(self.rooms, data.get("room_id"), "room")
         # Stage changes until dispatch succeeds.
-        room = {
-            **original,
-            "agents": [a.copy() for a in original["agents"]],
-            "messages": original["messages"].copy(),
-        }
+        room = members.stage(original)
         ack["room_id"] = room["id"]
         agents = room["agents"]
         if kind in ("room_delete", "room_close", "room_archive"):
@@ -384,6 +445,18 @@ class Rooms:
             raise Invalid("Reopen this room before making changes.", "room_closed")
         if kind in RECORD_ACTIONS or kind == "room_rename":
             edit_record(room, kind, data, self.hub.term)
+            return room, None
+        if kind == "room_note":
+            if data.keys() != {"room_id", "request_id", "text"}:
+                raise Invalid("A note takes only text.", "invalid_request")
+            ack["message_id"] = append(
+                room, None, "You", members.plain_text(data["text"])
+            )
+            return room, None
+        if kind in members.OWNER_ACTIONS:
+            settings = members.manage(room, kind, data, ack)
+            if settings is not None:
+                ack["agent_id"] = self._add_agent(room, settings)
             return room, None
         if kind == "room_agent_add":
             ack["agent_id"] = self._add_agent(room, data)
@@ -487,35 +560,43 @@ class Rooms:
             await self._load()
             if kind == "rooms_list":
                 await self._publish(
-                    ws, features=isinstance(data, dict) and data.get("features") is True
-                )
-                return
-            rid = data.get("request_id") if isinstance(data, dict) else None
-            try:
-                if not isinstance(rid, str) or str(UUID(rid)) != rid.lower():
-                    raise ValueError
-            except ValueError:
-                await self._send(
                     ws,
-                    P.frame(
-                        "room_error",
-                        dict(
-                            request_id=rid
-                            if isinstance(rid, str) and len(rid) <= 64
-                            else "",
-                            message="Invalid request_id",
-                        ),
-                    ),
+                    features=isinstance(data, dict) and data.get("features") is True,
+                    membership=isinstance(data, dict) and data.get("members") is True,
                 )
                 return
-            rows = await self.hub.db.conn.execute_fetchall(
+            data = data if isinstance(data, dict) else {}
+            action = members.owner_action(kind, data)
+            rid = members.uuid_string(data.get("request_id"), legacy=action is None)
+            if not rid:
+                error = dict(request_id="", message="Invalid request_id")
+                await self._send(ws, P.frame("room_error", error))
+                return
+            if (
+                action
+                and action != "room_note"
+                and not members.enabled(self.hub.auth_token)
+            ):
+                error = dict(
+                    request_id=rid,
+                    message="Configure an owner token first.",
+                    code="auth_required",
+                )
+                await self._send(ws, P.frame("room_error", error))
+                return
+            conn = self.hub.db.conn
+            rows = await conn.execute_fetchall(
                 "SELECT body FROM room_records WHERE kind='receipt' AND id=?", (rid,)
             )
-            if rows:
-                await self._send(ws, json.loads(rows[0][0]))
-                return
             ack = dict(request_id=rid)
             try:
+                if rows:
+                    reply = await members.owner_retry(
+                        conn, self.rooms, action, data, json.loads(rows[0][0])
+                    )
+                    await self._send(ws, reply)
+                    return
+                key = await members.new_key(conn, action, data, self.hub.auth_token)
                 room, dispatch = self._change(kind, data, ack)
                 reply = (
                     await self._dispatch(room, ack, dispatch)
@@ -526,20 +607,29 @@ class Rooms:
                 reply = P.frame("room_error", dict(request_id=rid, message=str(exc)))
                 if exc.code:
                     reply["payload"]["code"] = exc.code
-                await self._save(None, reply)
+                if not rows:
+                    await self._save(
+                        None, dict(reply, _action=action) if action else reply
+                    )
                 await self._send(ws, reply)
                 return
             if kind == "room_delete":
                 await self._delete(room, reply)
                 self.rooms.remove(room)
             else:
-                await self._save(room, reply)
+                await self._save(
+                    room, dict(reply, _action=action) if action else reply, key
+                )
                 if kind == "room_create":
                     self.rooms.append(room)
                 else:
                     find(self.rooms, room["id"], "room").update(room)
             if kind == "room_agent_stop":
                 self.runs.pop(ack["agent_id"], None)
+            if kind in ("room_delete", "room_archive", "room_close"):
+                await self.close_members(room["id"])
+            if kind == "room_member_revoke":
+                await self.close_members(room["id"], ack["member_id"])
             await self._send(ws, reply)
             await self._publish()
 

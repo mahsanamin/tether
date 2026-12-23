@@ -6,7 +6,9 @@ and [contributor guidance](docs/ai-rules/README.md).
 Tether is a self-hosted control panel for one trusted operator. The browser
 opens on Rooms. The legacy routine path requires explicit opt-in.
 
-- **[Rooms](docs/rooms.md)** stores named conversations. The server forwards each turn to one agent on a connector. Only the connector launches the coding CLI.
+- **[Rooms](docs/rooms.md)** stores conversations, notes and posts from
+  [invited sessions](docs/room-members.md). The server forwards each turn
+  to one agent chosen by the owner. Only the connector launches the coding CLI.
 - **Terminals** opens existing Zellij sessions through a connector on each
   machine. A connector started with `--allow-new-terminals` can also create
   one. A terminal session belongs to the machine running Zellij.
@@ -138,8 +140,8 @@ launch itself. Terminal output follows a separate stream.
 
 ## 5. WebSocket protocol
 
-Browsers connect to `/ws/ui`. Connectors use `/ws/terminal`. The optional
-legacy routine endpoint is `/ws/routine`.
+Browsers connect to `/ws/ui`. Connectors use `/ws/terminal`. Invited sessions
+use `/ws/room-member`. The optional legacy routine endpoint is `/ws/routine`.
 
 ### Rooms
 
@@ -150,15 +152,15 @@ Send `{"features":true}` in the list payload to include the supported
 lists and broadcasts retain the `{rooms}` payload.
 
 - `room_create` takes a `title` and optional purpose, work details,
-  `shared_terminal` and `agent`. A live room requires an existing session
-  and remembers its original machine and session. The agent uses the
+  `shared_terminal`, `member` invitation and `agent`. A live room requires
+  an existing session and remembers its original machine and session. The agent uses the
   `room_agent_add` fields (`name`, `machine`, `project`, `provider`, and
   optional `model`, `permission`, `claude_profile`, `role`, `icon` and
   `start_from`) plus an optional `terminal` to pin.
   The server checks machine choices against live connectors and saves
   setup and receipt together. If any check fails it saves no room. The ack
-  carries `room_id`, and `agent_id` when an agent was given. Creation sends
-  nothing to the connector.
+  carries `room_id`, plus `agent_id` and `member_id` when applicable.
+  Creation sends nothing to the connector.
 - `room_update` edits the title and work details. It requires the current
   `expected_revision`, as do shared terminal changes and room transitions.
   Existing clients can still send `room_rename` with just the title and IDs.
@@ -191,6 +193,23 @@ lists and broadcasts retain the `{rooms}` payload.
   `start_from`. The icon and history boundary stay with the room.
   A `room_event` must match the active socket, agent and run ID. Only the
   connector launches the coding CLI. See [Rooms](docs/rooms.md).
+
+### Room members
+
+Discover the [member protocol](docs/room-members.md) with `rooms_list`
+and `{"features":true,"members":true}`. An owner can write `room_note`
+without a recipient. With owner authentication enabled, the owner can
+invite or revoke a session, appoint one joined member as lead and review
+pending suggestions. Approval requires an explicit agent configuration
+and runs the same checks as adding an agent. It never starts a turn.
+
+The separate member socket accepts `room_join` with a room ID, member ID
+and invitation secret. It receives no UI broadcasts. The session can
+read bounded history, list public agent status, post as itself, suggest
+an agent for review and leave. The lead can use `room_pause` on one
+managed agent at a time. A current turn can finish. Only the owner can
+resume it. Closing or archiving a room disconnects members. Access,
+including lead permission, is checked before replaying a mutation.
 
 The following message, media and routine examples describe legacy mode.
 
@@ -375,7 +394,13 @@ shared terminals, original live source, status, revision and read cursor.
 Older snapshots receive defaults on load. Agents keep their pause flag,
 optional profile alias, role, icon and history choice in the existing JSON.
 For `latest`, the last message ID at creation stays private alongside the
-provider resume ID. The legacy tables follow.
+provider resume ID. Member records keep the history boundary at invitation,
+join state, lead flag and a separate read cursor. Pending agent requests
+live in the room. Messages retain the author's name, kind and stable ID.
+The `member_key` rows hold only a unique credential digest per member UUID.
+The digest stays reserved after removal to prevent reuse. Member receipts
+use a separate namespace per member. A single SQLite statement commits a
+change with its receipt and any new key. The legacy tables follow.
 
 ```
 sessions(
@@ -484,8 +509,8 @@ a command runner. Do not load the templates directly.
   gates browser and connector registration and routine messages. Selected
   HTTP routes check `X-Tether-Token`. Session history, replies, uploads and
   attachment downloads lack that check. Protect all routes at the perimeter.
-- Every WebSocket (UI, routine, terminal) refuses a browser page from another
-  site: when an `Origin` header is present, its host must match the `Host` the
+- Every WebSocket (UI, member, routine, terminal) refuses a browser page from
+  another site. When an `Origin` header is present, its host must match the `Host` the
   request was sent to. Browsers do not apply the same-origin rule to WebSockets,
   so without this any web page could reach tether on `127.0.0.1` and, with auth
   off, send messages or keystrokes. Routines and connectors send no `Origin`. A
@@ -498,6 +523,10 @@ a command runner. Do not load the templates directly.
 - Uploads are size-capped (`uploads.max_mb`) and stored on the local disk only.
 - No secrets in the frontend bundle. The token is entered once in the UI and kept
   in browser storage.
+- A member credential grants access only through the separate room socket
+  for its designated identity. The shared operator token grants full access.
+  Never give it to a member. With owner authentication disabled, external
+  participation is unavailable.
 
 ---
 
@@ -548,7 +577,8 @@ access can act as the connector user. View-only mode prevents accidental
 typing until the user enables input. It is not a permission boundary.
 
 Selected coding providers receive the prompt and any selected role and
-room history. The connector labels role and history as untrusted reference
+room history, including recent owner notes and external posts. The
+connector labels role and history as untrusted reference
 text on stdin. The room brief, work fields, links and outcomes stay out
 of provider context. Only the connector maps a profile alias to a directory.
 Use separate rooms for projects with different privacy boundaries.
