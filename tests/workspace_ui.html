@@ -147,7 +147,7 @@ async function check(width, theme) {
     return JSON.stringify(rest);
   };
   const eq = (a, b, label) => assert(JSON.stringify(a) === JSON.stringify(b), label + ": " + JSON.stringify(a));
-  const rows = () => [...el("room-list").children], row = id => rows().find(b => b.dataset.room === id);
+  const rows = () => [...el("room-list").querySelectorAll("[data-room]")], row = id => rows().find(b => b.dataset.room === id);
   const action = name => el("work-actions").querySelector('[data-action="' + name + '"]');
   const room = id => db.rooms.find(r => r.id === id);
   const details = () => { if (!shown("room-work")) click("show-work"); };

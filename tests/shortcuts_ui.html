@@ -1,0 +1,441 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Room menu and agent reuse checks</title>
+<!-- Serve the repository locally and open /tests/shortcuts_ui.html. The server below is a stub. No provider, terminal or credential is used. -->
+<style>
+body {font:16px system-ui;margin:8px}
+iframe {flex:none;border:0;height:844px;display:block}
+#cases {display:flex;gap:10px}
+</style>
+<div id="result">Running…</div>
+<div id="cases"></div>
+<script type="module">
+const result = document.querySelector("#result");
+const source = await (await fetch("/web/index.html")).text();
+const assert = (ok, label) => { if (!ok) throw Error(label); };
+const eq = (a, b, label) => assert(JSON.stringify(a) === JSON.stringify(b), label + ": " + JSON.stringify(a) + " is not " + JSON.stringify(b));
+const FEATURES = ["room_update","room_close","room_reopen","room_archive","room_restore","room_agent_pause","room_agent_resume","room_agent_permission",
+  "room_agent_add_terminal","room_note","room_member_invite","room_member_revoke","room_member_lead","room_agent_request_approve","room_agent_request_reject"];
+const copy = value => JSON.parse(JSON.stringify(value));
+const uid = (kind, n) => kind.repeat(8) + "-0000-4000-8000-" + String(n).padStart(12, "0");
+const until = async test => { for (let i = 0; i < 200 && !test(); i++) await wait(10); };
+const wait = ms => new Promise(done => setTimeout(done, ms));
+
+async function check(width, theme) {
+  const frame = document.createElement("iframe"), phone = width <= 720;
+  frame.width = width;
+  document.querySelector("#cases").append(frame);
+  const loaded = new Promise(resolve => frame.onload = resolve);
+  frame.srcdoc = source.replaceAll('="/', '="/web/').replace(/<script type="module"[^>]*><\/script>/, "");
+  await loaded;
+  const w = frame.contentWindow, doc = frame.contentDocument;
+  doc.documentElement.dataset.theme = theme;
+  const area = map => ({getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: k => map.delete(k)});
+  Object.defineProperty(w, "localStorage", {configurable:true, value:area(new Map())});
+  Object.defineProperty(w, "sessionStorage", {configurable:true, value:area(new Map())});
+  let copied = null, clipboard = true;
+  Object.defineProperty(w.navigator, "clipboard", {configurable:true, value:{
+    writeText: text => clipboard ? (copied = text, Promise.resolve()) : Promise.reject(Error("denied"))}});
+  doc.execCommand = () => false;
+
+  // ---- a stub server for the few changes used here ----
+  let rooms = [], features = FEATURES, socket, serial = 100, hold = false;
+  const sent = [], quiet = ["hello","rooms_list","room_mark_read","term_list"];
+  const writes = () => sent.filter(f => !quiet.includes(f.type)), last = () => writes().at(-1);
+  const receive = (type, payload) => socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload:copy(payload)})}));
+  const state = extra => receive("rooms_state", {rooms, ...extra});
+  function serve({type, payload:p}) {
+    if (quiet.includes(type) || hold) return;
+    const r = rooms.find(item => item.id === p.room_id), ack = {request_id:p.request_id, room_id:p.room_id};
+    if ("expected_revision" in p && p.expected_revision !== r.revision) {
+      return receive("room_error", {request_id:p.request_id, code:"stale_revision", message:"This room changed. Review it and try again."});
+    }
+    const next = {room_close:"closed",room_reopen:"open",room_archive:"archived",room_restore:"closed"}[type];
+    if (next) r.status = next;
+    else if (type === "room_rename") r.title = p.title;
+    else if (type === "room_delete") rooms = rooms.filter(item => item !== r);
+    else if (type === "room_agent_add") {
+      const {request_id, room_id, ...agent} = p;
+      r.agents.push(worker(ack.agent_id = uid("a", ++serial), agent.name, agent));
+    } else if (type === "room_create") rooms.push(make(ack.room_id = uid("c", ++serial), p.title));
+    else return;
+    if (r) r.revision++;
+    receive("room_ack", ack);
+    state();
+  }
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      super();
+      socket = this;
+      queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
+    }
+    send(data) {
+      const f = JSON.parse(data);
+      sent.push(f);
+      queueMicrotask(() => serve(f));
+    }
+  };
+  const base = {transport:"local",reported:true,prompts:[],agent_options:true,claude_profiles:[],sessions:[{name:"build",tabs:[]}]};
+  const studio = {...base,name:"studio",projects:["api","site"],providers:["codex","claude"],claude_profiles:["work"]};
+  const lab = {...base,name:"lab",projects:["api"],providers:["codex"]};
+  const publish = (...machines) => receive("term_machines", {machines});
+  const connect = () => {
+    receive("welcome", {legacy:false,terminals:{machines:[studio, lab]}});
+    state({features});
+  };
+  const worker = (id, name, extra = {}) => ({id, name, machine:"studio", project:"api", provider:"codex", model:"", permission:"read-only",
+    state:"idle", session:null, terminal:"", paused:false, start_from:"recent", ...extra});
+  const make = (id, title, extra = {}) => ({purpose:"general",brief:"",source_url:"",machine:"",project:"",intent:"",context:"",now:"",next:"",links:[],outcomes:[],
+    revision:0,status:"open",terminals:[],live_source:null,read_id:null,id,title,agents:[],messages:[],members:[],agent_requests:[], ...extra});
+  const member = (n, name, extra = {}) => ({id:uid("d", n), name, kind:"claude", start_from:"latest", state:"joined", read_id:null, lead:false, ...extra});
+  const said = (n, author, text, extra = {}) => ({id:uid("b", n), author, author_kind:"agent", author_id:uid("a", 1), agent_id:uid("a", 1), text,
+    at:new Date(Date.UTC(2026, 0, 1, 9, n)).toISOString(), ...extra});
+
+  const el = id => doc.getElementById(id), click = id => el(id).click(), text = id => el(id).textContent, shown = id => el(id).getClientRects().length > 0;
+  const f = el("room-form").elements, dialog = el("room-modal"), menu = el("room-menu"), draft = el("draft"), hist = el("history");
+  const say = () => text("form-error"), blocked = () => el("room-submit").disabled;
+  const fire = (item, type) => item.dispatchEvent(new w.Event(type, {bubbles:true}));
+  const type = (item, value) => { item.value = value; fire(item, "input"); };
+  const choose = (item, value) => { item.value = value; fire(item, "change"); };
+  const key = (item, k) => item.dispatchEvent(new w.KeyboardEvent("keydown", {key:k,bubbles:true,cancelable:true}));
+  const row = r => el("room-list").querySelector('[data-room="' + r.id + '"]'), more = r => el("room-list").querySelector('[data-more="' + r.id + '"]');
+  const now = id => rooms.find(r => r.id === id), current = () => hist.dataset.room;
+  const act = name => menu.querySelector('[data-act="' + name + '"]'), who = id => menu.querySelector('[data-person="' + id + '"]');
+  const acts = () => [...menu.querySelectorAll("[data-act]")].map(b => b.dataset.act).join();
+  const drawer = () => { if (phone) click("menu-btn"); };
+  const inside = (item, label) => {
+    const box = item.getBoundingClientRect();
+    assert(box.width && box.left >= 0 && box.right <= width && box.top >= 0 && box.bottom <= w.innerHeight, label + " is in view");
+    assert(doc.documentElement.scrollWidth <= width && item.scrollWidth <= item.clientWidth, label + " fits");
+  };
+  const script = doc.createElement("script");
+  script.type = "module";
+  script.src = "/web/app.js";
+  const started = new Promise(resolve => script.onload = resolve);
+  doc.body.append(script);
+  await started;
+  await wait(10);
+
+  // Two rooms with the same title and the same agent name, and ids that only
+  // differ late, so nothing here can be told apart by its name.
+  const asker = worker(uid("a", 1), "reviewer", {state:"question", question:"Which port?", question_id:uid("b", 40)});
+  const main = make(uid("c", 1), "Main", {agents:[worker(uid("a", 10), "builder")], messages:Array.from({length:40}, (_, i) => said(i, "builder", "Line " + i + "\n\nmore text"))});
+  const one = make(uid("c", 2), "Release", {agents:[asker, worker(uid("a", 2), "tester", {paused:true}), worker(uid("a", 3), "writer", {state:"stopped"}),
+    worker(uid("a", 4), "worker", {state:"working"}), worker(uid("a", 5), "remote", {machine:"away"}), worker(uid("a", 6), "spare")],
+    messages:[said(40, "reviewer", "Which port?")], members:[member(1, "scout"), member(2, "guest", {state:"invited"})],
+    agent_requests:[{id:uid("e", 1), member_id:uid("d", 1), name:"helper", provider:"codex", reason:"More hands", at:new Date().toISOString()}]});
+  const two = make(uid("c", 3), "Release", {agents:[worker(uid("a", 7), "reviewer", {provider:"claude", model:"opus", claude_profile:"work", role:"Checks releases", icon:"shield",
+    permission:"workspace-write", terminal:"build", session:"room-0123456789abcdef", start_from:uid("b", 41), project:"site"})], messages:[said(41, "reviewer", "Private history")]});
+  const old = make(uid("c", 4), "Shelved", {status:"archived", agents:[worker(uid("a", 8), "keeper")]});
+  rooms = [one, two, old, main];
+  connect();
+  row(main).click();
+  await wait(20);
+  {
+    // The list says who waits. Paused, stopped and joined keep their own words.
+    assert(row(one).querySelector("small").textContent === "Needs input" && row(one).textContent.includes("6 agents · 2 sessions"), "row status");
+    assert(row(one).textContent.includes("ID " + one.id) && row(two).textContent.includes("ID " + two.id), "ids that start alike are shown in full");
+    assert(el("menu-btn").hasAttribute("data-attention") && el("menu-btn").getAttribute("aria-label").includes("1 agent request"), "a phone hears of requests in other rooms");
+    // A menu for another room leaves the conversation, draft and scroll alone.
+    type(draft, "Half a thought");
+    hist.scrollTop = 200;
+    await wait(40);
+    const top = hist.scrollTop, count = writes().length;
+    drawer();
+    await wait(phone ? 260 : 0);
+    more(one).click();
+    inside(menu, "menu");
+    assert(menu.dataset.room === one.id && more(one).getAttribute("aria-expanded") === "true" && menu.contains(doc.activeElement), "menu of the chosen room");
+    const words = text("room-menu-summary");
+    for (const part of ["Open · ID " + one.id, "reviewer: Which port?", "6 agents: 1 needs input, 1 working, 1 ready, 1 paused, 1 stopped, 1 offline", "2 invited sessions: 1 joined, 1 not joined yet"]) {
+      assert(words.includes(part), "summary has " + part + ": " + words);
+    }
+    assert(!/online/i.test(words), "a session is never called online");
+    eq([...menu.querySelectorAll("[data-kind]")].map(b => b.dataset.kind), ["question","request","paused","stopped","offline"], "waiting first, then inactive");
+    assert(who(uid("a", 2)).textContent.includes("Paused") && who(uid("a", 3)).textContent.includes("Stopped"), "paused is not stopped");
+    assert(acts() === "details,link,room_rename,room_close,room_archive,room_delete", "open room actions: " + acts());
+    // Keyboard: arrows, ends, wrap, and Escape back to the button.
+    const items = [...menu.querySelectorAll("button")];
+    key(doc.activeElement, "ArrowDown");
+    assert(doc.activeElement === items[1], "down");
+    key(doc.activeElement, "Home");
+    key(doc.activeElement, "ArrowUp");
+    assert(doc.activeElement === items.at(-1), "wraps");
+    // News keeps the open menu, its focus and its place.
+    one.agents[5].state = "working";
+    state();
+    assert(!menu.hidden && doc.activeElement.dataset.act === "room_delete" && text("room-menu-summary").includes("2 working"), "follows news");
+    one.agents[5].state = "idle";
+    state();
+    key(doc.activeElement, "Escape");
+    assert(menu.hidden && doc.activeElement === more(one) && more(one).getAttribute("aria-expanded") === "false", "Escape returns to the button");
+    key(doc.activeElement, "ArrowLeft");
+    assert(doc.activeElement === row(one), "to the room");
+    key(doc.activeElement, "ArrowRight");
+    assert(doc.activeElement === more(one), "to its menu");
+    const next = more(one).parentElement.nextElementSibling;
+    if (next) {
+      key(doc.activeElement, "ArrowDown");
+      assert(doc.activeElement === next.lastElementChild, "down the menu buttons");
+    }
+    // Copy, with and without a clipboard.
+    more(two).click();
+    act("link").click();
+    await until(() => act("link").textContent === "Link copied");
+    assert(copied.endsWith("#room=" + two.id) && act("link").textContent === "Link copied", "link of the chosen room");
+    menu.dispatchEvent(new w.KeyboardEvent("keydown", {key:"Escape",bubbles:true}));
+    clipboard = false;
+    more(two).click();
+    act("link").click();
+    await until(() => el("room-menu-copy"));
+    const field = el("room-menu-copy");
+    assert(field.value.endsWith("#room=" + two.id) && field.selectionEnd === field.value.length && doc.activeElement === field, "link to copy by hand: " + [field.value, field.selectionEnd, doc.activeElement.id || doc.activeElement.outerHTML.slice(0, 90)]);
+    inside(menu, "menu with a link");
+    clipboard = true;
+    doc.body.dispatchEvent(new w.PointerEvent("pointerdown", {bubbles:true}));
+    assert(menu.hidden, "a tap elsewhere closes it");
+    // Life actions name the room of the menu, not the open one.
+    more(two).click();
+    act("room_close").click();
+    assert(dialog.open && text("modal-heading") === "Close “Release”?" && text("room-consequences").includes(two.id), "names the exact room");
+    click("room-cancel");
+    assert(writes().length === count, "nothing sent yet");
+    more(two).click();
+    act("room_rename").click();
+    assert(f.title.value === "Release" && text("room-consequences").includes(two.id), "rename says which one");
+    f.title.value = "Release two";
+    click("room-submit");
+    await wait(5);
+    eq([last().type, last().payload.room_id, last().payload.expected_revision, two.title, one.title], ["room_rename", two.id, 0, "Release two", "Release"], "renames that room");
+    // Changed elsewhere while the question is open.
+    more(two).click();
+    act("room_archive").click();
+    two.status = "closed";
+    two.revision++;
+    state();
+    assert(!dialog.open && two.status === "closed", "a stale confirmation goes away");
+    two.status = "open";
+    two.revision++;
+    state();
+    more(two).click();
+    two.status = "closed";
+    two.revision++;
+    state();
+    assert(menu.hidden && !more(two) && doc.activeElement === el("new-room"), "a row that leaves the list closes its menu");
+    two.status = "open";
+    two.revision++;
+    state();
+    // Busy agents still block closing, by the rule of that room.
+    more(one).click();
+    act("room_close").click();
+    assert(blocked() && say().includes("Stop active agents"), "blocked by its own agents");
+    click("room-cancel");
+    // Filtered list, and an archived room.
+    type(el("find-room"), "shelved");
+    assert(!el("room-list").children.length, "filtered");
+    el("rooms-none").querySelector("button").click();
+    more(old).click();
+    assert(acts() === "details,link,room_restore,room_delete" && !menu.querySelector("[data-kind]") && text("room-menu-summary").includes("Archived"), "archived stays read only");
+    act("room_restore").click();
+    click("room-submit");
+    await wait(5);
+    assert(last().type === "room_restore" && last().payload.room_id === old.id && old.status === "closed", "restored to closed");
+    [...el("room-filter").children][1].click();
+    more(old).click();
+    assert(acts() === "details,link,room_reopen,room_archive,room_delete", "closed room actions");
+    key(menu, "Escape");
+    [...el("room-filter").children][0].click();
+    type(el("find-room"), "");
+    assert(current() === main.id && draft.value === "Half a thought" && Math.abs(hist.scrollTop - top) < 2, "the open room never moved");
+    // Offline: known state only, nothing to press that would change a room.
+    more(one).click();
+    socket.dispatchEvent(new w.Event("close"));
+    assert(text("room-menu-summary").includes("last known") && act("room_delete").disabled && !act("link").disabled && !menu.querySelector("[data-kind]"), "offline menu");
+    key(menu, "Escape");
+    connect();
+  }
+  {
+    // Straight to the right person. Drafts stay with their room.
+    more(one).click();
+    who(asker.id).click();
+    assert(current() === one.id && doc.activeElement.dataset.question === asker.question_id && !draft.value, "to the reply box");
+    if (phone) assert(!el("sidebar").classList.contains("open"), "the drawer closes");
+    const opens = [[uid("a", 2), "@tester"], [uid("a", 3), "@writer"], [uid("e", 1), "Review"]];
+    for (const [id, words] of opens) {
+      click("room-more");
+      inside(menu, "header menu");
+      who(id).click();
+      assert(shown("roster") && doc.activeElement.textContent === words, "to " + words + ", not " + doc.activeElement.textContent);
+      const box = doc.activeElement.getBoundingClientRect();
+      assert(box.top >= 0 && box.bottom <= w.innerHeight, words + " in view");
+    }
+    click("room-more");
+    who("all").click();
+    assert(shown("roster"), "everyone");
+    click("room-more");
+    act("details").click();
+    assert(shown("room-work") && el("room-id").value === one.id, "details of this room");
+    click("close-work");
+    click("room-more");
+    act("room_rename").click();
+    click("room-cancel");
+    assert(doc.activeElement === el("room-more"), "focus returns after a cancelled form");
+    drawer();
+    row(main).click();
+    assert(draft.value === "Half a thought", "draft kept");
+    assert(!sent.some(m => ["term_open","room_send","room_answer","room_agent_start","room_agent_resume"].includes(m.type)), "no stream, message or start");
+    // Deleting another room keeps this one.
+    const gone = make(uid("c", 9), "Throwaway");
+    rooms.push(gone);
+    state();
+    more(gone).focus();
+    more(gone).click();
+    act("room_delete").click();
+    click("room-submit");
+    await wait(5);
+    assert(last().type === "room_delete" && last().payload.room_id === gone.id && !row(gone) && current() === main.id && draft.value === "Half a thought", "deleted the chosen room only");
+    assert(el("room-list").contains(doc.activeElement), "focus stays in the list, not " + (doc.activeElement.id || doc.activeElement.outerHTML.slice(0, 90)));
+  }
+  {
+    // Copy an agent of another room into a draft. The usual form comes first.
+    if (phone) doc.getElementById("scrim").click();
+    const count = writes().length, box = el("reuse-box"), reuse = f.reuse;
+    const pick = (r, a) => choose(reuse, JSON.stringify([r.id, a.id]));
+    const values = () => [f.name.value,f.machine.value,f.project.value,f.provider.value,f.claude_profile.value,f.model.value,f.permission.value,f.role.value,f.icon.value,f.terminal.value].join("|");
+    const src = two.agents[0];
+    click("add-agent");
+    assert(shown("reuse-field") && !box.open && f.machine.value === "studio" && doc.activeElement === f.machine, "simple form as before");
+    box.open = true;
+    const groups = [...reuse.querySelectorAll("optgroup")].map(g => g.label);
+    eq(groups, ["Release","Release two","Shelved · Closed"], "every other room, by name");
+    two.title = "Release";
+    state();
+    eq([...reuse.querySelectorAll("optgroup")].map(g => g.label).slice(0, 2), ["Release · ID " + one.id, "Release · ID " + two.id], "same titles stay apart");
+    // Search finds rooms too.
+    const search = reuse.previousElementSibling;
+    assert(shown("reuse-agent") && search.type === "search", "searchable");
+    type(search, "checks nothing");
+    type(search, "shelved");
+    assert([...reuse.querySelectorAll("option")].some(o => o.text.startsWith("@keeper")) && ![...reuse.querySelectorAll("option")].some(o => o.text.startsWith("@writer")), "search by room");
+    type(search, "");
+    // A typed form is replaced on purpose, write access and pin included.
+    type(f.name, "mine");
+    choose(f.permission, "workspace-write");
+    choose(f.terminal, "build");
+    pick(two, src);
+    eq(values(), "reviewer|studio|site|claude|work|opus|read-only|Checks releases|shield|", "settings only, read only, no pin");
+    assert(f.start_from.value === "latest" && el("more-fields").open && !blocked(), "new messages only, model in view");
+    assert(text("reuse-from").includes("@reviewer in “Release” (ID " + two.id + ")"), "named source");
+    assert(dialog.scrollWidth <= dialog.clientWidth && doc.documentElement.scrollWidth <= width, "form fits");
+    // The name is free in this room, and a clash is caught.
+    main.agents.push(worker(uid("a", 11), "Reviewer"));
+    state();
+    assert(text("name-note").includes("Already used"), "clash from another browser");
+    pick(two, src);
+    assert(f.name.value === "reviewer-2", "next free name");
+    // Changed elsewhere: decide first. Unrelated news does not ask.
+    src.state = "working";
+    src.permission = "read-only";
+    state();
+    assert(!blocked() && el("reuse-choice").hidden, "a running source is still the same agent");
+    src.model = "sonnet";
+    src.role = "Checks everything";
+    state();
+    assert(blocked() && shown("reuse-keep") && shown("reuse-again") && f.model.value === "opus" && el("reuse-from").dataset.state === "changed", "nothing follows by itself");
+    el("room-form").dispatchEvent(new w.Event("submit", {cancelable:true}));
+    assert(writes().length === count, "not saved");
+    click("reuse-again");
+    assert(f.model.value === "sonnet" && f.role.value === "Checks everything" && !blocked(), "copied again");
+    // Removed elsewhere.
+    two.agents = [];
+    state();
+    assert(blocked() && shown("reuse-keep") && !shown("reuse-again") && text("reuse-from").includes("not there any more"), "source removed");
+    click("reuse-keep");
+    assert(!blocked() && f.model.value === "sonnet" && f.name.value === "reviewer-2", "the draft stands on its own");
+    two.agents = [src];
+    state();
+    // No guesses: another machine keeps its own project choice open.
+    pick(two, src);
+    publish(studio, {...lab, providers:["codex","claude"], projects:["other"]});
+    choose(f.machine, "lab");
+    assert(!f.project.value && say().includes("Project site is not available on lab") && f.provider.value === "claude", "the only project is not picked for you");
+    choose(f.project, "other");
+    assert(blocked() && say().includes("Claude profile work is not available on lab") && f.model.value === "sonnet", "no other profile or model");
+    publish(studio, lab);
+    choose(f.machine, "lab");
+    assert(!f.provider.value && !f.project.value, "a missing agent stays open");
+    // Its machine is away.
+    pick(one, one.agents[4]);
+    assert(f.machine.selectedIndex === -1 && say().includes("Machine away"), "an offline machine is named, not replaced");
+    // Back to the plain form.
+    choose(reuse, "");
+    assert(!f.name.value && f.machine.value === "studio" && el("reuse-from").hidden && f.start_from.value === "recent", "plain form again");
+    // Save. One request with the settings and nothing else.
+    pick(two, src);
+    hold = true;
+    click("room-submit");
+    click("room-submit");
+    const {request_id, ...body} = last().payload;
+    eq(body, {name:"reviewer-2",machine:"studio",project:"site",provider:"claude",model:"sonnet",permission:"read-only",role:"Checks everything",claude_profile:"work",icon:"shield",
+      start_from:"latest",room_id:main.id}, "exact request");
+    assert(writes().length === count + 1, "one request");
+    hold = false;
+    serve(last());
+    await wait(5);
+    assert(!dialog.open && current() === main.id && main.agents.at(-1).name === "reviewer-2" && two.agents[0] === src, "added here, source untouched");
+    assert(draft.value === "Half a thought" && writes().length === count + 1, "no provider, terminal or message afterwards");
+    // An empty room has no history to choose, and still says new messages only.
+    const fresh = make(uid("c", 20), "Fresh");
+    rooms.push(fresh);
+    state();
+    row(fresh).click();
+    click("add-agent");
+    pick(two, src);
+    click("room-submit");
+    await wait(5);
+    assert(last().payload.room_id === fresh.id && last().payload.start_from === "latest" && last().payload.name === "reviewer", "new messages only in an empty room");
+    // Duplicate, New room and an older server do not offer it.
+    if (!el("roster").getClientRects().length) click("toggle-agents");
+    el("agents").querySelector(".duplicate-agent").click();
+    assert(dialog.open && !shown("reuse-field"), "not for Duplicate");
+    click("room-cancel");
+    click("new-room");
+    [...f.start].find(i => i.value === "agent").click();
+    assert(shown("agent-fields") && !shown("reuse-field"), "not for New room");
+    click("room-cancel");
+    click("new-room");
+    f.title.value = "Direct";
+    click("room-submit");
+    await wait(5);
+    eq(Object.keys(last().payload).sort(), ["request_id","title"], "direct room creation");
+  }
+  {
+    // An older server: no history limits, no life cycle.
+    rooms = [main, one].map(({id, title, agents, messages}) => ({id, title, messages, agents:agents.map(({start_from, paused, ...a}) => a)}));
+    features = [];
+    socket.dispatchEvent(new w.Event("close"));
+    receive("welcome", {legacy:false,terminals:{machines:[{name:"studio",projects:["api"],providers:["codex"],sessions:[],prompts:[],transport:"local"}]}});
+    state({features});
+    row(main).click();
+    click("room-more");
+    assert(acts() === "details,link,room_rename,room_delete" && !menu.querySelector("[data-kind=request]"), "older server menu: " + acts());
+    act("room_rename").click();
+    f.title.value = "Plain";
+    click("room-submit");
+    await wait(5);
+    assert(last().type === "room_rename" && !("expected_revision" in last().payload), "the same request as before");
+    click("add-agent");
+    assert(dialog.open && !shown("reuse-field"), "copying needs a server that can limit history");
+    click("room-cancel");
+  }
+}
+try {
+  const theme = location.search === "?dark" ? "dark" : "light", widths = [390, 900, 1440];
+  // One at a time: frames side by side take the keyboard focus from each other.
+  for (const width of widths) await check(width, theme).catch(e => { throw Error(width + ": " + e.stack); });
+  result.textContent = "PASS · " + widths.join(", ") + " · " + theme;
+} catch (e) { result.textContent = "FAIL " + e.message; }
+document.title = result.textContent.slice(0, 120);
+</script>

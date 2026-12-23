@@ -1,10 +1,19 @@
 // The room list tools: search, status filters and hiding the list on a desktop.
 // They only choose what is listed. The open room never changes from here.
-import { button, el, node } from "./dom.js?v=40";
+import { button, el, node } from "./dom.js?v=41";
 
 export const statusOf = r => r.status || "open";
 const LABELS = { open: "Open", closed: "Closed", archived: "Archived" };
 const HIDDEN = "tether-room-list";
+
+// Rooms can share a title. Enough of the id tells them apart, or an empty string.
+export function roomTag(r, rooms) {
+  const twins = rooms.filter(o => o !== r && o.id !== r.id && o.title.toLowerCase() === r.title.toLowerCase());
+  if (!twins.length) return "";
+  let n = 6;
+  while (n < r.id.length && twins.some(o => o.id.startsWith(r.id.slice(0, n)))) n++;
+  return "ID " + r.id.slice(0, n);
+}
 
 export function createRoomList(changed) {
   const search = el("find-room"), tabs = el("room-filter"), list = el("room-list"), none = el("rooms-none");
@@ -32,7 +41,7 @@ export function createRoomList(changed) {
   search.oninput = () => changed();
   search.onkeydown = e => {
     if (e.isComposing) return;
-    const first = list.firstElementChild;
+    const first = list.querySelector("[data-room]");
     if (e.key === "ArrowDown" && first) {
       e.preventDefault();
       first.focus();
@@ -46,10 +55,12 @@ export function createRoomList(changed) {
     }
   };
   list.addEventListener("keydown", e => {
-    const at = document.activeElement;
-    if (at.parentElement !== list) return;
-    const to = { ArrowDown: at.nextElementSibling, ArrowUp: at.previousElementSibling || search,
-      Home: list.firstElementChild, End: list.lastElementChild }[e.key];
+    const at = document.activeElement, line = at.parentElement;
+    if (line.parentElement !== list) return;
+    // Up and down stay in one column: the rooms, or their menu buttons.
+    const column = [...line.children].indexOf(at), to = { ArrowDown: line.nextElementSibling?.children[column],
+      ArrowUp: line.previousElementSibling?.children[column] || search, ArrowRight: line.lastElementChild, ArrowLeft: line.firstElementChild,
+      Home: list.firstElementChild.children[column], End: list.lastElementChild.children[column] }[e.key];
     if (!to) return;
     e.preventDefault();
     to.focus();

@@ -1,7 +1,7 @@
 // Files in room notes: limits, names, wording and the requests themselves.
 // Every request stays on this origin and carries the owner token in a header,
 // never in an address. Nothing here is stored or logged.
-import { isUuid } from "./links.js?v=40";
+import { isUuid } from "./links.js?v=41";
 
 const STALL = 30000;
 const RASTER = /^image\/(png|jpeg|webp)$/;

@@ -7,21 +7,21 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=40"></script>
-    <meta name="app-version" content="40" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=40" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=40" />
-    <link rel="manifest" href="/manifest.webmanifest?v=40" />
+    <script src="/appearance.js?v=41"></script>
+    <meta name="app-version" content="41" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=41" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=41" />
+    <link rel="manifest" href="/manifest.webmanifest?v=41" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=40" />
-    <link rel="stylesheet" href="/style.css?v=40" />
-    <link rel="stylesheet" href="/rooms.css?v=40" />
-    <link rel="stylesheet" href="/workspace.css?v=40" />
-    <link rel="stylesheet" href="/conversation.css?v=40" />
-    <link rel="stylesheet" href="/terminals.css?v=40" />
-    <link rel="stylesheet" href="/members.css?v=40" />
-    <link rel="stylesheet" href="/files.css?v=40" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=41" />
+    <link rel="stylesheet" href="/style.css?v=41" />
+    <link rel="stylesheet" href="/rooms.css?v=41" />
+    <link rel="stylesheet" href="/workspace.css?v=41" />
+    <link rel="stylesheet" href="/conversation.css?v=41" />
+    <link rel="stylesheet" href="/terminals.css?v=41" />
+    <link rel="stylesheet" href="/members.css?v=41" />
+    <link rel="stylesheet" href="/files.css?v=41" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -99,6 +99,7 @@
                   <button id="rename-room">Rename</button>
                   <button id="delete-room" class="danger">Delete room</button>
                   <button id="toggle-agents" aria-expanded="false" aria-controls="roster">Agents</button>
+                  <button id="room-more" type="button" class="room-more" aria-label="Room menu" title="Room menu">⋯</button>
                 </div>
               </div>
               <button type="button" id="room-context" title="Open room details" hidden></button>
@@ -360,6 +361,7 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
             <ul id="git-input" class="term-list"></ul>
           </section>
         </section>
+        <div id="room-menu" role="menu" aria-label="Room menu" aria-describedby="room-menu-summary" hidden></div>
         <div id="turn-menu" role="menu" aria-label="Message actions" hidden></div>
         <dialog id="terminal-picker" aria-labelledby="link-heading">
           <form id="link-form">
@@ -512,6 +514,14 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
               <p id="ask-reason"></p>
               <button type="button" id="ask-use">Use this name and agent</button>
               <small id="ask-note" role="status"></small>
+            </fieldset>
+            <fieldset id="reuse-field" aria-label="Copy an agent" hidden>
+              <details id="reuse-box">
+                <summary>Copy an agent from another room</summary>
+                <div class="field"><label for="reuse-agent">Agent to copy</label><select name="reuse" id="reuse-agent" aria-describedby="reuse-note"></select><small id="reuse-note">Fills in its settings under a free name. Messages, terminals, sessions and write access stay behind. Choosing one replaces what you entered here.</small></div>
+              </details>
+              <p id="reuse-from" role="status" hidden></p>
+              <div id="reuse-choice" class="actions" hidden><button type="button" id="reuse-keep">Keep my draft</button><button type="button" id="reuse-again">Copy again</button></div>
             </fieldset>
             <fieldset id="agent-fields">
               <div class="field"><label for="agent-machine">Machine</label><select name="machine" id="agent-machine" required aria-describedby="agent-machine-reason"></select></div>
@@ -728,8 +738,8 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=40"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=40"></script>
-    <script type="module" src="/app.js?v=40"></script>
+    <script src="/vendor/xterm/xterm.js?v=41"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=41"></script>
+    <script type="module" src="/app.js?v=41"></script>
   </body>
 </html>
