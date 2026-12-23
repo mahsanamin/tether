@@ -13,7 +13,6 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
 from pathlib import Path
 from typing import NamedTuple
 from uuid import uuid4
@@ -241,8 +240,19 @@ def _env() -> dict[str, str]:
 
 
 async def _stop(proc: asyncio.subprocess.Process) -> None:
-    with suppress(ProcessLookupError):
+    try:
         os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except PermissionError as denied:
+        # macOS can refuse the signal while asyncio is reaping a CLI that
+        # already exited. Only keep the original result if exit is confirmed.
+        try:
+            async with asyncio.timeout(0.5):
+                await proc.wait()
+        except TimeoutError:
+            raise denied from None
+        return
     # A full stdout pipe can otherwise keep asyncio's transport open on cancel.
     if proc.stdout:
         while await proc.stdout.read(65536):

@@ -5,6 +5,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -497,3 +498,59 @@ def test_provider_exits_before_prompt_can_be_sent(
     expected = "usage limit" if refused else "Provider failed"
     assert expected in events[-1]["error"]
     assert "Unrelated result" not in json.dumps(events)
+
+
+def test_refusal_while_reaping(harness: tuple, monkeypatch: pytest.MonkeyPatch) -> None:
+    runner, events = harness
+    result = dict(
+        type="result", is_error=True, result="Login required. Private details"
+    )
+    fixture_cli(runner.projects["demo"] / "claude", f"print({json.dumps(result)!r})")
+    spawn = asyncio.create_subprocess_exec
+    signals = []
+
+    async def exiting(*args, **kwargs):
+        proc = await spawn(*args, **kwargs)
+        await proc.wait()
+        # The CLI has exited but the child watcher has not updated returncode.
+        return SimpleNamespace(
+            pid=proc.pid,
+            returncode=None,
+            stdin=proc.stdin,
+            stdout=proc.stdout,
+            wait=proc.wait,
+        )
+
+    def refused(pid, sig):
+        signals.append(pid)
+        raise PermissionError
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", exiting)
+    monkeypatch.setattr(os, "killpg", refused)
+
+    async def run() -> None:
+        await runner.handle(
+            dict(type="room_run", payload=dict(REQUEST, provider="claude"))
+        )
+        await runner.active["agent"][1]
+
+    asyncio.run(run())
+    assert len(signals) == 1
+    assert events[-1]["state"] == "error"
+    assert "Sign in" in events[-1]["error"]
+    assert "Private details" not in json.dumps(events)
+
+
+def test_stop_reports_denial_for_live_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refused(pid, sig):
+        raise PermissionError("still running")
+
+    monkeypatch.setattr(os, "killpg", refused)
+
+    async def run() -> None:
+        process = SimpleNamespace(pid=1234, wait=asyncio.Event().wait)
+        async with asyncio.timeout(2):
+            with pytest.raises(PermissionError, match="still running"):
+                await rooms._stop(process)
+
+    asyncio.run(run())
