@@ -120,7 +120,7 @@
           </section>
           <section class="room-page" id="machines-view" hidden>
             <div class="room-row"><h2>Machines</h2><button id="connect-from-rooms">Connect a computer</button></div>
-            <p id="machines-intro">Open the Zellij terminals of any computer you connect. Connect this computer, another one, or a host you can reach over SSH.</p>
+            <p id="machines-intro">Connect directly or over SSH. You can open existing Zellij sessions without choosing a project.</p>
             <section id="setup" aria-labelledby="setup-title" hidden>
               <div class="room-row"><h3 id="setup-title" tabindex="-1">Connect a computer</h3><button type="button" id="cancel-setup">Close</button></div>
               <form id="machine-form" autocomplete="off" novalidate>
@@ -152,7 +152,7 @@
                   <p><strong class="setup-where" id="install-where"></strong></p>
                   <ol>
                     <li>Install <a href="https://zellij.dev/documentation/installation" target="_blank" rel="noopener">Zellij</a>, which runs the terminals, and <a href="https://docs.astral.sh/uv/" target="_blank" rel="noopener">uv</a>.</li>
-                    <li>Get a checkout of Tether. In that folder, run <code>uv sync</code>. This installs its terminal command, <code>tether-term</code>.</li>
+                    <li>Download <a href="https://github.com/mahsanamin/tether" target="_blank" rel="noopener noreferrer">Tether</a> or use your existing copy. Run <code>uv sync</code> in its folder to install the terminal CLI, <code>tether-term</code>.</li>
                     <li data-method="direct">Check both. These should print a version and a help page.
                       <code class="setup-code">zellij --version
 uv run tether-term --help</code></li>
@@ -174,12 +174,12 @@ uv run tether-term --help</code></li>
                       </ul>
                     </details>
                     <details id="advanced">
-                      <summary>Advanced: SSH cannot find tether-term</summary>
-                      <p>On the other computer, run this in its Tether checkout and paste the result here.</p>
+                      <summary>Advanced · Set the tether-term path</summary>
+                      <p>If SSH finds both programs, leave this blank. Otherwise, run this in the Tether folder on the other computer and paste the result below.</p>
                       <code class="setup-code">echo "$PWD/.venv/bin/tether-term"</code>
                       <label>Full path to tether-term on the other computer
                         <input id="ssh-bin" placeholder="/opt/tether/.venv/bin/tether-term" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="ssh-bin-help ssh-bin-error" disabled />
-                        <small id="ssh-bin-help">The server's tether-ssh starts this program. Used only while this section is open.</small>
+                        <small id="ssh-bin-help">The SSH connection uses this path while Advanced is open.</small>
                         <small class="field-error" id="ssh-bin-error"></small>
                       </label>
                     </details>
@@ -191,12 +191,12 @@ uv run tether-term --help</code></li>
                   <p id="access-note" class="setup-note" role="status" hidden>These options were turned off because you changed the connection.</p>
                   <label class="setup-check"><input type="checkbox" id="with-create" /><span>Allow new terminals from Tether</span></label>
                   <p id="create-options" class="setup-note" hidden>Anyone who can open this Tether can then start a shell as you on that computer. To turn it off, restart the connector without this option.</p>
-                  <label class="setup-check"><input type="checkbox" id="with-project" /><span>Enable coding agents <small>Not needed for terminals.</small></span></label>
+                  <label class="setup-check"><input type="checkbox" id="with-project" /><span>Enable coding agents <small>Optional. Give agents one or more project folders.</small></span></label>
                   <div id="project-options" hidden>
                     <p>Install and sign in to Codex or Claude Code on that computer. Then list the folders agents may work in. Choose only folders you trust.</p>
                     <div id="folders"></div>
                     <button type="button" class="term-btn" id="add-folder">+ Add another folder</button>
-                    <p>The label is the name you pick when you choose where an agent works. It does not limit terminals, and it is not a security sandbox. To change folders later, stop the connector and run a new command.</p>
+                    <p>Each folder appears as a project when you add an agent. Edit the suggested label if you like. This sets the agent’s starting folder. Your terminal can still use other folders. To change the list later, restart the connector with a new command.</p>
                   </div>
                 </fieldset>
                 <p id="form-status" role="alert"></p>

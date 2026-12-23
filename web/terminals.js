@@ -185,6 +185,9 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   function dropAccess() {
     field("access-note").hidden = !(project.checked || allow.checked);
     project.checked = allow.checked = false;
+    binary.value = "";
+    advanced.open = false;
+    fail(binary, "");
   }
 
   function clearSetup() {
@@ -259,7 +262,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     const checks = [];
     if (ssh) checks.push([host, HOST.test(target) ? "" : "Enter an SSH alias or user@host, with no options or port."]);
     checks.push([machine, nameError(name)]);
-    if (!binary.disabled) checks.push([binary, pathError(binary.value, "the path, or close Advanced")]);
+    if (!binary.disabled && binary.value) checks.push([binary, pathError(binary.value, "the path")]);
     if (project.checked) {
       const paths = new Set(), labels = new Set();
       for (const row of rows) {
@@ -283,7 +286,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   function showCommand(ssh, name, target) {
     const list = project.checked ? rows.map(r => [r.label.value.trim(), r.path.value]) : [];
     const args = ["uv run", ssh ? "tether-ssh " + target : "tether-term", "--machine", name, "--url", quote(endpoint.href)];
-    if (!binary.disabled) args.push("--remote-bin", quote(binary.value));
+    if (!binary.disabled && binary.value) args.push("--remote-bin", quote(binary.value));
     for (const [label, path] of list) args.push("--project", quote(label + "=" + path));
     if (allow.checked) args.push("--allow-new-terminals");
     request = { name, ssh, create: allow.checked, projects: list.map(([label]) => label) };

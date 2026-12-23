@@ -23,16 +23,17 @@ Browser speech services and external routines may send data to their providers.
 
 For one computer and a phone, follow steps 1 and 2, then open **Terminals**.
 Use one server. Each additional computer connects **out** to that server.
-For a direct connection choose **Machines → Connect a computer**.
-For a verified SSH host choose **Connect over SSH** and follow the
-[SSH guide](rooms.md#reach-a-computer-over-ssh). The browser builds
-the command locally. Credentials stay out of the form.
+Choose **Machines → Connect a computer**. Choose **Directly** to run
+the command on that computer, or **Connect over SSH** to run it on the
+server. See [the SSH checks](rooms.md#reach-a-computer-over-ssh). The
+browser builds the command locally. Credentials stay out of the form.
 
-Select **Enable coding agents** to add a project name and the absolute
-folder path on the agent computer. **Show command** uses the current
-server address. Run it from the indicated checkout and leave it running.
-Check that the project and provider appear under **Machines**. A registered
-connector can still need a CLI login.
+Leave both options off to use existing terminals. For coding agents,
+enable the option and add one or more folders by absolute path. The
+label for each folder appears as a project in Rooms. **Show command**
+uses the current server address. Run the command in the indicated Tether
+checkout and leave it running. Check the projects and providers under
+**Machines**. A registered connector can still need a CLI login.
 
 1. **On the server**, make the loopback service at `127.0.0.1:4444` reachable
    through a private HTTPS reverse proxy on your trusted network. Forward

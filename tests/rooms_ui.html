@@ -611,7 +611,7 @@ async function check(width, theme) {
     const url = " --url 'ws://" + new URL(doc.baseURI).host + "/ws/terminal'";
     const gone = () => assert(!text() && !shown("instructions") && !say(), "no stale command or status");
     // One action on each entry point, terminal access only, directly.
-    assert(el("machines-view").textContent.includes("reach over SSH") && !el("connect-ssh"), "Machines says SSH works");
+    assert(el("machines-intro").textContent.includes("over SSH") && !el("connect-ssh"), "Machines says SSH works");
     click("nav-terms");
     click("connect-machine");
     assert(shown("setup") && !el("machines-view").hidden && !shown("connect-from-rooms"), "opens from Terminals");
@@ -687,7 +687,8 @@ async function check(width, theme) {
     };
     await advanced(true);
     click("show-command");
-    assert(error("ssh-bin") && doc.activeElement === el("ssh-bin"), "open but empty path");
+    assert(text() === simple, "reading Advanced keeps the executable path optional");
+    click("edit-setup");
     type("ssh-bin","bin/tether-term");
     click("show-command");
     assert(error("ssh-bin").includes("Start with /"), "relative path");
@@ -755,7 +756,10 @@ async function check(width, theme) {
     assert(el("folders").childElementCount === 1 && folder(0).label.value === "site" && doc.activeElement === folder(0).path, "remove a folder");
     // Extra access never follows to another host or method.
     const off = () => !el("with-project").checked && !el("with-create").checked && shown("access-note") && !shown("project-options");
+    await advanced(true);
+    type("ssh-bin","/opt/first/.venv/bin/tether-term");
     type("ssh-host","other");
+    assert(!el("ssh-bin").value && !el("advanced").open, "the SSH executable belongs to one host");
     assert(off() && el("machine").value === "other", "another host starts without extra access");
     click("show-command");
     assert(text() === "uv run tether-ssh other --machine other" + url, "hidden folders are not in the command");
