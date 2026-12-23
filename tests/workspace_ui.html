@@ -199,7 +199,10 @@ async function check(width, theme) {
     assert(f.start.value === "empty" && text("setup-summary").includes("empty room") && doc.activeElement === f.title, "short path first");
     fits("start");
     // The short path with an agent stays one step.
+    const caption = el("room-submit").firstChild;
     f.title.value = "Quick";
+    f.title.dispatchEvent(new w.Event("change", {bubbles:true}));
+    assert(caption && caption.isConnected, "editing the title keeps the pending submit click");
     start("agent");
     assert(shown("agent-fields") && text("room-submit") === "Create room" && text("setup-summary").includes("Nothing starts"), "agent path");
     f.name.value = "reviewer";

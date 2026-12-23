@@ -343,7 +343,9 @@ export function createRooms(send, navigate, openLive, terms) {
     if (creating) {
       show("title-field", first);
       fields.title.disabled = !first;
-      el("room-submit").textContent = setup.last() ? "Create room" : "Next";
+      // Replacing the label on field blur cancels the click in WebKit.
+      const submit = el("room-submit"), caption = setup.last() ? "Create room" : "Next";
+      if (submit.textContent !== caption) submit.textContent = caption;
     }
     show("agent-fields", choosing && !missing);
     show("extra-fields", choosing && !missing);
