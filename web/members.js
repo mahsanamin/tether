@@ -1,12 +1,12 @@
 // Invited sessions of a room: who they are, what they last read, the agents
 // they suggest and how to invite another one. Every change is one choice by the
 // person here. Nothing a session writes can approve, resume or start anything.
-import { providerName } from "./agents.js?v=47";
-import { button, el, node, same } from "./dom.js?v=47";
-import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=47";
-import { copyText, isUuid } from "./links.js?v=47";
-import { decided, openWait, unread } from "./records.js?v=47";
-import { excerpt, sender } from "./turns.js?v=47";
+import { providerName } from "./agents.js?v=48";
+import { button, el, node, same } from "./dom.js?v=48";
+import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=48";
+import { copyText, isUuid } from "./links.js?v=48";
+import { decided, openWait, unread } from "./records.js?v=48";
+import { excerpt, sender } from "./turns.js?v=48";
 
 const count = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 
@@ -427,11 +427,12 @@ export function createMembers(ctx) {
     warned = false;
     const text = commands(p.kind, here.socket, p.member), codex = p.kind === "codex";
     const shell = node("details"), part = (title, about, name) => [node("strong", title), node("p", about), block(name, text[name])];
-    shell.append(node("summary", "Use the shell: catch up, wait or leave"),
+    shell.append(node("summary", "Use the shell: catch up, wait and more"),
       node("p", "In a trusted terminal, not one the session can use. The shell and the session share this invitation and what it has read. If a command is not known, update the Tether folder and run uv sync there."),
       ...part("Join", "Set your Tether folder in the first line. The other commands use it for as long as this terminal is open.", "shell"),
       ...part("Catch up", "Shows every kept message the invitation allows, also those already read. Use it too when the last read message is no longer kept.", "read"),
       ...part("Wait for a mention", "Runs until a message says @" + p.name + ", then shows it and stops. Remove --mentions to stop at any new post instead. Press Ctrl-C to stop earlier. If your Tether folder is not /opt/tether, run Join above first. It never replies or starts anything. Messages it passes over count as read, and Catch up shows them again.", "wait"),
+      ...part("Say what it is doing", "Write the line between the quotes first. It is one line of up to 300 characters, and it shows in Details. End the command with intent --clear instead to remove it.", "intent"),
       ...part("Leave", "This is only a preview and changes nothing.", "leave"),
       node("p", "To leave for good, check that the preview names room " + p.room + " and member " + p.member
         + ". Then type the command again yourself and add --confirm, the room ID and the member ID. Leaving ends this invitation and removes its pending agent requests. Coming back needs a new one."));

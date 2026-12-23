@@ -1,12 +1,15 @@
 // The room details panel: what the room is for, its plan and links, the shared
 // session it started from, and its life cycle. People write all of it. Nothing
 // is extracted, summarized or sent from here. What messages report is listed
-// apart, by reports.js, and never fills in these details.
-import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=47";
-import { copyText, roomLink } from "./links.js?v=47";
-import { createReports } from "./reports.js?v=47";
-import { statusOf } from "./roomlist.js?v=47";
-import { briefName, createPlace, PURPOSES } from "./setup.js?v=47";
+// apart, by reports.js, and what sessions say they are doing by statements.js.
+// Neither ever fills in these details.
+import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=48";
+import { copyText, roomLink } from "./links.js?v=48";
+import { createReports } from "./reports.js?v=48";
+import { statusOf } from "./roomlist.js?v=48";
+import { createSeen } from "./seen.js?v=48";
+import { createStatements, mark } from "./statements.js?v=48";
+import { briefName, createPlace, PURPOSES } from "./setup.js?v=48";
 
 const TEXT = ["title", "brief", "source_url", "intent", "context", "now", "next"];
 const LABELS = { title: "Title", brief: "Brief", source_url: "Source link", intent: "Intent", context: "Context", now: "Now",
@@ -15,6 +18,12 @@ const details = r => ({
   ...Object.fromEntries(TEXT.map(k => [k, r[k] || ""])), links: r.links || [], outcomes: r.outcomes || [],
   place: { machine: r.machine || "", project: r.project || "" },
 });
+// What the marks compare: all of it except the title, which the header shows.
+const planOf = r => {
+  if (r.revision === undefined) return null;
+  const { title, ...plan } = details(r);
+  return plan;
+};
 const equal = (a, b) => !!a && !!b && a.machine === b.machine && a.session === b.session;
 const briefText = r => r.brief ? [r.brief, r.source_url && !linkProblem(r.source_url) && "Source: " + r.source_url].filter(Boolean).join("\n\n") : "";
 const plain = v => typeof v === "string" ? v : Array.isArray(v) ? v.join("\n") : v.machine ? v.machine + (v.project ? " / " + v.project : "") : "";
@@ -35,11 +44,12 @@ export const roomActions = (r, supports) => [...ACTIONS[statusOf(r)].filter(([ty
 // show a message.
 export function createWork(ctx) {
   const panel = el("room-work"), form = el("work-form"), fields = form.elements;
-  const reports = createReports(ctx);
+  const reports = createReports(ctx), seen = createSeen(planOf);
+  const statements = createStatements({ online: ctx.online, open: r => statusOf(r) === "open" });
   // Unsaved edits per room: the saved values they started from, the edited
   // values and the revision they were checked against. Kept in this tab only.
   const drafts = new Map(), conflicts = new Map();
-  let saving = null, shownRoom, viewKey, formKey, liveKey, error = "";
+  let saving = null, shownRoom, formKey, looked = null, liveKey, error = "";
   const place = createPlace(fields.place_machine, fields.place_project, () => input("place", place.value()));
   const draft = () => drafts.get(ctx.room()?.id);
   const dirty = d => Object.keys(d.base).filter(k => !same(clean(k, d.values[k]), d.base[k]));
@@ -128,8 +138,9 @@ export function createWork(ctx) {
     d.base[key] = structuredClone(latest);
     if (!mine) d.values[key] = structuredClone(latest);
     open.delete(key);
+    seen.settle(ctx.room(), key);
     fill();
-    tools();
+    render();
     (open.size ? el("work-conflict").querySelector("button") : el("work-save")).focus();
   }
 
@@ -167,24 +178,30 @@ export function createWork(ctx) {
     event.preventDefault();
     const r = ctx.room(), d = draft();
     if (!d || el("work-save").disabled) return;
-    const patch = {};
+    const patch = {}, own = {};
     for (const key of dirty(d)) {
       const value = clean(key, d.values[key]);
+      own[key] = structuredClone(value);
       if (key !== "place") patch[key] = value;
       else if (value.machine !== d.base.place.machine) Object.assign(patch, value);
       else patch.project = value.project;
     }
     error = "";
     const id = r.id;
+    seen.sent(id, d.revision, own);
     const sent = ctx.request("room_update", { room_id: id, expected_revision: d.revision, ...patch }, {
       done() {
         drafts.delete(id);
         conflicts.delete(id);
       },
-      fail(message) { error = message; },
+      fail(message) {
+        error = message;
+        seen.refused(id);
+      },
       settled() { saving = null; },
     });
     if (sent) saving = id;
+    else seen.refused(id);
     tools();
   };
   function edit() {
@@ -203,28 +220,101 @@ export function createWork(ctx) {
     el("work-edit").focus();
   };
 
-  function view(r) {
-    const d = details(r), key = JSON.stringify([d, r.purpose]);
-    if (viewKey === r.id + key) return;
-    viewKey = r.id + key;
-    const facts = [];
-    const put = (label, value, make) => {
+  // Each saved value keeps its place on the page until it changes itself, so
+  // news about another one leaves a selection alone.
+  const facts = new Map();
+  let factsRoom;
+  function view(r, changed) {
+    const d = details(r), box = el("work-facts"), wanted = [];
+    if (factsRoom !== r.id) {
+      facts.clear();
+      box.replaceChildren();
+    }
+    factsRoom = r.id;
+    const put = (name, label, value, make = v => node("p", v)) => {
       if (!value.length) return;
-      const dd = node("dd");
-      dd.append(...(Array.isArray(value) ? value : [value]).map(v => make ? make(v) : node("p", v)));
-      facts.push(node("dt", label), dd);
+      const key = JSON.stringify([label, value]);
+      let row = facts.get(name);
+      if (row?.key !== key) {
+        row?.dt.remove();
+        row?.dd.remove();
+        row = { key, dt: node("dt", label + " "), dd: node("dd") };
+        row.dt.dataset.field = name;
+        row.dd.append(...(Array.isArray(value) ? value : [value]).map(make));
+        facts.set(name, row);
+      }
+      mark(row.dt, changed.includes(name));
+      wanted.push(name);
     };
-    put(briefName(r.purpose), d.brief);
-    put("Source", d.source_url, anchor);
-    for (const name of ["intent", "context", "now", "next"]) put(LABELS[name], d[name]);
-    put("Links", d.links, v => {
+    const link = v => {
       const p = node("p");
       p.append(anchor(v));
       return p;
-    });
-    put("Outcomes", d.outcomes);
-    put("Default place", plain(d.place));
-    el("work-facts").replaceChildren(...facts);
+    };
+    put("brief", briefName(r.purpose), d.brief);
+    put("source_url", "Source", d.source_url, anchor);
+    for (const name of ["intent", "context", "now", "next"]) put(name, LABELS[name], d[name]);
+    put("links", LABELS.links, d.links, link);
+    put("outcomes", LABELS.outcomes, d.outcomes);
+    put("place", "Default place", plain(d.place));
+    for (const [name, { dt, dd }] of facts) if (!wanted.includes(name)) {
+      dt.remove();
+      dd.remove();
+      facts.delete(name);
+    }
+    let at = box.firstChild;
+    for (const { dt, dd } of wanted.map(name => facts.get(name))) {
+      if (dt === at) at = dd.nextSibling;
+      else box.insertBefore(dt, at), box.insertBefore(dd, at);
+    }
+  }
+
+  // ---------- changed since the last look ----------
+  // A field that waits for a decision is already named in the edit form.
+  function news(r) {
+    const { fields: names, members } = seen.changes(r), open = conflicts.get(r.id);
+    return { fields: names.filter(name => !open?.has(name)), members };
+  }
+  function tell(r, { fields: names, members }) {
+    const list = [...names.map(name => name === "brief" ? briefName(r.purpose) : LABELS[name]),
+      ...(r.members || []).filter(m => members.has(m.id)).map(m => "statement of " + m.name)];
+    const text = list.length ? "Changed elsewhere since you last looked: " + list.slice(0, 5).join(", ") + (list.length > 5 ? " and " + (list.length - 5) + " more" : "") + "." : "";
+    if (el("work-changed-text").textContent !== text) el("work-changed-text").textContent = text;
+    el("work-changed").hidden = !text;
+  }
+  // The button says so while Details is closed.
+  function badge(r) {
+    const b = el("show-work"), found = r && panel.hidden && seen.changes(r), on = !!found && found.fields.length + found.members.size > 0;
+    b.toggleAttribute("data-changed", on);
+    if (on) b.setAttribute("aria-label", "Details, changed since you last looked");
+    else b.removeAttribute("aria-label");
+    b.title = on ? "The plan or a session's statement changed" : "";
+  }
+  // It counts as seen only if it was on screen, not behind the results.
+  function look(r) {
+    if (!r || document.hidden || !el("work-type").getClientRects().length) return;
+    seen.look(r);
+    looked = r.id;
+  }
+  function left() {
+    if (looked) seen.leave(looked);
+    looked = null;
+  }
+  el("work-seen").onclick = () => {
+    look(ctx.room());
+    left();
+    render();
+    el("work-title").focus({ preventScroll: true });
+  };
+  // Hold what is being read in place while something above it changes.
+  function steady(draw) {
+    const top = item => item.getBoundingClientRect().top, edge = top(panel), active = document.activeElement;
+    const inView = item => item.getClientRects().length && top(item) >= edge && top(item) < edge + panel.clientHeight;
+    const near = panel.scrollTop > 0 && (panel.contains(active) && inView(active) ? active
+      : [...panel.querySelectorAll(":scope>*,#work-facts>*,.statement")].find(inView));
+    const before = near && top(near);
+    draw();
+    if (near && near.isConnected && near.getClientRects().length) panel.scrollTop += top(near) - before;
   }
 
   // Copy what is saved, only when asked, to use anywhere else.
@@ -390,7 +480,17 @@ export function createWork(ctx) {
     const r = ctx.room();
     el("show-work").setAttribute("aria-expanded", String(!panel.hidden));
     if (!r) panel.hidden = true;
+    const stay = looked === r?.id;
+    if (panel.hidden || !stay) left();
+    badge(r);
     if (panel.hidden) return;
+    if (stay) steady(() => draw(r));
+    else draw(r);
+    look(r);
+  }
+  function draw(r) {
+    const changed = news(r);
+    tell(r, changed);
     const open = statusOf(r) === "open", known = r.revision !== undefined, d = draft();
     el("work-old").hidden = ctx.supports("room_update") || !ctx.online();
     el("work-type").textContent = PURPOSES[r.purpose || "general"] + (open ? "" : " · " + (statusOf(r) === "closed" ? "Closed" : "Archived"));
@@ -402,7 +502,7 @@ export function createWork(ctx) {
       formKey = r.id;
       el("work-brief-label").textContent = briefName(r.purpose);
       tools();
-    } else if (known) view(r);
+    } else if (known) view(r, changed.fields);
     shownRoom = d;
     el("work-empty").hidden = !!el("work-facts").childElementCount;
     el("work-empty").textContent = open ? "Nothing here yet. Write down the intent, what happens now and what comes next." : "No details were saved.";
@@ -410,6 +510,7 @@ export function createWork(ctx) {
     el("work-edit").disabled = !ctx.supports("room_update");
     el("work-kept").hidden = open || !d;
     copies(r);
+    statements.render(r, changed.members);
     reports.render(r);
     live(r);
     brief(r);
@@ -421,6 +522,7 @@ export function createWork(ctx) {
   }
   function close(focus = true) {
     if (panel.hidden) return;
+    look(ctx.room());
     panel.hidden = true;
     reports.close();
     render();
@@ -449,6 +551,7 @@ export function createWork(ctx) {
     follow(rooms) {
       for (const id of drafts.keys()) if (!rooms.some(r => r.id === id)) drafts.delete(id);
       for (const r of rooms) follow(r);
+      seen.follow(rooms);
       reports.forget(new Set(rooms.map(r => r.id)));
     },
   };

@@ -168,10 +168,17 @@ without `--allow-manage-terminals` to leave only creation enabled.
 
 ## Create a room
 
-Choose **New room**, enter a title and pick a starting point.
+Choose **New room** and pick one of five starting points.
 
-- **Empty room** needs no machine. Add agents whenever you are ready.
+- **Empty room** needs only a title and no machine. Add agents whenever you are ready.
 - **Room with an agent** also shows the agent form below.
+- **Task** starts with what needs to be done, and can keep a source link.
+- **Research** starts with a question you want to answer.
+- **Running session** starts from a live Zellij session and shares it with the room. **Room** beside a session in **Terminals** starts here too.
+
+The last three have three steps: what it is about, where it works and who
+joins, and a review of exactly what is saved. The agent is optional. They need
+a server that saves room details. An older server offers only the first two.
 
 An agent answers messages in the room. A terminal is a live Zellij session
 that you open and type in yourself. You can pin one from the selected machine
@@ -181,6 +188,22 @@ sends a message, starts a turn or types into a terminal.
 The room, agent and pin are saved together. If the machine, project or
 session is no longer available, nothing is saved and the form says what to
 change. A machine that disconnects is never replaced by another one for you.
+
+### Plan first, then allow edits
+
+Any starting point works for this. You decide each step, and nothing moves on
+by itself.
+
+1. Add one agent and leave **Permission** at **Read only**.
+2. Ask that agent for a plan, for example `@builder Read the checkout code and propose a plan. Do not change files.` For a task or a question, **Details**, then **Put in draft**, fills in what you saved. Check it and send it.
+3. Read the plan and continue the conversation until you agree. Every message is a new turn, still read only. **Edit details** is the place to keep the agreed plan under **Now** and **Next**.
+4. When the agent is ready, open **More** on its card and choose **Allow edits**. Check the agent, project and computer, then confirm. This sends nothing.
+5. Send the next message, for example `@builder Go ahead with the plan.` The agent can change files in that project from this turn on.
+6. Choose **Make read only** when the work is done.
+
+Agreeing with a plan in a message does not allow edits. Only **Allow edits**
+does. Other agents keep their own permission. If a server does not offer the
+button, add another agent and choose the permission in its form.
 
 ## View terminals in a room
 
@@ -389,6 +412,40 @@ what you saved, for use somewhere else. Files and unsaved edits are not
 included. If the browser refuses, the text is selected so you can copy it by
 hand.
 
+### See what changed and what sessions are doing
+
+**Details** keeps three things apart:
+
+- **Your details** is the plan you write: the brief, intent, context, now, next, links and outcomes. Agents and invited sessions cannot change it.
+- **What sessions say they are doing** has the latest line from each joined session, with its name and time. The session wrote it. Tether shows it only to owners and leaves it out of messages, agent prompts and **Copy work**.
+- **From the conversation** has the [results and links](#find-results-and-links-from-the-conversation) that messages reported.
+
+A dot on **Details** means the plan or a statement in this room changed since
+you last looked. Inside, a line at the top names what changed, and **Changed**
+marks each entry. **Got it**, closing **Details** or going to another room
+clears the marks. Your own saves are not marked. The marks belong to this page:
+a reload starts fresh, and other browsers keep their own. If you were editing
+the same field, choose which text to keep before you save.
+
+Only the session can write its line. Ask it in its own window to use the
+`room_intent` tool, or run the command under **Say what it is doing** in its
+**Join guide**. It ends like this:
+
+```sh
+tether-room intent --mine "Checking the checkout tests"
+tether-room intent --clear
+```
+
+A line is plain text of up to 300 characters. It stays until the session
+changes or clears it, also while the session is not running, so check the time.
+It goes away when the session leaves or is revoked. A new session with the same
+name starts without one.
+
+- **No statement from** a session only means that it has not set one.
+- **This server does not report** statements means the server is older or has no access token. The session also needs a Tether folder that has the command.
+- **Could not be read** means this page received something it does not understand, so it shows none of it.
+- In a closed room you see the last lines. Sessions cannot change them until you reopen it. Offline, the page shows what it last received and says so.
+
 ## Write a note
 
 **Add note** keeps your text in the room without asking an agent. It works in
@@ -451,6 +508,9 @@ finished, check the two paths it names.
 copies a prompt again. If the file was lost, choose **More**, then **New
 invitation**. That revokes the old one first.
 
+When a session has joined, the **Agents** button in the room header counts it
+apart, for example **Agents 0 · Sessions 2**.
+
 **Joined** means the invitation was used. Tether cannot tell whether the
 session is running. The list shows how many kept messages the session has not
 read, and when it last posted. Unread means its tools have not fetched the
@@ -489,6 +549,7 @@ with these commands.
 
 - **Catch up** runs `read --all`. It shows every kept message the invitation allows, also after the last read message is gone.
 - **Wait for a mention** runs `wait --follow --mentions` in the foreground until a message names the session, or until you press Ctrl-C. It never replies or starts an agent. Remove `--mentions` to stop at any new post instead. Messages it passes over count as read.
+- **Say what it is doing** runs `intent --mine` with the line you write, or `intent --clear` to remove it. The line shows in [Details](#see-what-changed-and-what-sessions-are-doing).
 - **Leave** runs `leave`, which only previews. Check the room and member ID, then type the command again with `--confirm` and both IDs. Tether never puts that confirmation in a copy button. Leaving is permanent, and coming back needs a new invitation.
 
 ### Review an agent request

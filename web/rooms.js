@@ -1,23 +1,23 @@
-import { createPrompts } from "./prompts.js?v=47";
-import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=47";
-import { button, el, node, options, uuid } from "./dom.js?v=47";
-import { createConversation } from "./conversation.js?v=47";
-import { createFileCards } from "./filecards.js?v=47";
-import { createTray } from "./filetray.js?v=47";
-import { agentTab, createDock, sharedTab } from "./dock.js?v=47";
-import { offersManagement } from "./management.js?v=47";
-import { createAddress } from "./links.js?v=47";
-import { createQuotes } from "./quotes.js?v=47";
-import { createMembers } from "./members.js?v=47";
-import { createReply } from "./reply.js?v=47";
-import { createReuse } from "./reuse.js?v=47";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=47";
-import { createRoomMenu } from "./roommenu.js?v=47";
-import { createSetup, PURPOSES } from "./setup.js?v=47";
-import { countText } from "./files.js?v=47";
-import { excerpt, prose, sender } from "./turns.js?v=47";
-import { usageOf } from "./usage.js?v=47";
-import { createWork, roomActions } from "./work.js?v=47";
+import { createPrompts } from "./prompts.js?v=48";
+import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=48";
+import { button, el, node, options, uuid } from "./dom.js?v=48";
+import { createConversation } from "./conversation.js?v=48";
+import { createFileCards } from "./filecards.js?v=48";
+import { createTray } from "./filetray.js?v=48";
+import { agentTab, createDock, sharedTab } from "./dock.js?v=48";
+import { offersManagement } from "./management.js?v=48";
+import { createAddress } from "./links.js?v=48";
+import { createQuotes } from "./quotes.js?v=48";
+import { createMembers } from "./members.js?v=48";
+import { createReply } from "./reply.js?v=48";
+import { createReuse } from "./reuse.js?v=48";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=48";
+import { createRoomMenu } from "./roommenu.js?v=48";
+import { createSetup, PURPOSES } from "./setup.js?v=48";
+import { countText } from "./files.js?v=48";
+import { excerpt, prose, sender } from "./turns.js?v=48";
+import { usageOf } from "./usage.js?v=48";
+import { createWork, roomActions } from "./work.js?v=48";
 
 export function directed(agents, selected, raw) {
   const input = raw.trim();
@@ -1361,7 +1361,9 @@ export function createRooms(send, navigate, openLive, terms, token) {
     chooser.refresh();
     if (picker.open) refreshLinks();
     el("room-name").textContent = r.title;
-    el("toggle-agents").textContent = "Agents (" + r.agents.length + ")";
+    // Invited sessions are not agents, so they are counted apart.
+    const joined = (r.members || []).filter(m => m.state === "joined").length;
+    el("toggle-agents").textContent = joined ? "Agents " + r.agents.length + " · Sessions " + joined : "Agents (" + r.agents.length + ")";
     roster(r);
     const open = isOpen(r), more = supports("room_close");
     for (const id of ["show-terminals", "room-new-terminal", "add-agent"]) if (!open) el(id).hidden = true;
