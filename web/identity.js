@@ -1,7 +1,7 @@
 // The owner chooses a named swatch or a shade of the provider's color. A name
 // has the same shade and automatic portrait in every room, even after removal
 // of another agent. Only local colors and line drawings enter the page.
-import { button, el, node } from "./dom.js?v=55";
+import { button, el, node } from "./dom.js?v=56";
 
 const COLORS = ["blue", "orange", "teal", "purple", "rose", "gold"];
 const family = provider => provider === "claude" ? "orange" : "blue";

@@ -1,24 +1,24 @@
-import { createPrompts } from "./prompts.js?v=55";
-import { agentProblem, createChooser, machineReason, providerName, providerNote, ready as usable } from "./agents.js?v=55";
-import { button, el, node, options, uuid } from "./dom.js?v=55";
-import { createConversation } from "./conversation.js?v=55";
-import { createFileCards } from "./filecards.js?v=55";
-import { createTray } from "./filetray.js?v=55";
-import { agentTab, createDock, sharedTab } from "./dock.js?v=55";
-import { offersManagement } from "./management.js?v=55";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=55";
-import { createAddress } from "./links.js?v=55";
-import { createQuotes } from "./quotes.js?v=55";
-import { createMembers } from "./members.js?v=55";
-import { createReply } from "./reply.js?v=55";
-import { createReuse } from "./reuse.js?v=55";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=55";
-import { createRoomMenu } from "./roommenu.js?v=55";
-import { createSetup, PURPOSES } from "./setup.js?v=55";
-import { countText } from "./files.js?v=55";
-import { excerpt, prose, sender } from "./turns.js?v=55";
-import { usageOf } from "./usage.js?v=55";
-import { createWork, roomActions } from "./work.js?v=55";
+import { createPrompts } from "./prompts.js?v=56";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=56";
+import { button, el, node, options, uuid } from "./dom.js?v=56";
+import { createConversation } from "./conversation.js?v=56";
+import { createFileCards } from "./filecards.js?v=56";
+import { createTray } from "./filetray.js?v=56";
+import { agentTab, createDock, sharedTab } from "./dock.js?v=56";
+import { offersManagement } from "./management.js?v=56";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=56";
+import { createAddress } from "./links.js?v=56";
+import { createQuotes } from "./quotes.js?v=56";
+import { createMembers } from "./members.js?v=56";
+import { createReply } from "./reply.js?v=56";
+import { createReuse } from "./reuse.js?v=56";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=56";
+import { createRoomMenu } from "./roommenu.js?v=56";
+import { createSetup, PURPOSES } from "./setup.js?v=56";
+import { countText } from "./files.js?v=56";
+import { excerpt, prose, sender } from "./turns.js?v=56";
+import { usageOf } from "./usage.js?v=56";
+import { createWork, roomActions } from "./work.js?v=56";
 
 export function directed(agents, selected, raw) {
   const input = raw.trim();
@@ -439,7 +439,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
     show("identity-fields", (choosing && !missing) || operation === "room_agent_update");
     el("no-machine").hidden = !missing;
     el("no-machine-title").textContent = machines.length ? "No connected machine is ready for agents." : "No machines connected.";
-    el("no-machine-reasons").replaceChildren(...machines.map(m => {
+    keepHelp(el("no-machine-reasons"), machines.map(m => {
       const item = node("li");
       item.append(node("strong", m.name));
       if (m.error || !m.projects?.length) item.append(node("span", machineReason(m)));
@@ -1653,7 +1653,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
       : "Nothing needs your input. Agent questions and Git editor prompts appear here.";
   }
   function providerLines(m, tag) {
-    return ["codex", "claude"].map(id => node(tag, providerName(id) + " · " + providerNote(m, id)));
+    return ["codex", "claude"].flatMap(id => [node(tag, providerName(id) + " · " + providerNote(m, id)), providerHelp(m, id)]).filter(Boolean);
   }
   function updateMachines(payload) {
     const next = payload?.machines || [];
@@ -1687,7 +1687,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
       if (m.error) card.append(node("div", m.error, "agent-error"));
       return card;
     });
-    el("machines").replaceChildren(...cards);
+    keepHelp(el("machines"), cards);
     if (!cards.length) el("machines").append(node("p", connected ? "No machines connected." : "Waiting for the server."));
   }
 

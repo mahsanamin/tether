@@ -217,8 +217,9 @@ async function check(width, theme) {
     for (const [code, why] of [["disabled","TETHER_PROVIDERS"],["missing_cli","PATH"],["unsupported_cli","not supported"],
       ["missing_zellij","Zellij"],["unknown","Not confirmed"]]) {
       terms({...capable,providers:["codex"],provider_status:{claude:{code}},claude_profiles:[]});
-      assert(status().includes(why) && !status().includes("Open Rooms") && !status().includes("/private/"), "Claude unavailable " + code);
-      if (ssh && code === "disabled") assert(status().includes("remote SSH account"), "SSH restrictions apply remotely");
+      assert((status() + el("machines").textContent).includes(why) && !status().includes("Open Rooms") && !status().includes("/private/"), "Claude unavailable " + code);
+      if (ssh && code === "disabled") assert(status().includes("How to enable Claude Code on lab") && el("machines").textContent.includes("remote SSH account") && el("machines").textContent.includes("Restart the SSH connection to lab"), "SSH restrictions apply remotely");
+      if (!ssh && code === "disabled") assert(status().includes("How to enable Claude Code on lab") && el("machines").textContent.includes("com.tether.term.plist"), "direct fix");
     }
     terms({...capable,claude_profiles:["Team.1_a-b"]});
     assert(status().includes("missing") && status().includes("team.1_a-b") && !status().includes("/private/"), "missing alias");

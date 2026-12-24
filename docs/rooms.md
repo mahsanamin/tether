@@ -115,6 +115,24 @@ restrictions both at setup and at login. If the owner wants both tools,
 they can add the missing name to the list (`codex,claude`) and restart the
 connector. The guide leaves that setting alone.
 
+- **Direct on a Mac started by launchd.** Set `TETHER_PROVIDERS` under
+  `EnvironmentVariables` in `~/Library/LaunchAgents/com.tether.term.plist`.
+  In the checkout, run `scripts/tetherctl stop term` and then
+  `scripts/tetherctl start term`. `restart` does not read the changed file.
+  `reload` and `deploy/install.sh` write the file again without your change.
+- **Paired.** A tool must be on the list saved at pairing and on the list the
+  remote account uses for SSH commands, if it sets one. Restarting the SSH
+  manager picks up a change to the account's list and briefly disconnects
+  every paired computer. It never changes the saved list or PATH. For those,
+  wait until the computer is idle, choose **Forget**, run the removal command
+  there and pair again from a terminal with the right setting.
+
+When a computer cannot offer Codex or Claude Code, its card and **Machines**
+say whether it is turned off, not found, not supported or not confirmed. Open
+the steps below that status, such as **How to enable Claude Code on studio**.
+Only the person who runs that connector can make the change. Anyone else can
+choose **Use** next to another computer that offers it.
+
 **Add Claude profile** gives a public name to a private Claude configuration
 directory on that machine. The project still selects the working folder.
 Use native Claude Code and an existing directory for each sign-in. Inside

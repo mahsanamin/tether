@@ -1,8 +1,8 @@
 // The agent chooser: which machine, coding agent and project, and how the agent
 // looks. It reads what connectors report and builds one request. It never starts
 // anything, and it never moves a choice the user made to something else.
-import { el, node } from "./dom.js?v=55";
-import { createIdentity, needsIdentity, providerMark } from "./identity.js?v=55";
+import { el, node } from "./dom.js?v=56";
+import { createIdentity, needsIdentity, providerMark } from "./identity.js?v=56";
 
 // Keep a command flag such as --project on one line.
 const phrase = text => text.split(/(--[a-z-]+)/).map((part, i) => i % 2 ? node("span", part, "flag") : part);
@@ -23,20 +23,111 @@ export function machineReason(m) {
   if (!m.projects?.length) return "No project folder is allowed. Restart its connector with --project.";
   return "No coding agent is available there.";
 }
-// What one provider is on one machine. A version never means it is signed in.
+// What one provider is on one machine, short enough for a card. A version never
+// means it is signed in.
 export function providerNote(m, id) {
-  const name = providerName(id), status = m.provider_status?.[id] || {};
+  const status = m.provider_status?.[id] || {};
   const version = typeof status.version === "string" ? status.version : "";
   if (m.providers?.includes(id)) return version ? "Version " + version : "Available";
-  if (!m.provider_status) return `Not offered by ${m.name}. It may be missing or turned off there.`;
-  const account = m.transport === "ssh" ? "remote SSH account" : "connector account";
+  if (!m.provider_status) return `Not offered by ${m.name}.`;
   return {
-    disabled: `Turned off on ${m.name}. The owner can add ${id} to the ${account}’s TETHER_PROVIDERS list and restart the connector.`,
+    disabled: `Turned off on ${m.name}.`,
     no_projects: "Needs an allowed project. Restart the connector with --project.",
     missing_zellij: `Needs Zellij. Install it on ${m.name}.`,
-    missing_cli: `Not found on ${m.name}. Install ${name}, check the ${account}’s PATH and restart the connector.`,
-    unsupported_cli: (version ? `Version ${version} is` : "This install is") + ` not supported. Update the official ${name} CLI on ${m.name} and restart the connector.`,
-  }[status.code] || `Not confirmed on ${m.name}. Check the install and restart the connector.`;
+    missing_cli: `Not found on ${m.name}.`,
+    unsupported_cli: (version ? `Version ${version}` : "This install") + " is not supported.",
+  }[status.code] || `Not confirmed on ${m.name}.`;
+}
+const INSTALL = { codex: "https://developers.openai.com/codex/cli/", claude: "https://code.claude.com/docs/en/quickstart" };
+// What the connector's owner can do about one provider, or null when the note
+// already says it. Only reported codes and names are used, never a guess.
+export function providerFix(m, id) {
+  if (m.providers?.includes(id)) return null;
+  const name = providerName(id), code = m.provider_status?.[id]?.code, ssh = m.transport === "ssh";
+  if (code === "no_projects" || code === "missing_zellij") return null;
+  const paired = !!m.pair_id, account = ssh ? "remote SSH account" : "account that runs tether-term";
+  const restart = paired ? "Then restart the SSH manager on the Tether host. This briefly disconnects every paired computer."
+    : ssh ? `Restart the SSH connection to ${m.name} from the Tether server.` : `Restart tether-term on ${m.name}.`;
+  // Pairing saves its choices on the other computer. Only a new pairing changes them.
+  const again = `In Machines, choose Forget for ${m.name} and run the removal command shown there on ${m.name}. Then add it again with the same name, folders and permissions.`;
+  const busy = `Wait until ${m.name} is idle. This detaches its open terminals and can interrupt running agents.`;
+  if (code === "disabled") {
+    // Any later check means the other provider is on the list already. The
+    // example keeps it as it is, and is left out when that is not known. Two
+    // lists limit a paired computer, so one tool being off says less there.
+    const other = Object.keys(PROVIDERS).find(p => p !== id), state = m.provider_status[other]?.code;
+    const both = ["available", "missing_cli", "unsupported_cli", "missing_zellij"].includes(state);
+    const list = both ? Object.keys(PROVIDERS).join(",") : state === "disabled" && !paired ? id : "";
+    const reads = (list ? `, so it reads TETHER_PROVIDERS=${list}` : "") + ". Use commas without spaces.";
+    const title = `How to enable ${name} on ${m.name}`;
+    if (paired) return { title, steps: [
+      `Two lists on ${m.name} can turn this off. Pairing saved one, and the remote SSH account can set another. ${name} must be on both, and Tether cannot see which one leaves it out.`,
+      `If the remote SSH account sets TETHER_PROVIDERS for SSH commands, add ${id} there${reads} ${restart}`,
+      `If ${name} is still off, the saved list leaves it out. Restarting does not change that list, so pair again. ${busy}`,
+      `${again} Run the new setup command in a terminal on ${m.name} where TETHER_PROVIDERS includes ${id}.`,
+    ] };
+    if (ssh) return { title, steps: [
+      `On ${m.name}, find where the remote SSH account sets TETHER_PROVIDERS for SSH commands. Setting it on the Tether server has no effect here.`,
+      `Add ${id} to that list${reads}`,
+      restart,
+    ] };
+    return { title, steps: [
+      busy,
+      `If you start tether-term in a terminal, stop it there and add ${id} to TETHER_PROVIDERS${reads} Then run the same command again.`,
+      `If a Mac starts it at login, make that change under EnvironmentVariables in ~/Library/LaunchAgents/com.tether.term.plist. In the Tether checkout, run scripts/tetherctl stop term and then scripts/tetherctl start term. Its restart command does not read the changed file.`,
+    ] };
+  }
+  if (code === "missing_cli") return { title: `How to set up ${name} on ${m.name}`, link: true, steps: [
+    `On ${m.name}, install ${name} for the ${account} and sign in.`,
+    ...paired ? [
+      `Pairing saved the PATH. If ${name} is in a folder on it, that is enough. ${restart}`,
+      `If ${name} is still not found, pair again. ${busy}`,
+      `${again} Run the new setup command in a terminal on ${m.name} that can find ${name}.`,
+    ] : [`Check that its folder is on the PATH ` + (ssh ? "that account uses for SSH commands." : "tether-term starts with."), restart],
+  ] };
+  if (code === "unsupported_cli") return { title: `How to update ${name} on ${m.name}`, link: true, steps: [
+    `On ${m.name}, update the official ${name} CLI for the ${account}. Custom wrappers are not supported.`,
+    restart,
+  ] };
+  return { title: `What to check for ${name} on ${m.name}`, link: true, steps: [
+    `It may be missing, turned off or not recognized. On ${m.name}, check that ${name} is installed for the ${account}.`,
+    `If TETHER_PROVIDERS is set there, check that it includes ${id}.` + (paired ? " Pairing also saved a list, which only pairing again can change." : ""),
+    "Update Tether there if it is older than this server. " + restart,
+  ] };
+}
+// The same steps behind a closed disclosure, or null. It only explains.
+export function providerHelp(m, id) {
+  const fix = providerFix(m, id);
+  if (!fix) return null;
+  const box = node("details", null, "provider-fix"), list = node("ol");
+  const code = text => text.split(/(TETHER_PROVIDERS(?:=[a-z,]+)?|~\/Library\/[\w/.]+plist|scripts\/tetherctl (?:stop|start) term|EnvironmentVariables|tether-term)/).map((part, i) => i % 2 ? node("code", part) : part);
+  box.dataset.key = JSON.stringify([m.name, id]);
+  list.append(...fix.steps.map(step => {
+    const item = node("li");
+    item.append(...code(step));
+    return item;
+  }));
+  box.append(node("summary", fix.title), node("p", `Only the person who runs the connector on ${m.name} can change this.`), list);
+  if (fix.link) {
+    const link = node("a", `Official ${providerName(id)} install guide`);
+    link.href = INSTALL[id];
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    box.append(link);
+  }
+  return box;
+}
+// Redraw a box without closing help someone is reading or losing its focus.
+export function keepHelp(box, items) {
+  const all = () => [...box.querySelectorAll(".provider-fix")];
+  const open = all().filter(d => d.open).map(d => d.dataset.key);
+  const active = all().find(d => d.contains(document.activeElement));
+  const focused = active?.dataset.key, onLink = document.activeElement?.tagName === "A";
+  box.replaceChildren(...items);
+  for (const d of all()) {
+    d.open = open.includes(d.dataset.key);
+    if (d.dataset.key === focused) (onLink && d.querySelector("a") || d.querySelector("summary")).focus({ preventScroll: true });
+  }
 }
 // Why an existing agent cannot run now. The server makes the same checks.
 export function agentProblem(a, machines) {
@@ -44,7 +135,8 @@ export function agentProblem(a, machines) {
   if (!m) return "Machine offline.";
   if (!m.projects?.includes(a.project)) return "Project unavailable.";
   if (!m.providers?.includes(a.provider)) {
-    return "Provider unavailable." + (m.provider_status ? " " + providerNote(m, a.provider) : "");
+    return "Provider unavailable." + (m.provider_status ? " " + providerName(a.provider) + " · " + providerNote(m, a.provider)
+      + (providerFix(m, a.provider) ? " Machines shows what its owner can do." : "") : "");
   }
   if ((a.claude_profile || a.role || a.model?.endsWith("[1m]")) && m.agent_options !== true) {
     return "Update Tether on " + a.machine + " to run this agent with its settings.";
@@ -345,10 +437,10 @@ export function createChooser(form, ctx) {
       note.replaceChildren(...phrase(m ? providerNote(m, id) : "Choose a machine first."));
       if (!ok) rows.push([id, usable().filter(o => o !== m && offers(o, id)).map(o => o.name)]);
     }
-    const key = JSON.stringify([m?.name, rows]);
+    const key = JSON.stringify([m?.name, m?.transport, m?.pair_id, m?.provider_status, rows]);
     if (key === helpKey) return;
     helpKey = key;
-    el("provider-help").replaceChildren(...rows.filter(([, names]) => m || names.length).map(([id, names]) => {
+    const elsewhere = rows.filter(([, names]) => m || names.length).map(([id, names]) => {
       const row = node("div"), act = (text, click) => {
         const b = node("button", text);
         b.type = "button";
@@ -370,7 +462,8 @@ export function createChooser(form, ctx) {
       if (names.length > 3) row.append(node("span", "and " + (names.length - 3) + " more in the machine list."));
       if (!names.length) act("Open Machines", ctx.setup);
       return row;
-    }));
+    });
+    keepHelp(el("provider-help"), [...elsewhere, ...rows.map(([id]) => m && providerHelp(m, id)).filter(Boolean)]);
   }
 
   const excerpt = m => m.author + ": " + m.text.replace(/\s+/g, " ").trim();

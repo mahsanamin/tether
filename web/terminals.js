@@ -1,11 +1,11 @@
-import { providerNote } from "./agents.js?v=55";
-import { copyText } from "./links.js?v=55";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=55";
-import { createPairing, hostProblem } from "./pairing.js?v=55";
-import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=55";
-import { createPrompts } from "./prompts.js?v=55";
-import { createPhotos } from "./photos.js?v=55";
-import { createTerminalText } from "./terminal-text.js?v=55";
+import { providerFix, providerNote } from "./agents.js?v=56";
+import { copyText } from "./links.js?v=56";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=56";
+import { createPairing, hostProblem } from "./pairing.js?v=56";
+import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=56";
+import { createPrompts } from "./prompts.js?v=56";
+import { createPhotos } from "./photos.js?v=56";
+import { createTerminalText } from "./terminal-text.js?v=56";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -545,7 +545,8 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     if (request.manage && !offersManagement(m)) return ["issue", `${name} connected, but rename and end are unavailable. Update Tether on both computers and restart the connector with both options.`];
     if (profiles.length) {
       if (m.agent_options !== true) return ["issue", `${name} connected, but cannot confirm Claude profiles. Update Tether on the server and on ${name}, then restart the connector.`];
-      if (!m.providers?.includes("claude")) return ["issue", `${name} connected, but Claude Code is unavailable. ${providerNote(m, "claude")}`];
+      const fix = providerFix(m, "claude");
+      if (!m.providers?.includes("claude")) return ["issue", `${name} connected, but Claude Code is unavailable. ${providerNote(m, "claude")}${fix ? ` Open “${fix.title}” in Machines below.` : ""}`];
       const absent = profiles.filter(p => !offered.includes(p));
       if (absent.length) return ["issue", `${name} connected, but ${absent.join(", ")} ${absent.length === 1 ? "is" : "are"} missing from its Claude profiles. Check native Claude Code and the configuration directories on ${name}, then restart the connector.`];
     }
