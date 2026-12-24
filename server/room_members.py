@@ -379,6 +379,8 @@ def read_page(room: Data, member: Data, data: Data) -> Data:
     size = 0
     for message in messages[start : start + limit]:
         item = select(message, MESSAGE_FIELDS)
+        if message.get("attachments") and not item["text"]:
+            item["text"] = "[Attachment]"
         size += len(json.dumps(item))
         if page and size > 512 * 1024:
             break

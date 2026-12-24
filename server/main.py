@@ -24,14 +24,15 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from server import config as config_mod
-from server import room_members_ws, uploads
+from server import room_files, room_members_ws, uploads
 from server.db import Database
 from server.hosts import TrustedHostGuard
 from server.hub import Hub
+from server.room_file_store import Store as RoomFileStore
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = ROOT / "web"
@@ -60,12 +61,23 @@ async def lifespan(app: FastAPI):
     for warning in config_mod.validate(CFG, UPLOAD_DIR):
         print(f"[tether] WARNING: {warning}")
     await db.connect()
-    watchdog = asyncio.create_task(hub.watchdog()) if hub.legacy else None
+    tasks = []
     try:
+        # A static mount would bypass every file authorization check.
+        hub.rooms.files = None
+        if not (await asyncio.to_thread(UPLOAD_DIR.resolve)).is_relative_to(WEB_DIR):
+            hub.rooms.files = RoomFileStore(UPLOAD_DIR, MAX_BYTES)
+            await room_files.sweep(hub.rooms)
+            tasks.append(asyncio.create_task(room_files.maintain(hub.rooms)))
+        if hub.legacy:
+            tasks.append(asyncio.create_task(hub.watchdog()))
         yield
     finally:
-        if watchdog:
-            watchdog.cancel()
+        for task in tasks:
+            task.cancel()
+        if hub.rooms.files:
+            tasks.extend(hub.rooms.files.pending)
+        await asyncio.gather(*tasks, return_exceptions=True)
         await db.close()
 
 
@@ -82,6 +94,8 @@ async def no_cache_assets(request: Request, call_next):
     a deploy is always picked up. The assets are tiny and local, so the cost is
     negligible."""
     path = request.url.path
+    if re.fullmatch(r"/api/rooms/[^/]+/files(?:/[^/]+(?:/preview)?)?", path):
+        return await call_next(request)
     if not hub.legacy and path.startswith(("/api/", "/upload", "/attachment/")):
         return JSONResponse({"detail": "Legacy routines disabled"}, status_code=403)
     response = await call_next(request)
@@ -128,6 +142,14 @@ def _clean_params(raw) -> list:
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.post("/api/rooms/{room_id}/files")
+@app.get("/api/rooms/{room_id}/files/{file_id}")
+@app.get("/api/rooms/{room_id}/files/{file_id}/preview")
+@app.delete("/api/rooms/{room_id}/files/{file_id}")
+async def room_file(request: Request) -> Response:
+    return await room_files.handle(hub.rooms, request)
 
 
 @app.get("/api/widgets")

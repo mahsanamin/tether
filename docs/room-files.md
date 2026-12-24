@@ -1,0 +1,97 @@
+# Room files
+
+An owner can post a note with files and an optional caption in an open
+room. This never selects an agent, starts a turn or types into a terminal.
+Closed and archived rooms allow reading the retained files. Reopen a room
+before posting or removing a file.
+
+## Who can see a file
+
+| Reader | What the server shares |
+|---|---|
+| Authenticated owner | Caption, file details and available bytes |
+| [Invited member](room-members.md) | Caption or `[Attachment]` for a file-only note, within the member's history window |
+| Coding provider | Only the caption, as untrusted history on a later explicit turn if the agent's history window includes it |
+| Legacy routine | Nothing from room files |
+
+A file-only note advances a member's cursor like any other note. Members
+and connectors receive no file metadata, location or download handle.
+Removing files cannot recall earlier downloads, captions already read,
+provider transcripts or backups. Keep private paths and credentials out
+of captions. Anyone with the owner token has full operator access.
+
+## Connect
+
+Set a private `server.auth_token` or `TETHER_AUTH_TOKEN`. A blank token or
+`change-me` disables room files. Keep the service private and use HTTPS for
+remote access. Keep `uploads.dir` outside the static web directory and
+dedicate it to one database. The server creates a private `room-files`
+subdirectory. Leave it under the server user's control.
+
+After welcome, send `rooms_list` with `{"features":true,"members":true}`.
+Check for `room_files` in the `rooms_state` payload's `features` array on
+each connection. The same payload gives `room_file_limits` with `files`,
+`file_bytes`, `post_bytes` and `days`. Disable file controls when absent.
+Both settings of `legacy_routines` support the same API.
+
+Use same-origin HTTP requests with the owner token in `X-Tether-Token`
+for every operation. Preserve the original host and scheme at a reverse
+proxy. Omit query strings. Never put the token in a link or log it.
+All paths below are relative to `/api/rooms/{room_id}/files`.
+
+| Method | Path | Request |
+|---|---|---|
+| POST | Base path | Send one multipart form with `request_id`, optional `text` and repeated `files` parts. |
+| GET | `/{id}` | Download the original bytes with a safe filename. |
+| GET | `/{id}/preview` | Fetch an available image with `preview: true`. |
+| DELETE | `/{id}` | After confirmation send JSON with `request_id` and `confirmed: true`. |
+
+Use a fresh lowercase UUID for each change. Select, paste or drop files
+locally. Send only on an explicit post. Pass a basename per file and let
+the browser set the multipart boundary. Omit the caption or send an empty
+string for files alone. Other captions follow the plain text rules for
+`room_note`, including the 32768 character limit.
+
+Attach 1 to 5 nonempty files, up to 10 MiB each and 20 MiB combined.
+A lower `uploads.max_mb` caps both sizes. The server checks bytes as they
+arrive. It refuses duplicate files with the same safe name and contents.
+Display names use up to 120 ASCII characters. Known executable formats,
+active scripts, HTML, SVG and macro-enabled formats are blocked. Treat
+downloads as untrusted. The server checks raster headers and structure for
+still PNG, JPEG and WebP previews. It never decodes pixels, resizes photos
+or unpacks archives. Other permitted files are download only.
+
+## Delivery and retries
+
+Success returns HTTP 200 with `request_id`, `room_id` and `message_id`.
+Removal also returns `file_id`. The first success broadcasts `rooms_state`.
+Refresh with `rooms_list` after reconnect or a missed update. There is no
+separate send or WebSocket acknowledgement.
+
+Keep the caption and files until success. After a timeout, lost response
+or `503 unconfirmed`, retry the identical request with the **same UUID**.
+The server verifies the saved receipt against current history under the
+room lock. A replay never adds a second note or extends expiry. For a
+different operation, changed contents, trimmed note or unavailable upload,
+`409 stale_request` means review the room before starting a new request.
+
+Other errors return `code` and `message`. Show the message and preserve the
+draft. Check the form on 400, sign in as owner on 403, refresh the room on
+404 or 410, and reopen a closed room on `409 room_closed`. A 413 means a
+file, request or storage limit was reached. Retry later on `429 busy`.
+
+## History and cleanup
+
+The owner sees a note by You with `agent_id: null`, caption in `text` and
+ordered `attachments`. Each entry contains `filename`, `size_bytes`,
+`media_type`, `preview`, `expires_at` (UTC) and `status`. Only `available`
+and `missing` entries include `id`. Missing files can still be removed.
+Only available files can be fetched. Fetch previews and downloads as
+authenticated blobs. Release temporary object URLs on close, removal or
+expiry, even if no newer snapshot arrives.
+
+Files expire after 14 days and share a 2 GiB limit across all rooms.
+`expired` and `removed` entries preserve the note without a link. Trimming
+history to the last 100 messages and permanent room deletion also remove
+the corresponding files. A sweep at startup and every minute removes
+expired bytes, unfinished writes and leftovers from failed deletion.
