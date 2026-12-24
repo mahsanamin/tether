@@ -44,6 +44,17 @@ TASK_AVAILABLE = "task_available"
 CLAIM_RESULT = "claim_result"
 REVOKE = "revoke"
 
+# Persistent SSH pairing. Only the local manager uses the control connection.
+PAIR_MANAGER = "pair_manager"
+PAIR_REGISTERED = "pair_registered"
+PAIR_STATE = "pair_state"
+PAIR_PREPARE = "pair_prepare"
+PAIR_READY = "pair_ready"
+PAIR_CONNECT = "pair_connect"
+PAIR_FORGET = "pair_forget"
+PAIR_ACK = "pair_ack"
+PAIR_ERROR = "pair_error"
+
 
 # terminals (see server/terminals.py). tether only relays these; a connector on
 # each machine does the attaching.

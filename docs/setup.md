@@ -22,8 +22,9 @@ Browser speech services and external routines may send data to their providers.
 
 For one computer and a phone, follow steps 1 and 2, then open **Terminals**.
 The steps below connect a second computer directly to the same server.
-If the server can log in to it with an SSH key, you can use
-[Connect over SSH](rooms.md#reach-a-computer-over-ssh) instead.
+For automatic reconnection, [enable the SSH manager](#enable-the-ssh-manager)
+after step 2. For an existing SSH login, see
+[Connect over SSH](rooms.md#reach-a-computer-over-ssh).
 
 1. **On the server**, make the loopback service at `127.0.0.1:4444` reachable
    through a private HTTPS reverse proxy on your trusted network. Forward
@@ -82,6 +83,40 @@ scripts/tetherctl --help
 
 Remove the agents with `bash deploy/uninstall.sh`. For terminal access alone,
 use the [foreground setup](../README.md#try-it-on-one-mac).
+
+## Enable the SSH manager
+
+This option is for a single trusted operator. Everyone with access to the
+owner UI can add and forget computers. Protect the whole service, including
+WebSockets, even behind a private proxy. The manager uses the local relay
+directly and needs the host's OpenSSH client and `ssh-keygen`.
+
+On a Mac running the updated server, run this once in the same checkout
+as the same user. It installs or reloads only the `com.tether.ssh` user agent.
+
+```sh
+bash deploy/install.sh --ssh-only
+```
+
+Look for **Add computer** in **Machines** and
+[pair your first computer](rooms.md#keep-a-computer-connected).
+If the button still says **Connect a computer**, check `ssh.err.log`.
+Use `bash deploy/uninstall.sh --ssh-only` to stop and remove just this
+agent. Saved pairings resume the next time the manager starts.
+
+To run the manager in the foreground on Mac or Linux, use
+`uv run python -m cli.ssh_manager`. Run only one manager per relay.
+It uses `127.0.0.1` and the configured server port. An explicit
+`--url ws://127.0.0.1:4444/ws/terminal` can select a different local port.
+Use the same server token and database path on both processes. The manager
+reads the checkout's configuration and supports `TETHER_TOKEN`. If you set
+`TETHER_DB`, use the same absolute path for both.
+
+Protect the manager's private directory `~/.tether-ssh` (mode 0700,
+overridable with `--state-dir`). It holds a separate key for each computer.
+The manager creates a second credential beside the database, usually
+`tether.db.pair-token` (mode 0600). The relay checks this file even when
+the app token is blank. Keep both out of shared folders and logs.
 
 ## Check the connection
 

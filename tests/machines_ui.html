@@ -280,7 +280,153 @@ async function check(width, theme) {
   }
   assert(JSON.stringify(before) === JSON.stringify([sent.length, writes.length, fetched.length, w.location.href]) &&
     !logged.join(" ").includes("/private/") && !copied.length, "no setup traffic, storage, history changes, logging or silent copies");
+
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+  const id = "a".repeat(32), key = "ssh-ed25519 " + btoa("\0\0\0\x0bssh-ed25519\0\0\0 " + "x".repeat(32));
+  const saved = {id,machine:"lab",host:"lab.vpn",port:2222};
+  const paired = (status, enabled = true) => receive("pair_state", {enabled,machines:status ? [{...saved,status}] : []});
+  const requests = () => sent.filter(f => f.type.startsWith("pair_"));
+  const last = type => {
+    const frame = requests().at(-1);
+    assert(frame?.type === type && /^[a-f0-9]{32}$/.test(frame.payload.request), "typed request " + type);
+    return frame.payload;
+  };
+  assert(!shown("pair-choice") && el("pair-mode").disabled, "no manager, no pairing");
+  paired();
+  click("nav-terms");
+  assert(el("connect-machine").textContent === "Add computer", "add from Terminals");
+  click("connect-machine");
+  assert(el("pair-mode").checked && shown("pair-choice") && !el("pair-choice").previousElementSibling &&
+    ["direct-title","manual-title"].every(k => el(k).textContent.includes("Temporary")) &&
+    !shown("manual-ready") && !shown("copy-install") && !shown("with-manage") && !el("with-create").checked &&
+    !el("with-project").checked && el("pair-port").value === "22", "persistent SSH first with safe defaults");
+  fits();
+  for (const bad of ["user@lab","-oProxyCommand","lab:22","bad name","127.1"]) {
+    put(el("ssh-host"), bad);
+    click("show-command");
+    assert(doc.activeElement === el("ssh-host") && el("ssh-host-error").textContent, "invalid destination " + bad);
+  }
+  put(el("ssh-host"), "lab.vpn");
+  assert(el("machine").value === "lab", "suggest a public name");
+  click("with-create");
+  put(el("pair-port"), "65536");
+  reject(el("pair-port"), "65535");
+  assert(!el("with-create").checked && !requests().length, "changing the port clears access before sending");
+  put(el("pair-port"), "2222");
+  click("with-create");
+  click("with-manage");
+  click("with-project");
+  put(path(), "/work/dev's app");
+  add("Work", privatePath);
+  click("show-command");
+  const prep = last("pair_prepare");
+  assert(prep.machine === "lab" && prep.host === "lab.vpn" && prep.port === 2222 && prep.create && prep.manage &&
+    String(prep.projects) === "dev-s-app" && String(prep.claude_profiles) === "Work" && Object.keys(prep).length === 8 &&
+    !command(), "only public settings in prepare");
+  receive("pair_ready", {request:"b".repeat(32),id,key});
+  await settle();
+  assert(!command(), "ignore a different request");
+  paired("pending");
+  receive("pair_ready", {request:prep.request,id,key});
+  await settle();
+  const root = '"$HOME/.tether-pair-' + id, executable = root + '/bin/tether-pair"';
+  const archive = "https://github.com/mahsanamin/tether/archive/91ea861b948ea93b2e5aaf9966b24b1b770e5c50.zip";
+  const grant = "zellij --version && UV_TOOL_DIR=" + root + '/tools" UV_TOOL_BIN_DIR=' + root + '/bin" ' +
+    "uv tool install --no-config --python 3.12 '" + archive + "' && " + executable +
+    " grant --id " + id + " --key '" + key + "' --machine lab" + flags +
+    " --claude-profile 'Work=/private/team'\\''s QA = $HOME' --allow-new-terminals --allow-manage-terminals";
+  assert(command() === grant && shown("pair-finish") && !shown("manual-run") && !shown("command-help") &&
+    el("run-where").textContent.includes("tether1 before closing") && el("pair-help").textContent.includes("host key") &&
+    el("copy-command").getBoundingClientRect().top < el("connector-command").getBoundingClientRect().top, "one pinned, isolated command with trust and copy instructions");
+  copyExactly("copy-command", grant);
+  const finish = () => doc.querySelector("#machines button.primary").click();
+  finish();
+  assert(command() === grant && requests().length === 1, "finish on the open setup keeps its command");
+  fits();
+  const line = "tether1 " + id + " dev " + key;
+  for (const bad of [line.replace(id, "c".repeat(32)), line + "\nextra", "password", line.replace(" dev ", " root ")]) {
+    put(el("pair-result"), bad);
+    click("pair-connect");
+    await settle();
+    assert(requests().length === 1 && el("pair-problem").textContent, "reject wrong or malformed public line locally");
+  }
+  put(el("pair-result"), line + "\n");
+  click("pair-connect");
+  const connect = last("pair_connect");
+  assert(connect.id === id && connect.result === line && Object.keys(connect).length === 3, "trust just the copied public line");
+  paired("connecting");
+  receive("pair_ack", {request:connect.request,id});
+  await settle();
+  assert(!shown("pair-finish") && !el("pair-result").value && !command(), "clear the line and command after connecting");
+  const live = {name:"lab",transport:"ssh",reported:true,projects:["dev-s-app"],providers:["claude"],agent_options:true,
+    claude_profiles:["Work"],create:true,manage:true,generation:"d".repeat(32),sessions:[]};
+  paired("online");
+  for (const m of [live,{...live,pair_id:"b".repeat(32)},{...live,pair_id:id,reported:false}]) {
+    terms(m);
+    assert(el("setup-status").dataset.state !== "ready", "a name alone never confirms pairing");
+  }
+  terms({...live,pair_id:id});
+  assert(el("setup-status").dataset.state === "ready" && el("machines").children.length === 1 &&
+    el("machines").textContent.includes("Online"), "only the matching registration confirms pairing");
+  click("cancel-setup");
+  terms();
+  paired("offline");
+  click("nav-terms");
+  assert(shown("term-paired") && el("term-paired").textContent.includes("lab · Offline"), "offline computer in Terminals");
+  click("term-paired");
+  paired("host_key");
+  assert(el("machines").textContent.includes("Host key mismatch"), "pin mismatch is explicit");
+  paired("offline", false);
+  assert(el("machines").textContent.includes("manager is offline"), "saved computer remains visible when the manager stops");
+  paired("offline");
+  const forget = () => doc.querySelector('#machines [aria-label="Forget lab"]').click();
+  const closeDialog = async () => {
+    const closed = new Promise(resolve => el("pair-forget").addEventListener("close", resolve, {once:true}));
+    click("pair-cancel");
+    await closed;
+  };
+  forget();
+  assert(el("pair-forget").open && el("pair-marker").textContent.includes("tether-pair-" + id), "show exact remote marker");
+  copyExactly("copy-revoke", executable + " revoke --id " + id);
+  await closeDialog();
+  assert(requests().length === 2, "cancel leaves the computer alone");
+  forget();
+  click("pair-confirm");
+  const removal = last("pair_forget");
+  assert(removal.machine === "lab" && removal.id === id && Object.keys(removal).length === 3, "forget one named grant");
+  paired();
+  receive("pair_ack", {request:removal.request,id});
+  await settle();
+  assert(el("pair-confirm").hidden && el("pair-revoke").textContent && !el("machines").textContent.includes("lab"), "retain revocation after forget");
+  await closeDialog();
+  paired("pending");
+  finish();
+  assert(shown("pair-finish") && !command() && !shown("copy-command") && requests().length === 3,
+    "reopen a pending setup without paths, a new key or another request");
+  paired("online");
+  terms({...live,pair_id:id,error:"Cannot list sessions"});
+  assert(el("setup-status").dataset.state === "issue" && status().includes("Cannot list sessions"), "a resumed setup shows session errors");
+  terms({...live,pair_id:id});
+  assert(el("setup-status").dataset.state === "ready", "resumed setup observes confirmation");
+  terms();
+  click("cancel-setup");
+  paired();
   click("connect-from-rooms");
+  put(el("ssh-host"), "new.vpn");
+  click("show-command");
+  const next = last("pair_prepare");
+  assert(next.port === 22 && !next.create && !next.manage && !next.projects.length && !next.claude_profiles.length,
+    "new setups start on the standard port without access flags");
+  receive("pair_ready", {request:next.request,id,key});
+  await settle();
+  assert(!command() && el("form-status").textContent.includes("changed"), "no command for a stale result");
+  click("cancel-setup");
+  assert(!/\/work\/|\/private\//.test(JSON.stringify([sent,logged,fetched,writes])) &&
+    !JSON.stringify(writes).includes(id) && !copied.length, "paths stay in the target command and pairing is never persisted in the browser");
+  paired(null, false);
+  click("connect-from-rooms");
+  // Let WebKit render the form again after the modal before testing input focus.
+  await new Promise(resolve => w.requestAnimationFrame(resolve));
   put(el("machine"), "lab");
   click("with-project");
   put(path(), "/work/app");

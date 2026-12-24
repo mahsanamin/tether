@@ -76,6 +76,7 @@ class Machine:
     agent_options: bool = False
     claude_profiles: list[str] = field(default_factory=list)
     transport: str = "local"
+    pair_id: str | None = None
     create: bool = False  # the owner allowed new sessions on the command line
     generation: str | None = None
     complete: bool = False
@@ -258,6 +259,7 @@ class TermRelay:
                     "agent_options": m.agent_options,
                     "claude_profiles": m.claude_profiles,
                     "transport": m.transport,
+                    **({"pair_id": m.pair_id} if m.pair_id else {}),
                     "create": m.create,
                     "manage": bool(m.generation),
                     **({"generation": m.generation} if m.generation else {}),
@@ -439,6 +441,7 @@ class TermRelay:
                 else [],
                 **capabilities(p),
                 transport="ssh" if p.get("transport") == "ssh" else "local",
+                pair_id=p.get("pair_id"),
                 create=p.get("create") is True,
                 generation=generation,
                 photo_epoch=photo_epoch,

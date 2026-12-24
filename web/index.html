@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=54"></script>
-    <meta name="app-version" content="54" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=54" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=54" />
-    <link rel="manifest" href="/manifest.webmanifest?v=54" />
+    <script src="/appearance.js?v=55"></script>
+    <meta name="app-version" content="55" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=55" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=55" />
+    <link rel="manifest" href="/manifest.webmanifest?v=55" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=54" />
-    <link rel="stylesheet" href="/style.css?v=54" />
-    <link rel="stylesheet" href="/rooms.css?v=54" />
-    <link rel="stylesheet" href="/workspace.css?v=54" />
-    <link rel="stylesheet" href="/conversation.css?v=54" />
-    <link rel="stylesheet" href="/terminals.css?v=54" />
-    <link rel="stylesheet" href="/members.css?v=54" />
-    <link rel="stylesheet" href="/files.css?v=54" />
-    <link rel="stylesheet" href="/reports.css?v=54" />
-    <link rel="stylesheet" href="/reply.css?v=54" />
-    <link rel="stylesheet" href="/photos.css?v=54" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=55" />
+    <link rel="stylesheet" href="/style.css?v=55" />
+    <link rel="stylesheet" href="/rooms.css?v=55" />
+    <link rel="stylesheet" href="/workspace.css?v=55" />
+    <link rel="stylesheet" href="/conversation.css?v=55" />
+    <link rel="stylesheet" href="/terminals.css?v=55" />
+    <link rel="stylesheet" href="/members.css?v=55" />
+    <link rel="stylesheet" href="/files.css?v=55" />
+    <link rel="stylesheet" href="/reports.css?v=55" />
+    <link rel="stylesheet" href="/reply.css?v=55" />
+    <link rel="stylesheet" href="/photos.css?v=55" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -309,15 +309,16 @@
                 <fieldset class="setup-step">
                   <legend>How will you connect?</legend>
                   <div class="setup-choices">
-                    <label><input type="radio" name="method" value="direct" checked /><span><strong>Directly</strong><small>Paste one command in any folder on the computer you want to connect.</small></span></label>
-                    <label><input type="radio" name="method" value="ssh" /><span><strong>Connect over SSH</strong><small>Set up the other computer once. Your Tether server connects with an SSH key.</small></span></label>
+                    <label><input type="radio" name="method" value="direct" checked /><span><strong id="direct-title">Directly</strong><small>Paste one command in any folder on the computer you want to connect.</small></span></label>
+                    <label><input type="radio" name="method" value="ssh" /><span><strong id="manual-title">Connect over SSH</strong><small id="manual-description">Set up the other computer once. Your Tether server connects with an SSH key.</small></span></label>
+                    <label id="pair-choice" hidden><input type="radio" name="method" id="pair-mode" value="pair" disabled /><span><strong>Keep connected</strong><small>Set up SSH once. Tether reconnects automatically.</small></span></label>
                   </div>
                   <p id="loopback" class="setup-note" hidden>You opened Tether at an address that only works on the server itself. To connect a different computer directly, reopen Tether at its private network address first, or use SSH.</p>
                 </fieldset>
                 <fieldset class="setup-step">
                   <legend>Which computer?</legend>
                   <div class="setup-fields">
-                    <label data-method="ssh" hidden>SSH host
+                    <label data-method="ssh pair" hidden><span id="host-label">SSH host</span>
                       <input id="ssh-host" placeholder="office or user@host" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="ssh-host-help ssh-host-error" disabled />
                       <small id="ssh-host-help">What you type after ssh on the server.</small>
                       <small class="field-error" id="ssh-host-error"></small>
@@ -328,8 +329,16 @@
                       <small class="field-error" id="machine-error"></small>
                     </label>
                   </div>
+                  <details id="pair-port-options" data-method="pair" hidden>
+                    <summary>Advanced · SSH port</summary>
+                    <label>Port
+                      <input id="pair-port" inputmode="numeric" maxlength="5" value="22" aria-describedby="pair-port-error" />
+                      <small class="field-error" id="pair-port-error"></small>
+                    </label>
+                  </details>
+                  <p data-method="pair" hidden>On the other Mac or Linux computer, enable the OpenSSH server and install <a href="https://docs.astral.sh/uv/" target="_blank" rel="noopener noreferrer">uv</a> and <a href="https://zellij.dev/documentation/installation" target="_blank" rel="noopener noreferrer">Zellij</a>.</p>
                 </fieldset>
-                <fieldset class="setup-step">
+                <fieldset id="manual-ready" class="setup-step">
                   <legend>Get it ready</legend>
                   <p><strong class="setup-where" id="install-where"></strong>, install <a href="https://docs.astral.sh/uv/" target="_blank" rel="noopener noreferrer">uv</a> and <a href="https://zellij.dev/documentation/installation" target="_blank" rel="noopener noreferrer">Zellij</a> first.</p>
                   <p data-method="direct">Choose <strong>Show command</strong> to install <code>tether-term</code> and connect in one step. No Tether checkout needed.</p>
@@ -367,11 +376,11 @@
                 </fieldset>
                 <fieldset class="setup-step">
                   <legend>What may Tether do there?</legend>
-                  <p>You can always open its existing Zellij sessions. Typing is off by default. The options below are extra.</p>
+                  <p>You can open existing Zellij sessions without these options. <span data-method="direct ssh">Typing is off by default.</span></p>
                   <p id="access-note" class="setup-note" role="status" hidden>These options were turned off because you changed the connection.</p>
                   <label class="setup-check"><input type="checkbox" id="with-create" /><span>Allow new terminals from Tether</span></label>
                   <div id="create-options" hidden>
-                    <p class="setup-note">Anyone who can open this Tether can then start a shell as you on that computer. To turn it off, restart the connector without this option.</p>
+                    <p class="setup-note">Anyone who can open this Tether can then start a shell as you on that computer. <span data-method="direct ssh">To turn it off, restart the connector without this option.</span><span data-method="pair" hidden>To turn it off, forget the computer and pair it again.</span></p>
                     <label class="setup-check">
                       <input type="checkbox" id="with-manage" disabled />
                       <span>Allow renaming and ending new sessions
@@ -398,6 +407,7 @@
                       <summary>Missing or disabled in Machines?</summary>
                       <p data-method="direct">Check the programs and provider list in the terminal where you start the connector.</p>
                       <p data-method="ssh" hidden>Run this check on the Tether server. The connector uses the remote account’s PATH and provider list for SSH commands. Your interactive login can have different settings.</p>
+                      <p data-method="pair" hidden>Check the programs and provider list on the other computer before running the setup command. Setup saves its PATH there.</p>
                       <code class="setup-code" id="agent-check"></code>
                       <ul>
                         <li><strong>Missing path?</strong> Expect a full path for each installed tool. Add its folder to that account’s PATH if needed. Use current official programs. Tether skips custom shell wrappers.</li>
@@ -419,7 +429,8 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
                     </div>
                     <div id="profiles"></div>
                     <button type="button" class="term-btn" id="add-profile">+ Add Claude profile</button>
-                    <small>To change folders or profiles later, restart the connector with a new command.</small>
+                    <small data-method="direct ssh">To change folders or profiles later, restart the connector with a new command.</small>
+                    <small data-method="pair" hidden>To change access later, forget this computer and pair it again.</small>
                   </div>
                 </fieldset>
                 <p id="form-status" role="alert"></p>
@@ -433,11 +444,11 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
                 </div>
                 <p id="run-where"></p>
                 <code id="connector-command" tabindex="0"></code>
-                <div class="actions">
+                <div id="command-actions" class="actions">
                   <button type="button" class="term-btn" id="copy-command" data-copy="connector-command">Copy command</button>
                   <button type="button" class="term-btn" id="edit-setup">Edit</button>
                 </div>
-                <p>Leave it running to stay connected. Enter any proxy username and password only when the terminal asks.</p>
+                <p id="manual-run">Leave it running to stay connected. Enter any proxy username and password only when the terminal asks.</p>
                 <details id="command-help">
                   <summary>Trouble connecting?</summary>
                   <div id="direct-help">
@@ -447,11 +458,31 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
                   <p>If your server requires a token, set <code>TETHER_TOKEN</code> privately in the terminal before running the command. Keep logins and tokens out of the command.</p>
                 </details>
                 <ul id="run-access"></ul>
+                <div id="pair-finish" hidden>
+                  <label for="pair-result">Pairing result</label>
+                  <p id="pair-help">Paste the line starting with <code>tether1</code> directly from that computer. Connect trusts its account and SSH host key.</p>
+                  <textarea id="pair-result" rows="3" maxlength="200" placeholder="tether1 …" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="pair-help pair-problem"></textarea>
+                  <small id="pair-problem" role="alert"></small>
+                  <button type="button" class="primary" id="pair-connect">Connect</button>
+                </div>
                 <strong id="setup-status" role="status"></strong>
                 <p id="profile-version" hidden>If <code>--claude-profile</code> is unrecognized, update Tether on the server and the computer running Claude Code.</p>
               </div>
             </section>
             <div id="machines"></div>
+            <dialog id="pair-forget" aria-labelledby="pair-forget-title">
+              <h3 id="pair-forget-title"></h3>
+              <p id="pair-consequences"></p>
+              <p id="pair-revoke-help"></p>
+              <code id="pair-revoke"></code>
+              <button type="button" id="copy-revoke">Copy removal command</button>
+              <small id="pair-marker"></small>
+              <p id="pair-forget-error" role="alert"></p>
+              <div class="actions">
+                <button type="button" id="pair-cancel" autofocus>Cancel</button>
+                <button type="button" id="pair-confirm" class="danger">Forget computer</button>
+              </div>
+            </dialog>
           </section>
           <section class="room-page" id="input-view" hidden>
             <h2>Needs input</h2>
@@ -688,6 +719,7 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
                 <button class="term-btn" id="connect-machine">Connect a computer</button>
               </div>
             </div>
+            <button id="term-paired" class="term-btn" type="button" hidden></button>
             <div id="term-recents" role="group" aria-label="Recent terminal sessions" hidden>
               <span>Recent</span>
               <div id="recent-sessions"></div>
@@ -939,8 +971,8 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
         <button type="button" class="term-btn" id="photo-share" disabled>Share photos</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=54"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=54"></script>
-    <script type="module" src="/app.js?v=54"></script>
+    <script src="/vendor/xterm/xterm.js?v=55"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=55"></script>
+    <script type="module" src="/app.js?v=55"></script>
   </body>
 </html>

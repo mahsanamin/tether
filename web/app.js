@@ -1,8 +1,8 @@
-import { createRooms } from "./rooms.js?v=54";
+import { createRooms } from "./rooms.js?v=55";
 // tether chat client. One WebSocket, multiple sessions, images, voice notes,
 // live render, auto-reconnect. tether runs no LLM: this just sends and renders.
 
-import { createTerminals } from "./terminals.js?v=54";
+import { createTerminals } from "./terminals.js?v=55";
 
 const proto = location.protocol === "https:" ? "wss" : "ws";
 
@@ -1400,6 +1400,7 @@ function connect() {
     if (f.type === "welcome") {
       document.body.classList.toggle("terminal-only", !p.legacy);
       if (!p.legacy && view === "chats") setView("rooms");
+      terms.pairing.state(p.pairing);
       rooms.welcome(p.terminals);
       terms.setMachines(p.terminals);
       terms.reopen();
@@ -1418,6 +1419,9 @@ function connect() {
     } else if (f.type === "widgets") {
       widgets = p.widgets || [];
       renderWidgets();
+    } else if (typeof f.type === "string" && f.type.startsWith("pair_")) {
+      terms.onFrame(f);
+      if (f.type === "pair_state") rooms.drawMachines();
     } else if (typeof f.type === "string" && f.type.startsWith("term_")) {
       terms.onFrame(f);
       if (f.type === "term_machines") rooms.machines(p);

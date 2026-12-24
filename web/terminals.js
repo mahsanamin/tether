@@ -1,10 +1,11 @@
-import { providerNote } from "./agents.js?v=54";
-import { copyText } from "./links.js?v=54";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=54";
-import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=54";
-import { createPrompts } from "./prompts.js?v=54";
-import { createPhotos } from "./photos.js?v=54";
-import { createTerminalText } from "./terminal-text.js?v=54";
+import { providerNote } from "./agents.js?v=55";
+import { copyText } from "./links.js?v=55";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=55";
+import { createPairing, hostProblem } from "./pairing.js?v=55";
+import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=55";
+import { createPrompts } from "./prompts.js?v=55";
+import { createPhotos } from "./photos.js?v=55";
+import { createTerminalText } from "./terminal-text.js?v=55";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -66,7 +67,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   let resizeTimer = null;
 
   // ---------- connect a computer ----------
-  // Builds a command for the user to run. Nothing here is sent, run or stored.
+  // Direct and manual commands stay local. Pairing sends public settings only.
   const field = id => document.getElementById(id);
   const form = field("machine-form"), machine = field("machine"), host = field("ssh-host"), binary = field("ssh-bin");
   const project = field("with-project"), allow = field("with-create"), advanced = field("advanced");
@@ -85,14 +86,17 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   let online = false;
   let request = null; // what the command on screen asks for
   const rows = [], profiles = [];
+  const port = field("pair-port");
+  const pairing = createPairing({ send, navigate, resume: resumePairing });
   let autoName = true, lastComputer = "", rowId = 0;
   const endpoint = new URL("/ws/terminal", document.baseURI);
   endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
   endpoint.username = endpoint.password = "";
   const loopback = /^(localhost$|127\.|\[::1\]$|0\.0\.0\.0$)/i.test(location.hostname);
 
-  const overSsh = () => form.elements.method.value === "ssh";
-  const computer = () => (overSsh() ? host : machine).value.trim();
+  const persistent = () => form.elements.method.value === "pair";
+  const overSsh = () => form.elements.method.value !== "direct";
+  const computer = () => persistent() ? host.value + ":" + port.value : (overSsh() ? host : machine).value.trim();
   // POSIX shell literals, including an embedded apostrophe.
   const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
   const nickname = text => text.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^[._-]+/, "").slice(0, 64).replace(/[._-]+$/, "");
@@ -188,6 +192,13 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   function refresh() {
     const ssh = overSsh();
     request = null;
+    field("pair-finish").hidden = true;
+    field("pair-result").value = field("pair-problem").textContent = "";
+    field("manual-run").hidden = field("command-help").hidden = field("edit-setup").hidden = persistent();
+    field("manual-ready").hidden = persistent();
+    field("pair-choice").hidden = !pairing.enabled() && !persistent();
+    field("command-actions").hidden = command.hidden = field("run-where").hidden = false;
+    instructions.classList.toggle("pair-instructions", persistent());
     command.textContent = "";
     direct.hidden = true;
     field("first-run").checked = true;
@@ -203,9 +214,13 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     form.hidden = false;
     field("form-status").textContent = "";
     if (project.checked && !rows.length) addFolder();
-    for (const part of form.querySelectorAll("[data-method]")) part.hidden = part.dataset.method !== (ssh ? "ssh" : "direct");
+    for (const part of form.querySelectorAll("[data-method]")) part.hidden = !part.dataset.method.split(" ").includes(form.elements.method.value);
+    field("host-label").textContent = persistent() ? "Host name or IP address" : "SSH host";
+    host.placeholder = persistent() ? "office or 100.64.0.8" : "office or user@host";
+    field("ssh-host-help").textContent = persistent() ? "An address the Tether host can reach, such as a VPN name." : "What you type after ssh on the server.";
     host.disabled = !ssh;
-    binary.disabled = !ssh || !advanced.open;
+    port.disabled = !persistent();
+    binary.disabled = persistent() || !ssh || !advanced.open;
     field("ssh-path").hidden = field("copy-path").hidden = binary.disabled;
     field("create-options").hidden = !allow.checked;
     manage.disabled = !allow.checked;
@@ -233,7 +248,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     field("loopback").hidden = ssh || !loopback;
     field("machine-help").textContent = ssh ? "Suggested from the host. You can change it." : "Any short nickname for that computer.";
     field("install-where").textContent = ssh ? "On the remote computer" : "On the computer you are connecting";
-    field("ssh-install").textContent = ssh ? INSTALL : "";
+    field("ssh-install").textContent = ssh && !persistent() ? INSTALL : "";
     field("ssh-path").textContent = binary.disabled ? "" : `printf '%s\\n' ${TOOL_PATH}`;
     const typed = host.value.trim(), valid = HOST.test(typed);
     const target = valid ? typed : "office";
@@ -246,7 +261,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
       ? "Set up agents on the remote computer" + (valid ? " (" + typed + ")" : "")
       : "Set up agents on " + (NAME.test(machine.value.trim()) ? machine.value.trim() : "the computer you are connecting");
     const checks = ["command -v codex", "command -v claude", 'echo "TETHER_PROVIDERS=${TETHER_PROVIDERS-unset}"'];
-    field("agent-check").textContent = !ssh ? checks.join("\n")
+    field("agent-check").textContent = !ssh || persistent() ? checks.join("\n")
       : valid ? `ssh ${typed} ${quote(checks.join("; "))}` : "Enter your SSH host above to see the check.";
   }
 
@@ -264,9 +279,11 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
 
   function clearSetup() {
     form.reset();
+    if (pairing.enabled()) field("pair-mode").checked = true;
+    field("pair-port-options").open = false;
     dropAccess();
     autoName = true;
-    for (const input of [host, machine]) fail(input, "");
+    for (const input of [host, machine, port]) fail(input, "");
     refresh();
   }
 
@@ -282,9 +299,11 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     const input = event.target;
     if (input.name === "method") {
       dropAccess();
-      if (!overSsh()) host.value = "";
+      host.value = "";
+      port.value = "22";
+      field("pair-port-options").open = false;
       if (autoName) machine.value = overSsh() ? hostName(host.value) : "";
-      for (const other of [host, machine, binary]) fail(other, "");
+      for (const other of [host, machine, binary, port]) fail(other, "");
     } else if (input === host) {
       if (autoName) machine.value = hostName(host.value);
       fail(machine, "");
@@ -300,13 +319,13 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   });
   form.addEventListener("change", () => {
     const value = computer();
-    lastComputer = (overSsh() ? HOST : NAME).test(value) ? value : "";
+    lastComputer = persistent() ? (host.value ? value : "") : (overSsh() ? HOST : NAME).test(value) ? value : "";
   });
   machine.addEventListener("change", () => {
     if (autoName && overSsh()) machine.value = hostName(host.value);
   });
   advanced.addEventListener("toggle", () => {
-    if (binary.disabled !== (!overSsh() || !advanced.open)) refresh();
+    if (binary.disabled !== (persistent() || !overSsh() || !advanced.open)) refresh();
   });
   field("add-folder").onclick = () => {
     if (rows.length >= MAX_FOLDERS) return;
@@ -336,7 +355,12 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     refresh();
     const ssh = overSsh(), name = machine.value.trim(), target = host.value.trim();
     const checks = [];
-    if (ssh) checks.push([host, HOST.test(target) ? "" : "Enter an SSH alias or user@host, with no options or port."]);
+    if (persistent()) {
+      checks.push([host, hostProblem(host.value)]);
+      const valid = /^[1-9]\d{0,4}$/.test(port.value) && Number(port.value) <= 65535;
+      if (!valid) field("pair-port-options").open = true;
+      checks.push([port, valid ? "" : "Enter a port from 1 to 65535."]);
+    } else if (ssh) checks.push([host, HOST.test(target) ? "" : "Enter an SSH alias or user@host, with no options or port."]);
     checks.push([machine, nameError(name)]);
     if (!binary.disabled && binary.value) checks.push([binary, pathError(binary.value, "the path")]);
     if (project.checked) {
@@ -368,28 +392,48 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     if (invalid) invalid[0].focus();
   };
 
-  function showCommand(ssh, name, target) {
+  async function showCommand(ssh, name, target) {
     lastComputer = computer();
     const list = project.checked ? rows.map(r => [r.label.value.trim(), r.path.value]) : [];
     const named = project.checked ? profiles.map(r => [r.name.value, r.path.value]) : [];
-    const args = ["--machine", name, "--url", quote(endpoint.href)];
+    const args = ["--machine", name];
+    if (!persistent()) args.push("--url", quote(endpoint.href));
     if (!binary.disabled && binary.value) args.push("--remote-bin", quote(binary.value));
     for (const [label, path] of list) args.push("--project", quote(label + "=" + path));
     for (const [alias, path] of named) args.push("--claude-profile", quote(alias + "=" + path));
     if (allow.checked) args.push("--allow-new-terminals");
     if (allow.checked && manage.checked) args.push("--allow-manage-terminals");
-    request = { name, ssh, args: args.join(" "), create: allow.checked, manage: manage.checked, projects: list.map(([label]) => label), profiles: named.map(([alias]) => alias) };
+    request = { name, ssh, pair: persistent(), args: args.join(" "), create: allow.checked, manage: manage.checked, projects: list.map(([label]) => label), profiles: named.map(([alias]) => alias) };
     field("run-title").textContent = "Connect " + name;
     direct.hidden = field("direct-help").hidden = ssh;
-    if (ssh) {
+    if (request.pair) {
+      const draft = request;
+      field("show-command").disabled = true;
+      field("form-status").textContent = "Preparing a dedicated SSH key…";
+      try {
+        const line = await pairing.prepare(draft, target, Number(port.value));
+        if (request !== draft) return;
+        command.textContent = line;
+        command.scrollTop = 0;
+        field("run-where").textContent = `Run this once on ${name} as the user who owns the sessions. Copy the line starting with tether1 before closing that terminal.`;
+      } catch (e) {
+        if (request === draft) {
+          request = null;
+          field("form-status").textContent = e.message;
+        }
+        return;
+      } finally {
+        field("show-command").disabled = false;
+      }
+    } else if (ssh) {
       command.textContent = `uv run tether-ssh ${target} ${request.args}`;
       field("run-where").textContent = `On the Tether server, open a terminal in its Tether checkout and run this. It logs in to ${target} and starts tether-term there.`;
     } else showDirectCommand();
     field("run-access").replaceChildren(...[
-      "Existing terminals: typing off by default",
+      request.pair ? "SSH access: only the Tether connector" : "Existing terminals: typing off by default",
       "New terminals: " + (allow.checked ? "allowed" : "off"),
       "Rename and end · " + (manage.checked ? "verified new sessions only. Ending stops running commands." : "off"),
-      ...(list.length ? list.map(([label, path]) => `Agent folder ${label}: ${path}`) : ["Coding agents: off"]),
+      ...(list.length ? list.map(([label, path]) => request.pair ? `Agent folder ${label}` : `Agent folder ${label}: ${path}`) : ["Coding agents: off"]),
       ...(named.length ? ["Claude profiles · " + request.profiles.join(", ")] : []),
     ].map(text => {
       const item = document.createElement("li");
@@ -401,6 +445,36 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     updateSetup();
     field("run-title").focus();
   }
+
+  function resumePairing(row) {
+    if (request?.id === row.id) {
+      field("pair-result").focus();
+      return;
+    }
+    if (!field("setup").hidden) clearSetup();
+    openSetup();
+    request = { id: row.id, name: row.machine, pair: true, resumed: true, profiles: [] };
+    field("run-title").textContent = "Connect " + row.machine;
+    field("run-where").textContent = "Finish the setup for " + row.host + ". To see the command again, use the same settings in Add computer.";
+    form.hidden = true;
+    instructions.hidden = false;
+    updateSetup();
+    field("pair-result").focus();
+  }
+  field("pair-result").oninput = () => { field("pair-problem").textContent = ""; };
+  field("pair-connect").onclick = async () => {
+    const draft = request;
+    if (!draft?.id || !online) return;
+    field("pair-connect").disabled = true;
+    try {
+      await pairing.connect(draft.id);
+      if (draft === request) field("pair-result").value = "";
+    } catch (e) {
+      if (draft === request) field("pair-problem").textContent = e.message;
+    } finally {
+      field("pair-connect").disabled = !pairing.enabled();
+    }
+  };
 
   function showDirectCommand() {
     if (!request || request.ssh) return;
@@ -452,6 +526,10 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     const { name, ssh, create, projects, profiles } = request;
     const m = machines.find(m => m.name === name);
     if (!online) return ["waiting", "Connection lost. Rechecking…"];
+    if (request.pair) {
+      const state = pairing.progress(request, m);
+      if (state) return state;
+    }
     if (!m) return ["waiting", `Waiting for ${name}…`];
     if ((m.transport === "ssh") !== ssh) return ["issue", `A computer named ${name} connected another way. Choose Edit and use a different name.`];
     const allowed = m.projects || [];
@@ -479,12 +557,22 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   }
 
   function updateSetup() {
+    pairing.terminals(machines);
     field("connection").textContent = !online
       ? "Connecting to Tether…" : machines.length ? `${machines.length} computer${machines.length === 1 ? "" : "s"} connected` : "Connect the computer where you run Zellij.";
-    if (!request) return;
+    if (!request || form.hidden === false) return;
+    if (request.pair) {
+      const awaiting = pairing.awaiting(request.id);
+      field("pair-finish").hidden = !awaiting;
+      field("command-actions").hidden = command.hidden = !awaiting || request.resumed;
+      field("run-where").hidden = !awaiting;
+      if (!awaiting && online && pairing.enabled()) {
+        command.textContent = field("pair-result").value = "";
+      }
+    }
     const [state, text] = progress();
     status.dataset.state = state;
-    field("profile-version").hidden = state !== "waiting" || !request.profiles.length;
+    field("profile-version").hidden = request.pair || state !== "waiting" || !request.profiles.length;
     if (status.textContent !== text) status.textContent = text;
   }
   clearSetup();
@@ -1123,7 +1211,10 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
 
   function onFrame(f) {
     const p = f.payload || {};
-    if (f.type.startsWith("term_photo_")) {
+    if (f.type.startsWith("pair_")) {
+      pairing.frame(f.type, p);
+      updateSetup();
+    } else if (f.type.startsWith("term_photo_")) {
       photos.frame(f.type, p);
     } else if (f.type === "term_machines") {
       updateMachines(p);
@@ -1259,6 +1350,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
       drawNote();
     },
     onFrame,
+    pairing,
     setMachines(payload) {
       online = true;
       updateMachines(payload);
@@ -1280,6 +1372,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     // The socket dropped: every stream is gone on the server side.
     reset() {
       online = false;
+      pairing.reset();
       progressKnown = false;
       opening = null;
       machines = [];

@@ -458,3 +458,42 @@ summary {cursor:pointer}
 @media(max-width:365px) {
   #room-terminals .term-label {flex-basis:100%}
 }
+
+/* Persistent SSH setup and removal */
+#setup .has-pairing {gap:8px;grid-template-columns:repeat(3,minmax(0,1fr))}
+#setup .has-pairing label {gap:8px;padding:12px}
+#setup #pair-port {max-width:9rem}
+#setup #pair-port-options {margin-top:6px}
+#setup .pair-instructions {display:flex;flex-direction:column}
+#setup .pair-instructions #connector-command {order:1;max-height:8em}
+#setup #pair-finish {order:2;margin-top:18px;border-top:1px solid var(--border-soft);padding-top:16px}
+#setup #pair-finish label {font-weight:650}
+#setup #pair-help {margin-top:4px}
+#setup #pair-result {display:block;resize:vertical;width:100%;padding:10px;margin:8px 0;border:1px solid var(--border);border-radius:9px;background:var(--bg);color:var(--text);font:16px/1.4 var(--mono)}
+#setup #pair-connect,#pair-forget button,#machines .actions button {min-height:42px}
+#setup #pair-connect {margin-top:4px}
+#setup #pair-problem,#workspace #pair-forget-error {color:var(--danger)}
+#setup .pair-instructions #setup-status {order:3}
+#setup .pair-instructions #run-access {order:4}
+#machines .room-card {grid-template-columns:minmax(0,1fr)}
+#machines .pair-info {font-size:14px;line-height:1.5}
+#machines .actions {margin-top:6px}
+#pair-forget {width:min(94vw,480px);border:1px solid var(--border);border-radius:16px;padding:20px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-modal)}
+#pair-forget::backdrop {background:#060b1380}
+#pair-forget h3 {margin:0;font-size:18px}
+#workspace #pair-forget p {font-size:14px;color:var(--text);margin:12px 0}
+#pair-forget .actions {justify-content:flex-end}
+#pair-revoke {display:block;padding:10px 12px;border-radius:8px;background:var(--surface-2);font:13px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+#copy-revoke {margin:8px 0}
+#pair-marker {display:block;font-size:13px;line-height:1.5;color:var(--muted)}
+#term-paired {white-space:normal;overflow-wrap:anywhere;max-width:100%;text-align:left;line-height:1.45;min-height:42px;margin-bottom:12px;color:var(--accent-strong)}
+@media(max-width:720px) {
+  #setup .has-pairing {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #pair-choice {grid-column:1/-1}
+  #setup .has-pairing label {padding:10px;font-size:13px}
+  #setup .has-pairing label:not(:has(:checked)) small {display:none}
+  #setup:has(#pair-mode:checked) .setup-step {margin-top:12px;padding-top:10px}
+  #setup:has(#pair-mode:checked) #show-command {width:100%;margin-top:14px}
+  #setup .pair-instructions #connector-command {max-height:5.7em}
+  #setup .pair-instructions :is(#pair-connect,#copy-command) {width:100%}
+}

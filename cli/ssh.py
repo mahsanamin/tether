@@ -1,6 +1,6 @@
 """Relay one remote connector over a verified, non-interactive OpenSSH connection.
 
-The SSH destination and advertised projects come exclusively from local argv.
+The manual bridge takes the destination and advertised projects from local argv.
 No credentials, SSH service or general command endpoint on the Tether server.
 """
 
@@ -11,7 +11,9 @@ import json
 import re
 import shlex
 import sys
+from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 from cli.tether_connect import TOKEN
 from cli.tether_term import (
@@ -112,6 +114,33 @@ def command(
     ]
 
 
+class NameTaken(ConnectionError):
+    """A stale socket can briefly outlive a network interruption."""
+
+
+@contextlib.asynccontextmanager
+async def child(
+    argv: list[str], **options: Any
+) -> AsyncIterator[asyncio.subprocess.Process]:
+    proc = await asyncio.create_subprocess_exec(
+        *argv,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        limit=LIMIT,
+        **options,
+    )
+    try:
+        yield proc
+    finally:
+        proc.stdin.close()
+        try:
+            await asyncio.wait_for(proc.wait(), 5)
+        except TimeoutError:
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+            await proc.wait()
+
+
 class Bridge(Connector):
     """Authenticate locally and forward only this connector's frames."""
 
@@ -167,42 +196,45 @@ class Bridge(Connector):
             },
         }
 
-    async def run_once(self):
+    def connection(self) -> DirectConnection:
         headers = {"Authorization": self.proxy_auth} if self.proxy_auth else None
-        proc = await asyncio.create_subprocess_exec(
-            *self.argv,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            limit=LIMIT,
-        )
-        try:
+        return DirectConnection(self.url, max_size=LIMIT, additional_headers=headers)
+
+    async def registered(self, reply: dict) -> None:
+        print(f"Connected {self.machine} over SSH", file=sys.stderr, flush=True)
+
+    def process(self) -> contextlib.AbstractAsyncContextManager:
+        return child(self.argv)
+
+    async def run_once(self) -> None:
+        async with self.process() as proc:
             pipe = Pipe(proc.stdout, proc.stdin)
             hello = json.loads(await asyncio.wait_for(pipe.recv(), 25))
-            if hello.get("type") != "term_register":
+            if not isinstance(hello, dict) or hello.get("type") != P.TERM_REGISTER:
                 raise ValueError(
                     "Unexpected SSH output. Check remote connector installation."
                 )
             registration = self._registration(hello)
-            async with DirectConnection(
-                self.url, max_size=LIMIT, additional_headers=headers
-            ) as ws:
+            async with self.connection() as ws:
                 await ws.send(json.dumps(registration))
                 first = await asyncio.wait_for(ws.recv(), 10)
                 reply = json.loads(first)
+                if not isinstance(reply, dict) or not isinstance(
+                    reply.get("payload"), dict
+                ):
+                    raise ValueError("Invalid registration reply")
                 if reply.get("payload", {}).get("code") == "machine_name_taken":
-                    # A stale socket can briefly outlive a network interruption.
-                    # ConnectionError is retried with backoff by _connect.
-                    raise ConnectionError(
+                    raise NameTaken(
                         "machine name still registered, waiting for it to clear"
                     )
                 if reply.get("type") != "term_registered":
                     raise ValueError(
                         "Registration failed. Check machine name and Tether token."
                     )
+                await self.registered(reply)
                 await pipe.send(first)
-                print(f"Connected {self.machine} over SSH", file=sys.stderr, flush=True)
 
-                async def pump(source, dest):
+                async def pump(source: Any, dest: Any) -> None:
                     async for msg in source:
                         if dest is pipe:
                             kind = json.loads(msg).get("type")
@@ -227,14 +259,6 @@ class Bridge(Connector):
                     for task in tasks:
                         task.cancel()
                     await asyncio.gather(*tasks, return_exceptions=True)
-        finally:
-            proc.stdin.close()
-            try:
-                await asyncio.wait_for(proc.wait(), 5)
-            except TimeoutError:
-                with contextlib.suppress(ProcessLookupError):
-                    proc.kill()
-                await proc.wait()
 
 
 def main():

@@ -21,7 +21,7 @@ launch opted-in coding CLIs. Legacy routines are optional.
 | Frontend | Buildless: HTML + vanilla JS (ES modules) + CSS | No npm, no build step; one WebSocket; light and swappable later |
 | Rooms | SQLite, WebSockets, Codex CLI or Claude Code | Keep provider credentials and execution on the chosen computer |
 | [External room tools](mcp.md) | Local `tether-mcp` stdio adapter and `tether-room` CLI (Python stdlib and `websockets`) | Create rooms and read explicitly selected rooms through the UI socket without a new listener |
-| Remote connector | OpenSSH with verified host keys | Reach a machine without storing keys on the server |
+| Remote connector | OpenSSH with verified host keys, including `ssh-keygen` for optional pairing | A separate connector can create a dedicated Ed25519 identity per computer. The web server never handles SSH private keys. |
 | Terminal view | `xterm.js` 5.5 + fit addon, vendored as plain files in `web/vendor/xterm/` | Draws a real terminal in the browser for the Terminals view; vendored so there is still no npm and no build step |
 | Terminal connector | `tether-term` CLI (stdlib `pty` + `websockets` client), talks to `zellij` | A separate process on each machine that lists and attaches zellij sessions; tether only relays its bytes |
 | Voice capture | Browser `MediaRecorder` API | Record voice notes client-side, no server dependency |
