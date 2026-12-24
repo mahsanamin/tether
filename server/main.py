@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from server import config as config_mod
-from server import uploads
+from server import room_members_ws, uploads
 from server.db import Database
 from server.hosts import TrustedHostGuard
 from server.hub import Hub
@@ -392,6 +392,14 @@ async def ws_ui(ws: WebSocket) -> None:
         await hub.ui_disconnect(ws)
     except Exception:
         await hub.ui_disconnect(ws)
+
+
+@app.websocket("/ws/room-member")
+async def ws_room_member(ws: WebSocket) -> None:
+    if _cross_site(ws) or ws.scope.get("query_string"):
+        await ws.close(code=1008)
+        return
+    await room_members_ws.serve(hub.rooms, ws)
 
 
 @app.websocket("/ws/routine")
