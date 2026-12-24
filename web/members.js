@@ -1,11 +1,11 @@
 // Invited sessions of a room: who they are, what they last read, the agents
 // they suggest and how to invite another one. Every change is one choice by the
 // person here. Nothing a session writes can approve, resume or start anything.
-import { providerName } from "./agents.js?v=40";
-import { button, el, node, same } from "./dom.js?v=40";
-import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=40";
-import { copyText, isUuid } from "./links.js?v=40";
-import { excerpt, sender } from "./turns.js?v=40";
+import { providerName } from "./agents.js?v=41";
+import { button, el, node, same } from "./dom.js?v=41";
+import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=41";
+import { copyText, isUuid } from "./links.js?v=41";
+import { excerpt, sender } from "./turns.js?v=41";
 
 const count = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 
@@ -424,8 +424,17 @@ export function createMembers(ctx) {
 
   // The first snapshot after an answer has the new member. Earlier ones do not.
   let seen = false;
+  const reach = (box, at) => {
+    box?.scrollIntoView({ block: "nearest" });
+    at?.focus({ preventScroll: true });
+  };
   return {
     invite, canInvite,
+    // Bring one session or request of the open room into view.
+    show(id) {
+      const card = [...panel.querySelectorAll("[data-member]"), ...asks.querySelectorAll("[data-request]")].find(c => [c.dataset.member, c.dataset.request].includes(id));
+      reach(card, card?.querySelector("button:enabled,summary"));
+    },
     render() {
       const r = ctx.room();
       if (shown) seen ||= members(ctx.rooms().find(item => item.id === shown.room)).some(m => m.id === shown.member);

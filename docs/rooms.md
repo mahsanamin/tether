@@ -201,6 +201,19 @@ sign-in that CLI already has on that machine.
 - **Role and icon** are optional. The role is one line sent as background with each message. It grants nothing. Choose **Edit** on a ready agent's card to change either one.
 - **More options** has the model, how much room history the agent reads, and a terminal to pin. Leave the model empty for the CLI's default, or type any name it accepts. History can start with recent messages, after the agent joins, or at a message you pick. At most 12 messages are sent.
 
+**Copy an agent from another room.** In **Add agent**, open this line and
+pick an agent. Each one is listed under its room, with the room ID when two
+rooms share a title. The form then shows its name, computer, project, agent,
+profile, model, role and icon for you to review. If the name is taken here,
+the copy gets a number.
+
+- The copy is a new agent. It starts at Read only and reads only messages written after it joins, unless you change that in the form.
+- Messages, sessions, pins, memberships, requests and write access are not copied. The original agent does not change, and nothing runs until you send a message.
+- If the computer, project or profile is not available, the form says so and does not choose another.
+- If the original is changed or removed in another browser while the form is open, choose **Keep my draft** or **Copy again** before saving.
+
+This needs a server that can limit how much history an agent reads.
+
 An older connector offers no profiles or roles until you update Tether on
 that machine. With an older server, icons, history and Edit are hidden too.
 
@@ -351,6 +364,21 @@ The room list puts the room with the newest message first. Each browser
 remembers the last message you saw in each room. Newer servers also share
 that position, so reading a room on one device clears its count on the
 others. On an older server, each browser keeps its own counts.
+
+The **⋯** button beside each room in the list opens its menu. The same menu
+is in the header of an open room, also on a phone. It shows the last message
+and its time, what the agents are doing, and how many invited sessions have
+joined. Joined means the invitation was used, not that the session is
+running. Below that:
+
+- Agents that need an answer come first, then agent requests to review, then agents that are paused, stopped or unavailable. Choose one to go to its reply box, request or card. This never starts an agent or opens a terminal.
+- **Room details**, **Copy link**, **Rename**, **Close room**, **Reopen**, **Archive**, **Restore** and **Delete room** apply to the room named at the top of the menu, with the usual confirmation. Another room stays open with its draft while you do this. Closed and archived rooms stay read only until you reopen or restore them.
+
+In the list, the left and right arrow keys move between a room and its menu
+button. Inside the menu, use the up and down arrows, and Escape to go back.
+On a phone, a dot on the navigation button means another room has an agent
+request. Offline, the menu shows the last known state and only the actions
+that change nothing.
 
 - **Remove** on an agent card keeps the conversation. You can reuse the name, but the new agent starts a fresh provider session and receives recent room history.
 - **Duplicate** on an agent card opens Add agent filled with that agent's choices, including its profile, role, icon and history start, under a new name. The pin is not copied. Write access goes back to Read only if you pick another machine, project, agent or profile. Nothing is saved until you press Add agent.

@@ -1,10 +1,10 @@
 // The room details panel: what the room is for, its plan and links, the shared
 // session it started from, and its life cycle. People write all of it. Nothing
 // is extracted, summarized or sent from here.
-import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=40";
-import { roomLink } from "./links.js?v=40";
-import { statusOf } from "./roomlist.js?v=40";
-import { briefName, createPlace, PURPOSES } from "./setup.js?v=40";
+import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=41";
+import { roomLink } from "./links.js?v=41";
+import { statusOf } from "./roomlist.js?v=41";
+import { briefName, createPlace, PURPOSES } from "./setup.js?v=41";
 
 const TEXT = ["title", "brief", "source_url", "intent", "context", "now", "next"];
 const LABELS = { title: "Title", brief: "Brief", source_url: "Source link", intent: "Intent", context: "Context", now: "Now",
@@ -15,6 +15,15 @@ const details = r => ({
 });
 const equal = (a, b) => !!a && !!b && a.machine === b.machine && a.session === b.session;
 const plain = v => typeof v === "string" ? v : Array.isArray(v) ? v.join("\n") : v.machine ? v.machine + (v.project ? " / " + v.project : "") : "";
+
+// What can be done with a room in its present state, for this server.
+const ACTIONS = {
+  open: [["room_rename", "Rename"], ["room_close", "Close room"], ["room_archive", "Archive"]],
+  closed: [["room_reopen", "Reopen"], ["room_archive", "Archive"]],
+  archived: [["room_restore", "Restore"]],
+};
+const DELETE = ["room_delete", "Delete room"];
+export const roomActions = (r, supports) => [...ACTIONS[statusOf(r)].filter(([type]) => type === "room_rename" || supports(type)), DELETE];
 
 // ctx: room(), rooms(), supports(name), online(), locked(), request(type, data, extra),
 // edit(type) for a named confirmation, live(pair), sessions(), openShared(pair),
@@ -316,21 +325,15 @@ export function createWork(ctx) {
   el("copy-id").onclick = e => copyField(el("room-id"), e.currentTarget, "Copy ID");
   el("copy-link").onclick = e => copyField(el("room-link"), e.currentTarget, "Copy link");
 
-  const ACTIONS = {
-    open: [["room_rename", "Rename"], ["room_close", "Close room"], ["room_archive", "Archive"]],
-    closed: [["room_reopen", "Reopen"], ["room_archive", "Archive"]],
-    archived: [["room_restore", "Restore"]],
-  };
-  for (const [type, label] of [...ACTIONS.open, ...ACTIONS.closed.slice(0, 1), ...ACTIONS.archived, ["room_delete", "Delete room"]]) {
+  for (const [type, label] of [...ACTIONS.open, ...ACTIONS.closed.slice(0, 1), ...ACTIONS.archived, DELETE]) {
     const b = button(label, () => ctx.edit(type), type === "room_delete" ? "danger" : "");
     b.dataset.action = type;
     el("work-actions").append(b);
   }
   function life(r) {
-    const types = ACTIONS[statusOf(r)].map(([type]) => type);
+    const types = roomActions(r, ctx.supports).map(([type]) => type);
     for (const b of el("work-actions").children) {
-      const type = b.dataset.action;
-      b.hidden = type !== "room_delete" && (!types.includes(type) || (type !== "room_rename" && !ctx.supports(type)));
+      b.hidden = !types.includes(b.dataset.action);
       b.disabled = ctx.locked();
     }
     el("work-life").textContent = { open: "Close a room when the work is done. It keeps its history and can be reopened.",

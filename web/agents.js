@@ -1,7 +1,7 @@
 // The agent chooser: which machine, coding agent and project, and how the agent
 // looks. It reads what connectors report and builds one request. It never starts
 // anything, and it never moves a choice the user made to something else.
-import { el, node } from "./dom.js?v=40";
+import { el, node } from "./dom.js?v=41";
 
 // Keep a command flag such as --project on one line.
 const phrase = text => text.split(/(--[a-z-]+)/).map((part, i) => i % 2 ? node("span", part, "flag") : part);
@@ -134,6 +134,7 @@ function modelProblem(model, provider) {
 // ---------- a select that can be searched when it is long ----------
 // The native select stays the control. A search box joins it for long lists and
 // only narrows what is listed. The current choice always stays in the list.
+// An item can carry more text to search in find.
 const LONG = 8;
 export function searchable(select, what) {
   const box = node("input"), count = node("span", null, "pick-count");
@@ -148,7 +149,7 @@ export function searchable(select, what) {
   let items = [];
   const matches = () => {
     const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
-    return items.filter(i => words.every(w => i.label.toLowerCase().includes(w)));
+    return items.filter(i => words.every(w => (i.find || i.label).toLowerCase().includes(w)));
   };
   function draw(value) {
     const hits = matches(), filtering = !!box.value.trim();
@@ -248,6 +249,8 @@ export function createChooser(form, ctx) {
   let machines = [], mode = "", target = null, notice = "", profile = "";
   // Only deliberate choices are kept here. A default may change with the machine.
   let want = {}, last = "", memory = {}, pinnedOn = "", suggested = "", touched = false;
+  // The form holds an agent of another room: new history only, no guesses.
+  let borrowed = false;
 
   const machine = () => machines.find(m => m.name === fields.machine.value);
   const provider = () => fields.provider.value;
@@ -349,7 +352,7 @@ export function createChooser(form, ctx) {
     let project = "";
     const held = [want.project || fields.project.value, want.provider || provider()];
     if (projects.includes(held[0])) project = held[0];
-    else if (!want.project || projects.length === 1) project = projects[0] || "";
+    else if (!want.project || (projects.length === 1 && !borrowed)) project = projects[0] || "";
     else if (projects.length) missing.push("Project " + want.project);
     listProjects(project);
     let next = "";
@@ -579,14 +582,14 @@ export function createChooser(form, ctx) {
       if (!provider()) missing.push("Provider " + providerName(source.provider));
     }
     if (missing.length) notice = unavailable(missing);
-    fields.name.value = copyName(source.name, taken());
+    fields.name.value = borrowed ? unique(source.name, taken(), n => n === 1 ? "" : "-" + n) : copyName(source.name, taken());
     fields.model.value = source.model || "";
-    fields.permission.value = source.permission === "workspace-write" ? "workspace-write" : "read-only";
+    fields.permission.value = !borrowed && source.permission === "workspace-write" ? "workspace-write" : "read-only";
     fields.role.value = source.role || "";
     profile = source.claude_profile || "";
     setIcon(source.icon || "");
     // A start message the room no longer keeps means everything left is newer.
-    const start = source.start_from || "recent";
+    const start = borrowed ? "latest" : source.start_from || "recent";
     if (start === "latest" || ctx.room().messages.some(item => item.id === start)) {
       fields.start_from.replaceChildren(new Option(start, start));
     }
@@ -595,9 +598,11 @@ export function createChooser(form, ctx) {
 
   return {
     ready: usable,
-    // Call after form.reset(). mode is "create", "add" or "edit".
-    open(next, agent) {
+    // Call after form.reset(). mode is "create", "add" or "edit". An agent of
+    // another room (away) starts read only, with new messages only.
+    open(next, agent, away = false) {
       mode = next;
+      borrowed = away;
       target = agent || null;
       notice = profile = last = pinnedOn = suggested = "";
       want = {};
@@ -726,6 +731,8 @@ export function createChooser(form, ctx) {
       if (supported()) {
         if (fields.icon.value) data.icon = fields.icon.value;
         if (!fields.start_from.disabled && fields.start_from.value !== "recent") data.start_from = fields.start_from.value;
+        // Said even in an empty room, where the form has no history to choose.
+        else if (borrowed && fields.start_from.disabled) data.start_from = "latest";
       }
       return data;
     },

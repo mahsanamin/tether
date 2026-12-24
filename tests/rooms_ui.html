@@ -486,8 +486,8 @@ async function check(width, theme) {
   assert(!el("draft").value, "sent draft cleared");
   el("agents").querySelectorAll(".address-agent")[1].click();
   assert(to() === "To @builder" && el("room-send").disabled, "address by name");
-  el("room-list").lastChild.click();
-  el("room-list").firstChild.click();
+  el("room-list").lastChild.firstChild.click();
+  el("room-list").firstChild.firstChild.click();
   assert(to() === "To @builder", "last addressed agent kept per room");
   if (width <= 720) {
     const chip = [...chipRow.children];
@@ -908,7 +908,7 @@ async function check(width, theme) {
     assert(opens() === o && notice.offsetHeight && !dialog.open, "never opens over another room");
     notice.querySelectorAll("button")[1].click();
     state();
-    [...el("room-list").children].find(b => b.dataset.room === "a").click();
+    [...el("room-list").querySelectorAll("[data-room]")].find(b => b.dataset.room === "a").click();
     // A hidden page does not attach.
     click("room-new-terminal");
     choose("studio");
@@ -1097,9 +1097,9 @@ async function check(width, theme) {
   click("nav-rooms");
   if (width <= 1100) click("toggle-agents");
   fill("draft","next");
-  el("room-list").lastChild.click();
+  el("room-list").lastChild.firstChild.click();
   assert(!el("draft").value,"separate drafts");
-  el("room-list").firstChild.click();
+  el("room-list").firstChild.firstChild.click();
   click("room-send");
   const pending = last();
   assert(pending.type === "room_send" && pending.payload.text === "next","draft restored");
@@ -1119,9 +1119,9 @@ async function check(width, theme) {
   const other = {id:"b",title:"Testing",agents:[{...agent,id:"3"}],messages:[]};
   const sync = (...rooms) => receive("rooms_state",{rooms});
   sync(room, other);
-  el("room-list").lastChild.click();
+  el("room-list").lastChild.firstChild.click();
   fill("draft","Testing only");
-  el("room-list").firstChild.click();
+  el("room-list").firstChild.firstChild.click();
   if (width <= 1100) click("toggle-agents");
   const remove = () => el("agents").querySelector(".remove-agent");
   const checkButton = b => {
@@ -1208,7 +1208,7 @@ async function check(width, theme) {
     const e = {id:"e", title:"Empty early", agents:[], messages:[]};
     const f = {id:"f", title:"Empty late", agents:[], messages:[]};
     const all = () => sync(x, y, z, e, f);
-    const rows = () => [...el("room-list").children];
+    const rows = () => [...el("room-list").querySelectorAll("[data-room]")];
     const row = id => rows().find(b => b.dataset.room === id);
     const titles = () => rows().map(b => b.querySelector(".room-title").textContent).join();
     const badge = id => row(id).querySelector(".unread")?.textContent || "";
