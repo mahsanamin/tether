@@ -15,7 +15,7 @@ const source = await (await fetch("/web/index.html")).text();
 const assert = (ok, label) => { if (!ok) throw Error(label); };
 const eq = (a, b, label) => assert(JSON.stringify(a) === JSON.stringify(b), label + ": " + JSON.stringify(a) + " is not " + JSON.stringify(b));
 const FEATURES = ["room_update","room_close","room_reopen","room_archive","room_restore","room_agent_pause","room_agent_resume","room_agent_permission",
-  "room_agent_add_terminal","room_note","room_member_invite","room_member_revoke","room_member_lead","room_agent_request_approve","room_agent_request_reject"];
+  "room_agent_add_terminal","room_agent_identity","room_note","room_member_invite","room_member_revoke","room_member_lead","room_agent_request_approve","room_agent_request_reject"];
 const copy = value => JSON.parse(JSON.stringify(value));
 const uid = (kind, n) => kind.repeat(8) + "-0000-4000-8000-" + String(n).padStart(12, "0");
 const until = async test => { for (let i = 0; i < 200 && !test(); i++) await wait(10); };
@@ -127,7 +127,7 @@ async function check(width, theme) {
     messages:[said(40, "reviewer", "Which port?")], members:[member(1, "scout"), member(2, "guest", {state:"invited"})],
     agent_requests:[{id:uid("e", 1), member_id:uid("d", 1), name:"helper", provider:"codex", reason:"More hands", at:new Date().toISOString()}]});
   const two = make(uid("c", 3), "Release", {agents:[worker(uid("a", 7), "reviewer", {provider:"claude", model:"opus", claude_profile:"work", role:"Checks releases", icon:"shield",
-    permission:"workspace-write", terminal:"build", session:"room-0123456789abcdef", start_from:uid("b", 41), project:"site"})], messages:[said(41, "reviewer", "Private history")]});
+    color:"teal", permission:"workspace-write", terminal:"build", session:"room-0123456789abcdef", start_from:uid("b", 41), project:"site"})], messages:[said(41, "reviewer", "Private history")]});
   const old = make(uid("c", 4), "Shelved", {status:"archived", agents:[worker(uid("a", 8), "keeper")]});
   rooms = [one, two, old, main];
   connect();
@@ -340,6 +340,12 @@ async function check(width, theme) {
     src.permission = "read-only";
     state();
     assert(!blocked() && el("reuse-choice").hidden, "a running source is still the same agent");
+    assert(f.color.value === "teal", "copied the explicit color");
+    src.color = "rose";
+    state();
+    assert(blocked() && f.color.value === "teal", "a changed color does not silently replace the draft");
+    click("reuse-again");
+    assert(!blocked() && f.color.value === "rose", "copy again takes the new color");
     src.model = "sonnet";
     src.role = "Checks everything";
     state();
@@ -379,7 +385,7 @@ async function check(width, theme) {
     click("room-submit");
     const {request_id, ...body} = last().payload;
     eq(body, {name:"reviewer-2",machine:"studio",project:"site",provider:"claude",model:"sonnet",permission:"read-only",role:"Checks everything",claude_profile:"work",icon:"shield",
-      start_from:"latest",room_id:main.id}, "exact request");
+      color:"rose",start_from:"latest",room_id:main.id}, "exact request");
     assert(writes().length === count + 1, "one request");
     hold = false;
     serve(last());

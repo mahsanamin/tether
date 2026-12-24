@@ -168,7 +168,10 @@ without `--allow-manage-terminals` to leave only creation enabled.
 
 ## Create a room
 
-Choose **New room** and pick one of five starting points.
+Choose **New room** and pick one of five starting points. The heading and
+choices stay in place as you switch. The form keeps your draft and model
+choice. Scroll inside the dialog for longer forms. The actions stay at the
+bottom.
 
 - **Empty room** needs only a title and no machine. Add agents whenever you are ready.
 - **Room with an agent** also shows the agent form below.
@@ -271,13 +274,15 @@ sign-in that CLI already has on that machine.
 - **Agent:** Codex and Claude Code are always shown, with the version if the connector reports it. If one is unavailable, the form says why and offers other machines that have it. It never switches machines for you. Available means the CLI was found, not that it is signed in.
 - **Claude profile:** appears when the owner started the connector with `--claude-profile NAME=/path`. If a profile is removed, its agents stop accepting messages instead of using the default account.
 - **Permission** starts at Read only. It goes back to Read only when you change the machine, project, agent or profile.
-- **Role and icon** are optional. The role is one line sent as background with each message. It grants nothing. Choose **Edit** on a ready agent's card to change either one.
+- **Color** starts on **Auto**. Codex uses blue and Claude Code uses burnt orange. The name determines the shade, so the same name and provider look consistent across rooms, reloads and changes to the roster. Pick a swatch to keep a particular color even if you change providers. Choose **Auto** to clear it. The preview, agent cards, replies, mentions and questions follow the same colors in both themes.
+- **Trait** fills in an editable role and icon. Try **Analyst**, **Coder**, **Reviewer**, **Debugger**, **Tester**, **Architect** or **Writer**. Choose **Custom** to return to your own role and icon. Your name, provider, model, project and permission stay as you set them.
+- **Role** and **Icon** are optional. You can type your own role and choose an icon independently. Only the role text goes to the provider, as one line of background when you send a message or answer a question. It grants no access. Choose **Edit** on a ready agent's card to change its role, icon or color.
 - **More options** has the model, how much room history the agent reads, and a terminal to pin. Leave the model empty for the CLI's default, or type any name it accepts. History can start with recent messages, after the agent joins, or at a message you pick. At most 12 messages are sent.
 
 **Copy an agent from another room.** In **Add agent**, open this line and
 pick an agent. Each one is listed under its room, with the room ID when two
 rooms share a title. The form then shows its name, computer, project, agent,
-profile, model, role and icon for you to review. If the name is taken here,
+profile, model, role, icon and color choice for you to review. If the name is taken here,
 the copy gets a number.
 
 - The copy is a new agent. It starts at Read only and reads only messages written after it joins, unless you change that in the form.
@@ -287,8 +292,10 @@ the copy gets a number.
 
 This needs a server that can limit how much history an agent reads.
 
-An older connector offers no profiles or roles until you update Tether on
-that machine. With an older server, icons, history and Edit are hidden too.
+An older connector offers no profiles, roles or traits until you update
+Tether on that machine. Color and icons work independently of the connector.
+Servers without the new identity options still show automatic colors and
+keep their existing controls. The oldest servers lack icons, history and Edit.
 
 ### See what the last reply used
 
@@ -306,10 +313,15 @@ This does not show how much of your account's quota is left.
 
 ## Read and reply in a room
 
+**Copy message** on an agent reply copies that reply exactly as written,
+including link syntax, code fences and any folded text. Grouped replies
+each have their own button. If the browser refuses, copy the selected text
+from the read-only field. Closing it takes you back to the button.
+
 Right-click a message, or use its **...** button, for **Copy link**,
 **Copy text**, **Add to reply draft** and **Reply**. Hold Shift while right-clicking for the
-browser's own menu. With the keyboard, Tab to a **...** button, then use the
-arrow keys to move between messages.
+browser's own menu. Tab to a **...** button, then use Up and Down to move
+between messages and Left and Right to reach the actions on a reply.
 
 **Links.** A message link looks like
 `https://tether.example.com/#room=<room id>&m=<message id>`. Leave out `&m=`
@@ -325,8 +337,9 @@ A message that links to another message in the same Tether shows a short
 plain text preview: who, when, which room and the first words. Tether never
 loads previews from other sites.
 
-**Code, names and web links.** Each fenced code block shows its language and
-has its own **Copy**, which copies exactly what is between the fences. If the
+**Code, names and web links.** Each nonempty fenced code block has its own
+**Copy code** button. It copies the code with its indentation and spacing,
+leaving out the fences and language label. If the
 browser refuses, the code is selected so you can copy it by hand. Long lines
 scroll inside the block. **Copy text** still copies the whole message.
 
@@ -610,7 +623,7 @@ request. Offline, the menu shows the last known state and only the actions
 that change nothing.
 
 - **Remove** on an agent card keeps the conversation. You can reuse the name, but the new agent starts a fresh provider session and receives recent room history.
-- **Duplicate** on an agent card opens Add agent filled with that agent's choices, including its profile, role, icon and history start, under a new name. The pin is not copied. Write access goes back to Read only if you pick another machine, project, agent or profile. Nothing is saved until you press Add agent.
+- **Duplicate** on an agent card opens Add agent filled with that agent's choices, including its profile, role, icon, color setting and history start, under a new name. The pin is not copied. Write access goes back to Read only if you pick another machine, project, agent or profile. Nothing is saved until you press Add agent.
 - **Delete room** removes the room, its agents and its messages from Tether. There is no undo.
 
 If a draft was addressed to a removed agent, choose a recipient again

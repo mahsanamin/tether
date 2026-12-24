@@ -157,7 +157,7 @@ lists and broadcasts retain the `{rooms}` payload.
   `shared_terminal`, `member` invitation and `agent`. A live room requires
   an existing session and remembers its original machine and session. The agent uses the
   `room_agent_add` fields (`name`, `machine`, `project`, `provider`, and
-  optional `model`, `permission`, `claude_profile`, `role`, `icon` and
+  optional `model`, `permission`, `claude_profile`, `role`, `icon`, `color` and
   `start_from`) plus an optional `terminal` to pin.
   The server checks machine choices against live connectors and saves
   setup and receipt together. If any check fails it saves no room. The ack
@@ -175,7 +175,9 @@ lists and broadcasts retain the `{rooms}` payload.
   Duplicating an agent copies its choices into a new add request. Each
   addition gets a fresh agent ID, history boundary and provider session.
   `room_agent_update` accepts `room_id`, `agent_id` and at least one of
-  `role` and `icon` while the agent is idle. Empty strings clear them.
+  `role`, `icon` and `color` while the agent is idle. Empty strings clear them.
+  The owner feature `room_agent_identity` enables named colors and the
+  additional icons. Trait presets fill in the editable role and icon locally.
   See [Agent options](docs/agent-options.md) for field limits and errors.
   `room_agent_terminal` pins or clears a Zellij shortcut.
   `room_agent_stop` and `room_agent_start` control availability.
@@ -192,7 +194,7 @@ lists and broadcasts retain the `{rooms}` payload.
 - The server sends `room_run` or `room_cancel` to the chosen connector.
   A run includes a nonempty `role` or `claude_profile` only on a connector
   advertising `agent_options: true`. The relay selects `context` using
-  `start_from`. The icon and history boundary stay with the room.
+  `start_from`. The icon, color and history boundary stay with the room.
   A `room_event` must match the active socket, agent and run ID. Only the
   connector launches the coding CLI. See [Rooms](docs/rooms.md).
 - An `idle` result may carry a [usage object](docs/agent-options.md#last-reply-usage).
@@ -468,7 +470,9 @@ request receipts by UUID. The composite key is `(kind, id)`. Each room
 retains up to 100 messages. Snapshots also store the purpose, work details,
 shared terminals, original live source, status, revision and read cursor.
 Older snapshots receive defaults on load. Agents keep their pause flag,
-optional profile alias, role, icon and history choice in the existing JSON.
+optional profile alias, role, icon, color name and history choice in the
+existing JSON. Without a color, the browser derives a shade from the agent's
+name and provider.
 Each agent retains at most one usage reading. An accepted reply replaces
 it or clears it if no valid measurements arrived.
 For `latest`, the last message ID at creation stays private alongside the

@@ -15,6 +15,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 from server import protocol as P
 from server import room_members as members
 from server.agent_options import (
+    COLORS,
     ICONS,
     PROFILE_RE,
     ROOM_PROVIDERS,
@@ -48,7 +49,12 @@ ACTIVE = ("working", "waiting")
 INACTIVE = ("idle", "stopped", "offline", "error")
 PERMISSIONS = ("read-only", "workspace-write")
 AGENT_CONTROLS = ("room_agent_pause", "room_agent_resume", "room_agent_permission")
-FEATURES = (*RECORD_ACTIONS, *AGENT_CONTROLS, "room_agent_add_terminal")
+FEATURES = (
+    *RECORD_ACTIONS,
+    *AGENT_CONTROLS,
+    "room_agent_add_terminal",
+    "room_agent_identity",
+)
 ACTIONS = (
     *RECORD_ACTIONS,
     *AGENT_CONTROLS,
@@ -156,7 +162,9 @@ def presentation(data: Data) -> Data:
         )
     if "icon" in data and data["icon"] not in ICONS:
         raise Invalid("Choose an agent icon from the list.", "invalid_icon")
-    return {k: data[k] for k in ("role", "icon") if k in data}
+    if "color" in data and data["color"] not in COLORS:
+        raise Invalid("Choose an agent color from the list.", "invalid_color")
+    return {k: data[k] for k in ("role", "icon", "color") if k in data}
 
 
 def new_agent(data: Data, messages: list[Data]) -> Data:
@@ -618,10 +626,9 @@ class Rooms:
                 "request_id",
                 "room_id",
                 "agent_id",
-                "role",
-                "icon",
+                *changes,
             }:
-                raise Invalid("Only the agent role and icon can be edited.")
+                raise Invalid("Only the agent role, icon and color can be edited.")
             agent.update(changes)
             if changes.get("role"):
                 self._socket(agent)

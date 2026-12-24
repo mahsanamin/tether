@@ -1,7 +1,8 @@
 // The agent chooser: which machine, coding agent and project, and how the agent
 // looks. It reads what connectors report and builds one request. It never starts
 // anything, and it never moves a choice the user made to something else.
-import { el, node } from "./dom.js?v=48";
+import { el, node } from "./dom.js?v=49";
+import { createIdentity, needsIdentity, providerMark } from "./identity.js?v=49";
 
 // Keep a command flag such as --project on one line.
 const phrase = text => text.split(/(--[a-z-]+)/).map((part, i) => i % 2 ? node("span", part, "flag") : part);
@@ -9,52 +10,6 @@ const phrase = text => text.split(/(--[a-z-]+)/).map((part, i) => i % 2 ? node("
 // Same order as the server, so the first card is also the default.
 const PROVIDERS = { codex: "Codex", claude: "Claude Code" };
 export const providerName = id => PROVIDERS[id] || id;
-
-// Original line drawings on a 40 unit square. The ids are fixed by the server.
-const ICONS = {
-  bot: ["Robot", '<path d="M20 14V8"/><rect x="9" y="14" width="22" height="17" rx="5"/><path d="M16 21v3m8-3v3"/>'],
-  code: ["Code", '<path d="M14 13l-7 7 7 7m12-14l7 7-7 7M22 10l-4 20"/>'],
-  search: ["Search", '<circle cx="18" cy="18" r="8.5"/><path d="M24.5 24.5L32 32"/>'],
-  shield: ["Shield", '<path d="M20 7l11 4v8c0 7-5 11-11 14-6-3-11-7-11-14v-8zM15 20l4 4 7-8"/>'],
-  bug: ["Bug", '<rect x="13" y="13" width="14" height="18" rx="7"/><path d="M20 14v16M13 19H7m6 6l-5 4m19-10h6m-6 6l5 4M16 13l-3-5m11 5l3-5"/>'],
-  pen: ["Pen", '<path d="M9 31l2-8L26 8l6 6-15 15zM22 12l6 6"/>'],
-  terminal: ["Terminal", '<rect x="6" y="9" width="28" height="22" rx="4"/><path d="M12 16l5 4-5 4m8 1h7"/>'],
-  spark: ["Spark", '<path d="M20 6l3.5 10.5L34 20l-10.5 3.5L20 34l-3.5-10.5L6 20l10.5-3.5z"/>'],
-};
-export const COLORS = ["#6955c3", "#187868", "#aa5426", "#346abd", "#aa4276", "#407884"];
-
-// Only the local palette and geometry enter the SVG. Room data never does.
-function art(icon, name, slot) {
-  const color = COLORS[slot % COLORS.length];
-  const open = '<svg viewBox="0 0 40 40" fill="none" stroke-linecap="round" stroke-linejoin="round">';
-  if (Object.hasOwn(ICONS, icon)) {
-    return `${open}<rect width="40" height="40" rx="13" fill="${color}"/><g stroke="white" stroke-width="2.6">${ICONS[icon][1]}</g></svg>`;
-  }
-  let seed = 17;
-  for (const c of name) seed = (seed * 31 + c.codePointAt(0)) >>> 0;
-  const shape = ["M9 12L7 5L15 10H25L33 5L31 12", "M20 12V5M16 5H24", "M13 12L10 6M27 12L30 6"][(seed + slot) % 3];
-  const eyes = ["M14 19v3m12-3v3", "M12 21l3-2 2 2m6 0 2-2 3 2", "M13 20h3m9 0h2"][Math.floor(seed / 7) % 3];
-  return `${open}
-    <rect width="40" height="40" rx="13" fill="${color}"/>
-    <path d="${shape}" stroke="white" stroke-width="2.5"/>
-    <rect x="5" y="10" width="30" height="22" rx="${5 + seed % 7}" fill="#fafafa"/>
-    <rect x="8" y="14" width="24" height="13" rx="6" fill="#1d2434"/>
-    <path d="${eyes}" stroke="#9afbe3" stroke-width="2.5"/>
-    <path d="M18 29h4" stroke="${color}" stroke-width="1.6"/>
-  </svg>`;
-}
-export function portrait(agent, roster) {
-  const badge = node("span", null, "portrait");
-  badge.setAttribute("aria-hidden", "true");
-  if (!agent) {
-    badge.textContent = "You";
-    badge.classList.add("self");
-    return badge;
-  }
-  // Agents are appended in creation order, so an existing color stays stable.
-  badge.innerHTML = art(agent.icon || "", agent.name, roster.indexOf(agent));
-  return badge;
-}
 
 // ---------- what a machine offers ----------
 export const ready = m => !!m && !m.error && !!m.projects?.length && !!m.providers?.length;
@@ -117,6 +72,7 @@ const NAMES = ["reviewer", "builder", "tester", "researcher", "writer", "planner
 const ICON_NAMES = {
   bot: "assistant", code: "builder", search: "researcher", shield: "security",
   bug: "debugger", pen: "writer", terminal: "operator", spark: "helper",
+  flask: "tester", layers: "architect",
 };
 
 // Distinct models already used with a provider, in any room. Never a catalog.
@@ -259,7 +215,7 @@ export function createChooser(form, ctx) {
   const role = () => fields.role.value.replace(/\s+/g, " ").replace(/\p{C}/gu, "").trim();
   const taken = () => mode === "add" ? [...ctx.room()?.agents || [], ...ctx.room()?.members || []].map(a => a.name) : [];
   // A server without these options would drop them, so it must announce them.
-  const supported = () => machines.some(m => "agent_options" in m)
+  const supported = () => ctx.identity() || machines.some(m => "agent_options" in m)
     || ctx.rooms().some(r => r.agents.some(a => "start_from" in a));
 
   const cards = {};
@@ -270,7 +226,8 @@ export function createChooser(form, ctx) {
     input.value = id;
     input.required = true;
     text.append(node("strong", name), note);
-    card.append(input, text);
+    card.dataset.provider = id;
+    card.append(providerMark(id), text, input);
     el("provider-cards").append(card);
     input.onchange = () => {
       want.provider = id;
@@ -280,21 +237,7 @@ export function createChooser(form, ctx) {
     };
     cards[id] = { card, input, note };
   }
-  for (const [id, [label]] of [["", ["Automatic"]], ...Object.entries(ICONS)]) {
-    const tile = node("label"), input = node("input"), picture = node("span", null, "portrait");
-    input.type = "radio";
-    input.name = "icon";
-    input.value = id;
-    input.setAttribute("aria-label", label);
-    tile.title = label;
-    picture.setAttribute("aria-hidden", "true");
-    tile.append(input, picture);
-    el("icon-tiles").append(tile);
-  }
-  const setIcon = value => {
-    for (const input of fields.icon) input.checked = input.value === value;
-    if (!fields.icon.value) fields.icon[0].checked = true;
-  };
+  const appearance = createIdentity(fields, draw);
   const setProvider = value => {
     for (const { input } of Object.values(cards)) input.checked = input.value === value;
   };
@@ -481,18 +424,24 @@ export function createChooser(form, ctx) {
     }
     for (const b of box.children) b.setAttribute("aria-pressed", String(b.value === fields.model.value.trim()));
   }
+  function appearanceChanges() {
+    const before = mode === "edit" ? target : null, data = {};
+    for (const key of ["icon", "color"]) {
+      if (fields[key].value !== (before?.[key] || "")) data[key] = fields[key].value;
+    }
+    return data;
+  }
   function identity() {
     const m = mode === "edit" ? machines.find(item => item.name === target.machine) : machine();
-    el("icon-field").hidden = !supported();
-    const slot = mode === "edit" ? ctx.room()?.agents.findIndex(a => a.id === target.id) || 0
-      : mode === "add" ? ctx.room()?.agents.length || 0 : 0;
-    const name = mode === "edit" ? target.name : fields.name.value;
-    for (const input of fields.icon) input.nextElementSibling.innerHTML = art(input.value, name, Math.max(0, slot));
+    el("icon-field").hidden = !supported() && !fields.icon.value;
+    const name = mode === "edit" ? target.name : fields.name.value.trim();
+    const id = mode === "edit" ? target.provider : provider() || want.provider;
+    appearance.draw({ name, provider: id }, ctx.identity(), m?.agent_options === true);
     // Role text needs the connector too. Keep what was typed and say so.
     const off = !!m && m.agent_options !== true;
     fields.role.disabled = off && !fields.role.value;
     el("role-note").textContent = off ? "Update Tether on " + m.name + " to give agents a role."
-      : "Sent to the agent as background with each message.";
+      : "Sent as background when you message this agent. Grants no access.";
   }
   function names() {
     const value = fields.name.value.trim();
@@ -587,7 +536,6 @@ export function createChooser(form, ctx) {
     fields.permission.value = !borrowed && source.permission === "workspace-write" ? "workspace-write" : "read-only";
     fields.role.value = source.role || "";
     profile = source.claude_profile || "";
-    setIcon(source.icon || "");
     // A start message the room no longer keeps means everything left is newer.
     const start = borrowed ? "latest" : source.start_from || "recent";
     if (start === "latest" || ctx.room().messages.some(item => item.id === start)) {
@@ -614,10 +562,9 @@ export function createChooser(form, ctx) {
       fields.start_from.replaceChildren();
       delete fields.terminal.dataset.key;
       el("more-fields").open = false;
-      setIcon("");
+      appearance.open(agent, ctx.identity());
       if (mode === "edit") {
         fields.role.value = agent.role || "";
-        setIcon(agent.icon || "");
       } else if (agent) copy(agent);
       else {
         listMachines(usable()[0]?.name || "");
@@ -684,6 +631,9 @@ export function createChooser(form, ctx) {
     notice: () => notice,
     // What stops this form from being saved, or an empty string.
     problem() {
+      if (!ctx.identity() && needsIdentity(appearanceChanges())) {
+        return "This server cannot save the new color or icon. Restore the previous choices or update Tether.";
+      }
       const text = role();
       if (mode === "edit") {
         const m = machines.find(item => item.name === target.machine);
@@ -729,7 +679,7 @@ export function createChooser(form, ctx) {
         if (data.provider === "claude" && profile) data.claude_profile = profile;
       }
       if (supported()) {
-        if (fields.icon.value) data.icon = fields.icon.value;
+        Object.assign(data, appearanceChanges());
         if (!fields.start_from.disabled && fields.start_from.value !== "recent") data.start_from = fields.start_from.value;
         // Said even in an empty room, where the form has no history to choose.
         else if (borrowed && fields.start_from.disabled) data.start_from = "latest";
@@ -739,9 +689,8 @@ export function createChooser(form, ctx) {
     terminal: () => fields.terminal.disabled ? "" : fields.terminal.value,
     // Only what was edited, or null.
     changes() {
-      const text = role(), icon = fields.icon.value, data = {};
+      const text = role(), data = appearanceChanges();
       if (text !== (target.role || "")) data.role = text;
-      if (icon !== (target.icon || "")) data.icon = icon;
       return Object.keys(data).length ? data : null;
     },
     supported,

@@ -2,11 +2,11 @@
 // folding, previews of linked messages, the message menu, and where the reader
 // is. A message already on screen is never rebuilt for unrelated news, so a
 // selection, focus or an open fold survives. It shows messages. It never sends.
-import { COLORS, portrait } from "./agents.js?v=48";
-import { button, el, node, same } from "./dom.js?v=48";
-import { copyText, roomLink } from "./links.js?v=48";
-import { sessionMark } from "./members.js?v=48";
-import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=48";
+import { accent, portrait, tone } from "./identity.js?v=49";
+import { button, el, node, same } from "./dom.js?v=49";
+import { copyText, roomLink } from "./links.js?v=49";
+import { sessionMark } from "./members.js?v=49";
+import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=49";
 
 const LONG_CHARS = 1600, LONG_LINES = 20, GAP = 5 * 60000, NEAR = 64;
 
@@ -112,18 +112,27 @@ export function createConversation(ctx) {
     more.setAttribute("aria-expanded", String(full));
   }
   function build(m, key, r, joined, links) {
-    const { agents } = r;
     const item = node("article", null, "turn"), { agent, self, session, label, tag } = byline(m, r);
     if (m.id) item.dataset.message = m.id;
     item.tabIndex = -1;
     item.classList.toggle("joined", joined);
     item.classList.toggle("mine", self);
-    if (agent && !self) item.style.setProperty("--tone", COLORS[agents.indexOf(agent) % COLORS.length]);
+    const replyByAgent = !self && !session;
+    if (agent && replyByAgent) {
+      item.classList.add("agent-reply");
+      accent(item, agent);
+    }
     const by = node("div", null, "byline"), time = node("time", clock(m));
     time.dateTime = m.at;
     time.title = stamp(m);
     by.append(node("strong", label), ...(tag ? [node("span", tag, "turn-tag")] : []), time);
     const tools = node("div", null, "turn-tools");
+    if (replyByAgent && m.text) {
+      const direct = button("Copy message", () => copy(m.text, "Message copied", direct), "copy-message");
+      direct.setAttribute("aria-label", "Copy message from " + authorOf(m));
+      if (m.id) direct.tabIndex = -1;
+      tools.append(direct);
+    }
     if (m.id) {
       const reply = button("Reply", () => ctx.reply(m), "reply-turn");
       reply.setAttribute("aria-label", "Reply to this message from " + authorOf(m));
@@ -140,7 +149,13 @@ export function createConversation(ctx) {
     const content = node("div", null, "turn-body");
     if (quote) content.append(sentQuote(quote));
     content.append(...body(text, naming));
-    item.append(session ? sessionMark(m.author) : self || agent ? portrait(self ? null : agent, agents) : node("span", "?", "portrait"), by, tools, content);
+    item.append(session ? sessionMark(m.author) : self || agent ? portrait(self ? null : agent) : node("span", "?", "portrait"));
+    if (replyByAgent) {
+      const head = node("div", null, "turn-head");
+      head.append(by, tools);
+      item.append(head);
+    } else item.append(by, tools);
+    item.append(content);
     if (text.length > LONG_CHARS || text.split("\n", LONG_LINES + 1).length > LONG_LINES) {
       item.append(button("Show more", () => {
         const full = !open.has(key), top = offset(item);
@@ -210,7 +225,7 @@ export function createConversation(ctx) {
       const links = targets.map(preview), named = old?.text === m.text ? old.named : /#room=/i.test(m.text);
       const { label: by, tag, agent } = byline(m, r);
       list.push({ key, text: m.text, targets, named,
-        sig: JSON.stringify([by, tag, agent && [agent.icon, r.agents.indexOf(agent)], m.at, joined, links.map(p => p.key), named && titles(m.text), m.attachments]),
+        sig: JSON.stringify([by, tag, agent && [agent.icon, tone(agent)], m.at, joined, links.map(p => p.key), named && titles(m.text), m.attachments]),
         make: () => build(m, key, r, joined, links) });
       last = m;
       day = today;
@@ -222,8 +237,11 @@ export function createConversation(ctx) {
     return (text.match(/#room=[0-9a-f-]{36}/gi) || []).slice(0, 100)
       .map(hit => ctx.rooms().find(r => r.id === hit.slice(6).toLowerCase())?.title || "").join("\n");
   }
+  let colors;
   function reconcile(r) {
     const next = new Map(), focus = document.activeElement;
+    const agents = new Map(r.agents.map(a => [a.name.toLowerCase(), a]));
+    const palette = JSON.stringify(r.agents.map(a => [a.name, tone(a)]));
     let at = history.firstChild;
     for (const row of plan(r)) {
       const old = rows.get(row.key);
@@ -234,6 +252,14 @@ export function createConversation(ctx) {
         if (old) {
           if (at === old.item) at = at.nextSibling;
           old.item.remove();
+        }
+      }
+      // A mention names the current agent. Recolor it in place without
+      // replacing selected text or moving focus when another agent changes.
+      if (row.item !== old?.item || colors !== palette) {
+        for (const tag of row.item.querySelectorAll(".mention")) {
+          const mentioned = agents.get(tag.textContent.slice(1).toLowerCase());
+          tag.style.color = mentioned ? tone(mentioned) : "";
         }
       }
       if (row.item === at) at = at.nextSibling;
@@ -248,6 +274,7 @@ export function createConversation(ctx) {
       gone.remove();
     }
     rows = next;
+    colors = palette;
     for (const id of open) if (!rows.has(id)) open.delete(id);
     if (active && !rows.has(active)) closeMenu();
     mark();
@@ -414,15 +441,16 @@ export function createConversation(ctx) {
     if (more) rove(more);
   });
   history.addEventListener("keydown", e => {
-    if (e.isComposing || !e.target.matches(".turn,.turn-more,.reply-turn")) return;
+    if (e.isComposing || !e.target.matches(".turn,.turn-tools button")) return;
     const list = turns(), i = list.indexOf(e.target.closest(".turn"));
     const next = { ArrowUp: list[i - 1], ArrowDown: list[i + 1], Home: list[0], End: list.at(-1) }[e.key];
     if (next) {
       e.preventDefault();
       next.querySelector(".turn-more")?.focus();
     } else if (["ArrowLeft", "ArrowRight"].includes(e.key) && e.target.matches("button")) {
-      const other = e.target.parentElement.querySelector(e.key === "ArrowLeft" ? ".reply-turn" : ".turn-more");
-      if (!other.offsetWidth) return;
+      const buttons = [...e.target.parentElement.children].filter(b => b.offsetWidth);
+      const other = buttons[buttons.indexOf(e.target) + (e.key === "ArrowLeft" ? -1 : 1)];
+      if (!other) return;
       e.preventDefault();
       other.focus();
     }
@@ -485,7 +513,7 @@ export function createConversation(ctx) {
   history.addEventListener("wheel", () => closeMenu(), { passive: true });
 
   let timer;
-  async function copy(text, done) {
+  async function copy(text, done, from = opener) {
     const ok = await copyText(text);
     clearTimeout(timer);
     note.replaceChildren(node("span", ok ? done : "This browser did not allow copying. Copy it here:"));
@@ -501,7 +529,7 @@ export function createConversation(ctx) {
     field.setAttribute("aria-label", "Text to copy");
     note.append(field, button("Close", () => {
       note.hidden = true;
-      opener?.focus?.({ preventScroll: true });
+      from?.focus?.({ preventScroll: true });
     }));
     field.focus();
     field.select();

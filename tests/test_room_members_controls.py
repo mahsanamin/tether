@@ -67,6 +67,8 @@ def test_posts_notes_and_suggestions_never_dispatch(
             provider="claude",
             claude_profile="private-profile",
             role="private-role",
+            icon="flask",
+            color="purple",
             model="private-model",
         )
         ack = change(
@@ -166,6 +168,8 @@ def test_posts_notes_and_suggestions_never_dispatch(
             run = connector.receive_json()
             assert run["type"] == "room_run"
             assert run["payload"]["text"] == "Explicit"
+            assert run["payload"]["role"] == "private-role"
+            assert not {"color", "icon", "trait"} & run["payload"].keys()
             assert run["payload"]["context"] == [
                 dict(author="Reader", text=SHELL_TEXT),
                 dict(author="You", text="@Blue check this"),
@@ -209,6 +213,7 @@ def test_suggestion_requires_fresh_guarded_owner_choices(
                 "profile",
                 "claude_profile",
                 "role",
+                "color",
                 "start_from",
                 "member_id",
                 "room_id",
@@ -289,17 +294,23 @@ def test_suggestion_requires_fresh_guarded_owner_choices(
             dict(AGENT, machine="offline"),
             dict(AGENT, provider="claude", claude_profile="private"),
             dict(AGENT, role="new"),
+            dict(AGENT, color="unknown"),
             dict(AGENT, start_from=str(uuid4())),
             dict(AGENT, terminal="missing"),
         ):
             change(ui, APPROVE, **ids, agent=choice, error="any")
         saved = snapshot(other, room)
         assert saved["agent_requests"] == [request] and not saved["agents"]
-        approval = frame(APPROVE, **ids, agent=AGENT)
+        approval = frame(
+            APPROVE, **ids, agent=dict(AGENT, color="orange", icon="layers")
+        )
         approved = call(other, approval, ui=True)
         assert call(ui, approval, ui=True) == approved
         altered = deepcopy(approval)
         altered["payload"]["agent"]["permission"] = "workspace-write"
+        call(ui, altered, ui=True, error="stale_request")
+        altered = deepcopy(approval)
+        altered["payload"]["agent"]["color"] = "blue"
         call(ui, altered, ui=True, error="stale_request")
         change(
             ui, APPROVE, **ids, agent=dict(AGENT, name="Another"), error="stale_request"
@@ -312,6 +323,7 @@ def test_suggestion_requires_fresh_guarded_owner_choices(
         agent = saved["agents"][0]
         assert agent["id"] == approved["agent_id"]
         assert all(agent[key] == value for key, value in AGENT.items())
+        assert agent["color"] == "orange" and agent["icon"] == "layers"
         assert agent["state"] == "idle"
         assert not main.hub.rooms.runs
         quiet_connector(connector)

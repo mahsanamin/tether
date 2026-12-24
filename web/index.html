@@ -7,23 +7,23 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=48"></script>
-    <meta name="app-version" content="48" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=48" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=48" />
-    <link rel="manifest" href="/manifest.webmanifest?v=48" />
+    <script src="/appearance.js?v=49"></script>
+    <meta name="app-version" content="49" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=49" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=49" />
+    <link rel="manifest" href="/manifest.webmanifest?v=49" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=48" />
-    <link rel="stylesheet" href="/style.css?v=48" />
-    <link rel="stylesheet" href="/rooms.css?v=48" />
-    <link rel="stylesheet" href="/workspace.css?v=48" />
-    <link rel="stylesheet" href="/conversation.css?v=48" />
-    <link rel="stylesheet" href="/terminals.css?v=48" />
-    <link rel="stylesheet" href="/members.css?v=48" />
-    <link rel="stylesheet" href="/files.css?v=48" />
-    <link rel="stylesheet" href="/reports.css?v=48" />
-    <link rel="stylesheet" href="/reply.css?v=48" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=49" />
+    <link rel="stylesheet" href="/style.css?v=49" />
+    <link rel="stylesheet" href="/rooms.css?v=49" />
+    <link rel="stylesheet" href="/workspace.css?v=49" />
+    <link rel="stylesheet" href="/conversation.css?v=49" />
+    <link rel="stylesheet" href="/terminals.css?v=49" />
+    <link rel="stylesheet" href="/members.css?v=49" />
+    <link rel="stylesheet" href="/files.css?v=49" />
+    <link rel="stylesheet" href="/reports.css?v=49" />
+    <link rel="stylesheet" href="/reply.css?v=49" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -573,7 +573,6 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
         <dialog id="room-modal" aria-labelledby="modal-heading">
           <form id="room-form">
             <h2 id="modal-heading"></h2>
-            <p id="setup-step" tabindex="-1" hidden></p>
             <fieldset id="start-field" aria-label="Start with">
               <label><input type="radio" name="start" value="empty" checked /><span><strong>Empty room</strong><small>Add agents any time.</small></span></label>
               <label><input type="radio" name="start" value="agent" /><span><strong>Room with an agent</strong><small>Choose its machine now.</small></span></label>
@@ -581,6 +580,7 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
               <label><input type="radio" name="start" value="research" /><span><strong>Research</strong><small>Keep a question and its findings.</small></span></label>
               <label><input type="radio" name="start" value="live" /><span><strong>Running session</strong><small>Talk around a terminal that is already open.</small></span></label>
             </fieldset>
+            <p id="setup-step" tabindex="-1" hidden></p>
             <small id="setup-old" hidden>Rooms for tasks, research and running sessions need a newer Tether server.</small>
             <div id="setup-kept" role="status" hidden><span>Your unsaved draft is back.</span><button type="button" id="setup-restart">Start over</button></div>
             <fieldset id="brief-field" hidden><label for="room-brief" id="brief-label">What needs to be done?</label><textarea name="brief" id="room-brief" rows="4" maxlength="4096" required></textarea></fieldset>
@@ -637,7 +637,10 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
               <fieldset id="write-field" class="full" aria-label="Confirm write access" hidden><label><input type="checkbox" name="confirm_write" /><span id="write-text"></span></label></fieldset>
             </fieldset>
             <fieldset id="identity-fields">
-              <div class="field"><label for="agent-role">Role (optional)</label><input name="role" id="agent-role" maxlength="240" placeholder="Checks changes for missing tests" autocomplete="off" aria-describedby="role-note" /><small id="role-note"></small></div>
+              <div id="agent-preview"></div>
+              <fieldset id="color-field" hidden><legend>Color</legend><div id="color-tiles"></div></fieldset>
+              <fieldset id="trait-field" hidden><legend>Trait</legend><div id="trait-choices"></div></fieldset>
+              <div class="field"><label for="agent-role">Role (optional)</label><textarea name="role" id="agent-role" rows="2" maxlength="240" placeholder="Checks changes for missing tests" autocomplete="off" aria-describedby="role-note"></textarea><small id="role-note"></small></div>
               <fieldset id="icon-field"><legend>Icon</legend><div id="icon-tiles"></div></fieldset>
             </fieldset>
             <fieldset id="extra-fields">
@@ -838,8 +841,8 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=48"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=48"></script>
-    <script type="module" src="/app.js?v=48"></script>
+    <script src="/vendor/xterm/xterm.js?v=49"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=49"></script>
+    <script type="module" src="/app.js?v=49"></script>
   </body>
 </html>

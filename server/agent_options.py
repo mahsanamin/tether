@@ -16,7 +16,20 @@ STATUS_CODES = (
 VERSION_RE = re.compile(r"[0-9]{1,6}(?:\.[0-9]{1,6}){2}")
 PROFILE_RE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,31}")
 MAX_PROFILES = 32
-ICONS = ("", "bot", "code", "search", "shield", "bug", "pen", "terminal", "spark")
+ICONS = (
+    "",
+    "bot",
+    "code",
+    "search",
+    "shield",
+    "bug",
+    "pen",
+    "terminal",
+    "spark",
+    "flask",
+    "layers",
+)
+COLORS = ("", "blue", "orange", "teal", "purple", "rose", "gold")
 
 
 def valid_model(provider: str, model: Any) -> bool:

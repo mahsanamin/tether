@@ -38,7 +38,15 @@ INTENT_FIELDS = ("text", "at")
 MESSAGE_FIELDS = ("id", "author", "author_id", "author_kind", "text", "at")
 AGENT_FIELDS = ("id", "name", "provider", "state", "paused")
 REQUIRED_AGENT = {"name", "provider", "machine", "project", "permission"}
-OPTIONAL_AGENT = {"model", "role", "icon", "claude_profile", "start_from", "terminal"}
+OPTIONAL_AGENT = {
+    "model",
+    "role",
+    "icon",
+    "color",
+    "claude_profile",
+    "start_from",
+    "terminal",
+}
 RESERVED = ("you", "owner", "human", "user", "system")
 MAX_MEMBERS = 32
 MAX_REQUESTS = 16

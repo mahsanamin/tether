@@ -294,7 +294,7 @@ async function check(width, theme) {
     terms(claudeOnly, both);
     assert(f.machine.selectedIndex === -1, "a returning machine is not picked by itself");
     cancel();
-    // Edit role and icon only while idle.
+    // Edit only while idle.
     const count = sent.length;
     button(helper(), "Edit").click();
     assert(!shown("agent-fields") && !shown("extra-fields") && shown("identity-fields") && f.role.value === "Checks releases" && f.icon.value === "shield" && doc.activeElement === f.role, "edit form");
@@ -330,6 +330,106 @@ async function check(width, theme) {
     assert(doc.activeElement.dataset.question === "m20", "badge opens the question");
     Object.assign(full, {state:"idle",question:null,question_id:null});
     state();
+  }
+  {
+    // New identity fields require the owner's feature reply, even on a
+    // machine which already supports agent roles.
+    terms(both);
+    add();
+    assert(!shown("color-field") && !shown("trait-field"), "older server keeps the original chooser");
+    cancel();
+    const announce = features => receive("rooms_state", {rooms:[room], features});
+    announce(["room_agent_identity"]);
+    const count = sent.length, preview = () => el("agent-preview").querySelector(".portrait");
+    const tone = n => w.getComputedStyle(n).backgroundColor;
+    const trait = name => [...el("trait-choices").children].find(b => b.textContent === name);
+    const checked = (name, value) => radio(name, value).checked;
+    add();
+    type("name", "Scout");
+    assert(shown("color-field") && shown("trait-field") && checked("color","") && checked("icon",""), "Auto selected on a fresh form");
+    assert([...f.color].every(c => c.getAttribute("aria-label") && c.tabIndex === 0) && f.color.length === 7, "named native color choices");
+    const marks = [...el("provider-cards").querySelectorAll("svg")];
+    assert(marks.length === 2 && marks[0].innerHTML !== marks[1].innerHTML, "distinct local provider marks");
+    const blue = tone(preview());
+    radio("provider","claude").click();
+    const orange = tone(preview());
+    assert(blue !== orange && checked("color",""), "automatic follows the provider");
+    const palette = new Set();
+    for (const color of ["blue","orange","teal","purple","rose","gold"]) {
+      const input = radio("color",color);
+      input.focus();
+      input.click();
+      assert(input.checked && doc.activeElement === input && tone(preview()) === tone(input.nextElementSibling), "focused swatch " + color);
+      palette.add(tone(preview()));
+      const here = tone(preview());
+      doc.documentElement.dataset.theme = theme === "light" ? "dark" : "light";
+      assert(tone(preview()) !== here && tone(preview()) === tone(input.nextElementSibling), color + " adapts in place");
+      doc.documentElement.dataset.theme = theme;
+    }
+    assert(palette.size === 6, "six distinct overrides");
+    const gold = tone(preview());
+    radio("provider","codex").click();
+    assert(tone(preview()) === gold && checked("color","gold"), "explicit choice follows neither provider nor name");
+    type("model","fixture");
+    type("role","Keep this custom role");
+    radio("icon","terminal").click();
+    set("permission","workspace-write");
+    const roles = new Set();
+    for (const [name, icon] of Object.entries({Analyst:"search", Coder:"code", Reviewer:"shield", Debugger:"bug", Tester:"flask", Architect:"layers", Writer:"pen"})) {
+      const b = trait(name);
+      b.click();
+      assert(b.type === "button" && b.querySelector("svg") && b.getAttribute("aria-pressed") === "true" && checked("icon",icon), name + " has an icon");
+      assert(f.role.value.length > 20 && f.role.value.length <= 240 && !f.role.value.includes("\n"), name + " has a usable role");
+      roles.add(f.role.value);
+      assert([f.name.value, f.machine.value, f.project.value, f.provider.value, f.model.value, f.permission.value, f.color.value].join("|")
+        === "Scout|mini|api|codex|fixture|workspace-write|gold", "only role and icon change");
+    }
+    assert(roles.size === 7 && sent.length === count, "distinct presets send nothing");
+    trait("Custom").click();
+    assert(f.role.value === "Keep this custom role" && checked("icon","terminal"), "Custom restores both fields");
+    trait("Coder").click();
+    type("role","Check changed totals first.");
+    radio("icon","bug").click();
+    f.role.focus();
+    f.role.setSelectionRange(3,8);
+    state();
+    terms(both, codexOnly);
+    assert(f.role.value === "Check changed totals first." && checked("icon","bug") && checked("color","gold") &&
+      doc.activeElement === f.role && f.role.selectionStart === 3 && f.role.selectionEnd === 8, "redraw keeps typed role, icon, color and focus");
+    assert(trait("Custom").getAttribute("aria-pressed") === "true", "manual choices take precedence");
+    trait("Analyst").click();
+    trait("Custom").click();
+    assert(f.role.value === "Check changed totals first." && checked("icon","bug"), "edited preset is a custom draft");
+    fits("identity");
+    click("room-submit");
+    assert(last().type === "room_agent_add" && last().payload.color === "gold" && last().payload.icon === "bug" &&
+      last().payload.role === f.role.value && !("trait" in last().payload), "only owner settings saved");
+    ack({agent_id:"4"});
+    const scout = {...last().payload,id:"4",state:"idle"};
+    room.agents.push(scout);
+    state();
+    const item = () => el("agents").querySelector('[data-agent="4"]');
+    assert(tone(item().querySelector(".portrait")) === gold, "card matches preview");
+    item().querySelector(".duplicate-agent").click();
+    assert(checked("color","gold") && checked("icon","bug") && f.name.value === "Scout-copy", "duplicate starts with the same choices");
+    cancel();
+    item().querySelector(".edit-agent").click();
+    assert(checked("color","gold") && tone(preview()) === gold, "edit opens on the saved color");
+    radio("color","").click();
+    assert(checked("color","") && tone(preview()) === blue, "clear returns to the name's provider shade");
+    click("room-submit");
+    assert(last().type === "room_agent_update" && body() === JSON.stringify({room_id:"a",agent_id:"4",color:""}), "clear only the color");
+    ack({agent_id:"4"});
+    scout.color = "";
+    state();
+    item().querySelector(".edit-agent").click();
+    trait("Tester").click();
+    assert(checked("color","") && checked("icon","flask"), "Edit supports presets and restores cleared Auto");
+    click("room-submit");
+    assert(last().payload.icon === "flask" && last().payload.role && !("color" in last().payload), "editing a preset leaves color alone");
+    ack({agent_id:"4"});
+    room.agents.pop();
+    announce([]);
   }
   {
     // Long lists get a search box. Searching never changes a choice.

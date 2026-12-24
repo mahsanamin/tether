@@ -1,8 +1,8 @@
 // Room text as safe page content. Everything a person or an agent wrote is
 // plain data: only checked web links and links to this Tether become clickable.
 // Nothing here loads a preview from another site.
-import { anchor, button, linkProblem, node } from "./dom.js?v=48";
-import { copyText, fragment, parseFragment, roomLink, roomTarget } from "./links.js?v=48";
+import { anchor, button, linkProblem, node } from "./dom.js?v=49";
+import { copyText, fragment, parseFragment, roomLink, roomTarget } from "./links.js?v=49";
 
 const LINKS = 100; // clickable links per message, the rest stay text
 // In order: inline code, bold, [label](address), a web or room link, any other
@@ -232,7 +232,7 @@ function codeBlock({ code, lang }) {
     const status = node("span", null, "code-status");
     status.setAttribute("role", "status");
     let timer;
-    const copy = button("Copy", async () => {
+    const copy = button("Copy code", async () => {
       clearTimeout(timer);
       status.textContent = "";
       if (await copyText(code)) {
@@ -243,7 +243,6 @@ function codeBlock({ code, lang }) {
       status.textContent = "Not copied. The code is selected, copy it by hand.";
       getSelection()?.selectAllChildren(content);
     }, "copy-code");
-    copy.setAttribute("aria-label", "Copy this code");
     bar.append(copy, status);
   }
   box.append(bar, pre);
