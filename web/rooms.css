@@ -79,7 +79,7 @@
 #room-modal label {display:grid;gap:5px;margin:12px 0}
 #room-modal :is(input,select) {width:100%;background:var(--surface-2);font-size:16px}
 #room-modal .room-row {margin-top:20px}
-#room-modal[data-wide] {width:min(540px,94vw)}
+#room-modal[data-wide] {width:min(580px,94vw)}
 #start-field {display:grid;grid-template-columns:1fr 1fr;gap:10px}
 #start-field[hidden] {display:none}
 #room-modal #start-field label {display:flex;align-items:flex-start;gap:10px;margin:4px 0 8px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);cursor:pointer}
@@ -88,18 +88,67 @@
 #room-modal #start-field input {width:auto;flex:none;margin:3px 0 0;outline:none;box-shadow:none}
 #start-field strong {font-size:14px;line-height:1.4}
 #no-machine {margin:8px 0;padding:14px;border:1px solid var(--border);border-radius:12px}
-#no-machine p {margin:6px 0 12px;font-size:14px;line-height:1.5;color:var(--muted)}
-#pin-field {margin-top:16px;padding-top:4px;border-top:1px solid var(--border)}
+#no-machine p {margin:8px 0 12px;font-size:14px;line-height:1.5;color:var(--muted)}
+#no-machine-reasons {list-style:none;margin:8px 0 0;padding:0;font-size:14px;line-height:1.45}
+#no-machine-reasons li {padding:6px 0;border-top:1px solid var(--border-soft)}
+#no-machine-reasons :is(strong,span) {display:block}
 #room-modal .modal-foot {position:sticky;bottom:-24px;margin:16px -24px -24px;padding:12px 24px 20px;background:var(--surface);border-top:1px solid var(--border-soft)}
 #room-modal .modal-foot .room-row {margin-top:0}
 #form-error:not(:empty) {margin-bottom:10px;font-size:14px;line-height:1.4}
 #room-modal select:disabled {opacity:.7}
+/* Agent chooser */
+#room-modal #title-field {font-size:14px;font-weight:550}
+#room-modal .flag {display:inline;white-space:nowrap;font-size:inherit}
+#room-modal .field {display:block;margin:12px 0;min-width:0}
+#room-modal .field[hidden] {display:none}
+#room-modal .field label,#room-modal legend {display:block;margin:0 0 6px;padding:0;font-size:14px;font-weight:550}
+#room-modal .field small {line-height:1.45}
+#room-modal .field [type=search] {margin-bottom:6px;background:var(--surface)}
+#room-modal .field [type=search][hidden] {display:none}
+#room-modal select[size]:not([size="0"]) {padding:4px;height:auto}
+#room-modal select[size]:not([size="0"]) option {padding:6px 8px;border-radius:6px}
+#room-modal :is(.pick-count,.field-note) {display:block;margin-top:4px;font-size:13px;color:var(--muted)}
+#room-modal .field-note {color:var(--danger)}
+#room-modal :is(.pick-count,.field-note):empty {display:none}
+.with-button {display:flex;gap:8px}
+#room-modal .with-button input {flex:1}
+#room-modal .with-button button {flex:none;color:var(--accent-strong)}
+#agent-machine-note {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-left:3px solid var(--warn);border-radius:4px;background:var(--surface-2);font-size:14px;line-height:1.45}
+#agent-machine-note[hidden] {display:none}
+#agent-machine-note button {flex:none}
+#room-modal #provider-field {margin:6px 0 10px}
+#provider-cards {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#room-modal #provider-cards label {display:flex;align-items:flex-start;gap:10px;margin:0;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);cursor:pointer}
+#room-modal #provider-cards label:has(:checked) {border-color:var(--accent-line);background:var(--accent-soft)}
+#room-modal :is(#provider-cards,#icon-tiles) label:has(:focus-visible) {outline:2px solid var(--accent-line);outline-offset:2px}
+#room-modal #provider-cards label[data-off] {background:none;border-style:dashed;cursor:default}
+#room-modal #provider-cards label[data-off] strong {color:var(--muted)}
+#room-modal #provider-cards input {width:auto;flex:none;margin:3px 0 0;outline:none;box-shadow:none}
+#provider-cards :is(span,strong) {display:block;min-width:0;font-size:14px;line-height:1.4}
+#room-modal #provider-cards small {margin-top:2px;line-height:1.4}
+#provider-help>div {display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:10px;font-size:14px;color:var(--muted)}
+#room-modal :is(#provider-help,#model-choices) button {padding:5px 11px;font-size:13px;color:var(--accent-strong)}
+#model-choices {display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#room-modal #model-choices button {max-width:100%;border-radius:16px;font-family:var(--mono);color:var(--text)}
+#room-modal #model-choices button[aria-pressed=true] {background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-strong)}
+#icon-tiles {display:flex;flex-wrap:wrap;gap:8px}
+#room-modal #icon-tiles label {position:relative;display:block;margin:0;padding:3px;border:2px solid transparent;border-radius:15px;cursor:pointer}
+#room-modal #icon-tiles label:has(:checked) {border-color:var(--accent-strong)}
+#room-modal #icon-tiles input {position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+#icon-tiles .portrait {display:grid}
+#more-fields {margin:16px 0 4px;border-top:1px solid var(--border-soft);padding-top:4px}
+#more-fields summary {padding:10px 0;font-weight:600;font-size:14px;color:var(--accent-strong)}
+#more-summary {margin-left:6px;font-weight:400;color:var(--muted)}
+#room-modal #start-note {line-height:1.5}
 @media(min-width:560px) {
   #room-modal[data-wide] #agent-fields:not([hidden]) {display:grid;grid-template-columns:1fr 1fr;column-gap:14px}
-  #room-modal[data-wide] #agent-fields>label {margin:7px 0;align-content:start}
-  #room-modal[data-wide] #agent-fields>:is(:first-child,strong,small,#pin-field) {grid-column:1/-1}
+  #room-modal[data-wide] #agent-fields>.full {grid-column:1/-1}
+  #room-modal[data-wide] #agent-fields>.field {margin:8px 0}
 }
-@media(max-width:420px) {#room-modal #start-field {grid-template-columns:1fr;gap:0}}
+@media(max-width:420px) {
+  #room-modal #start-field {grid-template-columns:1fr;gap:0}
+  #provider-cards {grid-template-columns:1fr}
+}
 #permission-note {display:block;margin:-4px 0 10px;font-size:13px;font-weight:650;color:var(--warn)}
 #permission-note[hidden] {display:none}
 /* Keep the roster accessible as a drawer when the terminal takes its place. */
@@ -158,6 +207,10 @@
 .agent-card :is(.agent-reason,.agent-error) {margin-top:6px;font-size:13px;line-height:1.4}
 #agents {margin-top:14px}
 .agent-details {margin:6px 0 0 46px;font-size:12px;color:var(--muted)}
+.agent-details dl {display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 10px;margin:6px 0 0}
+.agent-details dd {margin:0;color:var(--text);overflow-wrap:anywhere}
+.agent-role {margin:6px 0 0 46px;font-size:13px;line-height:1.4;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#workspace button.state {padding:3px 8px;min-height:0;border-radius:12px;border-color:var(--accent-line);background:var(--accent-soft);font-size:12px}
 summary {cursor:pointer}
 .agent-card .actions {margin-top:8px;gap:6px}
 #workspace .actions .terminal-link {color:var(--accent-strong);background:var(--accent-soft);border-color:transparent;overflow-wrap:anywhere}

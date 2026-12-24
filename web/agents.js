@@ -1,0 +1,712 @@
+// The agent chooser: which machine, coding agent and project, and how the agent
+// looks. It reads what connectors report and builds one request. It never starts
+// anything, and it never moves a choice the user made to something else.
+
+const el = id => document.getElementById(id);
+// Keep a command flag such as --project on one line.
+const phrase = text => text.split(/(--[a-z-]+)/).map((part, i) => i % 2 ? node("span", part, "flag") : part);
+function node(tag, text, cls) {
+  const item = document.createElement(tag);
+  if (text != null) item.textContent = text;
+  if (cls) item.className = cls;
+  return item;
+}
+
+// Same order as the server, so the first card is also the default.
+const PROVIDERS = { codex: "Codex", claude: "Claude Code" };
+export const providerName = id => PROVIDERS[id] || id;
+
+// Original line drawings on a 40 unit square. The ids are fixed by the server.
+const ICONS = {
+  bot: ["Robot", '<path d="M20 14V8"/><rect x="9" y="14" width="22" height="17" rx="5"/><path d="M16 21v3m8-3v3"/>'],
+  code: ["Code", '<path d="M14 13l-7 7 7 7m12-14l7 7-7 7M22 10l-4 20"/>'],
+  search: ["Search", '<circle cx="18" cy="18" r="8.5"/><path d="M24.5 24.5L32 32"/>'],
+  shield: ["Shield", '<path d="M20 7l11 4v8c0 7-5 11-11 14-6-3-11-7-11-14v-8zM15 20l4 4 7-8"/>'],
+  bug: ["Bug", '<rect x="13" y="13" width="14" height="18" rx="7"/><path d="M20 14v16M13 19H7m6 6l-5 4m19-10h6m-6 6l5 4M16 13l-3-5m11 5l3-5"/>'],
+  pen: ["Pen", '<path d="M9 31l2-8L26 8l6 6-15 15zM22 12l6 6"/>'],
+  terminal: ["Terminal", '<rect x="6" y="9" width="28" height="22" rx="4"/><path d="M12 16l5 4-5 4m8 1h7"/>'],
+  spark: ["Spark", '<path d="M20 6l3.5 10.5L34 20l-10.5 3.5L20 34l-3.5-10.5L6 20l10.5-3.5z"/>'],
+};
+const COLORS = ["#6955c3", "#187868", "#aa5426", "#346abd", "#aa4276", "#407884"];
+
+// Only the local palette and geometry enter the SVG. Room data never does.
+function art(icon, name, slot) {
+  const color = COLORS[slot % COLORS.length];
+  const open = '<svg viewBox="0 0 40 40" fill="none" stroke-linecap="round" stroke-linejoin="round">';
+  if (Object.hasOwn(ICONS, icon)) {
+    return `${open}<rect width="40" height="40" rx="13" fill="${color}"/><g stroke="white" stroke-width="2.6">${ICONS[icon][1]}</g></svg>`;
+  }
+  let seed = 17;
+  for (const c of name) seed = (seed * 31 + c.codePointAt(0)) >>> 0;
+  const shape = ["M9 12L7 5L15 10H25L33 5L31 12", "M20 12V5M16 5H24", "M13 12L10 6M27 12L30 6"][(seed + slot) % 3];
+  const eyes = ["M14 19v3m12-3v3", "M12 21l3-2 2 2m6 0 2-2 3 2", "M13 20h3m9 0h2"][Math.floor(seed / 7) % 3];
+  return `${open}
+    <rect width="40" height="40" rx="13" fill="${color}"/>
+    <path d="${shape}" stroke="white" stroke-width="2.5"/>
+    <rect x="5" y="10" width="30" height="22" rx="${5 + seed % 7}" fill="#fafafa"/>
+    <rect x="8" y="14" width="24" height="13" rx="6" fill="#1d2434"/>
+    <path d="${eyes}" stroke="#9afbe3" stroke-width="2.5"/>
+    <path d="M18 29h4" stroke="${color}" stroke-width="1.6"/>
+  </svg>`;
+}
+export function portrait(agent, roster) {
+  const badge = node("span", null, "portrait");
+  badge.setAttribute("aria-hidden", "true");
+  if (!agent) {
+    badge.textContent = "You";
+    badge.classList.add("self");
+    return badge;
+  }
+  // Agents are appended in creation order, so an existing color stays stable.
+  badge.innerHTML = art(agent.icon || "", agent.name, roster.indexOf(agent));
+  return badge;
+}
+
+// ---------- what a machine offers ----------
+export const ready = m => !!m && !m.error && !!m.projects?.length && !!m.providers?.length;
+const offers = (m, provider) => ready(m) && m.providers.includes(provider);
+const transport = m => ({ local: " · local", ssh: " · SSH" }[m.transport] || "");
+
+// Why a machine cannot run any agent, with the fix. Empty when it can.
+export function machineReason(m) {
+  if (ready(m)) return "";
+  if (m.error) return m.error;
+  if (!m.projects?.length) return "No project folder is allowed. Restart its connector with --project.";
+  return "No coding agent is available there.";
+}
+// What one provider is on one machine. A version never means it is signed in.
+export function providerNote(m, id) {
+  const name = providerName(id), status = m.provider_status?.[id] || {};
+  const version = typeof status.version === "string" ? status.version : "";
+  if (m.providers?.includes(id)) return version ? "Version " + version : "Available";
+  if (!m.provider_status) return `Not offered by ${m.name}. It may be missing or turned off there.`;
+  return {
+    disabled: `Turned off on ${m.name}. Check TETHER_PROVIDERS there.`,
+    no_projects: "Needs an allowed project. Restart the connector with --project.",
+    missing_zellij: `Needs Zellij. Install it on ${m.name}.`,
+    missing_cli: `Not found on ${m.name}. Install ${name} on its PATH.`,
+    unsupported_cli: (version ? `Version ${version} is` : "This install is") + ` not supported. Update ${name} on ${m.name}.`,
+  }[status.code] || `Not confirmed on ${m.name}. Check the install and restart the connector.`;
+}
+// Why an existing agent cannot run now. The server makes the same checks.
+export function agentProblem(a, machines) {
+  const m = machines.find(item => item.name === a.machine);
+  if (!m) return "Machine offline.";
+  if (!m.projects?.includes(a.project)) return "Project unavailable.";
+  if (!m.providers?.includes(a.provider)) {
+    return "Provider unavailable." + (m.provider_status ? " " + providerNote(m, a.provider) : "");
+  }
+  if ((a.claude_profile || a.role || a.model?.endsWith("[1m]")) && m.agent_options !== true) {
+    return "Update Tether on " + a.machine + " to run this agent with its settings.";
+  }
+  if (a.claude_profile && !m.claude_profiles?.includes(a.claude_profile)) {
+    return "Claude profile " + a.claude_profile + " is not available on " + a.machine + ".";
+  }
+  return "";
+}
+
+// ---------- names and models ----------
+// Names compare without case, like the server. "You" is reserved.
+function unique(base, taken, suffix) {
+  const used = new Set(["you", ...taken.map(n => n.toLowerCase())]);
+  for (let n = 1; ; n++) {
+    const end = suffix(n), next = base.slice(0, 32 - end.length) + end;
+    if (!used.has(next.toLowerCase())) return next;
+  }
+}
+function copyName(name, taken) {
+  const base = name.replace(/[^A-Za-z0-9_-]/g, "") || "agent";
+  return unique(base, taken, n => n === 1 ? "-copy" : "-copy-" + n);
+}
+const NAMES = ["reviewer", "builder", "tester", "researcher", "writer", "planner"];
+const ICON_NAMES = {
+  bot: "assistant", code: "builder", search: "researcher", shield: "security",
+  bug: "debugger", pen: "writer", terminal: "operator", spark: "helper",
+};
+
+// Distinct models already used with a provider, in any room. Never a catalog.
+function modelsFor(rooms, provider) {
+  const models = rooms.flatMap(r => r.agents)
+    .filter(a => a.provider === provider && a.model?.trim()).map(a => a.model.trim());
+  return [...new Set(models)].sort();
+}
+function modelProblem(model, provider) {
+  const base = provider === "claude" ? model.replace(/\[1m\]$/, "") : model;
+  return !model || (model.length <= 128 && /^[A-Za-z0-9][A-Za-z0-9_.:/-]*$/.test(base)) ? ""
+    : "Check the model name. Use the exact name the CLI accepts, without spaces or flags.";
+}
+
+// ---------- a select that can be searched when it is long ----------
+// The native select stays the control. A search box joins it for long lists and
+// only narrows what is listed. The current choice always stays in the list.
+const LONG = 8;
+function searchable(select, what) {
+  const box = node("input"), count = node("span", null, "pick-count");
+  box.type = "search";
+  box.placeholder = "Search " + what;
+  box.setAttribute("aria-label", "Search " + what);
+  box.autocomplete = "off";
+  box.spellcheck = false;
+  count.setAttribute("role", "status");
+  select.before(box);
+  select.after(count);
+  let items = [];
+  const matches = () => {
+    const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
+    return items.filter(i => words.every(w => i.label.toLowerCase().includes(w)));
+  };
+  function draw(value) {
+    const hits = matches(), filtering = !!box.value.trim();
+    const shown = items.filter(i => hits.includes(i) || i.value === value);
+    const groups = new Map();
+    for (const i of shown) groups.set(i.group || "", [...(groups.get(i.group || "") || []), i]);
+    const list = [];
+    for (const [label, members] of groups) {
+      const made = members.map(i => {
+        const o = new Option(i.label, i.value);
+        o.disabled = !!i.disabled;
+        return o;
+      });
+      if (!label) list.push(...made);
+      else {
+        const g = node("optgroup");
+        g.label = label;
+        g.append(...made);
+        list.push(g);
+      }
+    }
+    select.replaceChildren(...list);
+    select.selectedIndex = [...select.options].findIndex(o => o.value === value && !o.disabled);
+    // While searching, show the matches in place instead of behind a click.
+    select.size = filtering ? Math.min(6, Math.max(2, shown.length)) : 0;
+    count.textContent = !filtering ? "" : hits.length ? hits.length + " of " + items.length + " match" : "No match. Clear the search to see all.";
+  }
+  function clear() {
+    if (!box.value) return;
+    box.value = "";
+    draw(select.value);
+  }
+  function first() {
+    const hit = matches().find(i => !i.disabled);
+    if (hit && hit.value !== select.value) {
+      select.value = hit.value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    return hit;
+  }
+  box.oninput = e => {
+    e.stopPropagation();
+    draw(select.value);
+  };
+  box.onchange = e => e.stopPropagation();
+  box.onkeydown = e => {
+    if (e.isComposing) return;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (!box.value.trim() || !first()) return;
+      clear();
+      select.focus();
+    } else if (e.key === "ArrowDown" && box.value.trim()) {
+      e.preventDefault();
+      if (first()) select.focus();
+    } else if (e.key === "Escape" && box.value) {
+      // Clear the search first. A second Escape closes the dialog.
+      e.preventDefault();
+      clear();
+    }
+  };
+  select.addEventListener("keydown", e => {
+    if (!box.value || (e.key !== "Enter" && e.key !== "Escape")) return;
+    e.preventDefault();
+    clear();
+  });
+  select.addEventListener("click", () => { if (select.selectedIndex >= 0) clear(); });
+  select.parentElement.addEventListener("focusout", e => {
+    if (!select.parentElement.contains(e.relatedTarget)) clear();
+  });
+  return {
+    clear() { box.value = ""; },
+    set(next, value) {
+      const key = JSON.stringify(next);
+      if (key !== select.dataset.key || value !== select.value) {
+        items = next;
+        select.dataset.key = key;
+        // An empty value is a choice of its own when it is listed.
+        draw(value);
+      }
+      box.hidden = items.length <= LONG;
+      if (box.hidden && box.value) clear();
+    },
+  };
+}
+
+// ---------- the form ----------
+// ctx: rooms() and room() for names, models and history, sessions(machine) for
+// live sessions to pin, setup() to open Machines, changed() after any change.
+export function createChooser(form, ctx) {
+  const fields = form.elements;
+  const pick = {
+    machine: searchable(fields.machine, "machines"),
+    project: searchable(fields.project, "projects"),
+    terminal: searchable(fields.terminal, "sessions"),
+  };
+  let machines = [], mode = "", target = null, notice = "", profile = "";
+  // Only deliberate choices are kept here. A default may change with the machine.
+  let want = {}, last = "", memory = {}, pinnedOn = "", suggested = "";
+
+  const machine = () => machines.find(m => m.name === fields.machine.value);
+  const provider = () => fields.provider.value;
+  const usable = () => machines.filter(ready);
+  // One printable line, as the server requires.
+  const role = () => fields.role.value.replace(/\s+/g, " ").replace(/\p{C}/gu, "").trim();
+  const taken = () => mode === "add" ? ctx.room()?.agents.map(a => a.name) || [] : [];
+  // A server without these options would drop them, so it must announce them.
+  const supported = () => machines.some(m => "agent_options" in m)
+    || ctx.rooms().some(r => r.agents.some(a => "start_from" in a));
+
+  const cards = {};
+  for (const [id, name] of Object.entries(PROVIDERS)) {
+    const card = node("label"), input = node("input"), text = node("span"), note = node("small");
+    input.type = "radio";
+    input.name = "provider";
+    input.value = id;
+    input.required = true;
+    text.append(node("strong", name), note);
+    card.append(input, text);
+    el("provider-cards").append(card);
+    input.onchange = () => {
+      want.provider = id;
+      swap();
+      readOnly("agent");
+      settle();
+    };
+    cards[id] = { card, input, note };
+  }
+  for (const [id, [label]] of [["", ["Automatic"]], ...Object.entries(ICONS)]) {
+    const tile = node("label"), input = node("input"), picture = node("span", null, "portrait");
+    input.type = "radio";
+    input.name = "icon";
+    input.value = id;
+    input.setAttribute("aria-label", label);
+    tile.title = label;
+    picture.setAttribute("aria-hidden", "true");
+    tile.append(input, picture);
+    el("icon-tiles").append(tile);
+  }
+  const setIcon = value => {
+    for (const input of fields.icon) input.checked = input.value === value;
+    if (!fields.icon.value) fields.icon[0].checked = true;
+  };
+  const setProvider = value => {
+    for (const { input } of Object.values(cards)) input.checked = input.value === value;
+  };
+
+  // Model and profile belong to one provider. Switching keeps each one's own.
+  function swap() {
+    const now = provider();
+    if (now && last && now !== last) {
+      memory[last] = { model: fields.model.value, profile };
+      fields.model.value = memory[now]?.model || "";
+      profile = memory[now]?.profile || "";
+    }
+    if (now) last = now;
+  }
+  // Write access chosen for one destination never carries over to another.
+  function readOnly(what) {
+    if (fields.permission.value === "read-only") return;
+    fields.permission.value = "read-only";
+    el("permission-note").textContent = "Permission is back to Read only because the " + what + " changed.";
+    el("permission-note").hidden = false;
+  }
+  function permissionNote() {
+    el("permission-note").textContent = "This agent can edit files in the project.";
+    el("permission-note").hidden = fields.permission.value !== "workspace-write";
+  }
+  // A notice about a missing or changed choice goes once all three are set.
+  function settle() {
+    if (fields.machine.value && fields.project.value && provider()) notice = "";
+    draw();
+  }
+
+  function listMachines(value) {
+    const known = new Set(machines.map(m => m.name));
+    // Machines that agents use but that are not connected stay visible.
+    const away = [...new Set(ctx.rooms().flatMap(r => r.agents.map(a => a.machine)))]
+      .filter(name => !known.has(name)).sort();
+    const good = usable(), rest = machines.filter(m => !ready(m));
+    const grouped = !!(rest.length || away.length);
+    pick.machine.set([
+      ...good.map(m => ({ value: m.name, label: m.name + transport(m), group: grouped ? "Ready" : "" })),
+      ...rest.map(m => ({
+        value: m.name, group: "Needs setup",
+        label: m.name + transport(m) + (m.error ? " · has a problem" : !m.projects?.length ? " · no projects" : " · no agents"),
+      })),
+      ...away.map(name => ({ value: name, label: name + " · offline", group: "Not connected", disabled: true })),
+    ], value);
+  }
+  const listProjects = value => pick.project.set((machine()?.projects || []).map(p => ({ value: p, label: p })), value);
+
+  // Fill project and provider for the selected machine. A choice the user made
+  // is kept or left open, and a default is filled in only where there was none.
+  function follow() {
+    const m = machine(), projects = m?.projects || [], missing = [];
+    notice = "";
+    let project = "";
+    const held = [want.project || fields.project.value, want.provider || provider()];
+    if (projects.includes(held[0])) project = held[0];
+    else if (!want.project || projects.length === 1) project = projects[0] || "";
+    else if (projects.length) missing.push("Project " + want.project);
+    listProjects(project);
+    let next = "";
+    if (offers(m, held[1])) next = held[1];
+    else if (!want.provider) next = ready(m) ? m.providers[0] : "";
+    else if (ready(m)) missing.push(providerName(want.provider));
+    setProvider(next);
+    swap();
+    if (missing.length) notice = unavailable(missing, " on " + m.name);
+  }
+  const unavailable = (missing, where = "") => missing.join(", ") + (missing.length > 1 ? " are" : " is")
+    + " not available" + where + ". Choose one to continue.";
+
+  // Sessions to pin on the selected machine. A choice never moves to another
+  // machine. One that ends stays listed as ended, so losing it is visible.
+  function pins() {
+    const name = fields.machine.value;
+    const live = name ? ctx.sessions(name).map(s => ({ value: s, label: s })) : [];
+    const chosen = pinnedOn === name ? fields.terminal.value : "";
+    pinnedOn = name;
+    if (chosen && !live.some(s => s.value === chosen)) live.push({ value: chosen, label: chosen + " (ended)" });
+    pick.terminal.set([{ value: "", label: live.length ? "No terminal" : name ? "No live sessions on " + name : "Choose a machine first" }, ...live], chosen);
+    fields.terminal.disabled = !live.length;
+  }
+  function profiles() {
+    const m = machine(), list = m?.agent_options === true ? m.claude_profiles || [] : [];
+    const show = provider() === "claude" && (list.length > 0 || !!profile);
+    el("profile-field").hidden = !show;
+    const pairs = [["", "Default"], ...list.map(p => [p, p])];
+    if (profile && !list.includes(profile)) pairs.push([profile, profile + " (not on " + (m?.name || "this machine") + ")"]);
+    const key = JSON.stringify(pairs);
+    if (key !== fields.claude_profile.dataset.key) {
+      fields.claude_profile.dataset.key = key;
+      fields.claude_profile.replaceChildren(...pairs.map(([value, label]) => new Option(label, value)));
+    }
+    fields.claude_profile.value = profile;
+  }
+
+  // Where an unavailable provider can be used instead. Only a click switches.
+  let helpKey;
+  function providers() {
+    const m = machine(), rows = [];
+    for (const [id, { card, input, note }] of Object.entries(cards)) {
+      const ok = offers(m, id);
+      input.disabled = !ok;
+      card.toggleAttribute("data-off", !ok);
+      note.replaceChildren(...phrase(m ? providerNote(m, id) : "Choose a machine first."));
+      if (!ok) rows.push([id, usable().filter(o => o !== m && offers(o, id)).map(o => o.name)]);
+    }
+    const key = JSON.stringify([m?.name, rows]);
+    if (key === helpKey) return;
+    helpKey = key;
+    el("provider-help").replaceChildren(...rows.filter(([, names]) => m || names.length).map(([id, names]) => {
+      const row = node("div"), act = (text, click) => {
+        const b = node("button", text);
+        b.type = "button";
+        b.onclick = click;
+        row.append(b);
+      };
+      row.append(node("span", names.length ? providerName(id) + " is available on"
+        : "No connected machine offers " + providerName(id) + "."));
+      for (const name of names.slice(0, 3)) {
+        act("Use " + name, () => {
+          want.provider = id;
+          fields.machine.value = name;
+          pick.machine.clear();
+          listMachines(name);
+          moved();
+          cards[id].input.focus();
+        });
+      }
+      if (names.length > 3) row.append(node("span", "and " + (names.length - 3) + " more in the machine list."));
+      if (!names.length) act("Open Machines", ctx.setup);
+      return row;
+    }));
+  }
+
+  const excerpt = m => m.author + ": " + m.text.replace(/\s+/g, " ").trim();
+  const cut = (text, n) => text.length > n ? text.slice(0, n - 1).trimEnd() + "…" : text;
+  let historyKey;
+  function startFrom() {
+    const messages = mode === "add" ? ctx.room()?.messages || [] : [];
+    const show = supported() && messages.length > 0;
+    el("history-field").hidden = !show;
+    fields.start_from.disabled = !show;
+    if (!show) return;
+    const value = fields.start_from.value || "recent";
+    const recent = messages.slice(-12);
+    // A picked message stays listed while the room keeps it.
+    const kept = messages.find(m => m.id === value);
+    const list = kept && !recent.includes(kept) ? [kept, ...recent] : recent;
+    const gone = !kept && !["recent", "latest"].includes(value);
+    const key = JSON.stringify([gone && value, list.map(m => m.id)]);
+    if (key !== historyKey) {
+      historyKey = key;
+      const group = node("optgroup");
+      group.label = "Start at a message";
+      group.append(...list.map(m => new Option(cut(excerpt(m), 70), m.id)).reverse());
+      if (gone) group.prepend(new Option("A message no longer in this room", value));
+      fields.start_from.replaceChildren(new Option("Recent messages", "recent"),
+        new Option("Only messages after it joins", "latest"), group);
+      fields.start_from.value = value;
+    }
+    const n = kept ? Math.min(12, messages.length - messages.indexOf(kept)) : 0;
+    el("history-note").textContent = value === "latest" ? "It is not sent anything written before you add it."
+      : kept ? "Starts at “" + cut(excerpt(kept), 140) + "” (" + (n === 1 ? "the newest message" : n + " messages so far") + "). At most the latest 12 are sent."
+      : gone ? "" : "Up to 12 recent messages go with each message you send it.";
+  }
+
+  function models() {
+    const known = modelsFor(ctx.rooms(), provider()), box = el("model-choices"), key = JSON.stringify(known);
+    fields.model.placeholder = provider() ? providerName(provider()) + " default" : "Default";
+    if (key !== box.dataset.key) {
+      box.dataset.key = key;
+      el("model-list").replaceChildren(...known.map(m => new Option(m)));
+      box.replaceChildren(...["", ...known.slice(0, 4)].map(m => {
+        const b = node("button", m || "Default");
+        b.type = "button";
+        b.value = m;
+        b.onclick = () => {
+          fields.model.value = m;
+          draw();
+        };
+        return b;
+      }));
+    }
+    for (const b of box.children) b.setAttribute("aria-pressed", String(b.value === fields.model.value.trim()));
+  }
+  function identity() {
+    const m = mode === "edit" ? machines.find(item => item.name === target.machine) : machine();
+    el("icon-field").hidden = !supported();
+    const slot = mode === "edit" ? ctx.room()?.agents.findIndex(a => a.id === target.id) || 0
+      : mode === "add" ? ctx.room()?.agents.length || 0 : 0;
+    const name = mode === "edit" ? target.name : fields.name.value;
+    for (const input of fields.icon) input.nextElementSibling.innerHTML = art(input.value, name, Math.max(0, slot));
+    // Role text needs the connector too. Keep what was typed and say so.
+    const off = !!m && m.agent_options !== true;
+    fields.role.disabled = off && !fields.role.value;
+    el("role-note").textContent = off ? "Update Tether on " + m.name + " to give agents a role."
+      : "Sent to the agent as background with each message.";
+  }
+  function names() {
+    const value = fields.name.value.trim();
+    const used = taken().some(n => n.toLowerCase() === value.toLowerCase());
+    // A name the user typed is left alone, unless it is already used.
+    el("suggest-name").hidden = !!value && value !== suggested && !used;
+    el("name-note").textContent = value && used ? "Already used in this room." : "";
+  }
+  function summary() {
+    const set = [fields.model.value.trim(), !fields.start_from.disabled && fields.start_from.value !== "recent" && "history",
+      fields.terminal.value].filter(Boolean);
+    el("more-summary").textContent = set.length ? set.join(" · ") : fields.start_from.disabled ? "Model, terminal" : "Model, history, terminal";
+  }
+  function draw() {
+    if (mode !== "edit") {
+      const m = machine();
+      el("agent-machine-note").hidden = !m || ready(m);
+      el("agent-machine-reason").replaceChildren(...phrase(m ? machineReason(m) : ""));
+      providers();
+      profiles();
+      models();
+      names();
+      startFrom();
+      pins();
+      summary();
+    }
+    identity();
+    ctx.changed();
+  }
+
+  function moved() {
+    follow();
+    readOnly("machine");
+    draw();
+  }
+  fields.machine.onchange = moved;
+  fields.project.onchange = () => {
+    want.project = fields.project.value;
+    readOnly("project");
+    settle();
+  };
+  fields.claude_profile.onchange = () => {
+    profile = fields.claude_profile.value;
+    readOnly("profile");
+    draw();
+  };
+  fields.permission.onchange = permissionNote;
+  fields.terminal.onchange = fields.start_from.onchange = fields.model.oninput = fields.role.oninput = draw;
+  fields.name.oninput = draw;
+  el("suggest-name").onclick = () => {
+    const value = fields.name.value.trim(), icon = fields.icon.value;
+    const number = n => n === 1 ? "" : "-" + n;
+    let base = ICON_NAMES[icon];
+    if (value && value !== suggested) base = value.replace(/[^A-Za-z0-9_-]/g, "") || "agent";
+    else if (!base) {
+      const free = NAMES.filter(n => unique(n, taken(), number) === n);
+      base = free[(free.indexOf(value) + 1) % (free.length || 1)] || NAMES[0];
+    }
+    fields.name.value = suggested = unique(base, taken(), number);
+    draw();
+    fields.name.focus();
+  };
+  el("open-machines").onclick = ctx.setup;
+
+  function lose() {
+    const pinned = fields.terminal.value;
+    listMachines("");
+    listProjects("");
+    setProvider("");
+    if (mode === "create") readOnly("machine");
+    notice = "Machine availability changed. Select a machine " + (pinned ? "and terminal " : "") + "again.";
+  }
+  // Fill the form from an agent. A machine, project or provider that is not
+  // available now stays unselected, and the message line names it.
+  function copy(source) {
+    const missing = [], m = machines.find(item => item.name === source.machine);
+    want = { project: source.project, provider: source.provider };
+    last = source.provider;
+    listMachines(m ? m.name : "");
+    listProjects(m?.projects?.includes(source.project) ? source.project : "");
+    setProvider(offers(m, source.provider) ? source.provider : "");
+    if (!m) missing.push("Machine " + source.machine);
+    else if (ready(m)) {
+      if (!fields.project.value) missing.push("Project " + source.project);
+      if (!provider()) missing.push("Provider " + providerName(source.provider));
+    }
+    if (missing.length) notice = unavailable(missing);
+    fields.name.value = copyName(source.name, taken());
+    fields.model.value = source.model || "";
+    fields.permission.value = source.permission === "workspace-write" ? "workspace-write" : "read-only";
+    fields.role.value = source.role || "";
+    profile = source.claude_profile || "";
+    setIcon(source.icon || "");
+    // A start message the room no longer keeps means everything left is newer.
+    const start = source.start_from || "recent";
+    if (start === "latest" || ctx.room().messages.some(item => item.id === start)) {
+      fields.start_from.replaceChildren(new Option(start, start));
+    }
+    el("more-fields").open = !!source.model || fields.start_from.value !== "" && fields.start_from.value !== "recent";
+  }
+
+  return {
+    ready: usable,
+    // Call after form.reset(). mode is "create", "add" or "edit".
+    open(next, agent) {
+      mode = next;
+      target = agent || null;
+      notice = profile = last = pinnedOn = suggested = "";
+      want = {};
+      memory = {};
+      helpKey = historyKey = undefined;
+      for (const p of Object.values(pick)) p.clear();
+      fields.terminal.replaceChildren();
+      fields.start_from.replaceChildren();
+      delete fields.terminal.dataset.key;
+      el("more-fields").open = false;
+      setIcon("");
+      if (mode === "edit") {
+        fields.role.value = agent.role || "";
+        setIcon(agent.icon || "");
+      } else if (agent) copy(agent);
+      else {
+        listMachines(usable()[0]?.name || "");
+        follow();
+      }
+      permissionNote();
+      draw();
+    },
+    close() { mode = ""; },
+    // New machine list. A machine, project or provider that leaves is never
+    // replaced. With nothing ready before, the first one is only a default.
+    machines(next) {
+      const before = usable().length;
+      machines = next;
+      if (!mode) return;
+      if (mode !== "edit") {
+        const name = fields.machine.value, project = fields.project.value, chosen = provider(), m = machine();
+        if (!name) {
+          listMachines(!before && !notice ? usable()[0]?.name || "" : "");
+          if (fields.machine.value) follow();
+        } else if (!m || (project && !m.projects?.includes(project)) || (chosen && !offers(m, chosen))) lose();
+        else {
+          listMachines(name);
+          if (!project && !chosen && ready(machine()) && !notice) follow();
+          else listProjects(project);
+        }
+      }
+      draw();
+    },
+    // Room data changed: names, history and sessions in the form follow it.
+    refresh() { if (mode) draw(); },
+    notice: () => notice,
+    // What stops this form from being saved, or an empty string.
+    problem() {
+      const text = role();
+      if (mode === "edit") {
+        const m = machines.find(item => item.name === target.machine);
+        if (!text || text === (target.role || "")) return "";
+        return !m ? target.machine + " is offline. Connect it before you change the role."
+          : m.agent_options !== true ? "Update Tether on " + m.name + " to give agents a role." : "";
+      }
+      const m = machine(), model = fields.model.value.trim(), session = fields.terminal.value;
+      if (!m) return "";
+      if (!ready(m)) return m.name + " is not ready for agents. Set it up or choose another machine.";
+      if (text && m.agent_options !== true) return "Update Tether on " + m.name + " to use a role, or clear it.";
+      if (provider() === "claude" && profile && !(m.agent_options === true && m.claude_profiles?.includes(profile))) {
+        return "Claude profile " + profile + " is not available on " + m.name + ". Choose another profile.";
+      }
+      const wrong = modelProblem(model, provider());
+      if (wrong) return wrong;
+      if (provider() === "claude" && model.endsWith("[1m]") && m.agent_options !== true) {
+        return "Update Tether on " + m.name + " to use a [1m] model.";
+      }
+      const start = fields.start_from.disabled ? "recent" : fields.start_from.value;
+      if (!["recent", "latest"].includes(start) && !ctx.room()?.messages.some(item => item.id === start)) {
+        return "The starting message is no longer in this room. Choose another.";
+      }
+      if (session && !ctx.sessions(m.name).includes(session)) {
+        return "Session " + session + " has ended. Choose another or No terminal.";
+      }
+      return "";
+    },
+    nameProblem() {
+      const name = fields.name.value.trim().toLowerCase();
+      return name === "you" || taken().some(n => n.toLowerCase() === name) ? "Choose a unique agent name." : "";
+    },
+    // The request fields. Options stay out unless they are set, so an older
+    // server or connector gets exactly what it got before.
+    agent() {
+      const data = {
+        name: fields.name.value, machine: fields.machine.value, project: fields.project.value,
+        provider: provider(), model: fields.model.value.trim(), permission: fields.permission.value,
+      };
+      const text = role(), m = machine();
+      if (m?.agent_options === true) {
+        if (text) data.role = text;
+        if (data.provider === "claude" && profile) data.claude_profile = profile;
+      }
+      if (supported()) {
+        if (fields.icon.value) data.icon = fields.icon.value;
+        if (!fields.start_from.disabled && fields.start_from.value !== "recent") data.start_from = fields.start_from.value;
+      }
+      return data;
+    },
+    terminal: () => fields.terminal.disabled ? "" : fields.terminal.value,
+    // Only what was edited, or null.
+    changes() {
+      const text = role(), icon = fields.icon.value, data = {};
+      if (text !== (target.role || "")) data.role = text;
+      if (icon !== (target.icon || "")) data.icon = icon;
+      return Object.keys(data).length ? data : null;
+    },
+    supported,
+  };
+}

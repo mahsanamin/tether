@@ -205,10 +205,10 @@ async function check(width, theme) {
     assert(!dialog.open && el("room-name").textContent === "Release planning" && el("send-to").textContent === "To @reviewer" &&
       el("agents").querySelector(".terminal-link").textContent.includes("shell"), "opens the room with its agent and pin");
     assert(sent.every(m => !["room_send","term_input","term_open"].includes(m.type)), "setup never sends a message or keys");
-    // Add agent does not offer a pin.
+    // Add agent has the same chooser, with the pin under More options.
     if (width <= 1100) click("toggle-agents");
     click("add-agent");
-    assert(!el("start-field").offsetHeight && !el("pin-field").offsetHeight && f.terminal.disabled && el("agent-fields").offsetHeight, "Add agent unchanged");
+    assert(!el("start-field").offsetHeight && !el("more-fields").open && !f.terminal.value && names(f.terminal) === ",code,shell" && el("agent-fields").offsetHeight, "Add agent has no pin by default");
     click("room-cancel");
     terms(machine);
     receive("rooms_state",{rooms:[]});
@@ -277,8 +277,8 @@ async function check(width, theme) {
     assert(models() === "gpt-5-codex,o4-mini", "models for codex");
     f.machine.value = "lab";
     f.machine.dispatchEvent(new w.Event("change"));
-    f.provider.value = "claude";
-    f.provider.dispatchEvent(new w.Event("change"));
+    [...f.provider].find(i => i.value === "claude").click();
+    assert(f.permission.value === "read-only" && el("permission-note").textContent.includes("back to Read only"), "a copy never takes write access elsewhere");
     assert(models() === "opus", "models follow the provider");
     click("room-cancel");
     assert(sent.length === count && !el("room-modal").open && room.agents.length === 2, "cancel sends nothing");

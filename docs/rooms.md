@@ -106,7 +106,7 @@ existing sessions.
 Choose **New room**, enter a title and pick a starting point.
 
 - **Empty room** needs no machine. Add agents whenever you are ready.
-- **Room with an agent** also asks for the agent's name, machine, project, provider, model and permission. Machines are marked local or SSH. Permission starts at Read only, and goes back to it if you change the machine or project.
+- **Room with an agent** also shows the agent form below.
 
 An agent answers messages in the room. A terminal is a live Zellij session
 that you open and type in yourself. You can pin one from the selected machine
@@ -132,6 +132,22 @@ typing**. Switching tabs, leaving the room or choosing **Detach** releases
 the current connection and leaves the process running. Each connection
 starts view only, including after a reconnect. Progress always stays read only.
 
+## Choose an agent
+
+New room, **Add agent** and **Duplicate** share one form. Saving it starts
+nothing. Codex or Claude Code runs only after your first message, with the
+sign-in that CLI already has on that machine.
+
+- **Machine and project:** machines are marked local or SSH. One that is not ready stays in the list with the reason and a link to **Machines**. Lists with more than eight entries have a search box.
+- **Agent:** Codex and Claude Code are always shown, with the version if the connector reports it. If one is unavailable, the form says why and offers other machines that have it. It never switches machines for you. Available means the CLI was found, not that it is signed in.
+- **Claude profile:** appears when the owner started the connector with `--claude-profile NAME=/path`. If a profile is removed, its agents stop accepting messages instead of using the default account.
+- **Permission** starts at Read only. It goes back to Read only when you change the machine, project, agent or profile.
+- **Role and icon** are optional. The role is one line sent as background with each message. It grants nothing. Choose **Edit** on a ready agent's card to change either one.
+- **More options** has the model, how much room history the agent reads, and a terminal to pin. Leave the model empty for the CLI's default, or type any name it accepts. History can start with recent messages, after the agent joins, or at a message you pick. At most 12 messages are sent.
+
+An older connector offers no profiles or roles until you update Tether on
+that machine. With an older server, icons, history and Edit are hidden too.
+
 ## Pin a terminal session
 
 For an interactive shell, choose **Pin a session** on the agent card.
@@ -146,7 +162,7 @@ are per browser: each browser remembers the last message you saw in each
 room, so another device keeps its own counts.
 
 - **Remove** on an agent card keeps the conversation. You can reuse the name, but the new agent starts a fresh provider session and receives recent room history.
-- **Duplicate** on an agent card opens Add agent filled with that agent's machine, project, provider, model and permission under a new name, and saves nothing until you press Add agent.
+- **Duplicate** on an agent card opens Add agent filled with that agent's choices, including its profile, role, icon and history start, under a new name. The pin is not copied. Write access goes back to Read only if you pick another machine, project, agent or profile. Nothing is saved until you press Add agent.
 - **Delete room** removes the room, its agents and its messages from Tether. There is no undo.
 
 If a draft was addressed to a removed agent, choose a recipient again
@@ -165,7 +181,7 @@ process may still be running.
 
 - Type @ in the message box and pick an agent from the list, or tap the **To @name** label next to Send. On a phone, the agent chips above the box do the same. Only an @name at the start of the message chooses the recipient. Otherwise the message goes to the agent you last addressed in that room. Each agent has its own provider session. Tether sends up to 12 recent messages, each limited to 2,000 characters. The room retains the latest 100 messages in SQLite. Provider transcripts can last longer.
 - Read only is the default. Codex uses its sandbox without interactive approvals. Claude uses restricted file tools and adds Edit and Write for workspace write. Use separate OS accounts for stronger isolation. Keep credentials out of messages.
-- An agent can flag a question by starting its final reply with `[NEEDS_INPUT]`. The question appears in a card above the message box in its room, with a reply box and **See in chat**. Answer it there, or under **Needs input**, which lists questions across all rooms. Both boxes share one draft, and either sends the same follow-up. Ordinary questions remain in the conversation. This does not approve CLI permissions or detect arbitrary shell prompts.
+- An agent can flag a question by starting its final reply with `[NEEDS_INPUT]`. The question appears in a card above the message box in its room, with a reply box and **See in chat**. **Needs input** on the agent card takes you to it. Answer it there, or under **Needs input**, which lists questions across all rooms. Both boxes share one draft, and either sends the same follow-up. Ordinary questions remain in the conversation. This does not approve CLI permissions or detect arbitrary shell prompts.
 - **Stop** requests cancellation and disables new messages until **Start**. Changes already made can remain on disk. A dropped browser connection leaves a run alone. An interrupted connector run is never automatically replayed. Check the project before retrying.
 
 If a turn shows **Delivery unconfirmed**, the agent may already be working.
