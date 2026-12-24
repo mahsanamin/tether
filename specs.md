@@ -11,7 +11,9 @@ opens on Rooms. The legacy routine path requires explicit opt-in.
   to one agent chosen by the owner. Only the connector launches the coding CLI.
 - **Terminals** opens existing Zellij sessions through a connector on each
   machine. A connector started with `--allow-new-terminals` can also create
-  one. A terminal session belongs to the machine running Zellij.
+  one. A second opt-in, `--allow-manage-terminals`, permits confirmed
+  [rename and end requests](docs/terminal-management.md) for new sessions
+  whose identity the connector can still verify.
 - **Legacy Chat and Taps** create tasks for external routines. A chat session is a
   stored thread. Selecting a terminal does not select a routine.
 
@@ -292,24 +294,29 @@ dials out to `/ws/terminal`, lists its zellij sessions, and attaches to one insi
 a pty when asked. The server never starts, attaches or kills anything: it keeps
 the list each connector reports and relays bytes between a browser and the
 connector that owns the session. A connector whose owner passed
-`--allow-new-terminals` also starts a new session on request. Output is base64 text; input is forwarded only
+`--allow-new-terminals` also starts a new session on request. Management
+requires separate permission. Output is base64 text. Input is forwarded only
 while the browser has typing switched on, so a session opens view only.
 
 | direction | type | payload | meaning |
 |---|---|---|---|
-| connector to server | `term_register` | `{ token, machine, backend?, create?, transport?, projects?, providers?, provider_status?, agent_options?, claude_profiles? }` | a connector joins with the same token rule as routines. `create: true` offers new sessions |
-| connector to server | `term_sessions` | `{ sessions[], error? }` | this machine's zellij sessions, each `{ name, tabs[], exited, created }`; `error` when listing failed |
+| connector to server | `term_register` | `{ token, machine, backend?, create?, manage?, transport?, projects?, providers?, provider_status?, agent_options?, claude_profiles? }` | the connector uses the routine token rule. `create` and `manage` are separate offers |
+| connector to server | `term_sessions` | `{ sessions[], error?, managed_request? }` | each session has `{ name, tabs[], exited, created, manage_id? }`. A management result follows its tagged list |
 | connector to server | `term_output` | `{ stream, data }` | bytes from an attached session |
 | connector to server | `term_closed` | `{ stream, reason? }` | the attachment ended |
 | connector to server | `term_created` | `{ request, session }` | a new session is running and listed |
 | connector to server | `term_create_failed` | `{ request, code }` | no new session is confirmed |
 | server to connector | `term_create` | `{ request }` | start one new session; `request` is chosen by the server |
-| server to connector | `term_registered` | `{ ok }` | registration accepted |
-| server to connector | `term_attach` / `term_detach` | `{ stream, session, cols, rows }` / `{ stream }` | open or close an attachment |
+| server to connector | `term_registered` | `{ ok, generation? }` | registration accepted. Only management registrations get a generation |
+| server to connector | `term_attach` / `term_detach` | `{ stream, session, cols, rows, manage_id? }` / `{ stream }` | open or close an attachment |
 | server to connector | `term_input` / `term_resize` / `term_typing` | `{ stream, data }` / `{ stream, cols, rows }` / `{ stream, on }` | keys, size, and whether keys are allowed |
 | UI to server | `term_list` | `{}` | ask for the machine list again |
 | UI to server | `term_create` | `{ machine, request }` | ask one machine for a new session; `request` is 32 random hex digits |
-| UI to server | `term_open` / `term_close` | `{ machine, session, cols, rows }` / `{ stream }` | open a reported session, or close it |
+| UI to server | `term_open` / `term_close` | `{ machine, session, cols, rows, generation?, manage_id? }` / `{ stream }` | open a reported session or detach a stream |
+| UI to server to connector | `term_manage` | `{ request, machine, generation, action, session, manage_id, confirm, new_name? }` | `rename` requires `new_name`. `end` forbids it. `confirm` repeats `{ session, manage_id }` |
+| connector to server to UI | `term_managed` | `{ request, machine, generation, action, session, manage_id, new_name? }` | confirmed against the refreshed session list, only for the requester |
+| connector to server | `term_manage_failed` | `{ request, code }` | refused or uncertain outcome |
+| server to UI | `term_manage_failed` | `{ request, machine, code, message }` | fixed explanation for the requester |
 | UI to server | `term_input` / `term_resize` / `term_typing` | as above | forwarded to the owning connector |
 | connector to server | `term_prompts` | `{ prompts[] }` | [Git editor](docs/needs-input.md) snapshot for live panes |
 | UI to server to connector | `term_answer` | `{ machine, session, pane, generation, answer }` | one answer for a current prompt |
@@ -339,8 +346,10 @@ before registration. See [Agent options](docs/agent-options.md).
 attached stream. The browser waits for an outstanding `term_open` reply and
 closes any superseded stream before opening the latest choice. Switching
 rooms detaches. Returning to a room restores its shortcuts without attaching.
-Independent tabs live in browser memory by room ID. Progress, pins and
-shared shortcuts come from the room snapshot. `room_terminal_link`,
+Opened and closed independent shortcuts are kept by room ID in
+`sessionStorage` for this browser tab. Stars and dock size use
+`localStorage`. Progress, pins and shared shortcuts come from the
+server's room snapshot. `room_terminal_link`,
 `room_terminal_replace` and `room_terminal_unlink` manage one shared
 shortcut per machine. Each target includes both machine and session.
 Changing a shortcut leaves the stream and typing controls alone.
@@ -372,7 +381,24 @@ goes only to the browser that asked. Each browser and each machine has one
 pending request. A repeated ID is ignored. Nothing is queued or retried. After
 30 seconds, or when the connector leaves, the code is `unconfirmed`: a session
 may exist. The other codes are `offline`, `refused`, `busy`, `limit` (16 live
-`term-` sessions on a machine) and `failed`.
+`term-` sessions on a machine, counting managed sessions after rename)
+and `failed`.
+
+**Managing a new session.** With both flags, `manage: true` and a current
+`generation` identify the selected registration. Only a live row with a
+`manage_id` can be managed. A name, stream, agent pin or room shortcut
+alone grants nothing. The connector verifies a private hard link to the
+original Unix socket before dispatch. A rename issues a fresh ID. A
+disconnect ends the grant and clears the affected name-only shortcuts.
+Older peers keep the listing, view and creation protocol without management.
+
+The relay reserves the affected names, clears matching pins and shares,
+retires the streams and forwards one validated request with a fresh request
+ID. Only the selected connector can confirm it after a matching
+`term_sessions` update. The server never builds a command. After 30 seconds
+or connector loss the outcome is unconfirmed. Nothing is replayed.
+See [terminal management](docs/terminal-management.md) for validation,
+failure codes, compatibility and recovery.
 
 ### Task lifecycle
 
@@ -565,8 +591,10 @@ a command runner. Do not load the templates directly.
 ## 12. Limits
 
 The browser generates SSH setup commands. It has no SSH login,
-automatic prompt detection or general session manager. It can request a
-new session but cannot rename or delete one. Notifications require
+automatic prompt detection or general session manager. The terminal
+protocol supports creating sessions and, with separate permission,
+renaming or ending verified new sessions. The current UI only offers
+creation and attachment controls. Notifications require
 an open tab. The supplied background installer uses macOS launchd.
 
 ## 13. Delivery semantics
@@ -586,7 +614,8 @@ even when the underlying job is still running.
 Tether combines named coding agents, project conversations and interactive
 terminals. Connectors launch explicitly selected coding tools in allowed
 projects, attach to Zellij and, when allowed, start a new Zellij session with
-the default shell. Terminal access works without a provider.
+the default shell. A separately authorized connector may rename or end
+its own verified sessions. Terminal access works without a provider.
 
 ## 15. Privacy model
 

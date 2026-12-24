@@ -12,6 +12,8 @@ the one that runs commands, as you, on this machine.
 
 With --allow-new-terminals the browser may also ask for a new session. This
 connector picks its name and starts your default shell. Off by default.
+Also passing --allow-manage-terminals permits explicitly confirmed rename
+and end requests for those new sessions while their identity can be proved.
 
 Sessions open view only. Keystrokes reach the session only after you turn on
 "Type" in the browser, and this connector checks that too.
@@ -40,6 +42,7 @@ import struct
 import subprocess
 import sys
 import termios
+import time
 from collections import deque
 from pathlib import Path
 
@@ -48,17 +51,19 @@ from websockets.exceptions import InvalidStatus
 from websockets.headers import build_authorization_basic
 
 from cli.prompt_socket import PromptSocket, check_directory
+from cli.terminal_identity import Instance, count_created, socket_directory, socket_root
 from cli.tether_connect import TOKEN
 from server import protocol as P
 from server.agent_options import MAX_PROFILES, PROFILE_RE, ROOM_PROVIDERS
 
 DEFAULT_URL = "ws://127.0.0.1:4444/ws/terminal"
-SESSION_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+SESSION_RE = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]{0,127}")
 MACHINE_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 POLL_SECONDS = 3.0
 READ_CHUNK = 16 * 1024
 MAX_STREAMS = 8
 MAX_CREATED = 16  # live sessions started from the browser, per machine
+MANAGE_SECONDS = 18.0
 MAX_PENDING_OUTPUT = 32  # output chunks queued per stream before reading pauses
 
 
@@ -91,7 +96,7 @@ def session_env() -> dict[str, str]:
     }
 
 
-CREATED_RE = re.compile(r"term-[0-9a-f]{8}")
+CREATED_RE = P.CREATED_RE
 
 
 def new_session_name() -> str:
@@ -106,17 +111,15 @@ def parse_list_sessions(text: str) -> list[dict]:
     `work [Created 2h 5m ago] (EXITED - attach to resurrect)`."""
     out = []
     for raw in text.splitlines():
-        line = _ANSI.sub("", raw).strip()
-        if not line:
+        line = _ANSI.sub("", raw).rstrip()
+        row = re.fullmatch(
+            r"(\S+)(?: \[Created (.+?) ago\])?"
+            r"(?: \(current\)| (\(EXITED - attach to resurrect\)))?",
+            line,
+        )
+        if not row or not SESSION_RE.fullmatch(row[1]) or row[1] in (".", ".."):
             continue
-        name = line.split()[0]
-        if not SESSION_RE.match(name):
-            continue
-        created = ""
-        m = re.search(r"\[Created (.+?) ago\]", line)
-        if m:
-            created = m.group(1)
-        out.append({"name": name, "created": created, "exited": "EXITED" in line})
+        out.append({"name": row[1], "created": row[2] or "", "exited": bool(row[3])})
     return out
 
 
@@ -138,6 +141,8 @@ class Attachment:
         os.close(slave)
         self.typing = False
         self.progress = False
+        self.session = ""
+        self.instance: Instance | None = None
         self.closed = False
 
     @staticmethod
@@ -189,6 +194,14 @@ class CreateError(Exception):
         self.code = code
 
 
+class ManageError(Exception):
+    """A fixed refusal or an uncertain outcome. Never expose tool output."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
 async def _finish(proc: asyncio.subprocess.Process, timeout: float) -> tuple:
     """Wait for a child, and never leave it running after a timeout or cancel."""
     try:
@@ -205,11 +218,13 @@ class Zellij:
 
     def __init__(self, binary: str | None = None):
         self.binary = binary or shutil.which("zellij")
+        self.owned: dict[str, Instance] = {}
 
     async def _run(self, *args: str, timeout: float = 5.0) -> str:
         proc = await asyncio.create_subprocess_exec(
             self.binary,
             *args,
+            stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
             env=session_env(),
@@ -223,8 +238,10 @@ class Zellij:
     async def sessions(self) -> tuple[list[dict], str | None]:
         if not self.binary:
             return [], "zellij is not installed on this machine"
-        text = await self._run("list-sessions", "-n")
-        sessions = parse_list_sessions(text)
+        try:
+            sessions = await self._listed()
+        except (OSError, TimeoutError):
+            return [], "Could not list Zellij sessions on this computer."
         for s in sessions[:30]:
             if s["exited"]:
                 s["tabs"] = []
@@ -233,7 +250,7 @@ class Zellij:
             s["tabs"] = [t.strip() for t in tabs.splitlines() if t.strip()][:50]
         return sessions, None
 
-    async def _listed(self) -> list[dict]:
+    async def _listed(self, instance: Instance | None = None) -> list[dict]:
         """Every session, exited ones too. Raises when the list is not certain."""
         proc = await asyncio.create_subprocess_exec(
             self.binary,
@@ -242,32 +259,51 @@ class Zellij:
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            env=session_env(),
+            env=instance.environment(session_env()) if instance else session_env(),
         )
         out, err = await _finish(proc, 5)
         # With no sessions at all, zellij says so and exits with 1.
-        if proc.returncode and b"No active zellij sessions" not in out + err:
+        if proc.returncode and not (
+            proc.returncode == 1
+            and (out + err).strip() == b"No active zellij sessions found."
+        ):
             raise OSError("zellij list-sessions failed")
         return parse_list_sessions(out.decode(errors="replace"))
 
-    async def create(self) -> str:
+    async def _visible_alias(self, instance: Instance) -> bool:
+        """Some wrappers override ZELLIJ_SOCKET_DIR. Keep normal viewing then."""
+        try:
+            sessions = await self._listed(instance)
+        except (OSError, TimeoutError):
+            return False
+        return P.target_error({"session": instance.control.name}, sessions) is None
+
+    async def create(self, *, manage: bool = False) -> str:
         """Start one detached session with the default shell in the home folder.
         Nothing here comes from a frame. Returns the name once zellij lists it."""
         if not self.binary:
             raise CreateError("failed")
         try:
             sessions = await self._listed()
+            directory = None
+            tracked = (socket_root() / ".tether").exists()
+            if manage or tracked:
+                directory = socket_directory(await self._run("--version"))
+                if tracked and not directory:
+                    raise CreateError("failed")
+            if count_created(sessions, directory) >= MAX_CREATED:
+                raise CreateError("limit")
         except (OSError, TimeoutError):
             raise CreateError("failed") from None
-        live = [s for s in sessions if not s["exited"]]
-        if sum(bool(CREATED_RE.fullmatch(s["name"])) for s in live) >= MAX_CREATED:
-            raise CreateError("limit")
         # `attach -b` refuses a live name but brings an exited one back, so only
         # a name that zellij does not list at all is used.
         name = new_session_name()
-        if name in {s["name"] for s in sessions}:
+        if name in {s["name"].lower() for s in sessions} or (
+            directory and os.path.lexists(directory / name)
+        ):
             raise CreateError("failed")
         try:
+            started = time.time_ns()
             proc = await asyncio.create_subprocess_exec(
                 self.binary,
                 "attach",
@@ -286,17 +322,91 @@ class Zellij:
             await _finish(proc, 10)
             if proc.returncode:
                 raise CreateError("failed")
+            instance = None
+            if manage and directory:
+                # No fallback to a later session of the same name.
+                with contextlib.suppress(OSError):
+                    instance = Instance.claim(directory, name, started)
             for _ in range(10):
-                if any(
-                    s["name"] == name and not s["exited"] for s in await self._listed()
-                ):
+                current = await self._listed()
+                if not P.target_error({"session": name}, current):
+                    if (
+                        instance
+                        and await self._visible_alias(instance)
+                        and instance.check(name)
+                    ):
+                        self.owned[name] = instance
                     return name
                 await asyncio.sleep(0.2)
         except (OSError, TimeoutError):
             pass
         raise CreateError("unconfirmed")
 
+    async def manage(self, p: dict) -> list[dict]:
+        """One bounded mutation against a private listener, then verify its effect."""
+        if not P.valid_management(p):
+            raise ManageError("invalid")
+        name, new = p["session"], p.get("new_name")
+        instance = self.owned.get(name)
+        if (
+            not instance
+            or instance.manage_id != p["manage_id"]
+            or not instance.check(name)
+        ):
+            raise ManageError("stale")
+        alias = instance.control.name
+        if not await self._visible_alias(instance):
+            raise ManageError("stale")
+        current = await self._listed()
+        if code := P.target_error(p, current):
+            raise ManageError(code)
+        if new:
+            if len(os.fsencode(instance.directory / new)) >= 104:
+                raise ManageError("invalid")
+            if os.path.lexists(instance.directory / new):
+                raise ManageError("conflict")
+        if (
+            any(s["name"].lower() == alias for s in current)
+            or self.owned.get(name) is not instance
+            or not instance.check(name)
+        ):
+            raise ManageError("stale")
+        args = (
+            ("-s", alias, "action", "rename-session", new)
+            if new
+            else ("kill-session", alias)
+        )
+        # Once dispatched, never authorize a second attempt on this identity.
+        del self.owned[name]
+        proc = await asyncio.create_subprocess_exec(
+            self.binary,
+            *args,
+            env=instance.environment(session_env()),
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        await _finish(proc, 5)
+        if not proc.returncode:
+            for _ in range(10):
+                sessions = await self._listed()
+                if not any(s["name"] == name and not s["exited"] for s in sessions):
+                    if new and not P.target_error({"session": new}, sessions):
+                        self.owned[new] = instance.renamed(new)
+                        return sessions
+                    if not new and instance.ended():
+                        return sessions
+                await asyncio.sleep(0.1)
+        raise ManageError("unconfirmed")
+
     def attach(self, session: str, rows: int, cols: int) -> Attachment:
+        if instance := self.owned.get(session):
+            return Attachment(
+                [self.binary, "attach", instance.control.name],
+                rows,
+                cols,
+                instance.environment(session_env()),
+            )
         return Attachment([self.binary, "attach", session], rows, cols, session_env())
 
 
@@ -342,6 +452,7 @@ class Connector:
         projects: dict[str, Path] | None = None,
         allow_create: bool = False,
         claude_profiles: dict[str, Path] | None = None,
+        allow_manage: bool = False,
     ):
         self.url = url
         self.proxy_auth: str | None = None
@@ -352,6 +463,12 @@ class Connector:
         self.known: set[str] = set()
         self.ws = None
         self.allow_create = allow_create
+        self.allow_manage = allow_manage and allow_create and bool(backend.binary)
+        self.generation: str | None = None
+        self.managing: asyncio.Task | None = None
+        self.changing: set[str] = set()
+        self.manage_seen: set[str] = set()
+        self.list_revision = 0
         self.creating: asyncio.Task | None = None
         self.create_seen: deque[str] = deque(maxlen=256)
         self.sessions: list[dict] = []
@@ -374,6 +491,7 @@ class Connector:
         # The runner has confirmed the display is ready. A short turn can end
         # before the next poll, so list the session before offering it in Rooms.
         if payload.get("state") == "working" and payload.get("session"):
+            self.backend.owned.pop(payload["session"], None)
             await self.announce(payload["session"])
         await self.send(type_, payload)
 
@@ -382,30 +500,56 @@ class Connector:
             await self.ws.send(json.dumps({"type": type_, "payload": payload}))
 
     async def publish_sessions(self) -> None:
+        if self.changing:
+            return
+        revision = self.list_revision
         self.fresh = []
         sessions, err = await self.backend.sessions()
+        if revision != self.list_revision:
+            return  # a management operation superseded this poll
         # This list can be older than a session created while it was read.
         names = {s["name"] for s in sessions}
         sessions += [s for s in self.fresh if s["name"] not in names]
+        await self._snapshot(sessions, err)
+
+    async def _snapshot(
+        self, sessions: list[dict], err: str | None, request: str | None = None
+    ) -> None:
+        for item in sessions:
+            item.pop("manage_id", None)
+            name = item["name"]
+            instance = self.backend.owned.get(name)
+            if self.generation and instance and not err:
+                if not P.target_error({"session": name}, sessions) and instance.check(
+                    name
+                ):
+                    item["manage_id"] = instance.manage_id
+                else:
+                    del self.backend.owned[name]
+        for name in list(self.backend.owned):
+            if not err and not any(s["name"] == name for s in sessions):
+                del self.backend.owned[name]
         self.sessions = sessions
         self.known = {s["name"] for s in sessions}
         if self.prompts:
             live = {s["name"] for s in sessions if not s.get("exited")}
             self.prompts.retire_missing(live)
         snapshot = (json.dumps(sessions, sort_keys=True), err)
-        if snapshot != self.published:
+        if request or snapshot != self.published:
             self.published = snapshot
-            await self.send("term_sessions", {"sessions": sessions, "error": err})
+            payload = {"sessions": sessions, "error": err}
+            if request:
+                payload["managed_request"] = request
+            await self.send(P.TERM_SESSIONS, payload)
+        await self._retire_streams()
 
     async def announce(self, name: str) -> None:
         """List a new session now. A full poll can be slow when others hang."""
         entry = {"name": name, "created": "", "exited": False, "tabs": []}
         self.fresh.append(entry)
-        self.known.add(name)
-        if all(s["name"] != name for s in self.sessions):
-            self.sessions = [*self.sessions, entry]
-        self.published = None  # the next poll sends its tabs
-        await self.send("term_sessions", {"sessions": self.sessions, "error": None})
+        sessions = [s for s in self.sessions if s["name"] != name]
+        self.published = None
+        await self._snapshot([*sessions, entry], None)
 
     async def poll_sessions(self) -> None:
         while True:
@@ -414,7 +558,7 @@ class Connector:
 
     async def _create(self, request: str) -> None:
         try:
-            name = await self.backend.create()
+            name = await self.backend.create(manage=bool(self.generation))
             # The server and `known` must list the session before it can open.
             await self.announce(name)
         except CreateError as exc:
@@ -434,7 +578,7 @@ class Connector:
         code = None
         if not self.allow_create:
             code = "refused"
-        elif self.creating and not self.creating.done():
+        elif self.changing or (self.creating and not self.creating.done()):
             code = "busy"
         if code:
             await self.send(P.TERM_CREATE_FAILED, {"request": request, "code": code})
@@ -442,6 +586,86 @@ class Connector:
         # A task, so a slow start does not hold up keys for other sessions.
         self.creating = asyncio.create_task(self._create(request))
         self.creating.add_done_callback(lambda t: t.cancelled() or t.exception())
+
+    async def _retire_streams(self) -> None:
+        stale = [
+            sid
+            for sid, att in self.streams.items()
+            if att.session in self.changing
+            or (
+                att.instance and self.backend.owned.get(att.session) is not att.instance
+            )
+        ]
+        for sid in stale:
+            await self._detach(sid)
+            await self.send(P.TERM_CLOSED, {"stream": sid, "reason": "Session changed"})
+
+    async def _manage(self, p: dict) -> None:
+        request = p["request"]
+        code = err = None
+        try:
+            async with asyncio.timeout(MANAGE_SECONDS):
+                await self._retire_streams()
+                sessions = await self.backend.manage(p)
+        except ManageError as exc:
+            code = exc.code
+        except (TimeoutError, OSError):
+            code = "unconfirmed"
+        if code:
+            try:
+                sessions = await self.backend._listed()
+            except (OSError, TimeoutError):
+                sessions, err = [], "Could not refresh the Zellij session list."
+        # Send the actual list first, even when the command was not confirmed.
+        await self._snapshot(sessions, err, request)
+        if code:
+            await self.send(P.TERM_MANAGE_FAILED, {"request": request, "code": code})
+        else:
+            await self.send(P.TERM_MANAGED, P.manage_result(p))
+
+    async def _start_manage(self, p: dict) -> None:
+        request = p.get("request")
+        if not P.opaque_id(request) or request in self.manage_seen:
+            return
+        code = None
+        if not self.allow_manage or not self.generation:
+            code = "refused"
+        elif not P.valid_management(p):
+            code = "invalid"
+        elif p["machine"] != self.machine or p["generation"] != self.generation:
+            code = "stale"
+        elif self.changing or (self.creating and not self.creating.done()):
+            code = "busy"
+        elif not any(
+            s["name"] == p["session"] and s.get("manage_id") == p["manage_id"]
+            for s in self.sessions
+        ):
+            code = "stale"
+        else:
+            code = P.target_error(p, self.sessions)
+        if len(self.manage_seen) >= P.MAX_MANAGE_REQUESTS:
+            code = "refused"
+        else:
+            self.manage_seen.add(request)
+        if code:
+            await self.send(P.TERM_MANAGE_FAILED, {"request": request, "code": code})
+            return
+        self.list_revision += 1
+        self.changing = {p["session"]}
+        if "new_name" in p:
+            self.changing.add(p["new_name"])
+        for att in self.streams.values():
+            if att.session in self.changing:
+                att.typing = False
+
+        async def run() -> None:
+            try:
+                await self._manage(p)
+            finally:
+                self.changing.clear()
+
+        self.managing = asyncio.create_task(run())
+        self.managing.add_done_callback(lambda t: t.cancelled() or t.exception())
 
     def _pump(self, sid: str, att: Attachment) -> None:
         """Read what the program wrote and send it to tether, in order. When the
@@ -512,19 +736,49 @@ class Connector:
     async def handle(self, frame: dict) -> None:
         t = frame.get("type")
         p = frame.get("payload") or {}
+        if not isinstance(p, dict):
+            return
         sid = str(p.get("stream", ""))
+        if att := self.streams.get(sid):
+            if t in (P.TERM_INPUT, P.TERM_TYPING, P.TERM_RESIZE) and (
+                att.session in self.changing
+                or (
+                    att.instance
+                    and (
+                        self.backend.owned.get(att.session) is not att.instance
+                        or not att.instance.check(att.session)
+                    )
+                )
+            ):
+                att.typing = False
+                return
         if t in ("room_run", "room_cancel") and self.runner:
             await self.runner.handle(frame)
         elif t == P.TERM_CREATE:
             await self._start_create(p.get("request"))
-        elif t == P.TERM_ANSWER and self.prompts:
+        elif t == P.TERM_MANAGE:
+            await self._start_manage(p)
+        elif (
+            t == P.TERM_ANSWER
+            and self.prompts
+            and isinstance(p.get("session"), str)
+            and p.get("session") not in self.changing
+        ):
             self.prompts.answer(p)
         elif t == "term_attach":
             session = p.get("session")
+            instance = (
+                self.backend.owned.get(session) if isinstance(session, str) else None
+            )
             if (
                 not isinstance(session, str)
-                or not SESSION_RE.match(session)
+                or not SESSION_RE.fullmatch(session)
+                or session in (".", "..", "help", "options")
                 or session not in self.known
+                or session in self.changing
+                or p.get("manage_id") != (instance.manage_id if instance else None)
+                or (instance and not instance.check(session))
+                or sid in self.streams
                 or len(self.streams) >= MAX_STREAMS
             ):
                 await self.send(
@@ -535,6 +789,7 @@ class Connector:
                 session, int(p.get("rows", 30)), int(p.get("cols", 100))
             )
             att.progress = bool(P.PROGRESS_RE.fullmatch(session))
+            att.session, att.instance = session, instance
             self.streams[sid] = att
             self._pump(sid, att)
         elif t == "term_detach":
@@ -575,6 +830,7 @@ class Connector:
                         if self.runner
                         else [],
                         "create": self.allow_create and bool(self.backend.binary),
+                        "manage": self.allow_manage,
                     },
                 }
             )
@@ -585,12 +841,17 @@ class Connector:
             raise ConnectionError("name in use, choose a unique --machine")
         if first.get("type") != "term_registered":
             raise RuntimeError(f"tether refused this connector: {first}")
+        destination = "stdio" if stdio else self.url
         print(
-            f"tether-term: {self.machine} connected to {self.url}",
+            f"tether-term: {self.machine} connected to {destination}",
             flush=True,
             file=sys.stderr,
         )
         self.ws = ws
+        reply = first.get("payload", {})
+        generation = reply.get("generation")
+        if self.allow_manage and reply.get("ok") is True and P.opaque_id(generation):
+            self.generation = generation
         self.published = None
         if self.prompts:
             await self.prompts.publish()
@@ -600,12 +861,17 @@ class Connector:
                 await self.handle(json.loads(raw))
         finally:
             self.ws = None
+            tasks = [t for t in (poller, self.creating, self.managing) if t]
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            self.creating = self.managing = None
+            self.generation = None
+            self.manage_seen.clear()
+            self.changing.clear()
             self.known.clear()
-            poller.cancel()
-            if self.creating:
-                self.creating.cancel()
-                await asyncio.gather(self.creating, return_exceptions=True)
-                self.creating = None
+            self.sessions.clear()
+            self.backend.owned.clear()
             if self.runner:
                 await self.runner.disconnect()
             if self.prompts:
@@ -710,7 +976,9 @@ def profile_paths(values: list[str], *, remote: bool = False) -> dict[str, Path]
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(prog="tether-term", description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(
+        prog="tether-term", description=__doc__.split("\n")[0], allow_abbrev=False
+    )
     ap.add_argument("--url", default=DEFAULT_URL)
     ap.add_argument(
         "--machine",
@@ -738,9 +1006,14 @@ def main() -> None:
         action="store_true",
         help="Let the browser start a new Zellij session with your default shell",
     )
+    ap.add_argument(
+        "--allow-manage-terminals",
+        action="store_true",
+        help="Allow confirmed rename and end for new terminals on this computer",
+    )
     ap.add_argument("--stdio", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
-    if not MACHINE_RE.match(args.machine):
+    if not MACHINE_RE.fullmatch(args.machine):
         ap.error("--machine may only use letters, digits, dot, dash and underscore")
     backend = Zellij(args.zellij)
     if backend.binary and not Path(backend.binary).exists():
@@ -753,6 +1026,7 @@ def main() -> None:
             project_paths(args.project),
             args.allow_new_terminals,
             profile_paths(args.claude_profile),
+            allow_manage=args.allow_manage_terminals,
         )
         if args.stdio:
             from cli.ssh import remote

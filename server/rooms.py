@@ -370,6 +370,51 @@ class Rooms:
             for a in room["agents"]
         )
 
+    async def invalidate_terminals(
+        self, machine: str, names: set[str], destination: str | None
+    ) -> bool:
+        """Detach name-only shortcuts before a change can outlive its reply."""
+        async with self.lock:
+            await self._load()
+            if destination and any(
+                item["machine"] == machine
+                and (item.get(key) or "").lower() == destination.lower()
+                for room in self.rooms
+                for key, entries in (
+                    ("session", room["terminals"]),
+                    ("terminal", room["agents"]),
+                )
+                for item in entries
+            ):
+                return False  # do not revive a different session's offline shortcut
+            changed = False
+            for room in self.rooms:
+                links = [
+                    link
+                    for link in room["terminals"]
+                    if link["machine"] != machine or link["session"] not in names
+                ]
+                agents = [
+                    dict(agent, terminal=None)
+                    if agent["machine"] == machine and agent.get("terminal") in names
+                    else agent
+                    for agent in room["agents"]
+                ]
+                if links != room["terminals"] or agents != room["agents"]:
+                    # live_source is historical and never used for attachment.
+                    updated = dict(
+                        room,
+                        terminals=links,
+                        agents=agents,
+                        revision=room["revision"] + 1,
+                    )
+                    await self._save(updated)
+                    room.update(updated)
+                    changed = True
+            if changed:
+                await self._publish()
+            return True
+
     def _add_agent(self, room: Data, data: Any) -> str:
         if not isinstance(data, dict):
             raise Invalid("Invalid agent")

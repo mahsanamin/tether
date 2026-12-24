@@ -22,6 +22,7 @@ from cli.tether_term import (
     Zellij,
     profile_paths,
 )
+from server import protocol as P
 from server.agent_options import capabilities
 
 LIMIT = 1024 * 1024
@@ -77,6 +78,7 @@ def command(
     executable: str,
     allow_create: bool = False,
     claude_profiles: dict[str, Path] | None = None,
+    allow_manage: bool = False,
 ) -> list[str]:
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@-]*", host):
         raise ValueError("Use an SSH config alias or user@host")
@@ -91,6 +93,8 @@ def command(
         argv.extend(["--claude-profile", f"{alias}={path}"])
     if allow_create:
         argv.append("--allow-new-terminals")
+        if allow_manage:
+            argv.append("--allow-manage-terminals")
     return [
         "ssh",
         "-T",
@@ -113,6 +117,9 @@ class Bridge(Connector):
     def __init__(self, args):
         super().__init__(args.url, args.machine, Zellij())
         self.allow_create = args.allow_new_terminals
+        self.allow_manage = self.allow_create and getattr(
+            args, "allow_manage_terminals", False
+        )
         self.profiles = profile_paths(getattr(args, "claude_profile", []), remote=True)
         self.argv = command(
             args.host,
@@ -121,6 +128,7 @@ class Bridge(Connector):
             args.remote_bin,
             self.allow_create,
             self.profiles,
+            allow_manage=self.allow_manage,
         )
         self.aliases = [x.partition("=")[0] for x in args.project]
 
@@ -150,6 +158,9 @@ class Bridge(Connector):
                 "transport": "ssh",
                 "token": TOKEN,
                 "create": self.allow_create and payload.get("create") is True,
+                "manage": self.allow_manage
+                and payload.get("create") is True
+                and payload.get("manage") is True,
                 **capabilities(payload),
             },
         }
@@ -191,6 +202,12 @@ class Bridge(Connector):
 
                 async def pump(source, dest):
                     async for msg in source:
+                        if (
+                            dest is pipe
+                            and not registration["payload"]["manage"]
+                            and json.loads(msg).get("type") == P.TERM_MANAGE
+                        ):
+                            continue
                         await dest.send(msg)
 
                 tasks = [
@@ -218,7 +235,7 @@ class Bridge(Connector):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("host", help="Previously verified OpenSSH host or alias")
     parser.add_argument("--machine", required=True)
     parser.add_argument("--url", default=DEFAULT_URL)
@@ -239,6 +256,11 @@ def main():
         "--allow-new-terminals",
         action="store_true",
         help="Let the browser start a new Zellij session on the remote computer",
+    )
+    parser.add_argument(
+        "--allow-manage-terminals",
+        action="store_true",
+        help="Allow confirmed rename and end for new terminals on the remote computer",
     )
     try:
         asyncio.run(Bridge(parser.parse_args())._connect())
