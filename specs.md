@@ -213,6 +213,25 @@ managed agent at a time. A current turn can finish. Only the owner can
 resume it. Closing or archiving a room disconnects members. Access,
 including lead permission, is checked before replaying a mutation.
 
+Each room in an owner `rooms_state` also has two lists that no member reply
+or prompt includes. Older rooms start with an empty decision history.
+
+- `agent_decisions` keeps the last 50 resolved suggestions, oldest first.
+  Each has the request `id`, `decision`, time `at`, `member_id`,
+  `member_name`, `suggested_name` and `suggested_provider`. An `approved`
+  entry adds the created `agent` with its `id`, `name` and `provider`.
+  `rejected` means the owner declined. `withdrawn` means the requester's
+  access ended first, with `withdrawn_by` set to `revocation` or `departure`.
+  The history is saved in the room snapshot in the same statement as the
+  change and its receipt. It omits the reason and all other settings.
+  `agent_requests` remains the list of pending requests.
+- `member_progress` has one entry per joined member with `member_id`,
+  `unread` and `oldest_unread_id`, null when nothing is unread. It counts
+  retained messages from others within that member's history boundary and
+  after its saved cursor. An expired cursor counts from the first visible
+  message, as `room_read` does. The server calculates this for each snapshot.
+  It does not show that anyone read a message or that a session is online.
+
 ### Room files
 
 With a configured owner token, a feature list can advertise `room_files`

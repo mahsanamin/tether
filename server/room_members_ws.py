@@ -140,7 +140,7 @@ def _change(
         rooms._agent_control("room_agent_pause", agent, data)
         ack["agent_id"] = agent["id"]
     elif action == "room_leave" and not data:
-        members.remove(room, member)
+        members.remove(room, member, "departure")
     else:
         raise Invalid("Check the member request fields.", "invalid_request")
 
