@@ -52,7 +52,9 @@ after step 2. For an existing SSH login, see
 If a machine is missing, check the connector output, address, token and proxy.
 If the machine appears with no sessions, run `zellij list-sessions` there as
 the connector user. Check projects and providers in **Machines**. A coding
-CLI may still need a login. Keep credentials out of the form and URL.
+CLI may still need a login. For Claude Code, [check the default login or a
+named profile in restricted mode](rooms.md#check-claude-code-sign-in) on
+that computer as the connector user. Keep credentials out of the form and URL.
 
 ### Reconnect without installing
 

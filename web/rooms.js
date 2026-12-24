@@ -1,25 +1,25 @@
-import { createPrompts } from "./prompts.js?v=58";
-import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=58";
-import { button, el, node, uuid } from "./dom.js?v=58";
-import { createConversation } from "./conversation.js?v=58";
-import { createFileCards } from "./filecards.js?v=58";
-import { createTray } from "./filetray.js?v=58";
-import { agentTab, createDock } from "./dock.js?v=58";
-import { offersManagement } from "./management.js?v=58";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=58";
-import { createAddress } from "./links.js?v=58";
-import { createQuotes } from "./quotes.js?v=58";
-import { createMembers } from "./members.js?v=58";
-import { createReply } from "./reply.js?v=58";
-import { createReuse } from "./reuse.js?v=58";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=58";
-import { createTabPicker, roomTabs, sameTab } from "./room-tabs.js?v=58";
-import { createRoomMenu } from "./roommenu.js?v=58";
-import { createSetup, PURPOSES } from "./setup.js?v=58";
-import { countText } from "./files.js?v=58";
-import { excerpt, prose, sender } from "./turns.js?v=58";
-import { usageOf } from "./usage.js?v=58";
-import { createWork, roomActions } from "./work.js?v=58";
+import { createPrompts } from "./prompts.js?v=59";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=59";
+import { button, el, node, uuid } from "./dom.js?v=59";
+import { createConversation } from "./conversation.js?v=59";
+import { createFileCards } from "./filecards.js?v=59";
+import { createTray } from "./filetray.js?v=59";
+import { agentTab, createDock } from "./dock.js?v=59";
+import { offersManagement } from "./management.js?v=59";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=59";
+import { createAddress } from "./links.js?v=59";
+import { createQuotes } from "./quotes.js?v=59";
+import { createMembers } from "./members.js?v=59";
+import { createReply } from "./reply.js?v=59";
+import { createReuse } from "./reuse.js?v=59";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=59";
+import { createTabPicker, roomTabs, sameTab } from "./room-tabs.js?v=59";
+import { createRoomMenu } from "./roommenu.js?v=59";
+import { createSetup, PURPOSES } from "./setup.js?v=59";
+import { countText } from "./files.js?v=59";
+import { excerpt, prose, sender } from "./turns.js?v=59";
+import { usageOf } from "./usage.js?v=59";
+import { createWork, roomActions } from "./work.js?v=59";
 
 const chatAgents = r => (r?.agents || []).filter(a => a.kind !== "terminal");
 
@@ -880,6 +880,22 @@ export function createRooms(send, navigate, openLive, terms, token) {
     }));
   }
 
+  function claudeSignIn(a, state) {
+    if (a.provider !== "claude" || a.state !== "error" ||
+        a.error !== "Sign in to Claude Code on the agent machine and retry.") return null;
+    const ssh = machines.find(m => m.name === a.machine)?.transport === "ssh";
+    const account = ssh ? "the remote SSH account" : "the user who runs tether-term";
+    const help = node("div", null, "agent-reason");
+    help.append(node("strong", "Check Claude Code sign-in", "agent-error"),
+      node("div", `Open a terminal on ${a.machine} as ${account}.`));
+    if (a.claude_profile) help.append(`Run these inside the configuration directory for profile “${a.claude_profile}”.`);
+    // Reuse the fixed setup examples. Only the connector knows the profile path.
+    const setup = el(a.claude_profile ? "profile-help" : "agent-tools");
+    help.append(setup.querySelector(".claude-auth").cloneNode(true));
+    if (state === "error" && isOpen(room())) help.append("Then send your message again.");
+    return help;
+  }
+
   const opened = new Set(), extras = new Set(); // agent details and More left open
   function agentCard(a) {
     const card = node("article", null, "agent-card");
@@ -941,8 +957,10 @@ export function createRooms(send, navigate, openLive, terms, token) {
     card.append(details);
     if (a.paused) card.append(node("div", ["working", "waiting"].includes(state) ? "Pausing. It finishes this turn first."
       : state === "question" ? "Paused. Resume it to answer." : "Paused. Resume it to send messages. Resuming sends nothing.", "agent-reason"));
-    if (badge === "Unavailable") card.append(node("div", unavailableReason(a, state), "agent-reason"));
-    if (a.error) card.append(node("div", a.error, "agent-error"));
+    const signIn = claudeSignIn(a, state);
+    if (badge === "Unavailable" && (!signIn || state !== "error")) card.append(node("div", unavailableReason(a, state), "agent-reason"));
+    if (signIn) card.append(signIn);
+    else if (a.error) card.append(node("div", a.error, "agent-error"));
     if (!isOpen(room())) return card;
     const actions = node("div", null, "actions");
     if (a.session) {

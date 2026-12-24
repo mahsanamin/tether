@@ -351,8 +351,11 @@ summary {cursor:pointer}
 #agent-tools>div {padding:12px 14px;border-radius:10px;background:var(--surface-2)}
 #agent-tools a {font-weight:600}
 #agent-tools p {margin-top:5px}
-#setup code:not(.setup-code,#connector-command,#tool-path) {white-space:nowrap}
+#setup code:not(.setup-code,#connector-command,#tool-path,.claude-auth code) {white-space:nowrap}
 #agent-tools code {color:var(--text)}
+.claude-auth {font-size:14px}
+.claude-auth code {display:block;margin:5px 0;font:13px/1.5 var(--mono);letter-spacing:-.1px;user-select:all}
+.claude-auth code span {white-space:nowrap}
 .folder,.profile {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:12px;align-items:start;border:1px solid var(--border);border-radius:12px;padding:12px;margin-top:12px}
 .profile {grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto}
 :is(.folder,.profile) .term-btn {margin-top:26px;min-height:42px}

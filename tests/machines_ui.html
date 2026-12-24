@@ -99,6 +99,17 @@ async function check(width, theme) {
   const privatePath = "/private/team's QA = $HOME";
   const named = " --claude-profile 'Team.1_a-b=/private/team'\\''s QA = $HOME' --claude-profile 'team.1_a-b=/private/other'";
   const path = () => el("folders").querySelector("input");
+  const signIn = (id, prefix = "") => {
+    const commands = [...el(id).querySelectorAll("code")].filter(c => c.textContent.includes("claude"));
+    assert(shown(id) && commands.length === 2, id + " shows one status check and one login");
+    for (const [i, command] of commands.entries()) {
+      const expected = prefix + "claude --restricted auth " + (i ? "login" : "status");
+      const flag = command.querySelector("span");
+      assert(command.innerText === expected && command.textContent === expected, id + " uses the room's restricted mode");
+      assert(flag?.textContent.includes("--restricted") && flag.getClientRects().length === 1,
+        id + " keeps the flag on one line");
+    }
+  };
 
   for (const ssh of [false,true]) {
     click("connect-from-rooms");
@@ -172,11 +183,15 @@ async function check(width, theme) {
       el("agent-where").textContent.includes(ssh ? "remote computer (dev@lab)" : "on lab") &&
       help.includes("command -v codex") && help.includes("command -v claude") && help.includes("TETHER_PROVIDERS") &&
       help.startsWith(ssh ? "ssh dev@lab '" : "command -v"), "checks run on the right computer");
+    signIn("agent-tools");
+    assert(!shown("profile-help") && el("project-options").innerText.includes(ssh ? "remote SSH account" : "tether-term") &&
+      !help.includes("auth"), "sign-in is manual and uses the connector account");
     put(path(), "/work/dev's app");
     click("show-command");
     assert(command() === base + flags && !shown("profile-version"), "no profile required");
     click("edit-setup");
     const first = add("", privatePath);
+    signIn("profile-help", 'CLAUDE_CONFIG_DIR="$PWD" ');
     assert(!first.name.value, "directory never suggests a public name");
     reject(first.name, "Enter");
     for (const bad of [".hidden","_one","-one","u=n","a/b"," hi","hi ","two words","é","a".repeat(33)]) {
@@ -319,6 +334,10 @@ async function check(width, theme) {
   click("with-project");
   put(path(), "/work/dev's app");
   add("Work", privatePath);
+  assert(el("agent-where").textContent.includes("remote computer") && el("project-options").innerText.includes("remote SSH account"),
+    "paired sign-in uses the remote account");
+  signIn("agent-tools");
+  signIn("profile-help", 'CLAUDE_CONFIG_DIR="$PWD" ');
   click("show-command");
   const prep = last("pair_prepare");
   assert(prep.machine === "lab" && prep.host === "lab.vpn" && prep.port === 2222 && prep.create && prep.manage &&
