@@ -1,9 +1,10 @@
 // What the server recorded about invited sessions, put into words: how their
 // agent suggestions were decided and what they have not read yet. People and
 // agents are matched by id, because a name can be used again. Nothing here is
-// a request, and nothing is guessed about whether a session is running.
-import { providerName } from "./agents.js?v=45";
-import { sender } from "./turns.js?v=45";
+// a request, and nothing is guessed about whether a session is running. The one
+// live fact is an open wait, which holds only while this page is connected.
+import { providerName } from "./agents.js?v=46";
+import { sender } from "./turns.js?v=46";
 
 const count = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 const alike = (a, b) => a.toLowerCase() === b.toLowerCase();
@@ -54,4 +55,18 @@ export function unread(r, m, when) {
   const newer = r.messages.slice(r.messages.indexOf(last) + 1).filter(item => sender(item).id !== m.id);
   return newer.length ? { text: "Last read " + when(last.at) + " message, " + newer.length + " newer.", message: newer[0].id, label: "Go to first newer message" }
     : { text: "Has read everything so far." };
+}
+
+// The foreground wait a joined session has open: { state, text }. It says what
+// the wait asked for, never that the session is running, reading or replying.
+export function openWait(r, m, online) {
+  if (!online) return { state: "offline", text: "Open waits are not known while offline." };
+  const list = r.member_waits;
+  if (list === undefined) return { state: "unknown", text: "This server does not report open waits." };
+  const own = Array.isArray(list) ? list.filter(w => w?.member_id === m.id) : [];
+  if (own.length === 1 && own[0].mode === "all") return { state: "all", text: "Open wait for any new post." };
+  if (own.length === 1 && own[0].mode === "mentions") return { state: "mentions", text: "Open wait for @" + m.name + " mentions." };
+  // Without a row for this session, only a list that is readable means none.
+  if (!own.length && Array.isArray(list) && list.every(w => typeof w?.member_id === "string")) return { state: "none", text: "No open wait reported." };
+  return { state: "unknown", text: "The wait report could not be read." };
 }

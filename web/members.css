@@ -33,6 +33,7 @@ html[data-keyboard] #note-hint {display:none}
 .member-row small {display:block;margin-top:4px;color:var(--muted);font-size:13px;line-height:1.4;overflow-wrap:anywhere}
 .member-row .actions {margin-top:8px;gap:6px;flex-wrap:wrap}
 .member-state {color:var(--muted)}
+.member-row .member-wait:is([data-wait=all],[data-wait=mentions]) {color:var(--text);font-weight:550}
 .member-lead-note {margin-top:6px;color:var(--accent-strong);font-size:13px;line-height:1.4}
 .member-more,#recent-prompts {margin-top:8px;font-size:13px}
 :is(.member-more,#recent-prompts,#agent-decisions>details)>summary {width:max-content;padding:4px 0;color:var(--accent-strong);font-weight:550;cursor:pointer}

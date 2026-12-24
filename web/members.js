@@ -1,12 +1,12 @@
 // Invited sessions of a room: who they are, what they last read, the agents
 // they suggest and how to invite another one. Every change is one choice by the
 // person here. Nothing a session writes can approve, resume or start anything.
-import { providerName } from "./agents.js?v=45";
-import { button, el, node, same } from "./dom.js?v=45";
-import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=45";
-import { copyText, isUuid } from "./links.js?v=45";
-import { decided, unread } from "./records.js?v=45";
-import { excerpt, sender } from "./turns.js?v=45";
+import { providerName } from "./agents.js?v=46";
+import { button, el, node, same } from "./dom.js?v=46";
+import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=46";
+import { copyText, isUuid } from "./links.js?v=46";
+import { decided, openWait, unread } from "./records.js?v=46";
+import { excerpt, sender } from "./turns.js?v=46";
 
 const count = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 
@@ -53,6 +53,19 @@ export function createMembers(ctx) {
     const last = r.messages.findLast(item => sender(item).id === m.id), state = unread(r, m, ctx.when);
     return { ...state, text: state.text + (last ? " Last post " + ctx.when(last.at) + "." : "") };
   }
+  // Only a joined session in an open room can have a wait.
+  const canWait = (r, m) => m.state === "joined" && ctx.isOpen(r);
+  // Waits start and stop often. Only their text changes, so a new one never
+  // rebuilds a row while someone is using its buttons.
+  function waits(r) {
+    for (const m of members(r)) {
+      const note = [...panel.querySelectorAll("[data-member]")].find(c => c.dataset.member === m.id)?.querySelector(".member-wait");
+      if (!note) continue;
+      const { state, text } = openWait(r, m, ctx.online());
+      note.dataset.wait = state;
+      if (note.textContent !== text) note.textContent = text;
+    }
+  }
   function row(r, m) {
     const state = progress(r, m), item = node("article", null, "member-row"), head = node("div", null, "room-row"), who = node("div", null, "identity");
     item.dataset.member = m.id;
@@ -60,6 +73,7 @@ export function createMembers(ctx) {
     head.append(sessionMark(m.name), who, node("span", m.state === "joined" ? "Joined" : "Invited", "state member-state " + m.state));
     item.append(head);
     if (m.lead) item.append(node("div", "Lead. It can pause agents, and only you can resume them.", "member-lead-note"));
+    if (canWait(r, m)) item.append(node("small", null, "member-wait"));
     item.append(node("small", state.text, "member-progress"));
     if (state.message) {
       // Only this page moves. What the session has read stays as it is.
@@ -87,6 +101,11 @@ export function createMembers(ctx) {
     more.append(summary, rest);
     const actions = node("div", null, "actions");
     actions.append(guideButton);
+    if (canWait(r, m)) {
+      const steps = act("Wait steps", m.id, "member-steps", true, () => showGuide({ room: r.id, member: m.id, name: m.name, kind: m.kind }, true));
+      steps.setAttribute("aria-label", "Wait steps for " + m.name);
+      actions.append(steps);
+    }
     item.append(actions, more);
     return item;
   }
@@ -116,7 +135,9 @@ export function createMembers(ctx) {
       else if (!list.length) parts.push(node("p", "A Codex or Claude Code session you already use can read this room and post in it. A pinned or shared terminal has not joined."));
       if (list.length && !ctx.isOpen(r)) parts.push(node("p", "Sessions have no access until you reopen the room."));
       parts.push(...list.map(m => row(r, m)));
-      if (list.some(m => m.state === "joined")) parts.push(node("p", "Joined means the invitation was used. Unread means its tools have not fetched the message. Tether cannot tell whether the session is running now."));
+      if (list.some(m => m.state === "joined")) parts.push(node("p", "Joined means the invitation was used. Unread means its tools have not fetched the message."
+        + (list.some(m => canWait(r, m)) ? " An open wait is a wait command that is connected now. A session can run without one." : "")
+        + " Tether cannot tell whether a session is running or will reply."));
       if (states.length) parts.push(history(states));
       return parts;
     });
@@ -364,6 +385,8 @@ export function createMembers(ctx) {
   });
   dialog.addEventListener("close", () => {
     if (dialog.open) return;
+    if (opener) [...panel.querySelectorAll("[data-focus]")].find(b => b.dataset.focus === opener)?.focus({ preventScroll: true });
+    opener = undefined;
     drop();
     target = shown = null;
     seen = false;
@@ -408,7 +431,7 @@ export function createMembers(ctx) {
       node("p", "In a trusted terminal, not one the session can use. The shell and the session share this invitation and what it has read. If a command is not known, update the Tether folder and run uv sync there."),
       ...part("Join", "Set your Tether folder in the first line. The other commands use it for as long as this terminal is open.", "shell"),
       ...part("Catch up", "Shows every kept message the invitation allows, also those already read. Use it too when the last read message is no longer kept.", "read"),
-      ...part("Wait for a mention", "Runs until a message says @" + p.name + ", then shows it and stops. Press Ctrl-C to stop earlier. It never replies or starts anything. Messages it passes over count as read, and Catch up shows them again.", "wait"),
+      ...part("Wait for a mention", "Runs until a message says @" + p.name + ", then shows it and stops. Remove --mentions to stop at any new post instead. Press Ctrl-C to stop earlier. If your Tether folder is not /opt/tether, run Join above first. It never replies or starts anything. Messages it passes over count as read, and Catch up shows them again.", "wait"),
       ...part("Leave", "This is only a preview and changes nothing.", "leave"),
       node("p", "To leave for good, check that the preview names room " + p.room + " and member " + p.member
         + ". Then type the command again yourself and add --confirm, the room ID and the member ID. Leaving ends this invitation and removes its pending agent requests. Coming back needs a new one."));
@@ -424,13 +447,24 @@ export function createMembers(ctx) {
     for (const old of [...el("guide").querySelectorAll(":scope>details")].slice(1)) old.remove();
     dialog.scrollTop = 0;
   }
-  function showGuide(p) {
+  // The list can be drawn again while the guide is open, so its button is found
+  // by name when the guide closes.
+  let opener;
+  // atWait: straight to the wait command, for someone who already joined.
+  function showGuide(p, atWait) {
     if (dialog.open) return;
+    opener = document.activeElement?.dataset.focus;
     target = p.room;
+    seen = members(ctx.rooms().find(r => r.id === p.room)).some(m => m.id === p.member);
     guide(p);
     keepRecent(p);
     open();
-    el("invite-close").focus({ preventScroll: true });
+    if (!atWait) return el("invite-close").focus({ preventScroll: true });
+    const box = el("guide").querySelector("[data-block=wait]");
+    box.closest("details").open = true;
+    // Its explanation starts two lines above the command.
+    box.previousElementSibling.previousElementSibling.scrollIntoView({ block: "start" });
+    box.querySelector("pre").focus({ preventScroll: true });
   }
 
   function draw() {
@@ -493,6 +527,7 @@ export function createMembers(ctx) {
       }
       suggestions(r);
       people(r);
+      waits(r);
       decisions(r);
       // The new invitation follows the one that was just revoked.
       if (again && !ctx.locked()) {
