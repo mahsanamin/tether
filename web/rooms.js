@@ -1,15 +1,18 @@
-import { createPrompts } from "./prompts.js?v=37";
-import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=37";
-import { button, el, node, options, uuid } from "./dom.js?v=37";
-import { createConversation } from "./conversation.js?v=37";
-import { agentTab, createDock, sharedTab } from "./dock.js?v=37";
-import { createAddress } from "./links.js?v=37";
-import { createQuotes } from "./quotes.js?v=37";
-import { createMembers } from "./members.js?v=37";
-import { createRoomList, statusOf } from "./roomlist.js?v=37";
-import { createSetup, PURPOSES } from "./setup.js?v=37";
-import { prose, sender } from "./turns.js?v=37";
-import { createWork } from "./work.js?v=37";
+import { createPrompts } from "./prompts.js?v=38";
+import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=38";
+import { button, el, node, options, uuid } from "./dom.js?v=38";
+import { createConversation } from "./conversation.js?v=38";
+import { createFileCards } from "./filecards.js?v=38";
+import { createTray } from "./filetray.js?v=38";
+import { agentTab, createDock, sharedTab } from "./dock.js?v=38";
+import { createAddress } from "./links.js?v=38";
+import { createQuotes } from "./quotes.js?v=38";
+import { createMembers } from "./members.js?v=38";
+import { createRoomList, statusOf } from "./roomlist.js?v=38";
+import { createSetup, PURPOSES } from "./setup.js?v=38";
+import { countText } from "./files.js?v=38";
+import { prose, sender } from "./turns.js?v=38";
+import { createWork } from "./work.js?v=38";
 
 export function directed(agents, selected, raw) {
   const input = raw.trim();
@@ -56,7 +59,7 @@ const CONFIRM = {
   room_restore: ["Restore", "Restore room", "The room moves back to Closed. Reopen it there to work in it again."],
 };
 
-export function createRooms(send, navigate, openLive, terms) {
+export function createRooms(send, navigate, openLive, terms, token) {
   const draft = el("draft"), history = el("history");
   const sendTo = el("send-to"), list = el("mention-list"), chips = el("recipient-chips");
   const modal = el("room-modal"), form = el("room-form"), fields = form.elements;
@@ -363,22 +366,25 @@ export function createRooms(send, navigate, openLive, terms) {
     done?.(p);
     if (action === "room_create") setup.saved(payload);
     if (action === "room_answer") answers.delete(payload.question_id);
-    if (["room_send", "room_note"].includes(action)) {
-      const saved = drafts.get(payload.room_id);
-      if (saved?.text === raw) {
-        saved.text = "";
-        if (saved.to === NOBODY) delete saved.to;
-      }
-      if (selected === payload.room_id && draft.value === raw) draft.value = "";
-      quotes.sent(quote);
-      if (selected === payload.room_id) talk.own();
-    }
+    if (["room_send", "room_note"].includes(action)) written(payload.room_id, raw, quote);
     modal.close();
     finish();
     if (action === "room_create" || action === "room_agent_add") select(p.room_id, p.agent_id);
     // Adding takes no pin, so the chosen shortcut follows once the agent exists.
     if (pin) request("room_agent_terminal", { room_id: p.room_id, agent_id: p.agent_id, terminal: pin },
       { before: "@" + payload.name + " was added, but the terminal was not pinned. " });
+  }
+
+  // The room has this text now. Anything typed since then stays.
+  function written(id, raw, quote) {
+    const saved = drafts.get(id);
+    if (saved?.text === raw) {
+      saved.text = "";
+      if (saved.to === NOBODY) delete saved.to;
+    }
+    if (selected === id && draft.value === raw) draft.value = "";
+    quotes.sent(quote);
+    if (selected === id) talk.own();
   }
 
   // Create room can include its first agent. Add agent always has one.
@@ -572,11 +578,14 @@ export function createRooms(send, navigate, openLive, terms) {
   // A note only goes into the room. Its own button is the only way to add one.
   const noteText = () => quotes.add(draft.value.trim());
   function noteTools(solo) {
-    const on = supports("room_note"), text = draft.value.trim(), over = noteText().length - 32768;
+    const on = supports("room_note"), text = draft.value.trim(), files = tray.count();
+    // A form with files sends each line break as two characters.
+    const over = noteText().replace(/\n/g, files ? "\r\n" : "\n").length - 32768;
     el("note-actions").hidden = !on;
-    el("add-note").disabled = locked() || !text || over > 0;
+    el("add-note").textContent = files ? "Add note with " + countText(files) : "Add note";
+    el("add-note").disabled = locked() || (!text && !files) || over > 0 || tray.settling() || !!tray.problem();
     el("add-note").classList.toggle("primary", solo);
-    el("note-hint").hidden = !on || (!solo && !text);
+    el("note-hint").hidden = !on || (!solo && !text && !files);
     el("note-hint").textContent = (solo ? "A note stays in this room and starts nothing." : "Add note keeps this in the room without asking an agent.")
       + " Later messages to an agent can include recent notes as untrusted background.";
     sendTo.hidden = el("room-send").hidden = solo;
@@ -587,13 +596,27 @@ export function createRooms(send, navigate, openLive, terms) {
   function compose() {
     grow();
     const agents = room()?.agents || [], over = noteTools(!agents.length);
+    if (agents.length && tray.count()) return withFiles(over);
     if (!agents.length) {
       quotes.render(null, true);
       el("room-send").disabled = true;
-      el("draft-note").textContent = !online() ? "Offline. Draft kept in this tab." : over > 0 ? "Too long to add by " + over + " characters." : "";
+      el("draft-note").textContent = !online() ? "Offline. Draft kept in this tab." : over > 0 ? "Too long to add by " + over + " characters." : tray.problem();
       return;
     }
     return routed();
+  }
+  // Files only go into a note. Sending the text alone to an agent while files
+  // wait here would look as if the agent got them too.
+  function withFiles(over) {
+    const to = orphaned() ? null : recipient();
+    quotes.render(null, true);
+    sendTo.textContent = to ? "To @" + to.name : "Choose recipient";
+    sendTo.title = to ? "Change recipient" : "Choose who gets this draft";
+    for (const chip of chips.children) chip.setAttribute("aria-pressed", String(chip.dataset.agent === to?.id));
+    el("room-send").disabled = true;
+    el("draft-note").textContent = !online() ? "Offline. Draft and files kept in this tab." : over > 0 ? "Too long to add by " + over + " characters."
+      : tray.problem() || "No agent gets files. Choose Add note, or remove the files to send a message" + (to ? " to @" + to.name : "") + ".";
+    return null;
   }
   function routed() {
     const agents = room().agents;
@@ -764,6 +787,7 @@ export function createRooms(send, navigate, openLive, terms) {
   el("add-note").onclick = () => {
     compose();
     if (el("add-note").disabled || !isOpen(room())) return;
+    if (tray.count()) return tray.post(noteText(), { raw: draft.value, quote: quotes.current() });
     request("room_note", { room_id: selected, text: noteText() }, { quote: quotes.current() });
   };
   function drawChips(r) {
@@ -1008,7 +1032,18 @@ export function createRooms(send, navigate, openLive, terms) {
       if (!el("roster").getClientRects().length) el("toggle-agents").setAttribute("aria-expanded", "true");
     },
   });
+  const cards = createFileCards({ rooms: () => rooms, supports, online, isOpen, token, when, refresh, notice });
+  const tray = createTray({
+    room, supports, online, locked, isOpen, token, refresh, view: cards.view, unview: cards.unview,
+    changed: () => render(),
+    sent(id, { raw, quote }, message) {
+      written(id, raw, quote);
+      if (!rooms.find(r => r.id === id)?.messages.some(m => m.id === message)) refresh();
+      render();
+    },
+  });
   const talk = createConversation({
+    files: cards,
     rooms: () => rooms, fresh: news, watching,
     canReply: r => talkable(r),
     reply(m) {
@@ -1135,11 +1170,13 @@ export function createRooms(send, navigate, openLive, terms) {
     feedback();
     const r = room();
     dock.draw(r);
+    tray.render();
     // On reconnect, wait for fresh room and session snapshots before reopening.
     if (dock.attached() && online()) terms.reopen(true);
     attention();
     for (const id of ["new-room", "rename-room", "delete-room", "add-agent"]) el(id).disabled = locked();
     detail(r);
+    cards.update();
     people.render();
     markRead(r);
     roomList(r);
@@ -1208,8 +1245,9 @@ export function createRooms(send, navigate, openLive, terms) {
     el("room-context").hidden = !line;
     el("room-context").replaceChildren(node("strong", PURPOSES[r.purpose || "general"]), node("span", line.replace(/\s+/g, " ")));
     el("room-closed").hidden = open;
+    const files = tray.count(r.id), kept = [drafts.get(r.id)?.text?.trim() || draft.value.trim() ? "unsent message" : "", files ? "attached file" + (files > 1 ? "s" : "") : ""].filter(Boolean);
     el("room-closed-text").textContent = "This room is " + statusOf(r) + ". The history is read only."
-      + (drafts.get(r.id)?.text?.trim() || draft.value.trim() ? " Your unsent message is kept in this tab." : "");
+      + (kept.length ? " Your " + kept.join(" and ") + (kept.length > 1 || files > 1 ? " are" : " is") + " kept in this tab." : "");
     const back = statusOf(r) === "archived" ? "room_restore" : "room_reopen";
     el("room-reopen").textContent = CONFIRM[back][0];
     el("room-reopen").hidden = !supports(back);
@@ -1601,7 +1639,12 @@ export function createRooms(send, navigate, openLive, terms) {
     frame(type, p) {
       if (type === "rooms_state") {
         rooms = p.rooms;
-        if (Array.isArray(p.features)) features = new Set(p.features);
+        // A form sends line breaks as CR LF. Show the note as it was typed.
+        for (const m of rooms.flatMap(r => r.messages)) if (m.attachments?.length) m.text = m.text.replace(/\r\n/g, "\n");
+        if (Array.isArray(p.features)) {
+          features = new Set(p.features);
+          tray.accept(p.room_file_limits);
+        }
         ready = true;
         work.follow(rooms);
         terms.checkProgress();
@@ -1611,6 +1654,7 @@ export function createRooms(send, navigate, openLive, terms) {
         dock.forget(ids);
         for (const id of marked.keys()) if (!ids.has(id)) marked.delete(id);
         quotes.forget(ids);
+        tray.forget(ids);
         people.follow(ids);
         // Another browser decided first. An answer of our own is still coming.
         if (modal.open && approving() && !pending && !room()?.agent_requests?.some(q => q.id === asked.id)) {

@@ -7,20 +7,21 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=37"></script>
-    <meta name="app-version" content="37" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=37" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=37" />
-    <link rel="manifest" href="/manifest.webmanifest?v=37" />
+    <script src="/appearance.js?v=38"></script>
+    <meta name="app-version" content="38" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=38" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=38" />
+    <link rel="manifest" href="/manifest.webmanifest?v=38" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=37" />
-    <link rel="stylesheet" href="/style.css?v=37" />
-    <link rel="stylesheet" href="/rooms.css?v=37" />
-    <link rel="stylesheet" href="/workspace.css?v=37" />
-    <link rel="stylesheet" href="/conversation.css?v=37" />
-    <link rel="stylesheet" href="/terminals.css?v=37" />
-    <link rel="stylesheet" href="/members.css?v=37" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=38" />
+    <link rel="stylesheet" href="/style.css?v=38" />
+    <link rel="stylesheet" href="/rooms.css?v=38" />
+    <link rel="stylesheet" href="/workspace.css?v=38" />
+    <link rel="stylesheet" href="/conversation.css?v=38" />
+    <link rel="stylesheet" href="/terminals.css?v=38" />
+    <link rel="stylesheet" href="/members.css?v=38" />
+    <link rel="stylesheet" href="/files.css?v=38" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -115,9 +116,22 @@
                     <div id="recipient-chips" role="group" aria-label="Address an agent"></div>
                     <div id="reply-quote" role="group" aria-label="Quoted message" hidden></div>
                     <textarea id="draft" rows="2" placeholder="Message an agent, or type @ to pick one" aria-label="Message agent" aria-controls="mention-list" aria-expanded="false" aria-autocomplete="list"></textarea>
+                    <div id="note-files" role="group" aria-label="Files for your note" hidden>
+                      <ul id="file-list"></ul>
+                      <small id="file-count"></small>
+                      <small id="file-audience"></small>
+                    </div>
+                    <div id="file-status" hidden>
+                      <span id="file-text" role="status"></span>
+                      <progress id="file-progress" max="100" hidden></progress><span id="file-part" aria-hidden="true" hidden></span>
+                      <button type="button" id="file-cancel" hidden>Cancel upload</button>
+                      <button type="button" class="primary" id="file-retry" hidden>Retry</button>
+                      <button type="button" id="file-stop" hidden>Stop retrying</button>
+                      <button type="button" id="file-dismiss" hidden>Dismiss</button>
+                    </div>
                     <div class="room-row">
                       <button type="button" id="send-to" aria-haspopup="listbox" aria-controls="mention-list" aria-expanded="false"></button>
-                      <span id="note-actions" hidden><button type="button" id="add-note" aria-describedby="note-hint">Add note</button></span>
+                      <span id="note-actions" hidden><button type="button" id="attach-files">Attach</button><input type="file" id="room-file-input" aria-label="Files for your note" multiple hidden /><button type="button" id="add-note" aria-describedby="note-hint">Add note</button></span>
                       <button class="primary" id="room-send">Send ↑</button>
                     </div>
                     <div id="draft-note" role="status"></div>
@@ -351,6 +365,24 @@ uv run tether-term --help</code></li>
             <button type="button" class="term-btn" id="member-cancel">Cancel</button>
             <button type="button" class="term-btn" id="member-confirm"></button>
           </div>
+        </dialog>
+        <dialog id="file-dialog" aria-labelledby="file-title" aria-describedby="file-warning">
+          <h2 id="file-title"></h2>
+          <p id="file-warning"></p>
+          <p id="file-result" role="status"></p>
+          <div class="actions">
+            <button type="button" class="term-btn" id="file-keep">Keep file</button>
+            <button type="button" class="term-btn" id="file-confirm">Remove file</button>
+          </div>
+        </dialog>
+        <dialog id="file-viewer" aria-labelledby="viewer-title">
+          <div class="viewer-head">
+            <h2 id="viewer-title"></h2>
+            <button type="button" class="term-btn" id="viewer-save">Download</button>
+            <button type="button" class="term-btn" id="viewer-close">Close</button>
+          </div>
+          <p id="viewer-note" role="status"></p>
+          <img id="viewer-image" alt="" hidden />
         </dialog>
         <dialog id="invite-dialog" aria-labelledby="invite-title">
           <h2 id="invite-title"></h2>
@@ -661,8 +693,8 @@ uv run tether-term --help</code></li>
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=37"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=37"></script>
-    <script type="module" src="/app.js?v=37"></script>
+    <script src="/vendor/xterm/xterm.js?v=38"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=38"></script>
+    <script type="module" src="/app.js?v=38"></script>
   </body>
 </html>

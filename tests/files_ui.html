@@ -1,0 +1,594 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Room file checks</title>
+<!-- Serve the repository locally and open /tests/files_ui.html. The server below is a stub. No provider, terminal or credential is used, and nothing is saved to disk. -->
+<style>
+body {font:16px system-ui;margin:8px}
+iframe {border:0;height:844px;display:block}
+#cases {display:flex;gap:10px}
+</style>
+<div id="result">Running…</div>
+<div id="cases"></div>
+<script type="module">
+import { address, limitsOf, nameProblem, refusal, sameFile, sizeText } from "/web/files.js";
+import { preview, quoted, quoteText, splitQuote } from "/web/turns.js";
+const result = document.querySelector("#result");
+const source = await (await fetch("/web/index.html")).text();
+const assert = (ok, label) => { if (!ok) throw Error(label); };
+const eq = (a, b, label) => assert(JSON.stringify(a) === JSON.stringify(b), label + ": " + JSON.stringify(a) + " is not " + JSON.stringify(b));
+const MEMBERS = ["room_update","room_close","room_reopen","room_agent_pause","room_agent_resume","room_note","room_member_invite"];
+const FULL = [...MEMBERS, "room_files"], LIMITS = {files:5, file_bytes:10485760, post_bytes:20971520, days:14};
+const TOKEN = "owner-token-value";
+const copy = value => JSON.parse(JSON.stringify(value));
+const uid = (kind, n) => kind.repeat(8) + "-0000-4000-8000-" + String(n).padStart(12, "0");
+const wait = ms => new Promise(done => setTimeout(done, ms));
+const PNG = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="), c => c.charCodeAt(0));
+
+// ---- pure parts ----
+{
+  eq(limitsOf(LIMITS), LIMITS, "limits");
+  eq([limitsOf(), limitsOf({...LIMITS, files:0}), limitsOf({...LIMITS, days:"14"})], [null, null, null], "incomplete limits are no limits");
+  eq([sizeText(1), sizeText(900), sizeText(2048), sizeText(10485760), sizeText(1572864), sizeText("x")], ["1 byte", "900 bytes", "2 KB", "10 MB", "1.5 MB", "Unknown size"], "sizes");
+  for (const name of ["a.html", "a.SVG", "run.sh", "x.py.txt", "a/b.txt", "a:b", " ", "a\u0000b"]) assert(nameProblem(name), "refused " + name);
+  for (const name of ["Shot 2026-12-24 at 1.14.00 PM.png", "notes", "r\u00e9sum\u00e9.pdf", ".env.txt"]) assert(!nameProblem(name), "accepted " + name);
+  assert(await sameFile(new File(["one"], "a?.txt"), new File(["one"], "a_.txt")), "names the server stores alike");
+  assert(!await sameFile(new File(["one"], "a.txt"), new File(["two"], "a.txt")) && !await sameFile(new File(["one"], "a.txt"), new File(["one"], "b.txt")), "different files");
+  eq(address(uid("c", 1), uid("f", 1), true), "/api/rooms/" + uid("c", 1) + "/files/" + uid("f", 1) + "/preview", "address");
+  for (const bad of ["../x", "", null, "https://example.com"]) {
+    let threw = false;
+    try { address(uid("c", 1), bad); } catch { threw = true; }
+    assert(threw, "only checked ids enter an address");
+  }
+  eq(refusal(403, null).code, "unauthorized", "a refusal without JSON");
+  assert(refusal(418, {message:{x:1}}).text.includes("418") && refusal(413, null).text.includes("larger"), "odd answers get words");
+  const bare = {id:uid("b", 1), author:"You", at:"2026-01-01T00:00:00Z", text:"", attachments:[{filename:"private.png"}]}, q = quoted(uid("c", 1), bare, "You");
+  eq([preview(bare), q.text], ["[Attachment]", "[Attachment]"], "a quote never names a file");
+  eq(splitQuote("\n\n" + quoteText(q)).text, "", "a quote with files and no caption");
+}
+
+async function write(frame) {
+  await new Promise(resolve => {
+    frame.onload = resolve;
+    frame.src = location.pathname + "?frame";
+  });
+  const root = frame.contentDocument.documentElement;
+  root.innerHTML = source.replaceAll('="/', '="/web/').replace(/<script[^>]*><\/script>/g, "").replace(/^[\s\S]*?<html[^>]*>/, "");
+  await Promise.all([...root.querySelectorAll("link[rel=stylesheet]")].map(l => l.sheet || new Promise(done => l.onload = done)));
+}
+
+async function check(width, theme) {
+  const frame = document.createElement("iframe");
+  frame.width = width;
+  document.querySelector("#cases").append(frame);
+  await write(frame);
+  const w = frame.contentWindow, doc = frame.contentDocument, phone = width <= 720;
+  doc.documentElement.dataset.theme = theme;
+  const store = new Map([["tether_token", TOKEN]]), session = new Map();
+  const area = map => ({getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: k => map.delete(k)});
+  Object.defineProperty(w, "localStorage", {configurable:true, value:area(store)});
+  Object.defineProperty(w, "sessionStorage", {configurable:true, value:area(session)});
+  let copied = "";
+  Object.defineProperty(w.navigator, "clipboard", {configurable:true, value:{writeText: text => (copied += text, Promise.resolve())}});
+  const logged = [];
+  for (const k of ["log", "info", "warn", "error", "debug"]) w.console[k] = (...a) => logged.push(a.join(" "));
+  // Every object URL is counted. Downloads are caught and never reach the disk.
+  const urls = new Set(), saved = [], make = w.URL.createObjectURL.bind(w.URL), drop = w.URL.revokeObjectURL.bind(w.URL);
+  w.URL.createObjectURL = blob => { const url = make(blob); urls.add(url); return url; };
+  w.URL.revokeObjectURL = url => { assert(urls.delete(url), "released once"); drop(url); };
+  w.HTMLAnchorElement.prototype.click = function () { saved.push({name:this.download, href:this.href}); };
+  // Long timers are held here and run by hand.
+  const later = w.setTimeout.bind(w), held = [];
+  w.setTimeout = (run, ms, ...rest) => {
+    if (ms < 9000) return later(run, ms, ...rest);
+    const id = later(() => {}, 1e8);
+    held.push({id, ms, run});
+    return id;
+  };
+  const cancel = w.clearTimeout.bind(w);
+  w.clearTimeout = id => {
+    const at = held.findIndex(t => t.id === id);
+    if (at >= 0) held.splice(at, 1);
+    cancel(id);
+  };
+  const elapse = ms => held.filter(t => t.ms === ms).forEach(t => { held.splice(held.indexOf(t), 1); t.run(); });
+
+  // ---- a stub with the file rules of the server ----
+  let rooms = [], features = FULL, limits = LIMITS, socket, serial = 0;
+  const sent = [], bytes = new Map(), receipts = new Map(), uploads = [], calls = [];
+  const quiet = ["hello", "rooms_list", "room_mark_read", "term_list"], writes = () => sent.filter(f => !quiet.includes(f.type));
+  const receive = (type, payload) => socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload:copy(payload)})}));
+  const state = extra => receive("rooms_state", {rooms, ...extra}), announce = () => state({features, ...(features.includes("room_files") ? {room_file_limits:limits} : {})});
+  const message = (text, attachments, extra) => ({id:uid("b", ++serial), author:"You", author_kind:"owner", author_id:"owner", agent_id:null, text,
+    at:new Date(Date.now() + serial * 1000).toISOString(), ...(attachments ? {attachments} : {}), ...extra});
+  const stored = (filename, data, extra) => {
+    const id = uid("f", ++serial);
+    bytes.set(id, data);
+    return {id, filename, size_bytes:data.length, media_type:"application/octet-stream", preview:false, status:"available", expires_at:new Date(Date.now() + 14 * 864e5).toISOString(), ...extra};
+  };
+  const picture = (name, extra) => stored(name, PNG, {media_type:"image/png", preview:true, ...extra});
+  const no = (status, code, message) => ({status, body:{code, message}});
+  async function accept(x) {
+    const id = x.body.get("request_id"), text = (x.body.get("text") || "").replace(/\r?\n/g, "\r\n"), files = x.body.getAll("files"), r = rooms.find(item => x.url === "/api/rooms/" + item.id + "/files");
+    eq([...new Set(x.body.keys())].filter(k => !["request_id", "text", "files"].includes(k)), [], "form fields");
+    if (x.headers["X-Tether-Token"] !== TOKEN) return no(403, "unauthorized", "Sign in as the owner to access room files.");
+    if (!r) return no(404, "not_found", "Room or file not found.");
+    if (r.status !== "open") return no(409, "room_closed", "Reopen this room before making changes.");
+    const key = JSON.stringify([r.id, text, await Promise.all(files.map(async f => [f.name, await f.text()]))]), old = receipts.get(id);
+    if (old) return old.key === key && r.messages.some(m => m.id === old.ack.message_id) ? {status:200, body:old.ack} : no(409, "stale_request", "Review the room before posting again with a new request ID.");
+    const m = message(text, await Promise.all(files.map(async f => (/png/.test(f.type) ? picture : stored)(f.name, new Uint8Array(await f.arrayBuffer())))));
+    r.messages.push(m);
+    const ack = {request_id:id, room_id:r.id, message_id:m.id};
+    receipts.set(id, {key, ack});
+    return {status:200, body:ack};
+  }
+  w.XMLHttpRequest = class {
+    upload = {}; headers = {}; status = 0; responseText = "";
+    open(method, url) { Object.assign(this, {method, url}); }
+    setRequestHeader(k, v) { this.headers[k] = v; }
+    send(body) { this.body = body; uploads.push(this); }
+    abort() { this.aborted = true; }
+    progress(loaded, total) { this.upload.onprogress?.({lengthComputable:true, loaded, total}); }
+    finish(status, body) {
+      Object.assign(this, {status, responseText:typeof body === "string" ? body : JSON.stringify(body)});
+      this.onload?.({});
+    }
+    // The server gets the whole form. first: its snapshot arrives before the answer.
+    async deliver({lose, first = true} = {}) {
+      this.upload.onload?.({});
+      const {status, body} = await accept(this);
+      if (first) state();
+      if (lose) this.onerror?.({});
+      else this.finish(status, body);
+      if (!first) state();
+      await wait(5);
+    }
+  };
+  let answer = null, hold = null;
+  w.fetch = async (url, {method = "GET", headers = {}, body, signal} = {}) => {
+    if (!String(url).startsWith("/api/rooms/")) return new Promise(() => {});
+    calls.push({url, method, headers, body});
+    const reply = (status, data, type = "application/json") => new w.Response(data instanceof Uint8Array ? data : typeof data === "string" ? data : JSON.stringify(data), {status, headers:{"Content-Type":type}});
+    if (hold) await Promise.race([hold, new Promise((_, stop) => signal?.addEventListener("abort", () => stop(Error("aborted"))))]);
+    const special = answer?.(method, url);
+    if (special === "lost") throw Error("network");
+    if (special) return reply(...special);
+    const [, , , room, , id, small] = url.split("/"), r = rooms.find(item => item.id === room), m = r?.messages.find(item => item.attachments?.some(f => f.id === id)), f = m?.attachments.find(item => item.id === id);
+    if (headers["X-Tether-Token"] !== TOKEN) return reply(403, no(403, "unauthorized", "Sign in.").body);
+    if (!f) return reply(404, {code:"not_found", message:"Room or file not found."});
+    if (method === "DELETE") {
+      const {request_id, confirmed} = JSON.parse(body);
+      assert(confirmed === true && headers["Content-Type"] === "application/json", "confirmed removal");
+      delete f.id;
+      f.status = "removed";
+      state();
+      return reply(200, {request_id, room_id:room, file_id:id, message_id:m.id});
+    }
+    if (f.status !== "available") return reply(410, {code:"unavailable", message:"This file is missing or changed."});
+    return reply(200, bytes.get(id), small ? f.media_type : "application/octet-stream");
+  };
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      super();
+      socket = this;
+      queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
+    }
+    send(data) {
+      const f = JSON.parse(data), {request_id, room_id} = f.payload;
+      sent.push(f);
+      if (f.type === "rooms_list" && sent.some(s => s.type === "hello") && rooms.length) queueMicrotask(announce);
+      if (["room_note", "room_send"].includes(f.type)) queueMicrotask(() => {
+        rooms.find(r => r.id === room_id).messages.push(message(f.payload.text, null, {agent_id:f.payload.agent_id || null}));
+        receive("room_ack", {request_id, room_id});
+        state();
+      });
+    }
+  };
+  const studio = {name:"studio",transport:"local",sessions:[{name:"build"}],prompts:[],reported:true,agent_options:true,claude_profiles:[],projects:["api"],providers:["codex"],create:true};
+  const worker = (n, name) => ({id:uid("a", n), name, machine:"studio", project:"api", provider:"codex", model:"", permission:"read-only", state:"idle", session:null, terminal:"", paused:false, start_from:"recent"});
+  const room = (n, title, extra = {}) => ({purpose:"general",brief:"",source_url:"",machine:"",project:"",intent:"",context:"",now:"",next:"",links:[],outcomes:[],
+    revision:0,status:"open",terminals:[],live_source:null,read_id:null,id:uid("c", n),title,agents:[],messages:[],members:[],agent_requests:[], ...extra});
+  const hostile = "<img src=x onerror=alert(1)>.png", quietRoom = room(1, "Notes"), busy = room(2, "Release", {agents:[worker(1, "builder"), worker(2, "reviewer")]});
+  rooms = [quietRoom, busy];
+
+  const el = id => doc.getElementById(id), click = id => el(id).click(), shown = id => el(id).getClientRects().length > 0, text = id => el(id).textContent;
+  const draft = el("draft"), hist = el("history"), now = () => el("file-status").hidden ? "" : el("file-status").dataset.state;
+  const fill = value => {
+    draft.value = value;
+    draft.setSelectionRange(value.length, value.length);
+    draft.dispatchEvent(new w.Event("input", {bubbles:true}));
+  };
+  const until = async (test, label) => {
+    for (let i = 0; i < 300; i++) {
+      if (test()) return;
+      await wait(10);
+    }
+    throw Error("timed out: " + label + ". " + text("file-text"));
+  };
+  const file = (name, body = "data of " + name, type = "text/plain") => new w.File([body], name, {type});
+  const image = (name = "image.png", tail = "") => new w.File([PNG, tail], name, {type:"image/png"});
+  const transfer = (files, words) => ({files, types:[...(files.length ? ["Files"] : []), ...(words ? ["text/plain"] : [])], getData: () => words || "", dropEffect:"none"});
+  const give = (target, type, name, data) => {
+    const e = new w.Event(type, {bubbles:true, cancelable:true});
+    Object.defineProperty(e, name, {value:data});
+    target.dispatchEvent(e);
+    return e;
+  };
+  const paste = (target, files, words) => give(target, "paste", "clipboardData", transfer(files, words));
+  const names = () => [...el("file-list").querySelectorAll("strong")].map(s => s.textContent);
+  const settled = () => until(() => !text("file-text").startsWith("Reading"), "files read");
+  const attach = async (...files) => { paste(draft, files); await settled(); };
+  const open = r => el("room-list").querySelector('[data-room="' + r.id + '"]').click();
+  const card = f => [...hist.querySelectorAll(".file-card")].find(c => c.querySelector("strong").textContent === f.filename);
+  const fits = label => {
+    assert(doc.documentElement.scrollWidth <= width, "page fits: " + label);
+    for (const b of doc.querySelectorAll("#room-compose button,.file-card button,dialog[open] button")) {
+      const box = b.getBoundingClientRect();
+      if (box.width) assert(box.left >= 0 && box.right <= width && b.scrollWidth <= b.clientWidth + 1, "button fits: " + label + " " + (b.id || b.className));
+    }
+  };
+  const traces = () => JSON.stringify([[...store].filter(([k]) => k !== "tether_token"), [...session], w.location.href, w.history.state, copied, logged]);
+
+  const script = doc.createElement("script");
+  script.type = "module";
+  script.src = "/web/app.js";
+  const started = new Promise(resolve => script.onload = resolve);
+  doc.body.append(script);
+  await started;
+  await wait(15);
+  receive("welcome", {legacy:false, terminals:{machines:[studio]}});
+  announce();
+  await wait(15);
+
+  // ---- picking, pasting and dropping ----
+  open(quietRoom);
+  assert(shown("attach-files") && el("attach-files").getAttribute("aria-disabled") === "false" && !shown("note-files") && !now(), "ready for files");
+  let picks = 0;
+  el("room-file-input").click = () => picks++;
+  click("attach-files");
+  assert(picks === 1 && el("room-file-input").multiple, "opens the picker");
+  const choose = files => {
+    Object.defineProperty(el("room-file-input"), "files", {configurable:true, value:files});
+    el("room-file-input").dispatchEvent(new w.Event("change"));
+  };
+  choose([file("plan.txt"), file("plan.txt", "another plan")]);
+  await settled();
+  eq(names(), ["plan.txt", "plan.txt"], "same name, different contents");
+  assert(!el("add-note").disabled && text("add-note") === "Add note with 2 files", "files need no caption");
+  assert(text("file-audience").includes("never the files") && text("file-audience").includes("14 days") && text("file-count").startsWith("2 of 5 files"), "who gets what, how long and how many");
+  fill("Keep\nthis");
+  assert(!paste(draft, [], "words").defaultPrevented, "plain text pastes as before");
+  assert(!paste(draft, [image()], "mixed words").defaultPrevented, "the text of a mixed paste stays");
+  await settled();
+  assert(paste(draft, [file("plan.txt")]).defaultPrevented, "a file alone is taken");
+  await settled();
+  assert(names().length === 3 && text("file-text").includes("already attached") && now() === "note", "a duplicate is refused by name");
+  await attach(file("page.html"), file("empty.txt", ""), new w.File([new Uint8Array(LIMITS.file_bytes + 1)], "big.bin"));
+  assert(["page.html", "empty.txt", "big.bin", "10 MB"].every(t => text("file-text").includes(t)) && names().length === 3 && draft.value === "Keep\nthis", "refusals name the file and keep the draft");
+  const broken = file("moved.txt");
+  broken.arrayBuffer = () => Promise.reject(Error("gone"));
+  await attach(broken, file("a.txt"), file("b.txt"), file("c.txt"));
+  assert(names().length === 5 && text("file-text").includes("moved.txt") && text("file-text").includes("1 was left out"), "unreadable file and count limit");
+  fits("five files");
+  // A preview of a picked image, and its address.
+  const thumb = el("file-list").querySelector(".file-thumb");
+  assert(urls.size === 1 && thumb.querySelector("img").src.startsWith("blob:"), "one local preview");
+  thumb.focus();
+  thumb.click();
+  assert(el("file-viewer").open && shown("viewer-image") && !shown("viewer-save") && doc.activeElement.id === "viewer-close", "local viewer");
+  click("viewer-close");
+  await until(() => doc.activeElement === thumb, "focus returns to the preview");
+  el("file-list").querySelectorAll(".drop-file")[2].click();
+  assert(!urls.size && names().length === 4 && doc.activeElement.classList.contains("drop-file"), "removed, released, focus kept");
+  // Drops: only on the message box, never replacing the page.
+  const over = give(hist, "dragover", "dataTransfer", transfer([file("x.txt")]));
+  assert(over.defaultPrevented && over.dataTransfer.dropEffect === "none" && el("room-compose").hasAttribute("data-drop"), "shows where to drop");
+  const missed = give(hist, "drop", "dataTransfer", transfer([file("x.txt")]));
+  assert(missed.defaultPrevented && names().length === 4 && !el("room-compose").hasAttribute("data-drop"), "a drop beside it changes nothing");
+  assert(!give(draft, "drop", "dataTransfer", transfer([], "dragged words")).defaultPrevented, "dragged text is left alone");
+  assert(give(draft, "dragover", "dataTransfer", transfer([file("x.txt")])).dataTransfer.dropEffect === "copy", "accepted here");
+  give(draft, "drop", "dataTransfer", transfer([file("dropped.txt")]));
+  await settled();
+  eq(names().at(-1), "dropped.txt", "dropped");
+  for (const target of [el("term-text"), el("term-line"), el("room-terminals")]) {
+    assert(!paste(target, [image()], "rm").defaultPrevented && names().length === 5, "a terminal paste is not touched");
+  }
+  // Files belong to one room.
+  open(busy);
+  assert(!shown("note-files") && !names().length && text("add-note") === "Add note", "not shown in another room");
+  await attach(image("shot.png"));
+  open(quietRoom);
+  assert(names().length === 5 && !urls.size && draft.value === "Keep\nthis", "kept for its own room, other previews released");
+  click("attach-files");
+  open(busy);
+  choose([file("late.txt")]);
+  await wait(30);
+  assert(names().length === 1, "a late pick does not move to the room on screen");
+  assert(!writes().length && !uploads.length && !calls.length, "nothing has left the page");
+
+  // ---- no agent gets files ----
+  fill("Look at this");
+  assert(el("room-send").disabled && text("draft-note").includes("No agent gets files") && text("send-to") === "To @builder", "Send is off and says why");
+  draft.dispatchEvent(new w.KeyboardEvent("keydown", {key:"Enter", bubbles:true, cancelable:true}));
+  el("room-compose").requestSubmit();
+  assert(!writes().length && !uploads.length, "Enter sends nothing");
+  fits("files with agents");
+  el("file-list").querySelector(".drop-file").click();
+  assert(!el("room-send").disabled && !shown("note-files"), "without files the message can go");
+
+  // ---- upload ----
+  open(quietRoom);
+  for (const name of ["a.txt", "b.txt", "dropped.txt"]) [...el("file-list").querySelectorAll(".drop-file")].find(b => b.getAttribute("aria-label") === "Remove " + name).click();
+  click("add-note");
+  let x = uploads.at(-1);
+  eq([uploads.length, x.method, x.url, x.headers], [1, "POST", "/api/rooms/" + quietRoom.id + "/files", {"X-Tether-Token":TOKEN}], "one authenticated upload");
+  assert(!writes().length && x.body.get("text") === "Keep\nthis" && x.body.getAll("files").length === 2, "a note, not a message");
+  x.progress(45, 100);
+  assert(now() === "sending" && el("file-progress").value === 45 && text("file-part") === "45%" && el("add-note").disabled && el("file-list").querySelector(".drop-file").disabled, "progress, contents fixed");
+  fits("upload");
+  await attach(file("more.txt"));
+  assert(names().length === 2, "nothing joins a running upload");
+  click("file-cancel");
+  assert(x.aborted && now() === "note" && text("file-text").includes("canceled") && names().length === 2 && draft.value === "Keep\nthis", "cancel keeps everything");
+  x.finish(200, {request_id:x.body.get("request_id"), room_id:quietRoom.id, message_id:uid("b", 999)});
+  assert(names().length === 2, "a late answer of a canceled upload is ignored");
+  click("add-note");
+  const first = x.body.get("request_id");
+  x = uploads.at(-1);
+  eq(x.body.get("request_id"), first, "same contents, same request");
+  // The room changes first, then the answer is lost.
+  await x.deliver({lose:true});
+  assert(quietRoom.messages.length === 1 && now() === "unconfirmed" && names().length === 2 && draft.value === "Keep\nthis" && el("add-note").disabled, "not taken for a success or a failure");
+  assert(shown("file-retry") && text("file-text").includes("may already be in the room"), "says what is known");
+  fits("unconfirmed");
+  click("file-retry");
+  await uploads.at(-1).deliver();
+  assert(uploads.at(-1).body.get("request_id") === first && quietRoom.messages.length === 1 && !names().length && !draft.value && !now(), "one note after the retry");
+  const body = hist.querySelector(".turn:last-child .turn-body");
+  assert(body.textContent === "Keep\nthis" && hist.querySelector(".turn-tag").textContent === "note", "line breaks as typed");
+  // 5xx, a page instead of JSON, and no answer at all are all open questions.
+  fill("Second");
+  await attach(image());
+  click("add-note");
+  uploads.at(-1).finish(503, {code:"unconfirmed", message:"Save not confirmed."});
+  assert(now() === "unconfirmed", "503");
+  click("file-retry");
+  uploads.at(-1).finish(200, "<html>proxy</html>");
+  assert(now() === "unconfirmed" && text("file-text").includes("could not be read"), "unreadable answer");
+  click("file-retry");
+  elapse(30000);
+  assert(now() === "unconfirmed" && uploads.at(-1).aborted, "a stalled upload stops");
+  click("file-retry");
+  uploads.at(-1).upload.onload({});
+  assert(now() === "saving" && text("file-cancel") === "Stop waiting", "waiting for the server");
+  elapse(60000);
+  assert(now() === "unconfirmed", "no answer");
+  click("file-retry");
+  uploads.at(-1).progress(100, 100);
+  click("file-cancel");
+  assert(uploads.at(-1).aborted && now() === "unconfirmed", "with every byte sent, a cancel cannot promise anything");
+  click("file-retry");
+  uploads.at(-1).progress(45, 100);
+  click("file-cancel");
+  assert(now() === "note" && text("file-text").includes("may already be there"), "nor can a canceled retry");
+  click("add-note");
+  uploads.at(-1).finish(503, "");
+  click("file-retry");
+  uploads.at(-1).finish(403, "denied");
+  assert(now() === "unconfirmed" && text("file-text").includes("access token"), "a refused retry does not settle the first try");
+  eq(new Set(uploads.slice(-8).map(u => u.body.get("request_id"))).size, 1, "always the same request");
+  click("file-stop");
+  assert(names().length === 1 && draft.value === "Second" && text("file-text").includes("may already be there") && !el("add-note").disabled, "stopping keeps the note");
+  const same = uploads.at(-1).body.get("request_id");
+  fill("Second, edited");
+  click("add-note");
+  assert(uploads.at(-1).body.get("request_id") !== same, "an edited note is a new request");
+  // Plain refusals.
+  uploads.at(-1).finish(400, {code:"invalid_file", message:"Check the <b>PDF</b> file header."});
+  assert(now() === "note" && text("file-text").includes("<b>PDF</b>") && text("file-text").includes("Nothing was added") && names().length === 1 && draft.value === "Second, edited" && !el("add-note").disabled, "refused with the reason");
+  for (const [status, answer, words] of [[413, "<html>", "larger"], [429, {code:"busy", message:"Other uploads are in progress. Try again shortly."}, "in progress"], [401, "{", "access token"]]) {
+    click("add-note");
+    uploads.at(-1).finish(status, answer);
+    assert(now() === "note" && text("file-text").includes(words) && names().length === 1, "refusal " + status);
+  }
+  click("add-note");
+  uploads.at(-1).finish(409, {code:"stale_request", message:"Review."});
+  assert(now() === "review" && el("add-note").disabled && names().length === 1, "review the room first");
+  const stale = uploads.at(-1).body.get("request_id");
+  click("file-stop");
+  // Text typed during an upload stays. The result reaches its room while another one is open.
+  click("add-note");
+  assert(uploads.at(-1).body.get("request_id") !== stale, "a fresh request after the review");
+  fill("Second, edited and more");
+  open(busy);
+  assert(!now(), "another room shows no upload");
+  await uploads.at(-1).deliver({first:false});
+  assert(quietRoom.messages.length === 2 && !writes().length, "added while away");
+  open(quietRoom);
+  assert(!names().length && draft.value === "Second, edited and more" && !now(), "newer text stays");
+  fill("");
+  // A quote with a file and no caption.
+  hist.querySelector(".turn-more").click();
+  el("turn-menu").querySelector("[data-act=reply]").click();
+  await attach(file("log.txt"));
+  assert(text("quote-to").includes("No agent"), "a quote for the note");
+  click("add-note");
+  await uploads.at(-1).deliver();
+  assert(!shown("reply-quote") && hist.querySelector(".turn:last-child .quote-card.sent") && hist.querySelector(".turn:last-child .file-card"), "quoted reply with a file");
+
+  // ---- offline, closed and deleted rooms ----
+  await attach(file("keep.txt"));
+  quietRoom.status = "closed";
+  state();
+  assert(!shown("room-compose") && text("room-closed-text").includes("attached file") && !hist.querySelector(".file-remove:not([hidden])") && hist.querySelector(".file-save:not([hidden])"), "closed: read only history");
+  assert(text("room-closed-text").endsWith("Your attached file is kept in this tab."), "a full sentence without a draft");
+  const guarded = give(hist, "drop", "dataTransfer", transfer([file("x.txt")]));
+  assert(guarded.defaultPrevented && names().length === 1, "no files for a closed room");
+  quietRoom.status = "open";
+  state();
+  socket.dispatchEvent(new w.Event("close"));
+  assert(names().length === 1 && el("add-note").disabled && text("draft-note").includes("Offline") && hist.querySelector(".file-save").disabled, "offline keeps the file");
+  const hellos = sent.filter(f => f.type === "hello").length;
+  for (let i = 0; i < 60 && sent.filter(f => f.type === "hello").length === hellos; i++) await wait(100);
+  features = MEMBERS;
+  receive("welcome", {legacy:false, terminals:{machines:[studio]}});
+  announce();
+  await wait(15);
+  assert(el("add-note").disabled && names().length === 1 && text("draft-note").includes("does not take files") && el("attach-files").getAttribute("aria-disabled") === "true", "files off after a reconnect");
+  features = ["room_note"];
+  announce();
+  assert(text("draft-note").includes("auth_token"), "no token");
+  el("file-list").querySelector(".drop-file").click();
+  fill("");
+  click("attach-files");
+  assert(now() === "note" && text("file-text").includes("auth_token") && picks === 2, "explains instead of opening the picker");
+  click("file-dismiss");
+  await attach(image());
+  assert(now() === "note" && !names().length, "a paste is explained too");
+  features = ["room_update"];
+  announce();
+  assert(!shown("attach-files") && !paste(draft, [image()]).defaultPrevented && !names().length, "an older server, the older page");
+  features = FULL;
+  limits = {...LIMITS, files:1};
+  announce();
+  await attach(file("one.txt"), file("two.txt"));
+  assert(names().length === 1 && text("file-text").includes("1 file,"), "follows a lower limit");
+  limits = LIMITS;
+  announce();
+  await attach(file("two.txt"));
+  limits = {...LIMITS, files:1};
+  announce();
+  assert(el("add-note").disabled && text("draft-note").includes("accepts less"), "a limit that went down");
+  limits = LIMITS;
+  announce();
+
+  // ---- files in the conversation ----
+  const pic = picture("chart.png"), odd = picture(hostile), doc1 = stored("report.pdf", new Uint8Array(3000)), lost = stored("lost.txt", PNG, {status:"missing"});
+  const past = {...stored("old.txt", PNG), status:"expired"}, dropped = {...stored("cut.txt", PNG), status:"removed"}, big = picture("big.png", {size_bytes:9e6});
+  delete past.id;
+  delete dropped.id;
+  busy.messages = [message("Files <b>here</b>", [pic, odd, doc1, lost, past, dropped, big])];
+  open(busy);
+  state();
+  hist.scrollTop = 0; // previews load only near the visible part
+  await until(() => card(pic).querySelector("img").complete && card(pic).querySelector("img").src && card(odd).querySelector("img").src, "previews load");
+  assert(calls.every(c => c.headers["X-Tether-Token"] === TOKEN && !/token|\?/i.test(c.url)), "every request uses the header");
+  assert(!calls.some(c => c.url.includes(big.id)) && card(big).textContent.includes("View image"), "a large image waits for a click");
+  assert(!hist.querySelector("b,[onerror]") && card(odd).querySelector("strong").textContent === hostile, "names are plain text");
+  eq([pic, lost, past, dropped].map(f => card(f).dataset.status), ["available", "missing", "expired", "removed"], "states");
+  eq([lost, past].map(f => [...card(f).querySelectorAll("button")].filter(b => !b.hidden).map(b => b.textContent)), [["Remove"], []], "only what can be done");
+  fits("conversation files");
+  // Unrelated news keeps the message, a selection and its previews.
+  const turn = card(pic).closest(".turn"), range = doc.createRange(), before = calls.length;
+  range.selectNodeContents(turn.querySelector(".prose"));
+  w.getSelection().removeAllRanges();
+  w.getSelection().addRange(range);
+  quietRoom.title = "Notes, renamed";
+  state();
+  assert(card(pic).closest(".turn") === turn && w.getSelection().toString().includes("Files") && calls.length === before && urls.size === 2, "not drawn again");
+  // Viewer.
+  const view = card(pic).querySelector(".file-thumb");
+  view.focus();
+  view.click();
+  assert(el("file-viewer").open && shown("viewer-image") && text("viewer-title") === "chart.png" && el("viewer-image").alt === "chart.png" && shown("viewer-save"), "viewer");
+  fits("viewer");
+  // The message is drawn again while the viewer is open.
+  busy.messages[0].attachments[6].status = "missing";
+  state();
+  assert(shown("viewer-image") && !view.isConnected, "still shown");
+  click("viewer-close");
+  await until(() => doc.activeElement === card(pic).querySelector(".file-thumb"), "focus finds the new button");
+  // Downloads.
+  card(doc1).querySelector(".file-save").click();
+  await until(() => saved.length === 1, "download");
+  eq([saved[0].name, calls.at(-1).url], ["report.pdf", "/api/rooms/" + busy.id + "/files/" + doc1.id], "saved under its name");
+  assert(urls.has(saved[0].href), "address lives for a moment");
+  elapse(10000);
+  assert(!urls.has(saved[0].href), "then it is released");
+  const save = async (reply, words) => {
+    answer = reply;
+    card(doc1).querySelector(".file-save").click();
+    await until(() => card(doc1).querySelector(".file-note").textContent.includes(words), words);
+    answer = null;
+    assert(saved.length === 1 && !card(doc1).querySelector(".file-save").disabled, "nothing saved: " + words);
+  };
+  await save(() => [200, new Uint8Array(20), "application/octet-stream"], "complete");
+  await save(() => [403, "no"], "access token");
+  await save(() => [410, {code:"unavailable", message:"x"}], "not available");
+  await save(() => "lost", "connection");
+  // It is removed elsewhere before the bytes arrive.
+  let go;
+  hold = new Promise(done => go = done);
+  card(doc1).querySelector(".file-save").click();
+  const {id:gone} = doc1;
+  answer = () => [200, new Uint8Array(3000), "application/octet-stream"];
+  Object.assign(doc1, {status:"removed"});
+  delete doc1.id;
+  state();
+  go();
+  hold = answer = null;
+  await wait(60);
+  assert(saved.length === 1 && card(doc1).dataset.status === "removed" && gone, "a stale download is dropped");
+  // Expiry while it is open.
+  card(odd).querySelector(".file-thumb").click();
+  assert(shown("viewer-image"), "open");
+  busy.messages[0].attachments[1].expires_at = new Date(Date.now() + 80).toISOString();
+  state();
+  await until(() => text("viewer-note").includes("expired"), "expires without a snapshot");
+  assert(!shown("viewer-image") && card(odd).dataset.status === "expired" && el("viewer-save").disabled && urls.size === 1, "image gone and released");
+  click("viewer-close");
+  await until(() => doc.activeElement.classList.contains("turn"), "focus goes to the message");
+
+  // ---- removal ----
+  const removals = () => calls.filter(c => c.method === "DELETE");
+  card(pic).querySelector(".file-remove").click();
+  assert(el("file-dialog").open && text("file-title").includes("chart.png") && text("file-warning").includes("Release") && doc.activeElement.id === "file-keep", "names what goes");
+  fits("removal");
+  click("file-keep");
+  await until(() => doc.activeElement === card(pic).querySelector(".file-remove"), "back to the button");
+  assert(!removals().length, "nothing removed");
+  card(pic).querySelector(".file-remove").click();
+  answer = () => "lost";
+  click("file-confirm");
+  await until(() => text("file-confirm") === "Retry", "removal not confirmed");
+  answer = null;
+  click("file-confirm");
+  await until(() => !el("file-dialog").open, "removed");
+  eq(new Set(removals().map(c => JSON.parse(c.body).request_id)).size, 1, "the same removal");
+  assert(removals().length === 2 && card(pic).dataset.status === "removed" && !urls.size && hist.textContent.includes("Files <b>here</b>"), "the note stays, the preview is released");
+  card(lost).querySelector(".file-remove").click();
+  Object.assign(busy.messages[0].attachments[3], {status:"removed"});
+  delete busy.messages[0].attachments[3].id;
+  state();
+  assert(!el("file-dialog").open && text("link-notice").includes("was removed") && removals().length === 2, "removed elsewhere closes the question");
+  await until(() => doc.activeElement.classList.contains("turn"), "focus after the question");
+
+  // ---- a room deleted during an upload ----
+  busy.messages.push(message("", [picture("last.png")]));
+  state();
+  hist.scrollTop = hist.scrollHeight;
+  await until(() => urls.size === 1, "one preview");
+  await attach(image("mine.png", "x"));
+  click("add-note");
+  const orphan = uploads.at(-1);
+  rooms = [quietRoom];
+  state();
+  assert(orphan.aborted && !urls.size && !names().includes("mine.png"), "stopped and released");
+  orphan.finish(200, {request_id:orphan.body.get("request_id"), room_id:busy.id, message_id:uid("b", 998)});
+  assert(!writes().length, "no message, turn or terminal action in the whole run");
+  assert(!traces().includes(TOKEN) && !/blob:|plan\.txt|chart\.png|shot\.png/.test(traces()), "no trace in storage, address, clipboard or log");
+  assert(!logged.length, "a quiet console: " + logged[0]);
+}
+
+const dark = new URLSearchParams(location.search).has("dark"), theme = dark ? "dark" : "light";
+if (!new URLSearchParams(location.search).has("frame")) {
+  try {
+    // One after another. Focus in one frame would take it from the other.
+    for (const width of [390, 1440]) await check(width, theme).catch(e => { throw Error(width + ": " + e.message + " " + e.stack); });
+    result.textContent = "PASS · 390, 1440 · " + theme;
+  } catch (e) {
+    result.textContent = "FAIL " + e.message;
+  }
+}
+</script>

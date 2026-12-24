@@ -236,6 +236,26 @@ so keep credentials out of notes too. You can quote any message in a note.
 If you write in a room without agents and one is added later, Tether does not
 pick it as the recipient. Choose an agent, or add the text as a note.
 
+### Add files to a note
+
+Choose **Attach**, paste an image or file into the message box, or drop files
+on it. **Add note** then uploads them with the text, which can be empty.
+Pasted text still goes into the box, and a paste into a terminal stays there.
+
+- Files are for people signed in to this Tether. No agent, invited session or terminal gets them. They can read the text of the note. While files wait in the box, **Send** is off.
+- A note holds up to 5 files, 10 MB each and 20 MB together, unless the server sets lower limits. Tether refuses scripts, web pages, programs and files that are already attached, and names each one it left out.
+- Files wait in this tab for the room where you picked them. Changing rooms keeps them. Reloading or closing the tab drops them.
+- If the connection is lost, the note may already be in the room. **Retry** repeats the same request, so it cannot add a second note.
+
+Files need a server with a private `server.auth_token`. Without one, or with
+an older server, the page says why it cannot attach them.
+
+In the conversation, choose an image to view it larger, or **Download** to
+save a file. Files are deleted after 14 days, and the card shows the date.
+**Remove** deletes a file for everyone after you confirm. The note and its
+text stay, and copies someone already downloaded are not affected. A closed
+room keeps its downloads, but you cannot add or remove files there.
+
 ## Invite an existing session
 
 A Codex or Claude Code session you already use can join a room. It can then
