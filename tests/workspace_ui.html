@@ -407,10 +407,18 @@ async function check(width, theme) {
     const pick = el("replace-session");
     choose(pick, [...pick.options].find(o => o.text === "next on lab").value);
     click("replace-save");
+    assert(el("share-dialog").open && text("share-text").includes("build on lab") && text("share-text").includes("next on lab"), "recovering an ended session names both targets");
+    eq(mine().terminals, [{machine:"lab",session:"build"}], "the old link stays until confirmation");
+    click("share-confirm");
     eq(JSON.parse(body(["room_id"])), {machine:"lab",session:"next",expected_revision:0}, "replace request");
     assert(last().type === "room_terminal_replace" && mine().live_source.session === "build" && text("work-live").includes("Started from build on lab"), "origin kept");
     publish(studio, {...lab,sessions:live("next","build")});
     el("work-live").querySelector(".return-session").click();
+    assert(el("share-dialog").open && text("share-text").includes("next on lab"), "returning would change the shared link for everyone");
+    click("share-cancel");
+    eq(mine().terminals, [{machine:"lab",session:"next"}], "cancel keeps the replacement");
+    el("work-live").querySelector(".return-session").click();
+    click("share-confirm");
     eq(mine().terminals, [{machine:"lab",session:"build"}], "return to the origin");
     fits("live details", el("room-work"));
     click("close-work");

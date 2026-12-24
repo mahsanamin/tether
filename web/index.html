@@ -7,18 +7,19 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=35"></script>
-    <meta name="app-version" content="35" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=35" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=35" />
-    <link rel="manifest" href="/manifest.webmanifest?v=35" />
+    <script src="/appearance.js?v=36"></script>
+    <meta name="app-version" content="36" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=36" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=36" />
+    <link rel="manifest" href="/manifest.webmanifest?v=36" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=35" />
-    <link rel="stylesheet" href="/style.css?v=35" />
-    <link rel="stylesheet" href="/rooms.css?v=35" />
-    <link rel="stylesheet" href="/workspace.css?v=35" />
-    <link rel="stylesheet" href="/conversation.css?v=35" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=36" />
+    <link rel="stylesheet" href="/style.css?v=36" />
+    <link rel="stylesheet" href="/rooms.css?v=36" />
+    <link rel="stylesheet" href="/workspace.css?v=36" />
+    <link rel="stylesheet" href="/conversation.css?v=36" />
+    <link rel="stylesheet" href="/terminals.css?v=36" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -121,11 +122,19 @@
                   <div id="room-closed" hidden><span id="room-closed-text"></span><button type="button" id="room-reopen">Reopen</button></div>
                 </div>
                 <section id="room-terminals" aria-label="Room terminals" hidden>
+                  <div id="dock-resize" role="separator" tabindex="0" aria-label="Resize terminals" aria-controls="room-terminals" title="Drag to resize, or use the arrow keys. Home and End go to the limits."></div>
                   <div class="terminal-tools">
-                    <strong>Terminals</strong>
+                    <strong id="dock-title">Terminals</strong>
                     <select id="room-session" aria-label="Open a live session"></select>
+                    <button type="button" id="dock-minimize">Minimize</button>
+                    <button type="button" id="dock-restore">Restore</button>
+                    <button type="button" id="dock-close">Close</button>
                   </div>
-                  <div id="room-terminal-tabs" role="group" aria-label="Switch terminals"></div>
+                  <div id="dock-tabs">
+                    <div id="room-terminal-tabs" role="tablist" aria-label="Room terminals"></div>
+                    <div id="room-terminal-closes"></div>
+                  </div>
+                  <div id="dock-offer" role="status" hidden><span id="offer-text"></span><button type="button" id="offer-keep"></button><button type="button" id="offer-dismiss">Not now</button></div>
                   <div id="room-terminal-empty" role="status"></div>
                 </section>
                 <aside id="roster">
@@ -318,6 +327,15 @@ uv run tether-term --help</code></li>
             <button type="button" class="term-btn" id="session-rooms-new">New room from this session</button>
           </div>
         </dialog>
+        <dialog id="share-dialog" aria-labelledby="share-title" aria-describedby="share-text">
+          <h2 id="share-title"></h2>
+          <p id="share-text"></p>
+          <p id="share-note" role="status"></p>
+          <div class="actions">
+            <button type="button" class="term-btn" id="share-cancel">Cancel</button>
+            <button type="button" class="term-btn" id="share-confirm"></button>
+          </div>
+        </dialog>
         <dialog id="create-dialog" aria-labelledby="create-heading">
           <form id="create-form">
             <h2 id="create-heading">New terminal</h2>
@@ -421,6 +439,7 @@ uv run tether-term --help</code></li>
               </div>
             </div>
             <input type="search" id="find-session" aria-label="Find a session, tab or computer" placeholder="Find a session, tab or computer" autocomplete="off" spellcheck="false" />
+            <button type="button" id="starred-only" class="term-btn" aria-pressed="false" hidden>★ Starred only</button>
             <ul id="term-pick" class="term-list term-pick" aria-label="Terminal sessions"></ul>
             <p class="hint">Open a session to watch. Enable typing to reply. Detach to leave it running.</p>
             <details class="prompt-help">
@@ -435,11 +454,31 @@ uv run tether-term --help</code></li>
                 <span id="term-name" class="term-name"></span>
                 <span id="term-note" class="term-note" role="status"></span>
               </div>
+              <button id="term-back" class="term-btn" type="button" hidden></button>
               <button id="term-room" class="term-btn" type="button">Room</button>
               <button id="term-type" class="term-btn" type="button" aria-pressed="false">Enable typing</button>
-              <button id="term-close" class="term-btn" type="button">Detach</button>
+              <button id="term-full" class="term-btn" type="button" aria-pressed="false">Full screen</button>
+              <button id="term-close" class="term-btn" type="button" title="Stop viewing. The session keeps running.">Detach</button>
+              <details id="term-more">
+                <summary class="term-btn">More</summary>
+                <div class="term-menu">
+                  <button id="term-share" class="term-btn" type="button" hidden></button>
+                  <button id="term-unshare" class="term-btn" type="button" hidden>Stop sharing with this room</button>
+                  <button id="term-manager" class="term-btn" type="button" hidden>Open in Terminals</button>
+                  <div id="term-attach" hidden>
+                    <strong id="attach-title"></strong>
+                    <p>Run this in a terminal on that computer. It opens the same live session.</p>
+                    <code id="attach-command"></code>
+                    <button id="copy-attach" class="term-btn" type="button">Copy command</button>
+                  </div>
+                </div>
+              </details>
             </div>
             <div id="term-screen" class="term-screen"></div>
+            <form id="term-text" autocomplete="off" hidden>
+              <input id="term-line" maxlength="4000" aria-label="Text for this terminal" placeholder="Text for this terminal" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="send" />
+              <button id="term-send" class="term-btn" title="Types the text. Press Enter below to run it.">Send text</button>
+            </form>
             <div id="term-keys" class="term-keys" hidden></div>
           </div>
         </section>
@@ -565,8 +604,8 @@ uv run tether-term --help</code></li>
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=35"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=35"></script>
-    <script type="module" src="/app.js?v=35"></script>
+    <script src="/vendor/xterm/xterm.js?v=36"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=36"></script>
+    <script type="module" src="/app.js?v=36"></script>
   </body>
 </html>

@@ -1,13 +1,14 @@
-import { createPrompts } from "./prompts.js?v=35";
-import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=35";
-import { button, el, node, options, uuid } from "./dom.js?v=35";
-import { createConversation } from "./conversation.js?v=35";
-import { createAddress } from "./links.js?v=35";
-import { createQuotes } from "./quotes.js?v=35";
-import { createRoomList, statusOf } from "./roomlist.js?v=35";
-import { createSetup, PURPOSES } from "./setup.js?v=35";
-import { prose } from "./turns.js?v=35";
-import { createWork } from "./work.js?v=35";
+import { createPrompts } from "./prompts.js?v=36";
+import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=36";
+import { button, el, node, options, uuid } from "./dom.js?v=36";
+import { createConversation } from "./conversation.js?v=36";
+import { agentTab, createDock, sharedTab } from "./dock.js?v=36";
+import { createAddress } from "./links.js?v=36";
+import { createQuotes } from "./quotes.js?v=36";
+import { createRoomList, statusOf } from "./roomlist.js?v=36";
+import { createSetup, PURPOSES } from "./setup.js?v=36";
+import { prose } from "./turns.js?v=36";
+import { createWork } from "./work.js?v=36";
 
 export function directed(agents, selected, raw) {
   const input = raw.trim();
@@ -135,7 +136,7 @@ export function createRooms(send, navigate, openLive, terms) {
     const found = !message || r.messages.some(m => m.id === message);
     if (pushed) bar.push(id, message);
     // The conversation must be in view to show a message.
-    if (narrow.matches && !dock.hidden) leaveTerminals();
+    if (narrow.matches && dock.covers()) dock.leave();
     if (matchMedia("(max-width: 1100px)").matches) work.close(false);
     if (message && found) talk.want({ room: id, message });
     select(id, undefined, { message });
@@ -181,7 +182,7 @@ export function createRooms(send, navigate, openLive, terms) {
   }
   // The open room is read once its newest message is on screen.
   const watching = r => !!r && r === room() && view === "rooms" && !document.hidden
-    && (dock.hidden || !narrow.matches);
+    && (!dock.covers() || !narrow.matches);
   const reading = r => watching(r) && talk.atNewest();
   function markRead(r) {
     if (!reading(r)) return;
@@ -747,16 +748,12 @@ export function createRooms(send, navigate, openLive, terms) {
     if (!isOpen(room())) return card;
     const actions = node("div", null, "actions");
     if (a.session) {
-      const tab = agentTab(a, true);
-      const live = button("View progress", () => openTerminal(tab));
-      live.disabled = !online() || !listed(tab);
-      live.title = live.disabled ? "Waiting for progress on " + a.machine : tab.label + " on " + a.machine;
-      actions.append(live);
+      actions.append(progressButton(a, tab => dock.open(tab)));
     }
     if (a.terminal) {
       const exists = terminals(a).some(s => s.name === a.terminal);
       const shortcut = button("›_ " + a.terminal + (exists ? "" : " · Offline"),
-        () => openTerminal(agentTab(a, false)), "terminal-link");
+        () => dock.open(agentTab(a, false)), "terminal-link");
       shortcut.disabled = !exists || !online();
       shortcut.title = a.machine + " / " + a.terminal;
       actions.append(shortcut);
@@ -808,6 +805,15 @@ export function createRooms(send, navigate, openLive, terms) {
     more.append(node("summary", "More"), rest);
     card.append(actions, more);
     return card;
+  }
+  // The one way into an agent's progress, on its card, while it works and on
+  // its question. Always the read only display of the current turn.
+  function progressButton(a, open, named) {
+    const tab = agentTab(a, true), b = button("View progress" + (named ? " of @" + a.name : ""), () => open(tab), "view-progress");
+    b.disabled = !online() || !dock.listed(tab);
+    b.title = b.disabled ? "Waiting for progress on " + a.machine : "Read only progress of @" + a.name + " on " + a.machine;
+    b.setAttribute("aria-label", "View progress of @" + a.name + " on " + a.machine);
+    return b;
   }
   // Paused and stopped agents take no messages, so they sit in their own group.
   let agentFocus;
@@ -890,7 +896,7 @@ export function createRooms(send, navigate, openLive, terms) {
   let activityKey;
   function activity(r) {
     const busy = isOpen(r) ? r.agents.filter(a => ["working", "waiting"].includes(status(a))) : [];
-    const box = el("room-activity"), views = busy.filter(a => a.session && listed(agentTab(a, true)));
+    const box = el("room-activity"), views = busy.filter(a => a.session && dock.listed(agentTab(a, true)));
     const key = JSON.stringify([r.id, busy.map(a => [a.id, a.name, a.paused]), views.map(a => [a.id, a.session])]);
     if (key === activityKey) return;
     activityKey = key;
@@ -901,9 +907,7 @@ export function createRooms(send, navigate, openLive, terms) {
     const names = busy.map(a => "@" + a.name), text = names.length < 3 ? names.join(" and ") : names.length + " agents";
     box.replaceChildren(...(busy.length ? [dots, node("span", text + (names.length === 1 ? " is" : " are") + " working"
       + (busy.every(a => a.paused) ? ", then pausing" : ""))] : []), ...views.slice(0, 2).map(a => {
-      const b = button(views.length > 1 ? "View @" + a.name : "View progress", () => openTerminal(agentTab(a, true)));
-      b.title = "Read only progress of @" + a.name + " on " + a.machine;
-      return b;
+      return progressButton(a, tab => dock.open(tab), views.length > 1);
     }));
   }
   const picker = el("terminal-picker"), linkSelect = el("link-session");
@@ -956,170 +960,48 @@ export function createRooms(send, navigate, openLive, terms) {
   el("cancel-link").onclick = () => picker.close();
   picker.onclose = () => { linking = null; };
 
-  // Pins and progress follow the room snapshot. Only independent shortcuts
-  // live in this browser tab. Switching rooms never attaches a session.
-  const dock = el("room-terminals"), tabs = el("room-terminal-tabs"), sessionPicker = el("room-session");
-  const independent = new Map();
-  let terminalRoom, attached, terminalKey, terminalNotice = "";
-  function agentTab(a, progress) {
-    return {
-      agent: a.id, name: a.name, machine: a.machine, session: progress ? a.session : a.terminal, progress,
-      label: progress ? "@" + a.name + " progress" : "Pinned for @" + a.name,
-    };
+  // Terminals beside the conversation. Switching rooms never attaches one.
+  const dock = createDock({
+    terms, room, online, locked, supports, isOpen, isProgress, share, request,
+    machines: () => machines,
+    sessions: machine => terminals({ machine }).map(s => s.name),
+    viewing: () => view === "rooms",
+    opening() {
+      work.close(false);
+      el("toggle-agents").setAttribute("aria-expanded", "false");
+    },
+    changed: () => render(),
+    manage(tab) {
+      const { id, title } = room();
+      openLive(tab.machine, tab.session, null, null, { title, go: () => comeBack(id, tab) });
+    },
+  });
+  // From Terminals, back to the room and tab a terminal was opened from.
+  function comeBack(id, tab) {
+    if (rooms.some(r => r.id === id)) select(id);
+    else navigate("rooms");
+    if (selected === id && isOpen(room())) return dock.open(tab);
+    if (selected !== id) notice("The room you came from is not here any more.");
   }
-  function listed(tab) {
-    const host = machines.find(m => m.name === tab.machine);
-    return host && !host.error && (tab.progress || !isProgress(tab.machine, tab.session))
-      && host.sessions.some(s => s.name === tab.session && !s.exited);
-  }
-  function sameTab(a, b) {
-    return !!b && !!a.shared === !!b.shared && a.machine === b.machine && a.session === b.session
-      && a.agent === b.agent && a.progress === b.progress;
-  }
-  function detach(message = "") {
-    if (attached) terms.close();
-    attached = null;
-    terminalNotice = message;
-  }
-  function leaveTerminals() {
-    detach();
-    terminalRoom = null;
-    terminalKey = null;
-    el("toggle-agents").setAttribute("aria-expanded", "false");
-    dock.hidden = el("return-room").hidden = true;
-    el("show-terminals").hidden = false;
-    tabs.replaceChildren();
-    sessionPicker.replaceChildren();
-  }
-  function detachTerminal() {
-    if (!attached.agent && !attached.shared) {
-      const extra = independent.get(selected);
-      independent.set(selected, extra.filter(t => !sameTab(t, attached)));
-    }
-    detach("Detached. Choose a terminal to view it again.");
-    drawTerminals(room());
-    el("return-room").focus({ preventScroll: true });
-  }
-  function openTerminal(tab) {
-    if (!isOpen(room()) || view !== "rooms") return false;
-    work.close(false);
-    terminalRoom = selected;
-    el("toggle-agents").setAttribute("aria-expanded", "false");
-    el("show-terminals").hidden = true;
-    dock.hidden = el("return-room").hidden = false;
-    terminalNotice = "";
-    // A session the room already shares has its own tab.
-    if (tab && !tab.agent && !tab.shared && room().terminals?.some(t => t.machine === tab.machine && t.session === tab.session)) tab = sharedTab(tab);
-    if (tab && !tab.agent && !tab.shared) {
-      const extra = independent.get(selected) || [];
-      if (!extra.some(t => sameTab(t, tab))) independent.set(selected, [...extra, tab]);
-    }
-    attached = tab;
-    drawTerminals(room());
-    if (attached) {
-      terms.open(tab.machine, tab.session, null, {
-        label: tab.agent && !tab.progress ? "@" + tab.name + " pin" : tab.label || "Independent",
-        progress: tab.progress, detach: detachTerminal,
-      });
-    }
-    const focus = tabs.querySelector("[aria-pressed=true]") || tabs.querySelector(":enabled")
-      || (sessionPicker.disabled ? el("return-room") : sessionPicker);
-    focus.focus({ preventScroll: true });
-    focus.scrollIntoView({ block: "nearest" });
-    return true;
-  }
-  const sharedTab = ({ machine, session }) => ({ machine, session, shared: true, label: "Shared with this room" });
   // Link a session to the open room, or replace the one linked on its machine.
   // Changes the room record only. It never opens or types into the session.
   function share(machine, session) {
     const linked = room().terminals?.some(t => t.machine === machine);
     return request(linked ? "room_terminal_replace" : "room_terminal_link", { room_id: selected, machine, session });
   }
-  el("show-terminals").onclick = () => openTerminal();
+  el("show-terminals").onclick = () => dock.minimized() ? dock.restore() : dock.open();
   el("return-room").onclick = () => {
-    leaveTerminals();
+    dock.leave();
     render();
     (el("room-compose").hidden ? el("show-terminals") : draft).focus({ preventScroll: true });
   };
 
-  function drawTerminals(r) {
-    if (dock.hidden) return;
-    if (view !== "rooms" || terminalRoom !== r?.id || !isOpen(r)) return leaveTerminals();
-    const items = (r.terminals || []).map(sharedTab);
-    for (const a of r.agents) {
-      if (a.session) items.push(agentTab(a, true));
-      if (a.terminal) items.push(agentTab(a, false));
-    }
-    const sessions = new Map();
-    for (const m of machines) {
-      for (const s of terminals({ machine: m.name })) {
-        if (!items.some(t => t.machine === m.name && t.session === s.name)) {
-          sessions.set(s.name + " on " + m.name, { machine: m.name, session: s.name });
-        }
-      }
-    }
-    const extra = independent.get(selected);
-    if (extra) {
-      // Keep shortcuts through an outage. Only a fresh list can confirm an exit.
-      const kept = extra.filter(t => {
-        const host = machines.find(m => m.name === t.machine);
-        return (!host?.reported || host.error || listed(t))
-          && !items.some(i => i.shared && i.machine === t.machine && i.session === t.session);
-      });
-      independent.set(selected, kept);
-      items.push(...kept);
-    }
-    if (online() && attached) {
-      const host = machines.find(m => m.name === attached.machine);
-      const agent = r.agents.find(a => a.id === attached.agent);
-      if (!host || (attached.progress && agent?.state === "offline")) {
-        detach(attached.machine + " went offline. Reconnect it or choose another terminal.");
-      } else if (attached.progress && (agent?.session !== attached.session || !listed(attached))) {
-        detach("Progress ended. Check the conversation for the result.");
-      } else if (attached.shared && !items.some(t => sameTab(t, attached))) {
-        detach("The shared session changed. Choose a terminal.");
-      } else if (attached.agent && !items.some(t => sameTab(t, attached))) {
-        detach("The pin changed. Choose a terminal.");
-      } else if (!listed(attached)) {
-        detach(attached.session + " became unavailable on " + attached.machine + ".");
-      }
-    }
-    // An unrelated room message must not reset keyboard focus or a native picker.
-    const available = items.map(t => online() && listed(t));
-    const key = JSON.stringify([items, available, attached, [...sessions.keys()], online(), !!machines.length, terminalNotice]);
-    if (key === terminalKey) return;
-    terminalKey = key;
-    options(sessionPicker, [["", sessions.size ? "Open a session" : "No other sessions"],
-      ...Array.from(sessions.keys(), label => [label, label])], "");
-    sessionPicker.disabled = !online() || !sessions.size;
-    sessionPicker.onchange = () => {
-      const picked = sessions.get(sessionPicker.value);
-      sessionPicker.value = "";
-      if (picked) openTerminal(picked);
-    };
-    tabs.replaceChildren(...items.map((t, i) => {
-      const b = button("", () => openTerminal(t));
-      b.disabled = !available[i];
-      b.setAttribute("aria-pressed", String(sameTab(t, attached)));
-      const title = t.agent ? "@" + t.name + (t.progress ? "" : " · Pin") : t.session;
-      const detail = b.disabled ? "Offline" : t.progress ? "Progress" : t.agent ? t.session : t.shared ? "Shared" : "";
-      b.append(node("span", title), node("small", [detail, t.machine].filter(Boolean).join(" · ")));
-      b.title = [t.label, t.session, t.machine].filter(Boolean).join(" · ");
-      b.setAttribute("aria-label", b.title);
-      return b;
-    }));
-    el("room-terminal-empty").textContent = !online() ? "Waiting for Tether. Your draft stays in this tab."
-      : terminalNotice || (!machines.length ? "No computers connected. Connect one under Machines."
-      : available.some(Boolean) || sessions.size ? "Choose a terminal to view it here. Typing starts off."
-      : "No live sessions. Choose New terminal or start Zellij on a connected computer.");
-  }
-
   function render() {
     feedback();
     const r = room();
-    drawTerminals(r);
+    dock.draw(r);
     // On reconnect, wait for fresh room and session snapshots before reopening.
-    if (attached && online()) terms.reopen(true);
+    if (dock.attached() && online()) terms.reopen(true);
     attention();
     for (const id of ["new-room", "rename-room", "delete-room", "add-agent"]) el(id).disabled = locked();
     detail(r);
@@ -1179,7 +1061,7 @@ export function createRooms(send, navigate, openLive, terms) {
     for (const id of ["show-terminals", "room-new-terminal", "add-agent"]) if (!open) el(id).hidden = true;
     if (open) {
       el("room-new-terminal").hidden = el("add-agent").hidden = false;
-      if (dock.hidden) el("show-terminals").hidden = false;
+      if (!dock.covers()) el("show-terminals").hidden = false;
     }
     // With the details panel in charge, the header keeps only daily controls.
     el("rename-room").hidden = more || !open;
@@ -1255,11 +1137,16 @@ export function createRooms(send, navigate, openLive, terms) {
     open: to => visit(to, true),
   };
   // The exact session behind a question. Both open view only.
-  const sessionTabs = a => [a.session && agentTab(a, true), a.terminal && agentTab(a, false)].filter(t => t && online() && listed(t));
+  const sessionTabs = a => [a.session && agentTab(a, true), a.terminal && agentTab(a, false)].filter(t => t && online() && dock.listed(t));
   const sessionKey = a => sessionTabs(a).map(t => [t.machine, t.session]);
   function sessionButtons(a, open) {
     return sessionTabs(a).map(t => {
-      const b = button(t.progress ? "View progress" : "Open " + t.session, () => open(t), "open-session");
+      if (t.progress) {
+        const b = progressButton(a, open);
+        b.classList.add("open-session");
+        return b;
+      }
+      const b = button("Open " + t.session, () => open(t), "open-session");
       b.title = t.label + " · " + t.session + " on " + t.machine;
       return b;
     });
@@ -1375,7 +1262,7 @@ export function createRooms(send, navigate, openLive, terms) {
         resume.disabled = locked();
         actions.append(resume);
       }
-      actions.append(...sessionButtons(a, tab => openTerminal(tab)), ...dismissal(r, a), answer);
+      actions.append(...sessionButtons(a, tab => dock.open(tab)), ...dismissal(r, a), answer);
       card.append(summary, head, prose(a.question, links), reply, actions);
       return card;
     }));
@@ -1385,7 +1272,7 @@ export function createRooms(send, navigate, openLive, terms) {
   // From an agent card to its question and reply box.
   function showQuestion(a) {
     el("toggle-agents").setAttribute("aria-expanded", "false");
-    if (narrow.matches && !dock.hidden) leaveTerminals();
+    if (narrow.matches && dock.covers()) dock.leave();
     const card = [...el("room-questions").children].find(c => c.dataset.agent === a.id);
     if (!card) return;
     card.open = true;
@@ -1416,7 +1303,10 @@ export function createRooms(send, navigate, openLive, terms) {
       card.append(head);
       card.dataset.ask = a.question_id;
       const actions = node("div", null, "actions");
-      actions.append(...sessionButtons(a, t => openLive(t.machine, t.session)));
+      actions.append(...sessionButtons(a, t => {
+        select(r.id);
+        dock.open(t);
+      }));
       if (a.question) {
         const [reply, answer] = replyBox(r, a, focus);
         if (r.messages.some(m => m.id === a.question_id)) actions.append(button("See in chat", () => visit({ room: r.id, message: a.question_id }, true), "see-in-chat"));
@@ -1477,18 +1367,19 @@ export function createRooms(send, navigate, openLive, terms) {
   }
 
   const work = createWork({
-    room, supports, online, locked, request, edit, share,
+    room, supports, online, locked, request, edit,
     sessions: liveSessions,
     live(p) {
       const host = machines.find(m => m.name === p.machine);
       return !online() || !host || host.error || host.reported === false ? "offline"
         : terminals(p).some(s => s.name === p.session) ? "live" : "ended";
     },
-    openShared: p => openTerminal(sharedTab(p)),
+    openShared: p => dock.open(sharedTab(p)),
+    unshare: dock.unshare, keep: dock.keep,
     // Put text in the message box for one agent. Text already there stays.
     addressed(id, text) {
       if (!isOpen(room())) return;
-      if (!dock.hidden) leaveTerminals();
+      if (dock.shown()) dock.leave();
       const before = draft.value.replace(/^\s*@[\w-]+\s*/, "").trimEnd();
       draft.value = before ? before + "\n\n" + text : text;
       remember(id);
@@ -1507,13 +1398,17 @@ export function createRooms(send, navigate, openLive, terms) {
 
   // From Terminals: rooms that already use this exact session, or a new one.
   const roomsFor = el("session-rooms");
-  function forSession(machine, session) {
+  // viewing: it is open in Terminals now, so the chosen room shows it too.
+  function forSession(machine, session, viewing) {
     if (locked()) return;
     const hit = t => !!t && t.machine === machine && t.session === session;
     const found = rooms.filter(isOpen).flatMap(r => {
-      const pin = r.agents.find(a => a.machine === machine && a.terminal === session);
-      const why = r.terminals?.some(hit) ? "Shares this session" : hit(r.live_source) ? "Started from this session" : pin ? "Pinned for @" + pin.name : "";
-      return why ? [[r, why]] : [];
+      const pins = r.agents.filter(a => a.machine === machine && a.terminal === session), shared = r.terminals?.some(hit);
+      // One room can use a session in more than one way. It is listed once.
+      const why = [shared ? "Shares this session" : hit(r.live_source) ? "Started from this session" : "",
+        pins.length ? "Pinned for " + pins.map(a => "@" + a.name).join(", ") : ""].filter(Boolean).join(" · ");
+      const tab = shared || !pins.length ? { machine, session } : agentTab(pins[0], false);
+      return why ? [[r, why, tab]] : [];
     });
     const create = () => {
       roomsFor.close();
@@ -1523,10 +1418,11 @@ export function createRooms(send, navigate, openLive, terms) {
     el("session-rooms-title").textContent = session + " on " + machine;
     el("session-rooms-note").textContent = supports("room_update") ? "Open a room that uses this session, or make another."
       : (found.length ? "" : "No room uses this session yet. ") + "This Tether server cannot link a session to a new room. Update it, or pin the session to an agent in a room.";
-    el("session-rooms-list").replaceChildren(...found.map(([r, why]) => {
+    el("session-rooms-list").replaceChildren(...found.map(([r, why, tab]) => {
       const b = button("", () => {
         roomsFor.close();
         select(r.id);
+        if (viewing) dock.open(tab);
       });
       const twin = found.filter(([other]) => other.title === r.title).length > 1;
       b.append(node("strong", r.title), node("small", why + (twin ? " · ID " + r.id.slice(0, 6) : "")));
@@ -1541,7 +1437,7 @@ export function createRooms(send, navigate, openLive, terms) {
   return {
     current: () => selected,
     isProgress,
-    openTerminal,
+    openTerminal: dock.open,
     // For a terminal manager: link or replace a shared session, and open or
     // create a room for one. Neither attaches or types.
     share,
@@ -1576,7 +1472,7 @@ export function createRooms(send, navigate, openLive, terms) {
         keep(true);
         const ids = new Set(rooms.map(r => r.id));
         for (const id of drafts.keys()) if (!ids.has(id)) drafts.delete(id);
-        for (const id of independent.keys()) if (!ids.has(id)) independent.delete(id);
+        dock.forget(ids);
         for (const id of marked.keys()) if (!ids.has(id)) marked.delete(id);
         quotes.forget(ids);
         talk.forget(ids);

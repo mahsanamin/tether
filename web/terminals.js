@@ -1,4 +1,6 @@
-import { createPrompts } from "./prompts.js?v=35";
+import { copyText } from "./links.js?v=36";
+import { attachCommand, createStars, matches } from "./picker.js?v=36";
+import { createPrompts } from "./prompts.js?v=36";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. View only until "Type" is switched on.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -6,6 +8,7 @@ import { createPrompts } from "./prompts.js?v=35";
 
 const KEYS = [
   ["Esc", "\x1b"],
+  ["Enter", "\r"],
   ["Tab", "\t"],
   ["Ctrl-C", "\x03"],
   ["Ctrl-D", "\x04"],
@@ -13,6 +16,7 @@ const KEYS = [
   ["↑", "\x1b[A"],
   ["↓", "\x1b[B"],
   ["→", "\x1b[C"],
+  ...Array.from("1234567890", n => [n, n]),
 ];
 
 function b64ToBytes(b64) {
@@ -38,12 +42,19 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   const closeBtn = document.getElementById("term-close");
   const roomBtn = document.getElementById("term-room");
   const keysEl = document.getElementById("term-keys");
+  const backBtn = document.getElementById("term-back");
+  const fullBtn = document.getElementById("term-full");
+  const more = document.getElementById("term-more");
+  const textForm = document.getElementById("term-text");
+  const line = document.getElementById("term-line");
+  const sendBtn = document.getElementById("term-send");
 
   let machines = [];
   let active = false; // is the Terminals view showing
   let current = null; // one attachment, shared by Rooms and Terminals
   let opening = null; // a term_open waiting for its stream id or error
   let lastOpen = null; // reopened when the page comes back to the front
+  let lastTarget = null; // the session the text box was written for
   let typing = false;
   let term = null;
   let fit = null;
@@ -372,6 +383,28 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   const search = document.getElementById("find-session");
   const coverage = document.getElementById("input-coverage");
   search.addEventListener("input", renderList);
+  const stars = createStars(() => renderList());
+  const starredOnly = document.getElementById("starred-only");
+  starredOnly.addEventListener("click", () => {
+    starredOnly.setAttribute("aria-pressed", String(starredOnly.getAttribute("aria-pressed") !== "true"));
+    renderList();
+  });
+  // A starred session that is not listed now. It is a shortcut, so it stays
+  // until it is forgotten, and it never opens anything else.
+  function savedRow({ machine, session }) {
+    const m = machines.find(m => m.name === machine), li = document.createElement("li");
+    li.className = "term-none term-saved";
+    const text = document.createElement("span");
+    text.textContent = `★ ${session} on ${machine} · ${!m ? "Computer offline" : m.error || m.reported === false ? "Not available now" : "Not running"}`;
+    const forget = document.createElement("button");
+    forget.type = "button";
+    forget.className = "term-btn forget-star";
+    forget.textContent = "Forget";
+    forget.setAttribute("aria-label", `Forget ${session} on ${machine}`);
+    forget.addEventListener("click", () => stars.toggle(machine, session));
+    li.append(text, forget);
+    return li;
+  }
   function renderList() {
     const monitored = machines.filter(m => m.monitored).map(m => m.name);
     coverage.textContent = monitored.length
@@ -381,6 +414,13 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     drawCreate();
     const query = search.value.trim().toLowerCase();
     updateSetup();
+    const saved = stars.list();
+    if (!saved.length) starredOnly.setAttribute("aria-pressed", "false");
+    starredOnly.hidden = !saved.length;
+    const onlyStars = starredOnly.getAttribute("aria-pressed") === "true";
+    // A new list must not drop keyboard focus.
+    const active = document.activeElement, held = listEls.find(el => el.contains(active)) && active.getAttribute("aria-label");
+    const heldIn = active?.closest(".term-list");
     for (const el of listEls) {
       panels.get(el)(machines);
       while (el.childElementCount > 1) el.lastElementChild.remove();
@@ -389,14 +429,15 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
         li.className = "term-none";
         li.textContent = online ? "Your sessions will appear here once a computer connects." : "Waiting for the server…";
         el.appendChild(li);
+        if (el.id === "term-pick") el.append(...saved.map(savedRow));
         continue;
       }
-      const filter = el.id === "term-pick" && query;
+      const picking = el.id === "term-pick", filter = picking && (query || onlyStars);
       let found = 0;
       for (const m of machines) {
-        const sessions = filter ? m.sessions.filter(s =>
-          [m.name, s.name, ...(s.tabs || [])].some(part => part.toLowerCase().includes(query))
-        ) : m.sessions;
+        const sessions = filter ? m.sessions.filter(s => matches(query, [m.name, s.name, ...(s.tabs || [])])
+          && (!onlyStars || stars.has(m.name, s.name))) : [...m.sessions];
+        if (picking) sessions.sort((a, b) => Number(stars.has(m.name, b.name)) - Number(stars.has(m.name, a.name)));
         if (filter && !sessions.length) continue;
         found += sessions.length;
         const head = document.createElement("li");
@@ -440,8 +481,8 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
             button.classList.add("exited");
           } else {
             const tabs = [...(s.tabs || [])];
-            if (filter) tabs.sort((a, b) =>
-              Number(b.toLowerCase().includes(query)) - Number(a.toLowerCase().includes(query)));
+            const hit = tab => query.split(/\s+/).some(word => tab.toLowerCase().includes(word));
+            if (picking && query) tabs.sort((a, b) => Number(hit(b)) - Number(hit(a)));
             sub.textContent = tabs.length
               ? `${tabs.join("  ·  ")}`
               : "Running";
@@ -464,16 +505,34 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
             link.addEventListener("click", () => onRoom(m.name, s.name));
             li.append(link);
           }
+          if (picking && !isProgress(m.name, s.name)) {
+            const star = document.createElement("button"), on = stars.has(m.name, s.name);
+            star.type = "button";
+            star.className = "term-btn term-star";
+            star.textContent = on ? "★" : "☆";
+            star.title = on ? "Starred. Shown first." : "Star to show it first";
+            star.setAttribute("aria-pressed", String(on));
+            star.setAttribute("aria-label", `Star ${s.name} on ${m.name}`);
+            star.addEventListener("click", () => stars.toggle(m.name, s.name));
+            li.append(star);
+          }
           el.appendChild(li);
         }
       }
-      if (filter && !found) {
+      const away = picking ? saved.filter(p => matches(query, [p.machine, p.session])
+        && !machines.some(m => m.name === p.machine && !m.error && m.sessions.some(s => s.name === p.session))) : [];
+      if (filter && !found && !away.length) {
         const empty = document.createElement("li");
         empty.className = "term-none";
         empty.textContent = "No matching sessions. Try a different name.";
         el.append(empty);
       }
+      el.append(...away.map(savedRow));
     }
+    if (held && !heldIn.contains(document.activeElement)) {
+      [...heldIn.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === held)?.focus({ preventScroll: true });
+    }
+    drawMore();
   }
 
   // ---------- new terminal ----------
@@ -546,7 +605,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
       });
       createNotice.append(b);
     };
-    if (target) action("Open", () => openLive(target.machine, target.session, null, origin));
+    if (target) action("Open", () => openLive(target.machine, target.session, null, origin, { fresh: true }));
     action("Dismiss");
     createNotice.hidden = false;
   }
@@ -572,7 +631,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     // Open only if the user is still waiting in the same place.
     const here = dialog.open && !document.hidden && done.current === current && done.place === place();
     if (dialog.open) dialog.close();
-    if (here) openLive(p.machine, p.session, null, done.place);
+    if (here) openLive(p.machine, p.session, null, done.place, { fresh: true });
     else notify(`${p.session} is ready on ${p.machine}.`, p, done.place);
   }
   field("create-form").addEventListener("submit", event => {
@@ -602,7 +661,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   // ---------- terminal ----------
   function sendInput(data) {
     if (typing && current?.stream && !current.progress) {
-      send("term_input", { stream: current.stream, data });
+      return send("term_input", { stream: current.stream, data });
     }
   }
 
@@ -646,41 +705,141 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     typeBtn.setAttribute("aria-pressed", String(on));
     typeBtn.textContent = on ? "Typing on" : "Enable typing";
     typeBtn.classList.toggle("on", on);
-    keysEl.hidden = !on;
-    if (current) {
-      const label = current.roomTab?.label || (current.progress ? "Agent progress" : "");
-      noteEl.textContent = [label, on ? "Keys go to this session" : "View only"].filter(Boolean).join(" · ");
-    }
+    keysEl.hidden = textForm.hidden = !on;
+    drawNote();
     if (term) term.options.disableStdin = !on;
+    drawSend();
     if (current?.stream && !current.progress) {
       send("term_typing", { stream: current.stream, on });
     }
-    if (on && term) term.focus();
+    // On a touch screen the text box is the easier way to type.
+    if (on && matchMedia("(pointer: coarse)").matches && line.offsetWidth) line.focus();
+    else if (on && term) term.focus();
     setTimeout(refit, 0);
   }
+
+  function drawNote() {
+    if (!current) return;
+    const label = current.roomTab?.label || (current.progress ? "Agent progress" : "");
+    noteEl.textContent = [label, typing ? "Keys go to this session" : "View only",
+      current.again && !typing ? "Opened again, typing is off" : ""].filter(Boolean).join(" · ");
+  }
+
+  // Text goes out only with Send, and never presses Enter by itself. Control
+  // characters in pasted text are dropped, so it cannot carry a key press.
+  function drawSend() {
+    sendBtn.disabled = !typing || !current?.stream || !line.value;
+  }
+  line.addEventListener("input", drawSend);
+  textForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const text = line.value.replace(/\p{Cc}/gu, "");
+    if (!text || !sendInput(text)) return;
+    line.value = "";
+    drawSend();
+  });
+
+  // How to reach the same session from a terminal on its own computer. The
+  // computer's name here is only a label, so it is never put in a command.
+  function drawMore() {
+    const live = !!current && !current.progress && machines.some(m => m.name === current.machine && !m.error
+      && m.sessions.some(s => s.name === current.session && !s.exited));
+    const command = live ? attachCommand(current.session) : "";
+    field("term-attach").hidden = !command;
+    if (field("attach-command").textContent === command) return;
+    field("attach-command").textContent = command;
+    field("attach-title").textContent = command && "Attach on " + current.machine;
+    field("copy-attach").textContent = "Copy command";
+  }
+  field("copy-attach").addEventListener("click", async () => {
+    const code = field("attach-command"), text = code.textContent, done = await copyText(text);
+    if (code.textContent !== text) return;
+    field("copy-attach").textContent = done ? "Copied" : "Select the command to copy it";
+    if (!done) window.getSelection().selectAllChildren(code);
+  });
+  more.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !more.open) return;
+    event.preventDefault();
+    event.stopPropagation();
+    more.open = false;
+    more.querySelector("summary").focus();
+  });
+  document.addEventListener("pointerdown", event => {
+    if (more.open && !more.contains(event.target)) more.open = false;
+  });
+
+  // Full screen covers the page, so the rest of it cannot take focus. On a
+  // phone it follows the visible part of the screen above the keyboard.
+  let covered = [];
+  const viewport = window.visualViewport;
+  function fitFull() {
+    const on = "full" in openEl.dataset && viewport && Math.abs(viewport.scale - 1) < 0.01;
+    openEl.style.height = on ? viewport.height + "px" : "";
+    openEl.style.top = on ? viewport.offsetTop + "px" : "";
+  }
+  viewport?.addEventListener("resize", fitFull);
+  viewport?.addEventListener("scroll", fitFull);
+  function setFull(on) {
+    if (on === "full" in openEl.dataset) return;
+    openEl.toggleAttribute("data-full", on);
+    fullBtn.setAttribute("aria-pressed", String(on));
+    fullBtn.textContent = on ? "Exit full screen" : "Full screen";
+    more.open = false;
+    for (const item of covered) item.inert = false;
+    covered = [];
+    if (on) for (let at = openEl; at !== document.body; at = at.parentElement) {
+      for (const other of at.parentElement.children) if (other !== at && !other.inert) {
+        other.inert = true;
+        covered.push(other);
+      }
+    }
+    fitFull();
+    setTimeout(refit, 0);
+  }
+  fullBtn.addEventListener("click", () => {
+    setFull(!("full" in openEl.dataset));
+    fullBtn.focus({ preventScroll: true });
+  });
+  // Escape belongs to the program while typing in the terminal.
+  openEl.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.isComposing || !("full" in openEl.dataset) || (typing && screenEl.contains(event.target))) return;
+    event.preventDefault();
+    setFull(false);
+    fullBtn.focus({ preventScroll: true });
+  }, true);
 
   // term_error carries no target. Wait for the previous reply before opening
   // the latest choice, even if the user switched back to the same name.
   function requestOpen() {
     if (opening || !current || current.stream) return;
     const { machine, session } = current;
-    if (send("term_open", { machine, session, rows: term.rows, cols: term.cols })) {
-      opening = current;
-      lastSize = `${term.rows}x${term.cols}`;
-    } else noteEl.textContent = "Offline. Reconnecting…";
+    opening = current;
+    lastSize = `${term.rows}x${term.cols}`;
+    if (send("term_open", { machine, session, rows: term.rows, cols: term.cols })) return;
+    opening = null;
+    noteEl.textContent = "Offline. Reconnecting…";
   }
 
-  function open(machine, session, pane, roomTab) {
+  // back is where a terminal opened from a room returns to: {title, go}.
+  function open(machine, session, pane, roomTab, back, again) {
+    // Text written for one session is never left in the box for another.
+    if (lastTarget?.machine !== machine || lastTarget.session !== session) line.value = "";
+    lastTarget = { machine, session };
+    const full = !!again && "full" in openEl.dataset;
     release();
+    setFull(full);
     const progress = roomTab?.progress || isProgress(machine, session);
-    current = { machine, session, roomTab, progress, stream: null };
-    lastOpen = { machine, session, pane, roomTab };
+    current = { machine, session, roomTab, progress, back, again, stream: null };
+    lastOpen = { machine, session, pane, roomTab, back };
     (roomTab ? dock : view).append(openEl);
     emptyEl.hidden = !roomTab;
     openEl.hidden = false;
     nameEl.textContent = [session, machine, pane && "Select pane " + pane].filter(Boolean).join(" · ");
     typeBtn.hidden = progress;
     roomBtn.hidden = progress || !!roomTab;
+    backBtn.hidden = !back;
+    backBtn.textContent = back ? "← " + back.title : "";
+    more.open = false;
     typeBtn.disabled = true;
     startTerm(current);
     setTyping(false);
@@ -707,6 +866,8 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   function close(forget = true) {
     release();
     if (forget) lastOpen = null;
+    setFull(false);
+    more.open = false;
     openEl.hidden = true;
     emptyEl.hidden = false;
     view.append(openEl);
@@ -716,8 +877,8 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
 
   function reopen(room = false) {
     if (!online || document.hidden || current || !lastOpen) return;
-    const { machine, session, pane, roomTab } = lastOpen;
-    if (roomTab ? room : active) open(machine, session, pane, roomTab);
+    const { machine, session, pane, roomTab, back } = lastOpen;
+    if (roomTab ? room : active) open(machine, session, pane, roomTab, back, true);
   }
 
   // ---------- frames from the server ----------
@@ -744,6 +905,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
       }
       current.stream = p.stream;
       typeBtn.disabled = current.progress;
+      drawSend();
       refit();
     } else if (f.type === "term_output") {
       if (term && current && current.stream === p.stream) {
@@ -769,16 +931,23 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
 
   // ---------- controls ----------
   typeBtn.addEventListener("click", () => setTyping(!typing));
-  roomBtn.addEventListener("click", () => { if (current && online) onRoom(current.machine, current.session); });
+  roomBtn.addEventListener("click", () => {
+    if (!current || !online) return;
+    setFull(false);
+    onRoom(current.machine, current.session, true);
+  });
+  backBtn.addEventListener("click", () => current?.back?.go());
   closeBtn.addEventListener("click", () => current?.roomTab ? current.roomTab.detach() : close());
   for (const [label, seq] of KEYS) {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = label;
-    b.addEventListener("click", () => {
-      sendInput(seq);
-      if (term) term.focus();
-    });
+    b.dataset.key = label;
+    b.setAttribute("aria-label", "Press " + ({ "←": "Left", "↑": "Up", "↓": "Down", "→": "Right" }[label] || label));
+    // Leave focus where it is, so a phone keyboard neither opens nor closes.
+    b.addEventListener("pointerdown", event => event.preventDefault());
+    b.addEventListener("mousedown", event => event.preventDefault());
+    b.addEventListener("click", () => sendInput(seq));
     keysEl.appendChild(b);
   }
 
@@ -800,7 +969,16 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
         current.progress = true;
         typeBtn.disabled = typeBtn.hidden = roomBtn.hidden = true;
         setTyping(false);
+        drawMore();
       }
+    },
+    // Is the chosen session connected, or on its way?
+    live: () => !!current && (!!current.stream || opening === current),
+    // The same connection under a new name, after the room shared it.
+    label(text) {
+      if (!current?.roomTab) return;
+      current.roomTab.label = text;
+      drawNote();
     },
     onFrame,
     setMachines(payload) {
