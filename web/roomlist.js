@@ -1,6 +1,6 @@
 // The room list tools: search, status filters and hiding the list on a desktop.
 // They only choose what is listed. The open room never changes from here.
-import { button, el, node } from "./dom.js?v=36";
+import { button, el, node } from "./dom.js?v=37";
 
 export const statusOf = r => r.status || "open";
 const LABELS = { open: "Open", closed: "Closed", archived: "Archived" };
@@ -24,7 +24,7 @@ export function createRoomList(changed) {
   const words = () => search.value.toLowerCase().split(/\s+/).filter(Boolean);
   function matches(r) {
     const text = [r.title, r.id, r.brief, r.source_url, r.machine, r.project, r.now,
-      ...r.agents.flatMap(a => [a.name, a.machine, a.project]),
+      ...r.agents.flatMap(a => [a.name, a.machine, a.project]), ...(r.members || []).map(m => m.name),
       ...(r.terminals || []).flatMap(t => [t.machine, t.session])].filter(Boolean).join("\n").toLowerCase();
     return words().every(w => text.includes(w));
   }

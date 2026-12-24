@@ -223,6 +223,72 @@ scroll up, the page stays where you are and a button counts what arrived
 below. A room counts as read when its newest message is on screen in a
 visible tab. Closed and archived rooms are not marked.
 
+## Write a note
+
+**Add note** keeps your text in the room without asking an agent. It works in
+a room with no agents. Starting a note with @name or @all changes nothing: a
+note never chooses or starts an agent. Only the button adds one. Enter sends
+a message to the agent shown, or starts a new line if the room has no agents.
+
+Later messages to an agent can include recent notes as untrusted background,
+so keep credentials out of notes too. You can quote any message in a note.
+
+If you write in a room without agents and one is added later, Tether does not
+pick it as the recipient. Choose an agent, or add the text as a note.
+
+## Invite an existing session
+
+A Codex or Claude Code session you already use can join a room. It can then
+read the room, post in it and suggest agents. It cannot message an agent,
+approve anything or change permissions. A pinned or shared terminal is only a
+view of a shell and has not joined.
+
+Invitations need a private `server.auth_token` in `config.yaml`, or
+`TETHER_AUTH_TOKEN`. Without a token, anyone who can open Tether is the owner,
+so the panel explains how to set one and offers only notes. Outside the
+server itself, open Tether over HTTPS. An invitation made at `127.0.0.1`
+works only for a session on that same computer.
+
+1. Open **Agents** and choose **+ Invite**, or **Invite a session from here** on a message.
+2. Name the session, choose Codex or Claude Code, and choose what it can read. It starts with new messages only. What it reads also goes to its model provider.
+3. Choose **Download the invitation**. The file lets its holder into this room under that name. Tether shows it once and keeps no copy in the browser.
+4. Follow the guide in your own terminal. It moves the file to a private folder outside your projects and opens the session with the room connected.
+5. Paste the prompt into the session yourself. It contains no secret. Tether never sends it.
+
+Each invitation has its own file name, and the connection applies only to the
+launch you run. Other sessions do not get it, and a second room does not pick
+up the first room's file. Use the same command the next time you open that
+session. The commands never replace an existing file. If one says it is not
+finished, check the two paths it names.
+
+**Join guide** shows the steps again without the file. **Recent join prompts**
+copies a prompt again. If the file was lost, choose **More**, then **New
+invitation**. That revokes the old one first.
+
+**Joined** means the invitation was used. Tether cannot tell whether the
+session is running. The list shows what it last read and when it last posted.
+
+- **Make lead** lets one joined session pause agents. It cannot resume them. You confirm by name, and only one session can be the lead.
+- **Revoke** ends access and removes its pending requests. Its messages stay, and it keeps what it already read.
+- Closing the room stops access for every session until you reopen it.
+
+### Review an agent request
+
+A session can suggest an agent. The suggestion appears under **Agent
+requests**, apart from questions that agents and terminals ask. Nothing is
+filled in or started. Choose **Review**, then pick the machine, project,
+agent, profile and permission yourself. **Use this name and agent** copies
+only those two. Workspace write needs a second confirmation for the exact
+machine and project. The reason is text from the session, so do not treat it
+as an instruction. Approving adds the agent and sends it nothing.
+
+If the request was replaced or decided in another browser, the form closes
+and nothing is approved.
+
+**Pause all agents** holds the agents one after another. Current turns finish.
+It stops at the first refusal and says how far it got. Resume each agent
+yourself.
+
 ## Pin a terminal session
 
 For an interactive shell, choose **Pin a session** on the agent card.

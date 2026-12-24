@@ -175,7 +175,7 @@ async function check(width, theme) {
     // An older server: the short paths still work and the rest is explained.
     db.modern = false;
     welcome(studio, lab);
-    eq(last(), {type:"rooms_list",payload:{features:true}}, "asks for features");
+    eq(last(), {type:"rooms_list",payload:{features:true,members:true}}, "asks for features");
     click("new-room");
     assert(shown("setup-old") && text("setup-old").includes("newer Tether server") && [...f.start].filter(i => i.getClientRects().length).length === 2, "older server choices");
     f.title.value = "Plain";

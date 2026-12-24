@@ -1,8 +1,8 @@
 // Room text as safe page content. Everything a person or an agent wrote is
 // plain data: only checked web links and links to this Tether become clickable.
 // Nothing here loads a preview from another site.
-import { anchor, node } from "./dom.js?v=36";
-import { fragment, parseFragment, roomLink, roomTarget } from "./links.js?v=36";
+import { anchor, node } from "./dom.js?v=37";
+import { fragment, parseFragment, roomLink, roomTarget } from "./links.js?v=37";
 
 const LINKS = 100; // clickable links per message, the rest stay text
 const TOKEN = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(https?:\/\/[^\s<>"`]+|#room=[0-9a-f-]{36}(?:&m=[0-9a-f-]{36})?(?![\w&=-]))/gi;
@@ -74,6 +74,15 @@ export function body(text, ctx) {
     return part.trim() ? [prose(part.trim(), ctx, budget)] : [];
   });
 }
+
+// Who wrote a message. The kind and id decide, never the name, because a name
+// can be used again. Older messages only say You or carry their agent's id.
+export function sender(m) {
+  const kind = m.author_kind || (m.author === "You" ? "owner" : "agent");
+  return { kind, id: m.author_id || (kind === "owner" ? "owner" : m.agent_id) };
+}
+// The name shown away from the room's own list, such as in a quote.
+export const authorOf = m => m.author + (sender(m).kind === "member" ? " (session)" : "");
 
 // Links to messages in this Tether, outside code. At most three get a preview.
 export function messageLinks(text) {

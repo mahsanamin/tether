@@ -1,8 +1,8 @@
 // The unsent quote of each room, kept in this tab like a draft. Only Reply
 // starts one. It shows what will be sent and never changes the draft or who
 // gets the message.
-import { button, el, node } from "./dom.js?v=36";
-import { quoted, quoteText } from "./turns.js?v=36";
+import { button, el, node } from "./dom.js?v=37";
+import { authorOf, quoted, quoteText } from "./turns.js?v=37";
 
 // ctx: room(), open(target) for the source, focus() for the message box,
 // changed() after any change here.
@@ -18,7 +18,7 @@ export function createQuotes(ctx) {
   }
   // A quote already waiting is never replaced without asking.
   function start(m) {
-    const r = ctx.room(), q = quoted(r.id, m, m.author), now = quotes.get(r.id);
+    const r = ctx.room(), q = quoted(r.id, m, authorOf(m)), now = quotes.get(r.id);
     if (!now || now.message === q.message) return set(q);
     offers.set(r.id, q);
     ctx.changed();
@@ -35,7 +35,8 @@ export function createQuotes(ctx) {
     b.id = id;
     return b;
   }
-  function render(to) {
+  // solo: there is no agent here, so the quote can only go into a note.
+  function render(to, solo) {
     const r = ctx.room(), q = current(), offer = offers.get(r?.id), here = !!q && r.messages.some(m => m.id === q.message);
     const next = JSON.stringify([q, offer, here]);
     box.hidden = !q;
@@ -71,7 +72,7 @@ export function createQuotes(ctx) {
         }
       }
     }
-    const who = q && el("quote-to"), text = to ? "Goes only to @" + to + "." : "Choose who gets this message.";
+    const who = q && el("quote-to"), text = solo ? "Goes into your note. No agent gets it now." : to ? "Goes only to @" + to + "." : "Choose who gets this message.";
     if (who && who.textContent !== text) who.textContent = text;
   }
   return {
