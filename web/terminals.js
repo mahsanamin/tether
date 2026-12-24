@@ -1,10 +1,10 @@
-import { providerNote } from "./agents.js?v=52";
-import { copyText } from "./links.js?v=52";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=52";
-import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=52";
-import { createPrompts } from "./prompts.js?v=52";
-import { createPhotos } from "./photos.js?v=52";
-import { createTerminalText } from "./terminal-text.js?v=52";
+import { providerNote } from "./agents.js?v=53";
+import { copyText } from "./links.js?v=53";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=53";
+import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=53";
+import { createPrompts } from "./prompts.js?v=53";
+import { createPhotos } from "./photos.js?v=53";
+import { createTerminalText } from "./terminal-text.js?v=53";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -72,7 +72,12 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   const project = field("with-project"), allow = field("with-create"), advanced = field("advanced");
   const manage = field("with-manage");
   const command = field("connector-command"), instructions = field("instructions");
-  const status = field("setup-status"), copy = field("copy-command"), folders = field("folders");
+  const status = field("setup-status"), folders = field("folders"), direct = field("direct-options");
+  // Update the reviewed archive for both setup methods when the connector changes.
+  const INSTALL = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/6b41c5f75cb354f76bcf9ea447c230133d0b8ab7.zip'";
+  const TOOL_PATH = '"$(uv tool dir --bin)/tether-term"';
+  const copies = [...field("setup").querySelectorAll("[data-copy]")].map(button => [button, button.textContent]);
+  let copyVersion = 0;
   const MAX_FOLDERS = 100, MAX_PROFILES = 32; // connector limits
   const NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
   const PROFILE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,31}$/;
@@ -184,12 +189,16 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     const ssh = overSsh();
     request = null;
     command.textContent = "";
+    direct.hidden = true;
+    field("first-run").checked = true;
+    field("command-help").open = false;
+    field("profile-version").hidden = true;
     field("run-access").replaceChildren();
     field("run-where").textContent = "";
     field("run-title").textContent = "";
     status.textContent = "";
     delete status.dataset.state;
-    copy.textContent = "Copy command";
+    resetCopies();
     instructions.hidden = true;
     form.hidden = false;
     field("form-status").textContent = "";
@@ -197,6 +206,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     for (const part of form.querySelectorAll("[data-method]")) part.hidden = part.dataset.method !== (ssh ? "ssh" : "direct");
     host.disabled = !ssh;
     binary.disabled = !ssh || !advanced.open;
+    field("ssh-path").hidden = field("copy-path").hidden = binary.disabled;
     field("create-options").hidden = !allow.checked;
     manage.disabled = !allow.checked;
     if (!allow.checked) manage.checked = false;
@@ -222,14 +232,16 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     field("add-profile").disabled = profiles.length >= MAX_PROFILES;
     field("loopback").hidden = ssh || !loopback;
     field("machine-help").textContent = ssh ? "Suggested from the host. You can change it." : "Any short nickname for that computer.";
-    field("install-where").textContent = ssh ? "On the other computer" : "On the computer you are connecting";
+    field("install-where").textContent = ssh ? "On the remote computer" : "On the computer you are connecting";
+    field("ssh-install").textContent = ssh ? INSTALL : "";
+    field("ssh-path").textContent = binary.disabled ? "" : `printf '%s\\n' ${TOOL_PATH}`;
     const typed = host.value.trim(), valid = HOST.test(typed);
     const target = valid ? typed : "office";
     const path = binary.value;
     const program = !binary.disabled && !pathError(path, "") ? (/^[\w./-]+$/.test(path) ? path : quote(path)) : "tether-term";
     field("ssh-example").textContent = valid ? "" : "Replace office with your SSH host.";
-    field("ssh-login").textContent = "ssh " + target;
-    field("ssh-check").textContent = `ssh ${target} ${quote("command -v zellij && command -v " + program)}`;
+    field("ssh-login").textContent = ssh ? "ssh " + target : "";
+    field("ssh-check").textContent = ssh ? `ssh ${target} ${quote("command -v zellij && command -v " + program)}` : "";
     field("agent-where").textContent = ssh
       ? "Set up agents on the remote computer" + (valid ? " (" + typed + ")" : "")
       : "Set up agents on " + (NAME.test(machine.value.trim()) ? machine.value.trim() : "the computer you are connecting");
@@ -270,6 +282,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     const input = event.target;
     if (input.name === "method") {
       dropAccess();
+      if (!overSsh()) host.value = "";
       if (autoName) machine.value = overSsh() ? hostName(host.value) : "";
       for (const other of [host, machine, binary]) fail(other, "");
     } else if (input === host) {
@@ -359,18 +372,19 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     lastComputer = computer();
     const list = project.checked ? rows.map(r => [r.label.value.trim(), r.path.value]) : [];
     const named = project.checked ? profiles.map(r => [r.name.value, r.path.value]) : [];
-    const args = ["uv run", ssh ? "tether-ssh " + target : "tether-term", "--machine", name, "--url", quote(endpoint.href)];
+    const args = ["--machine", name, "--url", quote(endpoint.href)];
     if (!binary.disabled && binary.value) args.push("--remote-bin", quote(binary.value));
     for (const [label, path] of list) args.push("--project", quote(label + "=" + path));
     for (const [alias, path] of named) args.push("--claude-profile", quote(alias + "=" + path));
     if (allow.checked) args.push("--allow-new-terminals");
     if (allow.checked && manage.checked) args.push("--allow-manage-terminals");
-    request = { name, ssh, create: allow.checked, manage: manage.checked, projects: list.map(([label]) => label), profiles: named.map(([alias]) => alias) };
-    command.textContent = args.join(" ");
+    request = { name, ssh, args: args.join(" "), create: allow.checked, manage: manage.checked, projects: list.map(([label]) => label), profiles: named.map(([alias]) => alias) };
     field("run-title").textContent = "Connect " + name;
-    field("run-where").textContent = ssh
-      ? `On the Tether server, open a terminal in its Tether checkout and run this. It logs in to ${target} and starts tether-term there.`
-      : `On ${name}, open a terminal in its Tether checkout and run this.` + (loopback ? " This address only works on the server itself." : "");
+    direct.hidden = field("direct-help").hidden = ssh;
+    if (ssh) {
+      command.textContent = `uv run tether-ssh ${target} ${request.args}`;
+      field("run-where").textContent = `On the Tether server, open a terminal in its Tether checkout and run this. It logs in to ${target} and starts tether-term there.`;
+    } else showDirectCommand();
     field("run-access").replaceChildren(...[
       "Existing terminals: typing off by default",
       "New terminals: " + (allow.checked ? "allowed" : "off"),
@@ -388,6 +402,20 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     field("run-title").focus();
   }
 
+  function showDirectCommand() {
+    if (!request || request.ssh) return;
+    resetCopies();
+    const installed = field("reconnect").checked;
+    command.textContent = (installed ? "tether-term" : INSTALL + " && " + TOOL_PATH) + " " + request.args;
+    command.scrollTop = 0;
+    field("run-where").textContent = `On ${request.name}, paste this into a terminal in any folder. ` +
+      (installed ? "Use this if tether-term is already on PATH. It skips installation."
+        : "With uv and Zellij, this installs Tether from GitHub once for your account and starts only the connector.") +
+      (loopback ? " This address only works on the server itself." : "");
+  }
+  direct.onchange = showDirectCommand;
+  field("tool-path").textContent = TOOL_PATH;
+
   field("edit-setup").onclick = () => {
     refresh();
     field("setup-title").focus();
@@ -398,19 +426,27 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     field("connect-from-rooms").hidden = false;
     field("connect-from-rooms").focus();
   };
-  copy.onclick = async () => {
-    const text = command.textContent;
-    if (!text) return;
-    let outcome = "Copied";
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      outcome = "Select the command to copy manually";
-    }
-    if (command.textContent !== text) return; // edited or closed meanwhile
-    copy.textContent = outcome;
-    if (outcome !== "Copied") window.getSelection().selectAllChildren(command);
-  };
+  function resetCopies() {
+    copyVersion++; // Ignore a late clipboard result, even if the same command is shown again.
+    for (const [button, label] of copies) button.textContent = label;
+  }
+  for (const [button] of copies) {
+    const code = field(button.dataset.copy);
+    button.onclick = async () => {
+      const text = code.textContent;
+      if (!text || button.closest("[hidden]")) return;
+      resetCopies();
+      const version = copyVersion;
+      try {
+        await navigator.clipboard.writeText(text);
+        if (version === copyVersion) button.textContent = "Copied";
+      } catch {
+        if (version !== copyVersion) return;
+        button.textContent = "Select the command to copy manually";
+        window.getSelection().selectAllChildren(code);
+      }
+    };
+  }
 
   function progress() {
     const { name, ssh, create, projects, profiles } = request;

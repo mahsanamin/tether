@@ -1,7 +1,6 @@
 # Phone access and background services
 
-Start with the [local walkthrough](../README.md#try-it-on-one-mac).
-Run commands from the checkout on the indicated machine.
+Start with the [local walkthrough](../README.md#try-it-on-one-mac) on the server.
 
 **Keep the whole service private.** Anyone who can enable typing can act as
 the connector user. View-only mode prevents accidental keystrokes. Tether
@@ -22,18 +21,9 @@ Browser speech services and external routines may send data to their providers.
 ## Connect a phone and a second computer
 
 For one computer and a phone, follow steps 1 and 2, then open **Terminals**.
-Use one server. Each additional computer connects **out** to that server.
-Choose **Machines → Connect a computer**. Choose **Directly** to run
-the command on that computer, or **Connect over SSH** to run it on the
-server. See [the SSH checks](rooms.md#reach-a-computer-over-ssh). The
-browser builds the command locally. Credentials stay out of the form.
-
-Leave both options off to use existing terminals. For coding agents,
-enable the option and add one or more folders by absolute path. The
-label for each folder appears as a project in Rooms. **Show command**
-uses the current server address. Run the command in the indicated Tether
-checkout and leave it running. Check the projects and providers under
-**Machines**. A registered connector can still need a CLI login.
+The steps below connect a second computer directly to the same server.
+If the server can log in to it with an SSH key, you can use
+[Connect over SSH](rooms.md#reach-a-computer-over-ssh) instead.
 
 1. **On the server**, make the loopback service at `127.0.0.1:4444` reachable
    through a private HTTPS reverse proxy on your trusted network. Forward
@@ -41,30 +31,44 @@ checkout and leave it running. Check the projects and providers under
    add the hostname to `server.allowed_hosts` and restart the server.
 2. **On your phone**, join that network and open the private HTTPS address.
    The phone's own `127.0.0.1` cannot reach the server.
-3. **On the second computer**, install uv and Zellij and get a Tether checkout.
-   Use the account that owns the sessions. If the server requires a token,
-   configure the matching `TETHER_TOKEN` locally. From the checkout, replace
-   the example host below with the same private hostname you opened on the phone.
-
-   ```sh
-   uv sync
-   uv run tether-term --machine laptop --url wss://tether.example.com/ws/terminal
-   ```
-
-4. **On the phone**, open **Terminals**. Look for **studio** and **laptop**.
+3. **On the second computer**, install [uv](https://docs.astral.sh/uv/) and
+   [Zellij](https://zellij.dev/). Open the same private Tether address.
+   Choose **Machines → Connect a computer → Directly** and enter a unique
+   name such as `laptop`. Leave the extra options off for existing terminals.
+   For coding agents, enable them and enter each project’s full path.
+   That path only sets the agent’s working folder.
+4. Choose **Show command**, leave **Install and connect** selected and
+   choose **Copy command**. In any folder on the second computer, open a
+   terminal as the user who owns the sessions. Set `TETHER_TOKEN` privately
+   there first if required. Paste the command and run it. The one-time
+   download from Tether on GitHub installs `tether-term` for that account.
+   It starts only the connector. No Tether checkout is needed.
+5. Enter any proxy username and password when the terminal asks. This login
+   is separate from the Tether token. Leave the connector running.
+6. **On the phone**, open **Terminals** and look for **studio** and **laptop**.
    Pick the machine first, even if both sessions have the same name.
 
 If a machine is missing, check the connector output, address, token and proxy.
-Use a distinct name for each machine. If the machine appears with no sessions,
-run `zellij list-sessions` there as the connector user. Running the full
-installer on the second machine would start another server. If the HTTPS proxy
-uses Basic authentication, the connector asks for the proxy username and password
-in the terminal. Keep credentials out of the URL. The proxy login is separate
-from the optional Tether token.
+If the machine appears with no sessions, run `zellij list-sessions` there as
+the connector user. Check projects and providers in **Machines**. A coding
+CLI may still need a login. Keep credentials out of the form and URL.
+
+### Reconnect without installing
+
+Choose **Reconnect** on the command screen to keep the same settings and
+skip the download. Use this if `tether-term` is already on PATH or uv reports
+an existing installation. Stop any connector using that name first.
+
+- If the terminal can’t find `tether-term` after a uv tool install, replace
+  the first word of the Reconnect command with `"$(uv tool dir --bin)/tether-term"`.
+- If you can’t reach GitHub but have a Tether checkout where you’ve already
+  run `uv sync`, open that checkout and put `uv run --offline` before the
+  Reconnect command. You still need a connection to your Tether server.
 
 ## Run in the background on macOS
 
-The installer loads the server and, when Zellij is on PATH, the local
+Run these commands in the Tether checkout on the server. The installer
+loads the server and, when Zellij is on PATH, the local
 connector. Stop foreground instances first. For an existing installation,
 see [migration](terminal-migration.md) before switching. The installer
 leaves existing routine agents alone.

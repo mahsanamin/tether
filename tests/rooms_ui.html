@@ -618,7 +618,11 @@ async function check(width, theme) {
     };
     const terms = (...list) => receive("term_machines",{machines:[machine,...list]});
     const url = " --url 'ws://" + new URL(doc.baseURI).host + "/ws/terminal'";
-    const gone = () => assert(!text() && !shown("instructions") && !say(), "no stale command or status");
+    const install = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/6b41c5f75cb354f76bcf9ea447c230133d0b8ab7.zip'";
+    const tool = '"$(uv tool dir --bin)/tether-term"';
+    const direct = install + " && " + tool + " --machine lab" + url;
+    const gone = () => assert(!text() && !shown("instructions") && !say() && !el("run-where").textContent &&
+      !el("run-access").textContent && !el("reconnect").checked, "no stale command, mode, access or status");
     // One action on each entry point, terminal access only, directly.
     assert(el("machines-intro").textContent.includes("over SSH") && !el("connect-ssh"), "Machines says SSH works");
     click("nav-terms");
@@ -639,7 +643,7 @@ async function check(width, theme) {
     assert(error("machine").includes("Use only letters"), "invalid name");
     type("machine","lab");
     click("show-command");
-    assert(text() === "uv run tether-term --machine lab" + url, "direct command without projects");
+    assert(text() === direct && shown("first-run") && el("first-run").checked, "direct install and connect without projects");
     assert(!shown("machine-form") && el("run-where").textContent.startsWith("On lab") && say() === "Waiting for lab…" && doc.activeElement === el("run-title"), "run step");
     fits();
     const lab = {...machine,name:"lab",transport:"local",projects:[],providers:[],sessions:[],reported:true};
@@ -656,9 +660,11 @@ async function check(width, theme) {
     terms({...lab,sessions:[{name:"demo",tabs:[]}]});
     assert(say().includes("Open Terminals"), "terminal access needs no project or provider");
     socket.dispatchEvent(new w.Event("close"));
-    assert(say().includes("Connection lost") && text(), "offline keeps the command");
+    assert(say().includes("Connection lost") && text() === direct, "offline keeps the command");
+    click("reconnect");
+    assert(text() === "tether-term --machine lab" + url && say().includes("Connection lost"), "switching the preview keeps offline status");
     welcome();
-    assert(say() === "Waiting for lab…", "reconnect waits for the computer again");
+    assert(say() === "Waiting for lab…" && el("reconnect").checked, "connection recovery keeps the chosen command");
     terms(lab);
     assert(say().startsWith("lab connected"), "computer returns");
     terms();
@@ -682,10 +688,13 @@ async function check(width, theme) {
       gone();
     }
     type("ssh-host","dev@far");
+    assert(shown("copy-install") && el("ssh-install").textContent === install, "one-time remote install has no connection arguments");
+    assert(!el("advanced").open && !shown("ssh-path") && !shown("copy-path") && !el("ssh-path").textContent, "path lookup starts hidden and empty");
     assert(el("ssh-check").textContent === "ssh dev@far 'command -v zellij && command -v tether-term'", "check uses the host");
     click("show-command");
     const simple = "uv run tether-ssh dev@far --machine far" + url;
-    assert(text() === simple && el("run-where").textContent.startsWith("On the Tether server"), "SSH command from the host alone");
+    assert(text() === simple && !shown("direct-options") && !shown("copy-install") &&
+      el("run-where").textContent.startsWith("On the Tether server") && el("run-where").textContent.includes("checkout"), "SSH runs only the bridge in the server checkout");
     fits();
     click("edit-setup");
     // Advanced counts only while it is open.
@@ -695,6 +704,12 @@ async function check(width, theme) {
       assert(el("advanced").open === open && el("ssh-bin").disabled !== open, "advanced toggles");
     };
     await advanced(true);
+    let pathCommand;
+    Object.defineProperty(w.navigator, "clipboard", {configurable:true,value:{writeText: async value => { pathCommand = value; }}});
+    click("copy-path");
+    assert(shown("ssh-path") && shown("copy-path") && pathCommand === "printf '%s\\n' " + tool && pathCommand === el("ssh-path").textContent &&
+      !text() && !el("ssh-bin").value, "copy the remote path lookup without filling in a guessed path");
+    fits();
     click("show-command");
     assert(text() === simple, "reading Advanced keeps the executable path optional");
     click("edit-setup");
@@ -702,10 +717,13 @@ async function check(width, theme) {
     click("show-command");
     assert(error("ssh-bin").includes("Start with /"), "relative path");
     type("ssh-bin","/opt/dev's app/tether-term");
+    assert(el("ssh-check").textContent === String.raw`ssh dev@far 'command -v zellij && command -v '\''/opt/dev'\''\'\'''\''s app/tether-term'\'''`, "nested quoting for the remote path check");
     click("show-command");
     assert(text() === simple + " --remote-bin '/opt/dev'\\''s app/tether-term'", "quoted path");
     click("edit-setup");
     await advanced(false);
+    assert(!shown("ssh-path") && !shown("copy-path") && !el("ssh-path").textContent &&
+      !el("ssh-check").textContent.includes("/opt/"), "closed Advanced hides the path tools and drops the path from the check");
     click("show-command");
     assert(text() === simple, "a closed path is not used");
     click("edit-setup");
@@ -775,7 +793,8 @@ async function check(width, theme) {
     click("edit-setup");
     click("with-create");
     pick("direct");
-    assert(off() && !el("machine").value && !shown("ssh-host"), "another method starts without extra access");
+    assert(off() && !el("machine").value && !shown("ssh-host") && !el("ssh-host").value &&
+      !el("ssh-install").textContent && !el("ssh-login").textContent && !el("ssh-check").textContent, "another method drops SSH commands and extra access");
     // The connector's limit.
     click("with-project");
     while (!el("add-folder").disabled) click("add-folder");
@@ -788,15 +807,29 @@ async function check(width, theme) {
     Object.defineProperty(w.navigator,"clipboard",{configurable:true,value:{writeText: value => { copied = value; return new Promise(done => finish = done); }}});
     click("copy-command");
     assert(copied === text(), "copies the command shown");
-    click("edit-setup");
+    click("reconnect");
+    click("first-run");
     finish();
     await tick();
+    assert(text() === direct && el("copy-command").textContent === "Copy command", "no stale copy result after switching twice");
+    click("copy-command");
+    click("edit-setup");
     click("show-command");
-    assert(el("copy-command").textContent === "Copy command", "no stale copy result");
+    finish();
+    await tick();
+    assert(el("copy-command").textContent === "Copy command", "no stale copy result after regenerating the same command");
     click("copy-command");
     finish();
     await tick();
     assert(el("copy-command").textContent === "Copied", "copied");
+    click("reconnect");
+    assert(el("copy-command").textContent === "Copy command", "copy feedback belongs to one command");
+    w.navigator.clipboard.writeText = async () => { throw new Error("clipboard blocked"); };
+    click("copy-command");
+    await tick();
+    assert(el("copy-command").textContent.includes("manually") && w.getSelection().toString() === text() &&
+      text() === "tether-term --machine lab" + url, "clipboard fallback selects exactly the reconnect command");
+    fits();
     // Offline, no name can be checked.
     click("edit-setup");
     socket.dispatchEvent(new w.Event("close"));

@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=52"></script>
-    <meta name="app-version" content="52" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=52" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=52" />
-    <link rel="manifest" href="/manifest.webmanifest?v=52" />
+    <script src="/appearance.js?v=53"></script>
+    <meta name="app-version" content="53" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=53" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=53" />
+    <link rel="manifest" href="/manifest.webmanifest?v=53" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=52" />
-    <link rel="stylesheet" href="/style.css?v=52" />
-    <link rel="stylesheet" href="/rooms.css?v=52" />
-    <link rel="stylesheet" href="/workspace.css?v=52" />
-    <link rel="stylesheet" href="/conversation.css?v=52" />
-    <link rel="stylesheet" href="/terminals.css?v=52" />
-    <link rel="stylesheet" href="/members.css?v=52" />
-    <link rel="stylesheet" href="/files.css?v=52" />
-    <link rel="stylesheet" href="/reports.css?v=52" />
-    <link rel="stylesheet" href="/reply.css?v=52" />
-    <link rel="stylesheet" href="/photos.css?v=52" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=53" />
+    <link rel="stylesheet" href="/style.css?v=53" />
+    <link rel="stylesheet" href="/rooms.css?v=53" />
+    <link rel="stylesheet" href="/workspace.css?v=53" />
+    <link rel="stylesheet" href="/conversation.css?v=53" />
+    <link rel="stylesheet" href="/terminals.css?v=53" />
+    <link rel="stylesheet" href="/members.css?v=53" />
+    <link rel="stylesheet" href="/files.css?v=53" />
+    <link rel="stylesheet" href="/reports.css?v=53" />
+    <link rel="stylesheet" href="/reply.css?v=53" />
+    <link rel="stylesheet" href="/photos.css?v=53" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -309,8 +309,8 @@
                 <fieldset class="setup-step">
                   <legend>How will you connect?</legend>
                   <div class="setup-choices">
-                    <label><input type="radio" name="method" value="direct" checked /><span><strong>Directly</strong><small>You can open a terminal on that computer. You run one command there.</small></span></label>
-                    <label><input type="radio" name="method" value="ssh" /><span><strong>Connect over SSH</strong><small>Your Tether server can log in to it with an SSH key. You run one command on the server.</small></span></label>
+                    <label><input type="radio" name="method" value="direct" checked /><span><strong>Directly</strong><small>Paste one command in any folder on the computer you want to connect.</small></span></label>
+                    <label><input type="radio" name="method" value="ssh" /><span><strong>Connect over SSH</strong><small>Set up the other computer once. Your Tether server connects with an SSH key.</small></span></label>
                   </div>
                   <p id="loopback" class="setup-note" hidden>You opened Tether at an address that only works on the server itself. To connect a different computer directly, reopen Tether at its private network address first, or use SSH.</p>
                 </fieldset>
@@ -331,15 +331,12 @@
                 </fieldset>
                 <fieldset class="setup-step">
                   <legend>Get it ready</legend>
-                  <p><strong class="setup-where" id="install-where"></strong></p>
-                  <ol>
-                    <li>Install <a href="https://zellij.dev/documentation/installation" target="_blank" rel="noopener">Zellij</a>, which runs the terminals, and <a href="https://docs.astral.sh/uv/" target="_blank" rel="noopener">uv</a>.</li>
-                    <li>Download <a href="https://github.com/mahsanamin/tether" target="_blank" rel="noopener noreferrer">Tether</a> or use your existing copy. Run <code>uv sync</code> in its folder to install the terminal CLI, <code>tether-term</code>.</li>
-                    <li data-method="direct">Check both. These should print a version and a help page.
-                      <code class="setup-code">zellij --version
-uv run tether-term --help</code></li>
-                  </ol>
+                  <p><strong class="setup-where" id="install-where"></strong>, install <a href="https://docs.astral.sh/uv/" target="_blank" rel="noopener noreferrer">uv</a> and <a href="https://zellij.dev/documentation/installation" target="_blank" rel="noopener noreferrer">Zellij</a> first.</p>
+                  <p data-method="direct">Choose <strong>Show command</strong> to install <code>tether-term</code> and connect in one step. No Tether checkout needed.</p>
                   <div data-method="ssh" hidden>
+                    <p>In any folder on that computer, run this once as the user you’ll log in as. Skip this GitHub download if you already have <code>tether-term</code>.</p>
+                    <code class="setup-code" id="ssh-install"></code>
+                    <button type="button" class="term-btn" id="copy-install" data-copy="ssh-install">Copy install command</button>
                     <p><strong class="setup-where">On the Tether server</strong></p>
                     <ol>
                       <li>Log in once and confirm the host key. It must not ask for a password. <span id="ssh-example"></span>
@@ -352,15 +349,16 @@ uv run tether-term --help</code></li>
                       <ul>
                         <li><strong>Password:</strong> set up key-based login first. Put a custom port or key in the server's <code>~/.ssh/config</code>.</li>
                         <li><strong>One path:</strong> SSH cannot find <code>tether-term</code>. Enter its full path under Advanced.</li>
-                        <li><strong>No paths:</strong> SSH cannot find Zellij. If it works when you log in, SSH commands use a shorter PATH. On the other computer, add Zellij's folder to PATH in <code>~/.zshenv</code> for zsh, or near the top of <code>~/.bashrc</code> for bash. Then check again.</li>
+                        <li><strong>No paths:</strong> SSH cannot find Zellij. Make sure Zellij is installed and on the remote account’s PATH for SSH commands, then check again.</li>
                       </ul>
                     </details>
                     <details id="advanced">
                       <summary>Advanced · Set the tether-term path</summary>
-                      <p>If SSH finds both programs, leave this blank. Otherwise, run this in the Tether folder on the other computer and paste the result below.</p>
-                      <code class="setup-code">echo "$PWD/.venv/bin/tether-term"</code>
+                      <p>If SSH finds Zellij but misses <code>tether-term</code>, run this on the other computer after the install above. Paste the path it prints below.</p>
+                      <code class="setup-code" id="ssh-path" hidden></code>
+                      <button type="button" class="term-btn" id="copy-path" data-copy="ssh-path" hidden>Copy path command</button>
                       <label>Full path to tether-term on the other computer
-                        <input id="ssh-bin" placeholder="/opt/tether/.venv/bin/tether-term" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="ssh-bin-help ssh-bin-error" disabled />
+                        <input id="ssh-bin" placeholder="/home/me/.local/bin/tether-term" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="ssh-bin-help ssh-bin-error" disabled />
                         <small id="ssh-bin-help">The SSH connection uses this path while Advanced is open.</small>
                         <small class="field-error" id="ssh-bin-error"></small>
                       </label>
@@ -408,7 +406,7 @@ uv run tether-term --help</code></li>
                       </ul>
                     </details>
                     <h4>Choose trusted project folders</h4>
-                    <p>Enter full paths on that computer. Pick the label in Rooms to set an agent’s starting folder. This does not limit your terminal.</p>
+                    <p>Enter full paths on that computer. Each path only sets an agent’s working folder. It doesn’t change where you install Tether or limit your terminal.</p>
                     <div id="folders"></div>
                     <button type="button" class="term-btn" id="add-folder">+ Add another folder</button>
                     <h4>Claude profiles <span>Optional</span></h4>
@@ -429,20 +427,28 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
               </form>
               <div id="instructions" hidden>
                 <h4 id="run-title" tabindex="-1"></h4>
+                <div id="direct-options" role="group" aria-label="Direct command" hidden>
+                  <label><input type="radio" name="direct-command" id="first-run" aria-controls="connector-command" checked />Install and connect</label>
+                  <label><input type="radio" name="direct-command" id="reconnect" aria-controls="connector-command" />Reconnect</label>
+                </div>
                 <p id="run-where"></p>
-                <code id="connector-command"></code>
+                <code id="connector-command" tabindex="0"></code>
                 <div class="actions">
-                  <button type="button" class="term-btn" id="copy-command">Copy command</button>
+                  <button type="button" class="term-btn" id="copy-command" data-copy="connector-command">Copy command</button>
                   <button type="button" class="term-btn" id="edit-setup">Edit</button>
                 </div>
+                <p>Leave it running to stay connected. Enter any proxy username and password only when the terminal asks.</p>
+                <details id="command-help">
+                  <summary>Trouble connecting?</summary>
+                  <div id="direct-help">
+                    <p>If uv says Tether is already installed, choose <strong>Reconnect</strong>. If the terminal can’t find <code>tether-term</code> on PATH after a uv install, replace the first word of the Reconnect command with <code id="tool-path"></code>.</p>
+                    <p>Can’t reach GitHub? In a Tether checkout where you’ve already run <code>uv sync</code>, put <code>uv run --offline</code> before the Reconnect command.</p>
+                  </div>
+                  <p>If your server requires a token, set <code>TETHER_TOKEN</code> privately in the terminal before running the command. Keep logins and tokens out of the command.</p>
+                </details>
                 <ul id="run-access"></ul>
                 <strong id="setup-status" role="status"></strong>
                 <p id="profile-version" hidden>If <code>--claude-profile</code> is unrecognized, update Tether on the server and the computer running Claude Code.</p>
-                <p>Leave the command running. Closing it disconnects the computer and keeps its Zellij sessions.</p>
-                <details>
-                  <summary>If it asks for a login or token</summary>
-                  <p>If your proxy needs a login, type it when the terminal asks. If your server uses a token, set <code>TETHER_TOKEN</code> privately in that terminal first. Keep both out of the command.</p>
-                </details>
               </div>
             </section>
             <div id="machines"></div>
@@ -927,8 +933,8 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
         <button type="button" class="term-btn" id="photo-share" disabled>Share photo</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=52"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=52"></script>
-    <script type="module" src="/app.js?v=52"></script>
+    <script src="/vendor/xterm/xterm.js?v=53"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=53"></script>
+    <script type="module" src="/app.js?v=53"></script>
   </body>
 </html>
