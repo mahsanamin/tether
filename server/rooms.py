@@ -373,6 +373,7 @@ class Rooms:
                     for m in room["members"]
                 ],
                 "member_progress": members.progress(room),
+                **({"member_intents": members.intents(room)} if enabled else {}),
                 "agents": [
                     {
                         k: v

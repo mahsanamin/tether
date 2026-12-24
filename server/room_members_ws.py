@@ -97,12 +97,13 @@ async def _join(rooms: Rooms, ws: WebSocket, data: Data, ack: Data) -> bool:
         help=HELP,
         agents=_agents(original),
         wait_status=True,
+        intent_status=True,
     )
     return changed
 
 
-def _retry(room: Data, action: str, data: Data, saved: Data) -> Data:
-    """Recheck the live object instead of retaining any post or reason in receipts."""
+def _retry(room: Data, member: Data, action: str, data: Data, saved: Data) -> Data:
+    """Recheck the live object without retaining private text in receipts."""
     stale = Invalid(
         "Review current room state and use a new request ID.", "stale_request"
     )
@@ -111,7 +112,13 @@ def _retry(room: Data, action: str, data: Data, saved: Data) -> Data:
     if saved["type"] == "room_error":
         return saved
     ack = saved["payload"]
-    if action == "room_post":
+    if action == "room_intent" and data.keys() == {"text"}:
+        intent = member.get("intent") or {}
+        original_id = saved.pop("_intent_id", "")
+        text = members.intent_text(data["text"])
+        if original_id == intent.get("id") and text == intent.get("text", ""):
+            return saved
+    elif action == "room_post":
         if any(
             m["id"] == ack["message_id"] and data == {"text": m["text"]}
             for m in room["messages"]
@@ -132,8 +139,20 @@ def _retry(room: Data, action: str, data: Data, saved: Data) -> Data:
 
 def _change(
     rooms: Rooms, room: Data, member: Data, action: str, data: Data, ack: Data
-) -> None:
-    if action == "room_post" and data.keys() == {"text"}:
+) -> bool:
+    """Edit only the staged records. A no-op still needs a receipt."""
+    if action == "room_intent" and data.keys() == {"text"}:
+        text = members.intent_text(data["text"])
+        previous = member.get("intent") or {}
+        if text == previous.get("text", ""):
+            ack["at"] = previous.get("at")
+            return False
+        ack["at"] = P.now_iso() if text else None
+        if text:
+            member["intent"] = dict(id=ack["request_id"], text=text, at=ack["at"])
+        else:
+            member.pop("intent")
+    elif action == "room_post" and data.keys() == {"text"}:
         ack["message_id"] = append(
             room,
             None,
@@ -151,6 +170,7 @@ def _change(
         members.remove(room, member, "departure")
     else:
         raise Invalid("Check the member request fields.", "invalid_request")
+    return True
 
 
 async def _request(
@@ -190,10 +210,18 @@ async def _request(
         "SELECT body FROM room_records WHERE kind=? AND id=?", (namespace, rid)
     )
     if rows:
-        return _retry(original, action, data, json.loads(rows[0][0])), False
+        return _retry(original, current, action, data, json.loads(rows[0][0])), False
+    if action == "room_intent" and not data:
+        intent = current.get("intent")
+        ack["intent"] = (
+            members.select(intent, members.INTENT_FIELDS) if intent else None
+        )
+        return P.frame("room_ack", ack), False
     room = members.stage(original)
     try:
-        _change(rooms, room, current, action, data, ack)
+        member = find(room["members"], mid, "member")
+        if not _change(rooms, room, member, action, data, ack):
+            room = None
         reply = P.frame("room_ack", ack)
     except Invalid as exc:
         # Keep state-dependent refusals stable across retries. Malformed
@@ -202,7 +230,11 @@ async def _request(
             raise
         reply = _error(rid, exc)
         room = None
-    await rooms._save(room, dict(reply, _action=action), receipt_kind=namespace)
+    receipt = dict(reply, _action=action)
+    if action == "room_intent":
+        # Bind even no-op receipts to the original write. UTC times can repeat.
+        receipt["_intent_id"] = (member.get("intent") or {}).get("id")
+    await rooms._save(room, receipt, receipt_kind=namespace)
     if room is not None:
         original.update(room)
     return reply, room is not None
