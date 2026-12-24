@@ -109,13 +109,14 @@ class FakeStdin:
 class FakeProcess:
     """Stands in for the ssh child: says hello, then closes its output."""
 
-    def __init__(self, machine, aliases, offered=None):
+    def __init__(self, machine, aliases, offered=None, extra=None):
         hello = {
             "type": "term_register",
             "payload": {"machine": machine, "projects": aliases, "token": ""},
         }
         if offered is not None:
             hello["payload"]["create"] = offered
+        hello["payload"].update(extra or {})
         self.stdout = asyncio.StreamReader()
         self.stdout.feed_data(json.dumps(hello).encode() + b"\n")
         self.stdout.feed_eof()
@@ -158,13 +159,16 @@ class FakeSocket:
         raise StopAsyncIteration
 
 
-def run_bridge(monkeypatch, replies, allow=False, offered=None):
+def run_bridge(
+    monkeypatch, replies, allow=False, offered=None, *, profiles=(), extra=None
+):
     """Drive Bridge._connect against scripted server replies, with no real I/O."""
     args = argparse.Namespace(
         url="ws://tether.invalid/ws",
         machine="studio",
         host="user@studio",
         project=["app=/work/app"],
+        claude_profile=list(profiles),
         remote_bin="tether-term",
         allow_new_terminals=allow,
     )
@@ -175,7 +179,7 @@ def run_bridge(monkeypatch, replies, allow=False, offered=None):
         assert list(argv) == bridge.argv
         if len(processes) == len(replies):
             raise Finished
-        processes.append(FakeProcess("studio", ["app"], offered))
+        processes.append(FakeProcess("studio", ["app"], offered, extra))
         return processes[-1]
 
     def connect(url, **kwargs):
@@ -270,3 +274,98 @@ def test_ssh_other_registration_failures_stay_fatal(monkeypatch, reply):
     assert processes[0].stdin.closed
     assert processes[0].waited
     assert processes[0].stdin.lines == []
+
+
+def test_profiles_are_explicit_and_checked_on_the_execution_host(
+    tmp_path,
+) -> None:
+    entry = f"work={tmp_path}"
+    assert tether_term.profile_paths([entry]) == {"work": tmp_path.resolve()}
+    (tmp_path / "file").touch()
+    (tmp_path / "link").symlink_to(tmp_path)
+    for entries in (
+        [entry, entry],
+        ["bad name=/tmp"],
+        ["-flag=/tmp"],
+        ["../alias=/tmp"],
+        ["a" * 33 + "=/tmp"],
+        ["work=relative"],
+        ["work=~/user"],
+        [entry + "/missing"],
+        [entry + "/file"],
+        [entry + "/link"],
+        [f"work{i}={tmp_path}" for i in range(33)],
+    ):
+        with pytest.raises(ValueError, match="--claude-profile") as exc:
+            tether_term.profile_paths(entries)
+        assert str(tmp_path) not in str(exc.value)
+    remote = ["home=/remote/a; $(false)", "team=/remote/other dir"]
+    profiles = tether_term.profile_paths(remote, remote=True)
+    argv = command(
+        "host", "lab", ["a=/first", "b=/second"], "tether-term", False, profiles
+    )
+    assert shlex.split(argv[-1])[4:] == [
+        "--project",
+        "a=/first",
+        "--project",
+        "b=/second",
+        "--claude-profile",
+        remote[0],
+        "--claude-profile",
+        remote[1],
+    ]
+    with pytest.raises(ValueError):
+        tether_term.profile_paths(["work=./bad"], remote=True)
+
+
+def test_ssh_only_forwards_requested_aliases_and_public_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(ssh, "TOKEN", "local-token")
+    extra = {
+        "agent_options": True,
+        "claude_profiles": ["work"],
+        "providers": ["claude", "wrapper"],
+        "provider_status": {
+            "codex": {"code": "disabled", "version": "1.2.3"},
+            "claude": {"code": "available", "version": "2.1.0", "path": "/private"},
+        },
+        "token": "remote-secret",
+        "key": "remote-secret",
+        "binary": "/private",
+    }
+    error, procs, sockets, _ = run_bridge(
+        monkeypatch, [REGISTERED], profiles=["work=/private/config"], extra=extra
+    )
+    assert isinstance(error, Finished)
+    payload = sockets[0].sent[0]["payload"]
+    assert payload["transport"] == "ssh" and payload["token"] == "local-token"
+    assert payload["providers"] == ["claude"] and payload["agent_options"] is True
+    assert payload["claude_profiles"] == ["work"]
+    assert payload["provider_status"] == {
+        "codex": {"code": "disabled"},
+        "claude": {"code": "available", "version": "2.1.0"},
+    }
+    assert all(s not in str(payload) for s in ("remote-secret", "/private", "wrapper"))
+    assert procs[0].stdin.lines == [json.dumps(REGISTERED).encode() + b"\n"]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"claude_profiles": ["other"]},
+        {"claude_profiles": ["work", "other"]},
+        {"claude_profiles": "work"},
+        {"claude_profiles": [{}]},
+        {"projects": ["app", "other"]},
+        {"machine": "other"},
+    ],
+)
+def test_ssh_rejects_unrequested_offers_before_connecting(
+    monkeypatch: pytest.MonkeyPatch, extra: dict
+) -> None:
+    error, procs, sockets, _ = run_bridge(
+        monkeypatch, [REGISTERED], profiles=["work=/remote/config"], extra=extra
+    )
+    assert isinstance(error, ValueError)
+    assert not sockets and procs[0].waited and not procs[0].stdin.lines
