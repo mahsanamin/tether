@@ -44,7 +44,7 @@ login, model access or whether a turn will succeed.
 | Code | What to check on the execution host |
 |---|---|
 | `available` | The CLI advertises the required flags. Check sign-in separately. |
-| `disabled` | Check the connector's comma-separated `TETHER_PROVIDERS` list. |
+| `disabled` | The name is not in the connector's `TETHER_PROVIDERS` list. The owner can add it, with commas and no spaces, and restart the connector. A paired computer also has a [saved list](rooms.md#connect-a-project). |
 | `no_projects` | Restart with at least one trusted `--project` alias. |
 | `missing_zellij` | Install Zellij or specify its path with `--zellij`. |
 | `missing_cli` | Put the CLI on the connector's PATH. |

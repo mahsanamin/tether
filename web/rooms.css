@@ -132,6 +132,17 @@
 #room-modal #provider-cards small {margin-top:2px;line-height:1.4}
 #provider-help>div {display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:10px;font-size:14px;color:var(--muted)}
 #room-modal :is(#provider-help,#model-choices) button {padding:5px 11px;font-size:13px;color:var(--accent-strong)}
+:is(#provider-help,#machines,#no-machine-reasons) .provider-fix {margin-top:8px;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.provider-fix>summary {width:max-content;max-width:100%;padding:4px 0;color:var(--accent-strong);font-weight:550}
+.provider-fix>summary:focus-visible {outline:2px solid var(--text);outline-offset:2px}
+.provider-fix :is(p,ol) {margin:4px 0 0;font-size:14px;line-height:1.5;color:var(--text)}
+.provider-fix ol {padding-left:22px}
+.provider-fix li {margin-top:4px}
+.provider-fix code {font:13px/1.5 var(--mono)}
+.provider-fix a {display:inline-block;margin-top:8px;color:var(--accent-strong)}
+@media(max-width:720px) {
+  .provider-fix>summary {padding:9px 0}
+}
 #model-choices {display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 #room-modal #model-choices button {max-width:100%;border-radius:16px;font-family:var(--mono);color:var(--text)}
 #room-modal #model-choices button[aria-pressed=true] {background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-strong)}

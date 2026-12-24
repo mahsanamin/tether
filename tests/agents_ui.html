@@ -123,7 +123,7 @@ async function check(width, theme) {
     assert(doc.activeElement === f.machine && f.machine.value === "studio", "starts at the machine");
     assert(f.provider.value === "codex" && !radio("provider","codex").disabled && card("codex").textContent.includes("Version 0.98.0"), "Codex with its version");
     assert(card("claude").offsetHeight && radio("provider","claude").disabled && card("claude").textContent.includes("Claude Code") &&
-      card("claude").textContent.includes("TETHER_PROVIDERS"), "Claude Code is listed with the reason");
+      card("claude").querySelector("small").textContent === "Turned off on studio." && !card("claude").querySelector("details"), "Claude Code is listed with a short reason");
     assert(use("lab") && help().includes("Claude Code is available on"), "where it is available");
     const groups = [...f.machine.querySelectorAll("optgroup")].map(g => g.label + ":" + [...g.children].map(o => o.text).join());
     assert(groups.join("|") === "Ready:studio · local,lab · SSH|Needs setup:old-laptop · local · no agents,nas · local · no projects", "machines that need setup stay listed");
@@ -149,6 +149,78 @@ async function check(width, theme) {
     assert(!dialog.open && shown("machines-view"), "setup from the form");
     click("nav-rooms");
     assert(sent.length === count, "looking sends nothing");
+  }
+  {
+    // Steps for the owner sit below the cards, closed, and only explain.
+    const fixes = () => [...el("provider-help").querySelectorAll("details")];
+    const steps = (codex, claude, transport = "local", extra = {}) => {
+      const providers = codex.code === "available" ? ["codex"] : [];
+      terms({...base,...extra,name:"studio",transport,providers,provider_status:status(codex, claude)}, both);
+      set("machine","studio");
+      return fixes().at(-1).textContent;
+    };
+    const available = {code:"available",version:"0.98.0"};
+    terms(codexOnly, both);
+    add();
+    const count = sent.length;
+    let text = steps(available, "disabled");
+    assert(fixes().length === 1 && !fixes()[0].open && fixes()[0].querySelector("summary").textContent === "How to enable Claude Code on studio", "one closed disclosure");
+    assert(use("mini"), "another computer is offered first");
+    assert(text.includes("Only the person who runs the connector on studio") && text.includes("TETHER_PROVIDERS=codex,claude.") &&
+      text.includes("LaunchAgents/com.tether.term.plist") && text.includes("scripts/tetherctl stop term") && text.includes("scripts/tetherctl start term") &&
+      text.includes("detaches its open terminals") && !text.includes("install.sh") && !text.includes("SSH"), "direct steps");
+    fixes()[0].querySelector("summary").focus();
+    doc.activeElement.click();
+    fits("steps open");
+    terms({...codexOnly,sessions:[session("later")]}, both, claudeOnly);
+    assert(fixes()[0].open && use("lab") && doc.activeElement === fixes()[0].querySelector("summary"), "a refresh keeps the steps open and focused");
+    text = steps(available, "disabled", "ssh");
+    assert(text.includes("remote SSH account") && text.includes("Tether server has no effect") && text.includes("Restart the SSH connection to studio from the Tether server"), "SSH steps");
+    assert(!text.includes("pair") && !text.includes("Forget"), "manual SSH has no saved list");
+    const pair = {pair_id:"a".repeat(32)};
+    text = steps(available, "disabled", "ssh", pair);
+    assert(card("claude").querySelector("small").textContent === "Turned off on studio." && fixes().length === 1, "paired card stays short");
+    assert(text.includes("Pairing saved one") && text.includes("Restarting does not change that list") && text.includes("choose Forget for studio") &&
+      text.includes("removal command") && text.includes("detaches its open terminals and can interrupt running agents") &&
+      text.includes("disconnects every paired computer") && text.includes("TETHER_PROVIDERS=codex,claude."), "paired steps cover the saved list and the interruption");
+    fixes()[0].open = true;
+    fits("paired steps");
+    assert(!steps("disabled", "disabled", "ssh", pair).includes("TETHER_PROVIDERS="), "no paired example when either list may differ");
+    text = steps(available, "missing_cli", "ssh", pair);
+    assert(text.includes("Pairing saved the PATH") && text.includes("pair again") && !text.includes("TETHER_PROVIDERS"), "paired missing tool");
+    assert(steps(available, "unknown", "ssh", pair).includes("only pairing again can change"), "paired unknown");
+    text = steps(available, {code:"unsupported_cli",version:"1.0.4"}, "ssh", pair);
+    assert(text.includes("SSH manager") && !text.includes("Forget"), "an update needs no new pairing");
+    assert(steps("missing_cli", "disabled").includes("TETHER_PROVIDERS=codex,claude."), "a missing tool is still on the list");
+    text = steps("disabled", "disabled");
+    assert(text.includes("TETHER_PROVIDERS=claude.") && !text.includes("codex,claude") && fixes()[0].textContent.includes("TETHER_PROVIDERS=codex."), "the example never enables the other tool");
+    text = steps("unknown", "disabled");
+    assert(text.includes("add claude to TETHER_PROVIDERS. Use commas") && !text.includes("TETHER_PROVIDERS="), "no example without a known list");
+    text = steps(available, "missing_cli");
+    assert(text.includes("How to set up Claude Code on studio") && text.includes("install Claude Code") && text.includes("PATH") && !text.includes("TETHER_PROVIDERS"), "missing is not disabled");
+    text = steps(available, {code:"unsupported_cli",version:"1.0.4"});
+    assert(text.includes("How to update Claude Code") && !text.includes("PATH") && !text.includes("TETHER_PROVIDERS") && card("claude").textContent.includes("1.0.4 is not supported"), "unsupported is not missing");
+    assert(steps(available, "unknown").includes("What to check for Claude Code") && card("claude").textContent.includes("Not confirmed on studio"), "unknown does not claim a cause");
+    terms({...legacy,name:"studio"}, both);
+    set("machine","mini");
+    set("machine","studio");
+    assert(card("claude").textContent.includes("Not offered by studio") && fixes().at(-1).textContent.includes("It may be missing, turned off"), "no status from an older server");
+    set("machine","mini");
+    assert(!fixes().length, "no steps when both work");
+    terms({...bare,providers:[]}, both);
+    set("machine","nas");
+    assert(!fixes().length && card("claude").textContent.includes("--project"), "a missing project is its own reason");
+    assert(sent.length === count, "help sends nothing");
+    cancel();
+    // Machines has the same steps, and they also stay open.
+    terms(codexOnly, both);
+    click("nav-machines");
+    const fix = () => el("machines").querySelector("details");
+    assert(el("machines").querySelectorAll("details").length === 1 && el("machines").textContent.includes("Claude Code · Turned off on studio."), "Machines");
+    fix().open = true;
+    terms({...codexOnly,sessions:[session("later")]}, both);
+    assert(fix().open && el("machines").scrollWidth <= el("machines").clientWidth, "Machines keeps the steps open");
+    click("nav-rooms");
   }
   {
     // A project the user chose never becomes another one, unless it is the only one.
