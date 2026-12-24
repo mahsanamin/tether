@@ -27,6 +27,7 @@ tether-mcp = "cli.tether_mcp:main"
 tether-room = "cli.tether_room:main"
 tether-term = "cli.tether_term:main"
 tether-ssh = "cli.ssh:main"
+tether-pair = "cli.pair:main"
 
 [dependency-groups]
 dev = [
