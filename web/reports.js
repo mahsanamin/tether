@@ -3,10 +3,10 @@
 // a line that starts with "Work outcome:" or "Work discarded:". Nothing here
 // judges a text, opens or checks a link, saves, sends, or touches the details
 // the owner keeps.
-import { button, el, node } from "./dom.js?v=47";
-import { byline } from "./conversation.js?v=47";
-import { fragment } from "./links.js?v=47";
-import { blocks, destinations, prose, sender, shorten, splitQuote, spoken } from "./turns.js?v=47";
+import { button, el, node } from "./dom.js?v=48";
+import { byline } from "./conversation.js?v=48";
+import { fragment } from "./links.js?v=48";
+import { blocks, destinations, prose, sender, shorten, splitQuote, spoken } from "./turns.js?v=48";
 
 const REPORT = /^ {0,3}(?:[-*+•](?: {1,4}|\t))?Work (outcome|discarded):[ \t]*(\S[^\n]*)$/i;
 const QUOTE = /^[ \t]*(?:(?:[-*+•]|\d{1,9}[.)])[ \t]+)*>/;
@@ -106,6 +106,12 @@ export function scan(raw) {
 }
 
 // ---------- the whole room ----------
+// The start of an id, long enough to differ from the others.
+export function shortId(id, others) {
+  let n = 6;
+  while (n < id.length && others.some(other => other.startsWith(id.slice(0, n)))) n++;
+  return id.slice(0, n);
+}
 // Who wrote each message, in order. The same name can belong to two writers, so
 // ids are compared, never names.
 export function writers(r) {
@@ -119,9 +125,7 @@ export function writers(r) {
   for (const who of people) {
     const twins = [...names.get(who.name + "\n" + who.tag) || []].filter(id => id !== who.id);
     if (!who.id || !twins.length) continue;
-    let n = 6;
-    while (n < who.id.length && twins.some(id => id.startsWith(who.id.slice(0, n)))) n++;
-    who.tag = [who.tag, "ID " + who.id.slice(0, n)].filter(Boolean).join(", ");
+    who.tag = [who.tag, "ID " + shortId(who.id, twins)].filter(Boolean).join(", ");
   }
   return people;
 }

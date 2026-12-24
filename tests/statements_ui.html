@@ -1,0 +1,451 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Work statement checks</title>
+<!-- Serve the repository locally and open /tests/statements_ui.html. Two owner browsers share one stub server. The sessions are simulated by its lists. No provider, terminal or credential is used. -->
+<style>
+body {font:16px system-ui;margin:8px}
+iframe {border:0;height:844px;display:block}
+#cases {display:flex;gap:10px}
+</style>
+<div id="result">Running…</div>
+<div id="cases"></div>
+<script type="module">
+import { statementsOf } from "/web/statements.js";
+const result = document.querySelector("#result");
+const source = await (await fetch("/web/index.html")).text();
+const assert = (ok, label) => { if (!ok) throw Error(label); };
+const eq = (a, b, label) => assert(JSON.stringify(a) === JSON.stringify(b), label + ": " + JSON.stringify(a) + " is not " + JSON.stringify(b));
+const FEATURES = ["room_update","room_close","room_reopen","room_archive","room_restore","room_note","room_member_invite","room_member_revoke","room_member_lead"];
+const copy = value => JSON.parse(JSON.stringify(value));
+const uid = (kind, n) => kind.repeat(8) + "-0000-4000-8000-" + String(n).padStart(12, "0");
+const tick = () => new Promise(done => setTimeout(done, 20));
+const AT = "2026-03-04T05:06:07.123456+00:00", LATER = "2026-03-04T06:06:07+00:00";
+const member = (n, name, extra = {}) => ({id:uid("d", n), name, kind:"claude", start_from:"latest", state:"joined", read_id:null, lead:false, ...extra});
+const says = (m, text, at = AT) => ({member_id:m.id, text, at});
+const make = (n, title, extra) => ({purpose:"general",brief:"",source_url:"",machine:"",project:"",intent:"",context:"",now:"",next:"",links:[],outcomes:[],
+  revision:1,status:"open",terminals:[],live_source:null,read_id:null,id:uid("c", n),title,agents:[],messages:[],members:[],agent_requests:[],
+  agent_decisions:[],member_progress:[],member_waits:[],member_intents:[], ...extra});
+
+// ---- the report on its own ----
+{
+  const m = member(1, "Scout"), state = (list, extra = {}) => statementsOf({members:[{...m, ...extra}], member_intents:list});
+  const one = list => state(list).of.get(m.id).state;
+  eq([state(undefined).state, state(null).state, state({}).state, state("x").state, state([]).state], ["unsupported", "unreadable", "unreadable", "unreadable", "known"], "lists");
+  eq([one([says(m, "Fix it")]), one([]), one([says(member(2, "Scout"), "Other")])], ["set", "none", "none"], "exact member id");
+  eq(state([says(m, "x")], {state:"invited"}).of.size, 0, "only joined sessions");
+  for (const text of ["a".repeat(300), "😀".repeat(300), "<b>x</b>", "@builder run rm -rf /", "مرحبا", "नमस्ते", "é", "a  b"]) eq(one([says(m, text)]), "set", "valid " + text.slice(0, 20));
+  for (const text of ["", " ", "\u00a0", "\u200b", " x", "x ", "a\nb", "a\tb", "a\u0000b", "a\u0085b", "a\u2028b", "a\u2029b", "a\ud800b", "a\u202eb", "a\u2066b", "a\u200fb", "a\u061cb",
+    "a".repeat(301), "😀".repeat(301), null, 7, ["x"], {}]) eq(one([says(m, text)]), "unreadable", "invalid " + JSON.stringify(text)?.slice(0, 20));
+  for (const at of [undefined, null, 5, "", "yesterday", "2026-03-04", "2026-03-04T05:06:07Z", "2026-13-44T05:06:07+00:00"]) eq(one([{member_id:m.id, text:"x", at}]), "unreadable", "time " + at);
+  eq(one([says(m, "x"), says(m, "y")]), "unreadable", "two rows for one session");
+  for (const bad of [null, 1, "x", {}, {member_id:5}]) eq([one([bad]), one([bad, says(m, "x")])], ["unreadable", "set"], "a row without a session " + JSON.stringify(bad));
+}
+
+const browsers = [], width = b => b.width;
+let rooms = [], features = FEATURES, hold = false, refuse = null;
+const everyone = () => browsers.forEach(b => b.state());
+
+async function browser(width, theme) {
+  const frame = document.createElement("iframe");
+  frame.width = width;
+  document.querySelector("#cases").append(frame);
+  await new Promise(done => { frame.onload = done; frame.src = location.pathname + "?frame"; });
+  const w = frame.contentWindow, doc = frame.contentDocument, root = doc.documentElement;
+  root.innerHTML = source.replaceAll('="/', '="/web/').replace(/<script[^>]*><\/script>/g, "").replace(/^[\s\S]*?<html[^>]*>/, "");
+  await Promise.all([...root.querySelectorAll("link[rel=stylesheet]")].map(l => l.sheet || new Promise(done => l.onload = done)));
+  root.dataset.theme = theme;
+  const b = {sent:[], width, doc, w, stores:[new Map(), new Map()], copied:null, away:false};
+  const area = map => ({getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: k => map.delete(k)});
+  ["localStorage", "sessionStorage"].forEach((name, i) => Object.defineProperty(w, name, {configurable:true, value:area(b.stores[i])}));
+  Object.defineProperty(w.navigator, "clipboard", {configurable:true, value:{writeText: text => (b.copied = text, Promise.resolve())}});
+  Object.defineProperty(doc, "hidden", {configurable:true, get: () => b.away});
+  w.fetch = () => new Promise(() => {});
+  const receive = (type, payload) => b.socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload:copy(payload)})}));
+  b.state = extra => receive("rooms_state", {rooms, ...extra});
+  b.connect = async () => {
+    receive("welcome", {legacy:false, terminals:{machines:[]}});
+    b.state({features});
+    await tick();
+  };
+  b.drop = () => b.socket.dispatchEvent(new w.Event("close"));
+  b.hide = on => {
+    b.away = on;
+    doc.dispatchEvent(new w.Event("visibilitychange"));
+  };
+  b.serve = ({type, payload:p}) => {
+    if (type !== "room_update" || hold) return;
+    const r = rooms.find(item => item.id === p.room_id), {request_id, room_id, expected_revision, ...patch} = p;
+    if (refuse || expected_revision !== r.revision) return receive("room_error", {request_id, code:"stale_revision", message:"This room changed."});
+    Object.assign(r, patch, {revision:r.revision + 1});
+    // The list can arrive before or after the answer.
+    if (b.early) everyone();
+    receive("room_ack", {request_id, room_id});
+    if (!b.early) everyone();
+  };
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      super();
+      b.socket = this;
+      queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
+    }
+    send(data) {
+      const f = JSON.parse(data);
+      b.sent.push(f);
+      b.serve(f);
+    }
+  };
+  b.el = id => doc.getElementById(id);
+  b.text = id => b.el(id).textContent;
+  b.shown = item => (typeof item === "string" ? b.el(item) : item)?.getClientRects().length > 0;
+  b.writes = () => b.sent.filter(f => !["hello","rooms_list","room_mark_read","term_list"].includes(f.type));
+  b.open = r => b.el("room-list").querySelector('[data-room="' + r.id + '"]').click();
+  b.details = on => { if (b.el("room-work").hidden === on) b.el(on ? "show-work" : "close-work").click(); };
+  b.row = m => [...b.el("statements-list").children].find(item => item.dataset.member === m.id);
+  b.dot = () => b.el("show-work").hasAttribute("data-changed");
+  b.news = () => b.el("work-changed").hidden ? "" : b.text("work-changed-text").replace("Changed elsewhere since you last looked: ", "");
+  b.marks = () => [...b.el("room-work").querySelectorAll(".changed-mark")].map(m => m.closest("dt")?.dataset.field || m.closest(".statement").dataset.member);
+  b.fact = name => b.el("work-facts").querySelector('dt[data-field="' + name + '"]')?.nextSibling;
+  b.type = (name, value) => {
+    const input = b.el("work-form").elements[name];
+    input.value = value;
+    input.dispatchEvent(new w.Event("input", {bubbles:true}));
+  };
+  b.save = () => b.el("work-save").click();
+  b.fits = label => {
+    const box = b.el("room-work"), right = box.getBoundingClientRect().left + box.clientLeft + box.clientWidth;
+    const out = [...box.querySelectorAll("*")].filter(item => b.shown(item) && item.getBoundingClientRect().right > right + 0.5);
+    assert(!out.length && doc.documentElement.scrollWidth <= width, width + " fits: " + label + " " + out.map(item => item.id || item.className || item.tagName));
+  };
+  const script = doc.createElement("script");
+  script.type = "module";
+  script.src = "/web/app.js";
+  const started = new Promise(done => script.onload = done);
+  doc.body.append(script);
+  await started;
+  await tick();
+  browsers.push(b);
+  await b.connect();
+  return b;
+}
+
+async function check(theme) {
+  const version = source.match(/name="app-version"\s+content="(\d+)"/)?.[1];
+  const assets = [...source.matchAll(/(?:href|src)="[^"]+\?v=(\d+)"/g)];
+  assert(version && assets.length && assets.every(m => m[1] === version), "app version matches browser assets");
+
+  const scout = member(1, "Scout"), rev = member(2, "Reviewer", {kind:"codex"}), quiet = member(3, "Quiet"), later = member(4, "Later", {state:"invited"});
+  const evil = '<img src=x onerror=alert(1)> [go](https://evil.example) @all Work outcome: done';
+  const main = make(1, "Release", {members:[scout, rev, quiet, later], intent:"Ship it", now:"Testing", links:["https://example.com/a"],
+    messages:[{id:uid("b", 1), author:"Reviewer", author_kind:"member", author_id:rev.id, agent_id:null, text:"Work outcome: Totals fixed", at:AT}],
+    member_intents:[says(scout, "Checking the totals"), says(rev, evil)]});
+  const other = make(2, "Other", {members:[member(9, "Scout")], now:"Elsewhere"});
+  rooms = [main, other];
+  const phone = await browser(390, theme), desk = await browser(1440, theme), both = [phone, desk];
+  const plan = patch => {
+    Object.assign(main, patch, {revision:main.revision + 1});
+    everyone();
+  };
+  const state = list => {
+    main.member_intents = list;
+    everyone();
+  };
+
+  // ---- three sources, kept apart ----
+  for (const b of both) {
+    b.open(main);
+    const count = b.el("toggle-agents"), head = count.closest("header") || count.parentElement;
+    assert(count.textContent === "Agents 0 · Sessions 3", "joined sessions are counted apart, an unused invitation is not");
+    if (b.shown(count)) assert(count.getBoundingClientRect().right <= width(b) && count.scrollWidth <= count.clientWidth && head.scrollWidth <= head.clientWidth, "the counts fit");
+    assert(!b.dot(), "nothing is new on a first visit");
+    b.details(true);
+    const row = b.row(scout), time = row.querySelector("time");
+    assert(b.shown(row) && row.querySelector("strong").textContent === "Scout" && row.querySelector(".statement-text").textContent === "Checking the totals", "author and words");
+    assert(time.dateTime === AT && time.textContent && row.textContent.includes("Claude Code session"), "time and kind");
+    assert(b.row(rev).querySelector(".statement-text").textContent === evil && !b.row(rev).querySelector("img,a,b"), "hostile text stays text");
+    assert(!b.row(quiet) && !b.row(later) && b.text("statements-none") === "No statement from Quiet.", "no claim for the others");
+    assert(!b.text("work-facts").includes("Checking") && !b.text("statements-list").includes("Ship it") && !b.text("work-reports").includes("Checking"), "sources do not mix");
+    assert(b.text("reports-count").startsWith("1 reported result") , "a statement is not a reported result");
+    eq([b.news(), b.marks()], ["", []], "no marks");
+    b.el("statements-help").open = true;
+    assert(b.text("statements-help").includes("room_intent") && b.text("statements-help").includes('tether-room intent --mine "..."') && b.text("statements-help").includes("intent --clear"), "how to");
+    b.fits("statements and help");
+    b.el("copy-work").click();
+    await tick();
+    assert(b.copied.includes("Ship it") && !/Checking|img src/.test(b.copied), "Copy work has the owner's plan only");
+  }
+
+  // ---- a session changes while Details is open, then closed ----
+  main.member_intents = [says(scout, "Writing the test", LATER), says(rev, evil)];
+  // One after the other: preparing one frame takes the focus from the other.
+  for (const b of both) {
+    const fact = b.fact("intent"), help = b.el("statements-help").querySelector("summary"), row = b.row(scout);
+    b.w.getSelection().selectAllChildren(fact);
+    help.focus();
+    b.state();
+    eq([b.news(), b.marks()], ["statement of Scout.", [scout.id]], b.width + " the exact session is marked");
+    assert(b.row(scout) === row && row.querySelector("time").dateTime === LATER, "same row, new time");
+    eq([b.fact("intent") === fact, b.w.getSelection().containsNode(fact.firstChild, true), b.doc.activeElement === help, b.el("statements-help").open],
+      [true, true, true, true], b.width + " value, selection, focus and help are kept");
+    assert(!b.dot(), "no dot while it is on screen");
+    b.fits("marked");
+  }
+  phone.el("work-seen").click();
+  assert(!phone.news() && phone.doc.activeElement.id === "work-title" && desk.news(), "seen in one browser only");
+  desk.details(false);
+  assert(!desk.dot(), "closing counts as seen");
+  phone.details(false);
+  state([says(scout, "Writing the test", "2026-03-04T07:06:07+00:00"), says(rev, evil)]);
+  assert(!phone.dot() && !desk.dot(), "the same words later are not a change");
+  state([says(rev, evil)]);
+  for (const b of both) {
+    assert(b.dot() && b.el("show-work").getAttribute("aria-label") === "Details, changed since you last looked", "a dot with a name");
+    b.details(true);
+    assert(b.row(scout).dataset.state === "cleared" && b.marks()[0] === scout.id && b.news().includes("Scout"), "cleared is a change");
+    assert(!b.text("statements-list").includes("Writing the test"), "the old words are gone");
+    b.details(false);
+    assert(!b.dot() && !b.el("show-work").hasAttribute("aria-label"), "seen");
+    b.details(true);
+    assert(!b.row(scout) && b.text("statements-none") === "No statement from Scout, Quiet.", "then it is just absent");
+    b.details(false);
+  }
+
+  // ---- the owner's plan from another browser, and own saves ----
+  for (const early of [false, true]) {
+    desk.early = early;
+    desk.details(true);
+    desk.el("work-edit").click();
+    desk.type("now", "Releasing " + early);
+    desk.type("next", early ? "" : "Announce");
+    desk.save();
+    assert(!desk.news() && !desk.marks().length && desk.text("work-facts").includes("Releasing"), "an own save is not marked");
+    assert(phone.dot(), "it is news for the other browser");
+    phone.details(true);
+    eq([phone.news(), phone.marks()], [early ? "Now, Next." : "Now, Next.", early ? ["now"] : ["now", "next"]], "changed and removed fields");
+    phone.fits("plan marks");
+    phone.details(false);
+    desk.details(false);
+    assert(!phone.dot() && !desk.dot(), "both have seen it");
+  }
+  desk.early = false;
+  // An own save that comes back while the results are open.
+  desk.details(true);
+  desk.el("work-edit").click();
+  desk.type("context", "Mine");
+  hold = true;
+  desk.save();
+  const waiting = desk.sent.at(-1);
+  desk.el("show-reports").click();
+  hold = false;
+  desk.serve(waiting);
+  desk.el("reports-back").click();
+  desk.details(false);
+  assert(!desk.dot(), "own save behind the results");
+  // A refused save leaves no trace, so the same words from someone else are news.
+  desk.details(true);
+  desk.el("work-edit").click();
+  desk.type("context", "Theirs");
+  refuse = true;
+  desk.save();
+  refuse = null;
+  desk.el("work-cancel").click();
+  desk.details(false);
+  plan({context:"Theirs"});
+  assert(desk.dot(), "a refused save is not remembered");
+  for (const b of both) { b.details(true); b.details(false); }
+
+  // ---- drafts in both browsers ----
+  for (const b of both) {
+    b.details(true);
+    b.el("work-edit").click();
+    b.type("intent", "Draft " + b.width);
+  }
+  phone.el("work-form").elements.intent.focus();
+  phone.el("work-form").elements.intent.setSelectionRange(2, 5);
+  state([says(scout, "Back again"), says(rev, evil)]);
+  const box = phone.el("work-form").elements.intent;
+  assert(phone.doc.activeElement === box && box.selectionStart === 2 && box.selectionEnd === 5 && box.value === "Draft 390", "a statement leaves the draft, focus and selection");
+  desk.save();
+  assert(!phone.el("work-conflict").hidden && phone.text("work-conflict").includes("Draft 1440") && box.value === "Draft 390", "the conflict is asked");
+  assert(!phone.news().includes("Intent") && phone.news().includes("Scout"), "and not told twice");
+  phone.el("work-conflict").querySelector("button").click();
+  phone.save();
+  assert(!phone.news().includes("Intent") && main.intent === "Draft 390" && desk.news().includes("Intent"), "mine is saved");
+  for (const b of both) b.details(false);
+
+  // ---- not on screen is not seen ----
+  desk.details(true);
+  desk.el("show-reports").click();
+  plan({now:"Behind the results"});
+  desk.details(false);
+  assert(desk.dot(), "behind the results");
+  desk.details(true);
+  desk.details(false);
+  phone.details(true);
+  phone.details(false);
+  desk.details(true);
+  desk.hide(true);
+  plan({now:"In the background"});
+  desk.open(other);
+  desk.hide(false);
+  desk.open(main);
+  assert(desk.news() === "Now.", "a hidden tab has not seen it");
+  desk.details(false);
+
+  // ---- the right room ----
+  phone.details(true);
+  phone.details(false);
+  other.now = "Moved";
+  other.revision++;
+  other.member_intents = [says(other.members[0], "In the other room")];
+  everyone();
+  for (const b of both) {
+    assert(!b.dot(), "another room does not mark this one");
+    b.open(other);
+    assert(b.dot(), "its own room does");
+    b.details(true);
+    eq([b.news(), b.el("statements-list").children.length], ["Now, statement of Scout.", 1], "only its own statement");
+    b.open(main);
+    assert(!b.dot() && !b.news() && !b.row(other.members[0]), "back without marks");
+    b.details(false);
+    b.open(other);
+    assert(!b.dot(), "seen before leaving");
+    b.open(main);
+  }
+
+  // ---- a name used again ----
+  const again = member(5, "Reviewer", {kind:"codex"});
+  main.members = [scout, again, quiet, later];
+  state([says(scout, "Back again")]);
+  for (const b of both) {
+    b.details(true);
+    assert(!b.row(rev) && !b.row(again) && b.text("statements-none").includes("Reviewer") && !b.news(), "the new session has no old statement");
+  }
+  state([says(scout, "Back again"), says(again, "Fresh start"), says(rev, "Ghost")]);
+  for (const b of both) {
+    assert(b.marks()[0] === again.id && !b.text("work-statements").includes("Ghost"), "by id, not name");
+    assert(b.row(again).textContent.includes("ID " + again.id.slice(0, 6)), "told apart from the earlier writer");
+    b.details(false);
+  }
+
+  // ---- older, malformed and open servers ----
+  for (const [list, expected, words] of [[undefined, "unsupported", "does not report"], [null, "unreadable", "could not be read"], ["x", "unreadable", "could not be read"]]) {
+    state(list);
+    for (const b of both) {
+      b.details(true);
+      assert(b.el("work-statements").dataset.state === expected && b.text("statements-note").includes(words), expected);
+      assert(!b.el("statements-list").children.length && !b.text("statements-none") && !b.shown("statements-help") && !b.news(), "no claim: " + expected);
+      b.details(false);
+    }
+  }
+  state([says(scout, "bad\u202etext"), says(again, "Fresh start"), {text:"nobody"}]);
+  for (const b of both) {
+    assert(!b.dot(), "a broken report is not a change");
+    b.details(true);
+    assert(b.row(scout).dataset.state === "unreadable" && !b.text("statements-list").includes("bad") && b.row(quiet).dataset.state === "unreadable" && !b.row(scout).querySelector("time"), "unreadable rows show no text");
+    b.details(false);
+  }
+  state([says(scout, "Back again"), says(again, "Fresh start")]);
+  for (const b of both) assert(!b.dot(), "the same words after a bad report");
+  // A server that stops sending plans, then sends them again.
+  const saved = copy(main);
+  for (const key of ["revision","intent","now","next","context","links","outcomes","brief","source_url","machine","project"]) delete main[key];
+  everyone();
+  for (const b of both) assert(!b.dot(), "missing fields are not changes");
+  Object.assign(main, saved);
+  everyone();
+  for (const b of both) assert(!b.dot(), "and neither is their return");
+  // No joined session, no section.
+  main.members = [later];
+  state([]);
+  for (const b of both) {
+    b.details(true);
+    assert(b.text("toggle-agents") === "Agents (0)", "the familiar button without a joined session");
+    assert(!b.shown("work-statements"), "nothing to say without a joined session");
+    b.details(false);
+  }
+  main.members = [scout, again, quiet, later];
+
+  // ---- long text and many sessions ----
+  const crowd = Array.from({length:40}, (_, i) => member(20 + i, "Session-" + i));
+  main.members = [scout, again, quiet, ...crowd];
+  state([says(scout, "W".repeat(300)), says(again, "😀".repeat(300)), ...crowd.map((m, i) => says(m, "Part " + i))]);
+  for (const b of both) {
+    b.details(true);
+    assert(b.el("statements-list").children.length === 42 && / and \d+ more\.$/.test(b.news()), "a short summary of many");
+    b.fits("long text");
+    // News above does not move what is being read.
+    b.el("work-seen").click();
+    const item = b.row(crowd[30]);
+    item.scrollIntoView({block:"start"});
+    await tick();
+    const top = item.getBoundingClientRect().top;
+    plan({context:"Longer\n".repeat(12)});
+    await tick();
+    assert(Math.abs(item.getBoundingClientRect().top - top) < 2, b.width + " the place is kept: " + (item.getBoundingClientRect().top - top));
+    b.details(false);
+    main.context = "Theirs";
+    everyone();
+    b.details(true);
+    b.details(false);
+  }
+  main.members = [scout, again, quiet, later];
+  state([says(scout, "Back again"), says(again, "Fresh start")]);
+  for (const b of both) { b.details(true); b.details(false); }
+
+  // ---- closed, archived and reopened ----
+  for (const status of ["closed", "archived"]) {
+    plan({status});
+    for (const b of both) {
+      assert(!b.dot(), "status alone is not a plan change");
+      b.details(true);
+      assert(b.shown(b.row(scout)) && b.text("statements-note").includes("until you reopen") && !b.shown("statements-help"), status + " keeps the last words");
+      b.details(false);
+    }
+  }
+  plan({status:"open"});
+
+  // ---- offline, a change meanwhile, and a new list ----
+  for (const b of both) b.details(true);
+  const hellos = both.map(b => b.sent.filter(f => f.type === "hello").length);
+  for (const b of both) b.drop();
+  for (const b of both) assert(b.text("statements-note").includes("Offline") && b.row(scout), "last received, and says so");
+  main.member_intents = [says(scout, "Moved on", LATER), says(again, "Fresh start")];
+  main.now = "Changed while away";
+  main.revision++;
+  for (let i = 0; i < 80 && both.some((b, n) => b.sent.filter(f => f.type === "hello").length === hellos[n]); i++) await new Promise(done => setTimeout(done, 100));
+  for (const b of both) await b.connect();
+  for (const b of both) {
+    eq(b.news(), "Now, statement of Scout.", "found after reconnecting");
+    assert(!b.text("statements-note").includes("Offline"), "live again");
+  }
+
+  // ---- keyboard, and nothing stored or sent ----
+  for (const b of both) {
+    const seen = b.el("work-seen"), help = b.el("statements-help").querySelector("summary");
+    for (const item of [seen, help]) {
+      item.focus();
+      assert(b.doc.activeElement === item, "can be focused");
+    }
+    b.el("room-work").dispatchEvent(new b.w.KeyboardEvent("keydown", {key:"Escape", bubbles:true, cancelable:true}));
+    assert(b.el("room-work").hidden && !b.dot(), "Escape closes");
+    const kept = JSON.stringify(b.stores.map(s => [...s]));
+    assert(!/Back again|Moved on|Fresh start|Changed while away|Releasing|changed|seen/i.test(kept), "no text in storage: " + kept);
+    assert(b.writes().every(f => f.type === "room_update"), "only the owner's own saves were sent");
+    assert(!/Back again|Moved on|Fresh start|Checking the totals/.test(JSON.stringify(b.sent)) && !b.el("draft").value, "no statement left the page");
+    assert(!b.el("history").textContent.includes("Moved on"), "not in the conversation");
+  }
+  eq([desk, phone].map(b => b.writes().length), [5, 1], "no save was sent twice");
+}
+
+const params = new URLSearchParams(location.search), theme = params.has("dark") ? "dark" : "light";
+if (!params.has("frame")) {
+  try {
+    await check(theme);
+    result.textContent = "PASS · 390, 1440, two browsers, new, old and offline · " + theme;
+  } catch (e) {
+    result.textContent = "FAIL " + (e.stack || e);
+  }
+}
+</script>

@@ -284,7 +284,7 @@ async function check(width, theme) {
   const blocks = () => Object.fromEntries([...el("guide").querySelectorAll(".guide-block")].map(b => [b.dataset.block, b.querySelector("pre").textContent]));
   assert(blocks().connect.includes("codex resume") && blocks().connect.includes(first.id) && blocks().prompt.includes(busy.id) && blocks().prompt.includes("scout"), "Codex guide");
   el("guide").querySelector("details").open = true;
-  eq([...el("guide").querySelectorAll("details .guide-block")].map(b => b.dataset.block), ["shell", "read", "wait", "leave"], "shell commands");
+  eq([...el("guide").querySelectorAll("details .guide-block")].map(b => b.dataset.block), ["shell", "read", "wait", "intent", "leave"], "shell commands");
   assert(el("guide").querySelector("details").textContent.includes("room " + busy.id + " and member " + first.id), "says which IDs the preview must show");
   assert(el("invite-dialog").scrollWidth <= el("invite-dialog").clientWidth, "guide fits");
   const count = sent.length;

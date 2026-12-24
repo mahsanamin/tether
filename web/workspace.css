@@ -183,3 +183,25 @@
 #session-rooms-list small {color:var(--muted);font-size:13px}
 #session-rooms .actions {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:18px}
 #session-rooms .term-btn {min-height:42px}
+
+/* What sessions say, and what changed since the last look */
+:is(#work-changed,#statements-help)[hidden],#workspace #statements-none:empty {display:none}
+#work-changed {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding:9px 12px;border-left:3px solid var(--accent-line);border-radius:6px;background:var(--surface-2);font-size:13px;overflow-wrap:anywhere}
+#work-changed span {min-width:0}
+#work-changed button {flex:none}
+.changed-mark {display:inline-block;margin-left:2px;padding:1px 7px;border-radius:8px;background:var(--accent-soft);color:var(--accent-strong);font-size:11px;font-weight:600;line-height:1.4}
+#room-work #work-own {margin-bottom:10px}
+#statements-list {display:grid;gap:12px;margin:12px 0 0;padding:0;list-style:none}
+.statement {min-width:0;padding-left:10px;border-left:2px solid var(--border)}
+.statement-head {overflow-wrap:anywhere}
+#workspace #room-work .statement-text {margin:2px 0 0;color:var(--text);font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.statement:not([data-state=set]) .statement-text {font-style:italic}
+#room-work .statement small {display:flex;flex-wrap:wrap;gap:0 8px;margin-top:2px;font-size:12px}
+#statements-help {margin-top:10px;font-size:13px}
+#statements-help>summary {width:max-content;max-width:100%;padding:3px 0;color:var(--accent-strong);font-weight:550;cursor:pointer}
+#statements-help code {font:12px var(--mono);overflow-wrap:anywhere}
+#show-work[data-changed]::after {content:"";display:inline-block;width:8px;height:8px;margin-left:6px;border-radius:50%;background:var(--accent-strong)}
+@media(max-width:720px) {
+  #workspace #work-seen {min-height:40px}
+  #statements-help>summary {padding:9px 0}
+}

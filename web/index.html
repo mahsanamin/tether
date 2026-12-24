@@ -7,23 +7,23 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=47"></script>
-    <meta name="app-version" content="47" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=47" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=47" />
-    <link rel="manifest" href="/manifest.webmanifest?v=47" />
+    <script src="/appearance.js?v=48"></script>
+    <meta name="app-version" content="48" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=48" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=48" />
+    <link rel="manifest" href="/manifest.webmanifest?v=48" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=47" />
-    <link rel="stylesheet" href="/style.css?v=47" />
-    <link rel="stylesheet" href="/rooms.css?v=47" />
-    <link rel="stylesheet" href="/workspace.css?v=47" />
-    <link rel="stylesheet" href="/conversation.css?v=47" />
-    <link rel="stylesheet" href="/terminals.css?v=47" />
-    <link rel="stylesheet" href="/members.css?v=47" />
-    <link rel="stylesheet" href="/files.css?v=47" />
-    <link rel="stylesheet" href="/reports.css?v=47" />
-    <link rel="stylesheet" href="/reply.css?v=47" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=48" />
+    <link rel="stylesheet" href="/style.css?v=48" />
+    <link rel="stylesheet" href="/rooms.css?v=48" />
+    <link rel="stylesheet" href="/workspace.css?v=48" />
+    <link rel="stylesheet" href="/conversation.css?v=48" />
+    <link rel="stylesheet" href="/terminals.css?v=48" />
+    <link rel="stylesheet" href="/members.css?v=48" />
+    <link rel="stylesheet" href="/files.css?v=48" />
+    <link rel="stylesheet" href="/reports.css?v=48" />
+    <link rel="stylesheet" href="/reply.css?v=48" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -176,7 +176,9 @@
                   <div class="room-row"><h3 id="work-title" tabindex="-1">Room details</h3><button type="button" id="close-work">Close</button></div>
                   <p id="work-type"></p>
                   <p id="work-old" hidden>This Tether server does not save briefs, plans or links, and cannot close rooms. Update it to use them.</p>
-                  <section id="work-view" aria-label="Work">
+                  <div id="work-changed" hidden><span id="work-changed-text" role="status"></span><button type="button" id="work-seen">Got it</button></div>
+                  <section id="work-view" aria-labelledby="work-own">
+                    <h4 id="work-own">Your details</h4>
                     <dl id="work-facts"></dl>
                     <p id="work-empty"></p>
                     <p id="work-kept" hidden>Your unsaved edits are kept in this tab until the room is open again.</p>
@@ -205,6 +207,18 @@
                       <div class="actions"><button type="button" id="work-cancel">Discard edits</button><button class="primary" id="work-save">Save</button></div>
                     </div>
                   </form>
+                  <section id="work-statements" aria-labelledby="statements-heading" hidden>
+                    <h4 id="statements-heading">What sessions say they are doing</h4>
+                    <p id="statements-note"></p>
+                    <ul id="statements-list"></ul>
+                    <p id="statements-none"></p>
+                    <details id="statements-help">
+                      <summary>How a session sets or clears its line</summary>
+                      <p>Only the session can write it. Ask the session in its own window, for example:</p>
+                      <p><q>Use room_intent to say what you are doing in this room. Clear it when you finish.</q></p>
+                      <p>In a shell, use <code>tether-room intent --mine "..."</code> or <code>tether-room intent --clear</code>. Under <strong>Agents</strong>, the session's <strong>Join guide</strong> has the full command. Both need a Tether folder that has this command.</p>
+                    </details>
+                  </section>
                   <section id="work-reports" aria-labelledby="reports-heading">
                     <h4 id="reports-heading">From the conversation</h4>
                     <p id="reports-count"></p>
@@ -824,8 +838,8 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=47"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=47"></script>
-    <script type="module" src="/app.js?v=47"></script>
+    <script src="/vendor/xterm/xterm.js?v=48"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=48"></script>
+    <script type="module" src="/app.js?v=48"></script>
   </body>
 </html>
