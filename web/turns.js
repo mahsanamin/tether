@@ -1,8 +1,8 @@
 // Room text as safe page content. Everything a person or an agent wrote is
 // plain data: only checked web links and links to this Tether become clickable.
 // Nothing here loads a preview from another site.
-import { anchor, button, linkProblem, node } from "./dom.js?v=50";
-import { copyText, fragment, parseFragment, roomLink, roomTarget } from "./links.js?v=50";
+import { anchor, button, linkProblem, node } from "./dom.js?v=51";
+import { copyText, fragment, parseFragment, roomLink, roomTarget } from "./links.js?v=51";
 
 const LINKS = 100; // clickable links per message, the rest stay text
 // In order: inline code, bold, [label](address), a web or room link, any other

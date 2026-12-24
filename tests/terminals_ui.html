@@ -373,8 +373,18 @@ async function check(width, theme) {
   a.click("term-type");
   a.click("term-manager");
   assert(a.shown("term-view") && a.at() === "build on studio" && a.viewOnly() && a.text("term-back") === "← Release", "continued in Terminals");
+  // The top bar identifies a standalone terminal. The toolbar takes over when it is covered or in a room.
+  const title = a.el("session-title"), label = a.doc.querySelector(".term-label");
+  const standalone = () => a.shown("session-title") && !title.closest("[inert]") && title.textContent === a.at()
+    && title.scrollWidth <= title.clientWidth && !a.shown("term-name") && a.shown("term-note");
+  assert(standalone() && label.innerText === "View only" && label.offsetHeight === a.el("term-note").offsetHeight, "one title and no empty name row");
   a.fits("terminals");
+  a.click("term-full");
+  assert(title.closest("[inert]") && a.shown("term-name") && a.text("term-name") === "build · studio", "full screen shows the complete identity");
+  a.click("term-full");
+  assert(standalone(), "leaving full screen restores a single top title");
   a.click("term-back");
+  assert(a.shown("term-name") && a.text("term-name") === "build · studio", "the embedded terminal keeps its identity");
   assert(a.shown("room-terminals") && a.text("room-name") === "Release" && a.at() === "build on studio" && a.viewOnly()
     && a.tab("Pinned for @builder").getAttribute("aria-selected") === "true" && a.el("draft").value === "Unsent words", "back to the room, tab and draft");
   a.click("term-manager");
@@ -389,6 +399,7 @@ async function check(width, theme) {
   entry.click();
   assert(a.at() === PROGRESS + " on studio" && !a.shown("term-type") && a.el("term-attach").hidden && a.el("term-share").hidden && a.el("term-unshare").hidden, "progress has no typing, sharing or attach command");
   a.click("term-manager");
+  assert(standalone(), "a long terminal title fits the top bar");
   assert(!a.shown("term-type") && !a.shown("term-room") && a.viewOnly(), "still read only in Terminals");
   a.click("term-back");
 
@@ -468,6 +479,13 @@ async function check(width, theme) {
   assert(!a.shown("starred-only") && names().length, "forgotten");
   server.machines.push(lab);
   server.publish();
+
+  server.host("studio").prompts = [{session:"build",pane:"2",generation:1,question:"Proceed?",choices:["Yes","No"]}];
+  server.publish();
+  a.el("term-pick").querySelector(".open-live").click();
+  assert(standalone() && label.innerText.includes("Select pane 2"), "the pane hint stays visible without repeating the title");
+  a.click("term-close");
+  assert(a.text("session-title") === "Terminals", "detach restores the picker title");
 
   // A reload keeps the tabs and size of this browser tab and attaches nothing.
   a.click("nav-rooms");

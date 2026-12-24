@@ -35,6 +35,9 @@
 #workspace #dock-offer button {font-size:13px;padding:6px 11px}
 
 /* The open terminal */
+/* Only a standalone terminal has its name in the top bar. */
+#main:has(#term-view > #term-open:not([hidden])) #session-title {white-space:normal;overflow-wrap:anywhere;line-height:1.25}
+#term-view > #term-open:not([data-full]) #term-name, #term-pane:empty {display:none}
 .term-bar {position:relative;flex-wrap:wrap}
 .term-bar .term-label {flex:1 1 180px;min-width:0}
 #term-back {max-width:200px;overflow:hidden;text-overflow:ellipsis;color:var(--accent-strong)}
