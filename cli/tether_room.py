@@ -14,7 +14,7 @@ from cli import room_client
 from cli.room_client import Data, RoomError, Scope
 from cli.room_member import MAX_HISTORY, Member
 from cli.room_member_config import MEMBER_FILE, invitation
-from cli.room_member_data import DEFAULT_LIMIT, FIELDS, KINDS
+from cli.room_member_data import DEFAULT_LIMIT, FIELDS, KINDS, MAX_INTENT
 
 # Room text must not drive the terminal, reorder it or fake a line of output.
 UNSAFE = re.compile(
@@ -203,6 +203,22 @@ def show_member(result: Data) -> None:
         print(f"Request: {result['request_id']}")
 
 
+def show_intent(result: Data) -> None:
+    print(f"Room {result['room_id']}")
+    if result["status"] == "read":
+        if result["intent"] is None:
+            print("You have no work statement.")
+        else:
+            print(f"Your work statement: {line(result['intent']['text'])}")
+            print(f"Set at {line(result['intent']['at'])}")
+        return
+    if result["status"] == "set":
+        print(f"Work statement set at {line(result['at'])}")
+    else:
+        print("Work statement cleared.")
+    print(f"Request: {result['request_id']}")
+
+
 class RoomParser(argparse.ArgumentParser):
     def error(self, message: str) -> None:
         # Don't echo arbitrary values from invalid flags or arguments.
@@ -317,6 +333,32 @@ def parser() -> argparse.ArgumentParser:
                 command.add_argument("reason")
             else:
                 command.add_argument("agent_id")
+        command = add(
+            "intent",
+            participate,
+            show_intent,
+            "Read, set or clear your own work statement for the room owner to see.",
+        )
+        change = command.add_mutually_exclusive_group()
+        change.add_argument(
+            "--mine",
+            dest="text",
+            metavar="TEXT",
+            default=argparse.SUPPRESS,
+            help=f"set your statement to one line, 1 to {MAX_INTENT} characters",
+        )
+        change.add_argument(
+            "--clear",
+            action="store_const",
+            const=True,
+            default=argparse.SUPPRESS,
+            help="remove your statement",
+        )
+        command.add_argument(
+            "--request-id",
+            default=argparse.SUPPRESS,
+            help="with --mine or --clear, reuse only for an identical retry",
+        )
         return root
 
     command = add("create", create, show_create, "Create an empty room.")

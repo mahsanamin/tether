@@ -19,6 +19,7 @@ from cli.room_member_data import (
     arguments,
     identifier,
     identity,
+    intent,
     page,
     roster,
 )
@@ -32,6 +33,9 @@ DENIED = "Room access denied. Check the invitation with the room owner."
 UNAVAILABLE = (
     "Member access unavailable. Check the connection, server version and invitation."
 )
+NO_INTENT = "This server does not offer work statements. Nothing was changed."
+# Only a literal true in this connection's own join reply counts as an offer.
+OFFERS = ("wait_status", "intent_status")
 REFUSALS = {
     "unauthorized": DENIED,
     "room_closed": DENIED,
@@ -77,8 +81,8 @@ class Member:
         return payload
 
     @asynccontextmanager
-    async def _joined(self) -> AsyncIterator[tuple[ClientConnection, Data, bool]]:
-        """Yield whether this connection accepts a wait mode, apart from the output."""
+    async def _joined(self) -> AsyncIterator[tuple[ClientConnection, Data, set[str]]]:
+        """Yield what this connection offers separately from the output."""
         invite = self.invitation
         async with DirectConnection(invite.url, max_size=MAX_FRAME) as ws:
             ack = await self._exchange(
@@ -96,7 +100,7 @@ class Member:
                 raise RoomError(DENIED)
             info = {"member": member, "help": HELP, **roster(ack)}
             self.expected = pair
-            yield ws, info, ack.get("wait_status") is True
+            yield ws, info, {name for name in OFFERS if ack.get(name) is True}
 
     async def identify(self) -> Data:
         """Confirm a newly created identity without advancing its read position."""
@@ -134,7 +138,7 @@ class Member:
         try:
             async with (
                 asyncio.timeout(room_client.TIMEOUT),
-                self._joined() as (ws, info, _),
+                self._joined() as (ws, info, offers),
             ):
                 base = {"notice": NOTICE, "room_id": room_id}
                 if action == "room_list":
@@ -146,6 +150,12 @@ class Member:
                 if action == "room_agents":
                     ack = await self._exchange(ws, action, query)
                     return {**base, **roster(ack)}
+                if action == "room_intent":
+                    if "intent_status" not in offers:
+                        raise RoomError(NO_INTENT)
+                    sent = bool(query)
+                    ack = await self._exchange(ws, action, query)
+                    return {**base, **intent(ack, query, self.invitation.secret)}
                 if action == "room_pause":
                     if not member["lead"]:
                         raise RoomError(
@@ -249,11 +259,11 @@ class Member:
         try:
             async with (
                 asyncio.timeout(response_timeout) as timer,
-                self._joined() as (ws, info, wait_status),
+                self._joined() as (ws, info, offers),
             ):
                 # Only a wait reports a mode, and only where this join allows it.
                 mode = "mentions" if mentions else "all"
-                extra = {"wait_mode": mode} if wait_status else {}
+                extra = {"wait_mode": mode} if "wait_status" in offers else {}
                 timer.reschedule(None if follow else deadline)
                 while True:
                     # An in-flight read may have moved the saved cursor. Never

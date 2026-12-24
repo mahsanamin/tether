@@ -191,10 +191,11 @@ def test_create_broadcast_retry_and_auth(
             assert len(rows) == 2
             stored = {row["kind"]: row for row in rows}
             assert stored["receipt"]["id"] == rid
-            # The owner view computes read progress and open waits at display
-            # time. Both are empty here and neither belongs in the saved room.
+            # The owner view derives these lists from current membership.
+            # A new room has no members and stores none of the lists.
             assert room.pop("member_progress", []) == []
             assert room.pop("member_waits", []) == []
+            assert room.pop("member_intents", []) == []
             assert json.loads(stored["room"]["body"]) == room
             assert not await db.conn.execute_fetchall("SELECT * FROM tasks")
             assert not await db.conn.execute_fetchall("SELECT * FROM messages")

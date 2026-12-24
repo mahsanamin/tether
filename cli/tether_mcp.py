@@ -289,6 +289,38 @@ def member_tools(creator: bool) -> list[Data]:
         {},
         ("agent_id",),
     )
+    add(
+        "room_intent",
+        "Read your own work statement, one line telling the room owner what you are "
+        "working on. Call with no arguments to read, with text to replace it or with "
+        "clear true to remove it. It is not a post and starts nothing. "
+        "Retry a change only with identical arguments and request_id.",
+        {
+            "text": {
+                **STRING,
+                "minLength": 1,
+                "maxLength": room_member_data.MAX_INTENT,
+                "description": "One plain line. Never combine with clear.",
+            },
+            "clear": {**BOOLEAN, "description": "Only true is accepted."},
+            "request_id": {**UUID_FIELD, "description": "Only with text or clear."},
+        },
+        {
+            "status": {**STRING, "enum": ["read", "set", "cleared"]},
+            "intent": {
+                **schema(text=STRING, at=STRING),
+                "type": ["object", "null"],
+                "description": "Only when read. Null means no statement.",
+            },
+            "request_id": UUID_FIELD,
+            "at": {
+                "type": ["string", "null"],
+                "description": "Only after a change. Null when cleared.",
+            },
+        },
+    )
+    # A read and a change return different fields beside these.
+    tools[-1]["outputSchema"]["required"] = ["notice", "room_id", "status"]
     return tools
 
 
