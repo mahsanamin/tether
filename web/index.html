@@ -7,16 +7,16 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=31"></script>
-    <meta name="app-version" content="31" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=31" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=31" />
-    <link rel="manifest" href="/manifest.webmanifest?v=31" />
+    <script src="/appearance.js?v=32"></script>
+    <meta name="app-version" content="32" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=32" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=32" />
+    <link rel="manifest" href="/manifest.webmanifest?v=32" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=31" />
-    <link rel="stylesheet" href="/style.css?v=31" />
-    <link rel="stylesheet" href="/rooms.css?v=31" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=32" />
+    <link rel="stylesheet" href="/style.css?v=32" />
+    <link rel="stylesheet" href="/rooms.css?v=32" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -120,40 +120,104 @@
           </section>
           <section class="room-page" id="machines-view" hidden>
             <div class="room-row"><h2>Machines</h2><button id="connect-from-rooms">Connect a computer</button></div>
-            <button id="connect-ssh">Connect over SSH</button>
-            <section id="setup" hidden>
-              <div class="room-row"><h3>New connection</h3><button id="cancel-setup">Close</button></div>
-              <form id="machine-form" autocomplete="off">
-                <label>Connection
-                  <select id="method"><option value="direct">Direct connector</option><option value="ssh">SSH bridge</option></select>
-                </label>
-                <label>Computer name
-                  <input id="machine" required maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,63}" placeholder="studio" autocapitalize="none" />
-                </label>
-                <div class="setup-wide" id="ssh-options" hidden>
-                  <label>Verified SSH host<input id="ssh-host" placeholder="user@host or alias" autocapitalize="none" disabled required></label>
-                  <label>Remote connector (optional)<input id="ssh-bin" placeholder="/opt/tether/.venv/bin/tether-term" autocapitalize="none" disabled></label>
-                </div>
-                <p id="where" class="setup-wide">Run from the Tether checkout on the computer with Zellij and uv.</p>
-                <label class="setup-wide"><input type="checkbox" id="with-project"> Enable coding agents</label>
-                <div id="project-options" class="setup-wide" hidden>
-                  <label>Project name<input id="project-name" placeholder="app" maxlength="64" disabled required autocapitalize="none"></label>
-                  <label>Folder on that computer<input id="project-path" placeholder="/work/app" disabled required autocapitalize="none"></label>
-                  <p class="setup-wide">Use a trusted folder. Sign in to Codex or Claude Code on that computer.</p>
-                </div>
-                <label class="setup-wide"><input type="checkbox" id="with-create"> Allow new terminals from Tether</label>
-                <p id="create-options" class="setup-wide" hidden>Anyone who can open this Tether can then start a shell as you on that computer. To turn it off, restart the connector without this option.</p>
+            <p id="machines-intro">Connect directly or over SSH. You can open existing Zellij sessions without choosing a project.</p>
+            <section id="setup" aria-labelledby="setup-title" hidden>
+              <div class="room-row"><h3 id="setup-title" tabindex="-1">Connect a computer</h3><button type="button" id="cancel-setup">Close</button></div>
+              <form id="machine-form" autocomplete="off" novalidate>
+                <fieldset class="setup-step">
+                  <legend>How will you connect?</legend>
+                  <div class="setup-choices">
+                    <label><input type="radio" name="method" value="direct" checked /><span><strong>Directly</strong><small>You can open a terminal on that computer. You run one command there.</small></span></label>
+                    <label><input type="radio" name="method" value="ssh" /><span><strong>Connect over SSH</strong><small>Your Tether server can log in to it with an SSH key. You run one command on the server.</small></span></label>
+                  </div>
+                  <p id="loopback" class="setup-note" hidden>You opened Tether at an address that only works on the server itself. To connect a different computer directly, reopen Tether at its private network address first, or use SSH.</p>
+                </fieldset>
+                <fieldset class="setup-step">
+                  <legend>Which computer?</legend>
+                  <div class="setup-fields">
+                    <label data-method="ssh" hidden>SSH host
+                      <input id="ssh-host" placeholder="office or user@host" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="ssh-host-help ssh-host-error" disabled />
+                      <small id="ssh-host-help">What you type after ssh on the server.</small>
+                      <small class="field-error" id="ssh-host-error"></small>
+                    </label>
+                    <label>Name in Tether
+                      <input id="machine" maxlength="64" placeholder="studio" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="machine-help machine-error" />
+                      <small id="machine-help"></small>
+                      <small class="field-error" id="machine-error"></small>
+                    </label>
+                  </div>
+                </fieldset>
+                <fieldset class="setup-step">
+                  <legend>Get it ready</legend>
+                  <p><strong class="setup-where" id="install-where"></strong></p>
+                  <ol>
+                    <li>Install <a href="https://zellij.dev/documentation/installation" target="_blank" rel="noopener">Zellij</a>, which runs the terminals, and <a href="https://docs.astral.sh/uv/" target="_blank" rel="noopener">uv</a>.</li>
+                    <li>Download <a href="https://github.com/mahsanamin/tether" target="_blank" rel="noopener noreferrer">Tether</a> or use your existing copy. Run <code>uv sync</code> in its folder to install the terminal CLI, <code>tether-term</code>.</li>
+                    <li data-method="direct">Check both. These should print a version and a help page.
+                      <code class="setup-code">zellij --version
+uv run tether-term --help</code></li>
+                  </ol>
+                  <div data-method="ssh" hidden>
+                    <p><strong class="setup-where">On the Tether server</strong></p>
+                    <ol>
+                      <li>Log in once and confirm the host key. It must not ask for a password. <span id="ssh-example"></span>
+                        <code class="setup-code" id="ssh-login"></code></li>
+                      <li>Log out, then check that SSH can find both programs. You should see two paths.
+                        <code class="setup-code" id="ssh-check"></code></li>
+                    </ol>
+                    <details>
+                      <summary>It asks for a password, or shows fewer than two paths</summary>
+                      <ul>
+                        <li><strong>Password:</strong> set up key-based login first. Put a custom port or key in the server's <code>~/.ssh/config</code>.</li>
+                        <li><strong>One path:</strong> SSH cannot find <code>tether-term</code>. Enter its full path under Advanced.</li>
+                        <li><strong>No paths:</strong> SSH cannot find Zellij. If it works when you log in, SSH commands use a shorter PATH. On the other computer, add Zellij's folder to PATH in <code>~/.zshenv</code> for zsh, or near the top of <code>~/.bashrc</code> for bash. Then check again.</li>
+                      </ul>
+                    </details>
+                    <details id="advanced">
+                      <summary>Advanced · Set the tether-term path</summary>
+                      <p>If SSH finds both programs, leave this blank. Otherwise, run this in the Tether folder on the other computer and paste the result below.</p>
+                      <code class="setup-code">echo "$PWD/.venv/bin/tether-term"</code>
+                      <label>Full path to tether-term on the other computer
+                        <input id="ssh-bin" placeholder="/opt/tether/.venv/bin/tether-term" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="ssh-bin-help ssh-bin-error" disabled />
+                        <small id="ssh-bin-help">The SSH connection uses this path while Advanced is open.</small>
+                        <small class="field-error" id="ssh-bin-error"></small>
+                      </label>
+                    </details>
+                  </div>
+                </fieldset>
+                <fieldset class="setup-step">
+                  <legend>What may Tether do there?</legend>
+                  <p>You can always open its existing Zellij sessions. They open view only. The options below are extra.</p>
+                  <p id="access-note" class="setup-note" role="status" hidden>These options were turned off because you changed the connection.</p>
+                  <label class="setup-check"><input type="checkbox" id="with-create" /><span>Allow new terminals from Tether</span></label>
+                  <p id="create-options" class="setup-note" hidden>Anyone who can open this Tether can then start a shell as you on that computer. To turn it off, restart the connector without this option.</p>
+                  <label class="setup-check"><input type="checkbox" id="with-project" /><span>Enable coding agents <small>Optional. Give agents one or more project folders.</small></span></label>
+                  <div id="project-options" hidden>
+                    <p>Install and sign in to Codex or Claude Code on that computer. Then list the folders agents may work in. Choose only folders you trust.</p>
+                    <div id="folders"></div>
+                    <button type="button" class="term-btn" id="add-folder">+ Add another folder</button>
+                    <p>Each folder appears as a project when you add an agent. Edit the suggested label if you like. This sets the agent’s starting folder. Your terminal can still use other folders. To change the list later, restart the connector with a new command.</p>
+                  </div>
+                </fieldset>
+                <p id="form-status" role="alert"></p>
                 <button class="term-btn" id="show-command">Show command</button>
               </form>
-              <p id="loopback" hidden>This address only works on the server itself. For another computer, reopen Tether at its reachable private address.</p>
               <div id="instructions" hidden>
-                <p>If the proxy asks for a login, enter it when prompted in the terminal. If Tether also requires a server token, set <code>TETHER_TOKEN</code> privately in that terminal to match the server token. Keep it out of the command.</p>
-
+                <h4 id="run-title" tabindex="-1"></h4>
+                <p id="run-where"></p>
                 <code id="connector-command"></code>
-                <button class="term-btn" id="copy-command">Copy command</button>
-
+                <div class="actions">
+                  <button type="button" class="term-btn" id="copy-command">Copy command</button>
+                  <button type="button" class="term-btn" id="edit-setup">Edit</button>
+                </div>
+                <ul id="run-access"></ul>
+                <strong id="setup-status" role="status"></strong>
+                <p>Leave the command running. Closing it disconnects the computer and keeps its Zellij sessions.</p>
+                <details>
+                  <summary>If it asks for a login or token</summary>
+                  <p>If your proxy needs a login, type it when the terminal asks. If your server uses a token, set <code>TETHER_TOKEN</code> privately in that terminal first. Keep both out of the command.</p>
+                </details>
               </div>
-              <strong id="setup-status" role="status"></strong>
             </section>
             <div id="machines"></div>
           </section>
@@ -385,8 +449,8 @@
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=31"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=31"></script>
-    <script type="module" src="/app.js?v=31"></script>
+    <script src="/vendor/xterm/xterm.js?v=32"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=32"></script>
+    <script type="module" src="/app.js?v=32"></script>
   </body>
 </html>

@@ -1,4 +1,4 @@
-import { createPrompts } from "./prompts.js?v=31";
+import { createPrompts } from "./prompts.js?v=32";
 
 const el = id => document.getElementById(id);
 function node(tag, text, cls) {
@@ -505,20 +505,12 @@ export function createRooms(send, navigate, openLive, terms) {
     b.setAttribute("aria-expanded", String(b.getAttribute("aria-expanded") !== "true"));
   };
   el("input-shortcut").onclick = () => navigate("input");
-  function setup(method) {
-    navigate("machines");
-    el("setup").hidden = false;
-    el("method").value = method;
-    el("method").dispatchEvent(new Event("input", { bubbles: true }));
-    el("machine").focus();
+  for (const id of ["connect-from-rooms", "connect-machine"]) {
+    el(id).onclick = () => {
+      navigate("machines");
+      terms.setup();
+    };
   }
-  el("connect-from-rooms").onclick = () => setup("direct");
-  el("connect-machine").onclick = () => setup("direct");
-  el("connect-ssh").onclick = () => setup("ssh");
-  el("cancel-setup").onclick = () => {
-    el("setup").hidden = true;
-    el("connect-from-rooms").focus();
-  };
 
   function status(a) {
     if (online() && a.state === "unconfirmed") return a.state;

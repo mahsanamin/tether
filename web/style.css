@@ -1297,7 +1297,7 @@ a:focus-visible {
 .terminal-only .more-menu a {
   display: none;
 }
-.session-head, #machine-form {
+.session-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1311,24 +1311,7 @@ a:focus-visible {
   color: var(--accent-ink);
   padding: 10px 14px;
 }
-#setup {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  padding: var(--sp-4);
-  margin-bottom: var(--sp-4);
-  overflow-wrap: anywhere;
-}
-#setup p, #connection { text-align: left; }
-#setup h3 { margin: 0 0 var(--sp-3); }
-#machine, #connector-command {
-  display: block;
-  padding: 10px;
-  max-width: 100%;
-  margin: 6px 0;
-}
-#copy-command { margin-bottom: var(--sp-3); white-space: normal; }
-#setup-status { color: var(--accent-strong); }
+#connection { text-align: left; }
 .term-pick .term-item-name, .term-pick .term-item-sub, .term-label > span {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -1369,7 +1352,6 @@ a:focus-visible {
 .question .term-btn:disabled {opacity:.55}
 .question .open-live {margin-left:auto;border-color:transparent;color:var(--accent-strong);padding-inline:6px}
 .term-empty .hint {max-width:65ch}
-#machine {background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:16px}
 @media(max-width:600px){
  .term-empty {padding:24px 16px}
  .session-head h2 {font-size:24px}

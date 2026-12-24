@@ -590,46 +590,224 @@ async function check(width, theme) {
   state();
   click("nav-machines");
   fits();
-  click("connect-from-rooms");
-  assert(!el("setup").hidden,"connect");
-  fill("machine","studio");
-  click("show-command");
-  assert(el("setup-status").textContent.includes("Already"), "duplicate machine");
-  fill("machine","lab");
-  click("show-command");
-  assert(el("connector-command").textContent.startsWith("uv run tether-term --machine lab --url"),"direct command");
-  click("nav-machines");
-  click("connect-ssh");
-  assert(el("method").value === "ssh" && !el("ssh-options").hidden,"ssh form");
-  fill("ssh-host","-bad");
-  click("show-command");
-  assert(el("instructions").hidden,"reject options");
-  fill("ssh-host","dev@studio");
-  click("with-project");
-  fill("project-name","api");
-  fill("project-path","/work/dev's app");
-  click("show-command");
-  const command = el("connector-command").textContent;
-  assert(command.includes("tether-ssh dev@studio") && command.endsWith("--project 'api=/work/dev'\\''s app'"),"quoted project");
-  assert(el("setup-status").textContent.includes("Waiting"),"wait for connector");
-  fits();
+  {
+    // Connect a computer: a command to copy, never anything sent or stored.
+    const form = el("machine-form"), before = sent.length, stored = JSON.stringify([...store]);
+    const shown = id => el(id).offsetHeight > 0;
+    const pick = value => [...form.elements.method].find(r => r.value === value).click();
+    const put = (input, value, change) => {
+      input.value = value;
+      input.dispatchEvent(new w.Event("input",{bubbles:true}));
+      if (change) input.dispatchEvent(new w.Event("change",{bubbles:true}));
+    };
+    const type = (id, value) => put(el(id), value, true);
+    const error = id => el(id + "-error").textContent;
+    const text = () => el("connector-command").textContent, say = () => el("setup-status").textContent;
+    const folder = i => {
+      const box = el("folders").children[i], [path, label] = box.querySelectorAll("input");
+      return {box, path, label, remove:box.querySelector("button"), error: input => el(input.id + "-error").textContent};
+    };
+    const terms = (...list) => receive("term_machines",{machines:[machine,...list]});
+    const url = " --url 'ws://" + new URL(doc.baseURI).host + "/ws/terminal'";
+    const gone = () => assert(!text() && !shown("instructions") && !say(), "no stale command or status");
+    // One action on each entry point, terminal access only, directly.
+    assert(el("machines-intro").textContent.includes("over SSH") && !el("connect-ssh"), "Machines says SSH works");
+    click("nav-terms");
+    click("connect-machine");
+    assert(shown("setup") && !el("machines-view").hidden && !shown("connect-from-rooms"), "opens from Terminals");
+    assert(form.elements.method.value === "direct" && !el("with-project").checked && !el("with-create").checked &&
+      !shown("project-options") && !shown("ssh-host") && el("ssh-host").disabled && el("ssh-bin").disabled, "terminal only by default");
+    fits();
+    click("show-command");
+    assert(error("machine") && doc.activeElement === el("machine") && el("machine").getAttribute("aria-invalid"), "missing name is named and focused");
+    gone();
+    type("machine","studio");
+    assert(!error("machine"), "editing clears its error");
+    click("show-command");
+    assert(error("machine").includes("already connected"), "name collision");
+    type("machine","bad name");
+    click("show-command");
+    assert(error("machine").includes("Use only letters"), "invalid name");
+    type("machine","lab");
+    click("show-command");
+    assert(text() === "uv run tether-term --machine lab" + url, "direct command without projects");
+    assert(!shown("machine-form") && el("run-where").textContent.startsWith("On lab") && say() === "Waiting for lab…" && doc.activeElement === el("run-title"), "run step");
+    fits();
+    const lab = {...machine,name:"lab",transport:"local",projects:[],providers:[],sessions:[],reported:true};
+    terms({...lab,transport:"ssh"});
+    assert(say().includes("connected another way"), "wrong method is not success");
+    terms({...lab,create:true});
+    assert(say().includes("access this command does not include"), "unrequested new terminals are reported");
+    terms({...lab,projects:["api"]});
+    assert(say().includes("access this command does not include"), "unrequested folder is reported");
+    terms({...lab,reported:false});
+    assert(say().includes("Checking sessions"), "registration is not a session list");
+    terms(lab);
+    assert(say().includes("no open sessions yet"), "connected without sessions");
+    terms({...lab,sessions:[{name:"demo",tabs:[]}]});
+    assert(say().includes("Open Terminals"), "terminal access needs no project or provider");
+    socket.dispatchEvent(new w.Event("close"));
+    assert(say().includes("Connection lost") && text(), "offline keeps the command");
+    welcome();
+    assert(say() === "Waiting for lab…", "reconnect waits for the computer again");
+    terms(lab);
+    assert(say().startsWith("lab connected"), "computer returns");
+    terms();
+    // Edit keeps the choices and drops the command.
+    click("edit-setup");
+    gone();
+    assert(shown("machine-form") && el("machine").value === "lab", "edit keeps the form");
+    // SSH: the name follows the host until it is edited.
+    pick("ssh");
+    assert(shown("ssh-host") && el("machine").value === "lab", "an edited name is kept");
+    type("machine","");
+    for (const [host, name] of [["office","office"],["dev@build.example.com","build"],["pi@192.0.2.7","192.0.2.7"],["_x@_box","box"]]) {
+      type("ssh-host",host);
+      assert(el("machine").value === name, "name from " + host);
+    }
+    for (const bad of ["-V","","a b","x;id","dev@studio:22","$(id)","a@b@c","ssh office"]) {
+      type("ssh-host",bad);
+      assert(el("ssh-login").textContent === "ssh office" && el("ssh-check").textContent.startsWith("ssh office '"), "unsafe host is not shown in a check");
+      click("show-command");
+      assert(error("ssh-host") && doc.activeElement === el("ssh-host"), "reject host " + bad);
+      gone();
+    }
+    type("ssh-host","dev@far");
+    assert(el("ssh-check").textContent === "ssh dev@far 'command -v zellij && command -v tether-term'", "check uses the host");
+    click("show-command");
+    const simple = "uv run tether-ssh dev@far --machine far" + url;
+    assert(text() === simple && el("run-where").textContent.startsWith("On the Tether server"), "SSH command from the host alone");
+    fits();
+    click("edit-setup");
+    // Advanced counts only while it is open.
+    const advanced = async open => {
+      if (el("advanced").open !== open) el("advanced").querySelector("summary").click();
+      await tick();
+      assert(el("advanced").open === open && el("ssh-bin").disabled !== open, "advanced toggles");
+    };
+    await advanced(true);
+    click("show-command");
+    assert(text() === simple, "reading Advanced keeps the executable path optional");
+    click("edit-setup");
+    type("ssh-bin","bin/tether-term");
+    click("show-command");
+    assert(error("ssh-bin").includes("Start with /"), "relative path");
+    type("ssh-bin","/opt/dev's app/tether-term");
+    click("show-command");
+    assert(text() === simple + " --remote-bin '/opt/dev'\\''s app/tether-term'", "quoted path");
+    click("edit-setup");
+    await advanced(false);
+    click("show-command");
+    assert(text() === simple, "a closed path is not used");
+    click("edit-setup");
+    // Folders: suggested labels, clashes and field errors.
+    click("with-project");
+    assert(el("folders").childElementCount === 1 && !folder(0).remove.offsetHeight, "one folder to start");
+    click("show-command");
+    assert(folder(0).error(folder(0).path) && folder(0).error(folder(0).label) && doc.activeElement === folder(0).path, "missing folder is not ignored");
+    gone();
+    put(folder(0).path,"/work/dev's app/");
+    assert(folder(0).label.value === "dev-s-app", "label from the folder");
+    click("add-folder");
+    assert(doc.activeElement === folder(1).path && folder(1).remove.offsetHeight, "second folder");
+    for (const [path, why] of [["work/site","Start with /"],["~/site","Start with /"],["'/work/site'","Start with /"],["/work/site ","space"],["/work/\u0007site","hidden"],["/work/dev's app","already in the list"]]) {
+      put(folder(1).path,path);
+      click("show-command");
+      assert(folder(1).error(folder(1).path).includes(why) && doc.activeElement === folder(1).path, "folder path " + why);
+      gone();
+    }
+    put(folder(1).path,"/other/dev's app");
+    assert(folder(1).label.value === "dev-s-app-2", "repeated folder name");
+    put(folder(1).label,"DEV-s-app");
+    click("show-command");
+    assert(folder(1).error(folder(1).label).includes("Another folder") && doc.activeElement === folder(1).label, "ambiguous label");
+    put(folder(1).label,"site");
+    put(folder(1).path,"/work/my site");
+    assert(folder(1).label.value === "site", "an edited label is kept");
+    fits();
+    const both = simple + " --project 'dev-s-app=/work/dev'\\''s app/' --project 'site=/work/my site'";
+    click("show-command");
+    assert(text() === both && el("run-access").textContent.includes("site: /work/my site"), "two folders");
+    fits();
+    const far = {...lab,name:"far",transport:"ssh",projects:["dev-s-app","site"],providers:["codex"]};
+    terms({...far,projects:["site"]});
+    assert(say().includes("missing: dev-s-app"), "every folder is needed");
+    terms({...far,providers:[]});
+    assert(say().includes("no coding agent"), "provider is needed for agents");
+    terms({...far,error:"zellij is not installed on this machine"});
+    assert(say().includes("not installed"), "connector error");
+    terms(far);
+    assert(say().includes("Open Rooms"), "registration verified");
+    terms();
+    assert(say() === "Waiting for far…", "disconnected");
+    click("edit-setup");
+    click("with-create");
+    assert(shown("create-options"), "warning");
+    click("show-command");
+    assert(text() === both + " --allow-new-terminals", "new terminals opt-in");
+    terms(far);
+    assert(say().includes("new terminals are off"), "missing opt-in is reported");
+    terms({...far,create:true});
+    assert(say().includes("Open Rooms"), "opt-in verified");
+    assert([...el("machines").children].map(c => c.textContent.includes("New terminals · Allowed")).join() === "false,true", "machine cards show the opt-in");
+    terms();
+    click("edit-setup");
+    folder(0).remove.click();
+    assert(el("folders").childElementCount === 1 && folder(0).label.value === "site" && doc.activeElement === folder(0).path, "remove a folder");
+    // Extra access never follows to another host or method.
+    const off = () => !el("with-project").checked && !el("with-create").checked && shown("access-note") && !shown("project-options");
+    await advanced(true);
+    type("ssh-bin","/opt/first/.venv/bin/tether-term");
+    type("ssh-host","other");
+    assert(!el("ssh-bin").value && !el("advanced").open, "the SSH executable belongs to one host");
+    assert(off() && el("machine").value === "other", "another host starts without extra access");
+    click("show-command");
+    assert(text() === "uv run tether-ssh other --machine other" + url, "hidden folders are not in the command");
+    click("edit-setup");
+    click("with-create");
+    pick("direct");
+    assert(off() && !el("machine").value && !shown("ssh-host"), "another method starts without extra access");
+    // The connector's limit.
+    click("with-project");
+    while (!el("add-folder").disabled) click("add-folder");
+    assert(el("folders").childElementCount === 100, "same limit as the connector");
+    // A copy that finishes after an edit says nothing about the new command.
+    click("with-project");
+    type("machine","lab");
+    click("show-command");
+    let copied, finish;
+    Object.defineProperty(w.navigator,"clipboard",{configurable:true,value:{writeText: value => { copied = value; return new Promise(done => finish = done); }}});
+    click("copy-command");
+    assert(copied === text(), "copies the command shown");
+    click("edit-setup");
+    finish();
+    await tick();
+    click("show-command");
+    assert(el("copy-command").textContent === "Copy command", "no stale copy result");
+    click("copy-command");
+    finish();
+    await tick();
+    assert(el("copy-command").textContent === "Copied", "copied");
+    // Offline, no name can be checked.
+    click("edit-setup");
+    socket.dispatchEvent(new w.Event("close"));
+    click("show-command");
+    assert(el("form-status").textContent.includes("offline"), "offline is explained");
+    gone();
+    welcome();
+    // Close forgets everything.
+    click("cancel-setup");
+    assert(!shown("setup") && doc.activeElement === el("connect-from-rooms"), "close returns to the button");
+    click("connect-from-rooms");
+    assert(!el("machine").value && !el("ssh-host").value && !el("folders").childElementCount && !el("with-project").checked && !shown("access-note"), "a new guide starts clean");
+    gone();
+    click("cancel-setup");
+    assert(sent.slice(before).every(f => ["hello","term_list","rooms_list"].includes(f.type)) && JSON.stringify([...store]) === stored, "nothing sent or stored");
+    receive("term_machines",{machines:[machine]});
+    state();
+    fits();
+  }
   const lab = {...machine,name:"lab",transport:"ssh",projects:["api"],reported:true};
-  receive("term_machines",{machines:[machine,lab]});
-  assert(el("setup-status").textContent.includes("Open Rooms"),"registration verified");
-  receive("term_machines",{machines:[machine]});
-  assert(el("setup-status").textContent.includes("Waiting"),"disconnected");
-  click("with-create");
-  assert(el("instructions").hidden && el("create-options").offsetHeight, "a changed option needs a new command");
-  click("show-command");
-  assert(el("connector-command").textContent === command + " --allow-new-terminals", "new terminals opt-in");
-  receive("term_machines",{machines:[machine,lab]});
-  assert(el("setup-status").textContent.includes("new terminals are off"), "missing opt-in is reported");
-  receive("term_machines",{machines:[machine,{...lab,create:true}]});
-  assert(el("setup-status").textContent.includes("Open Rooms"), "opt-in verified");
-  assert([...el("machines").children].map(c => c.textContent.includes("New terminals · Allowed")).join() === "false,true", "machine cards show the opt-in");
-  fits();
-  click("with-create");
-  click("cancel-setup");
   {
     // New terminal: one deliberate request, opened only for a user still waiting.
     const dialog = el("create-dialog"), pick = el("create-machine"), submit = el("create-submit");
