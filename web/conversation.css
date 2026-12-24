@@ -5,13 +5,14 @@
 #history {position:relative;overflow-anchor:none;outline:none}
 #history:focus-visible {box-shadow:inset 0 0 0 2px var(--accent-line)}
 #workspace .turn {position:relative;border:0;margin:0 -10px;padding:12px 10px 3px;border-radius:10px;outline:none}
+#workspace .turn.agent-reply {margin-block:4px;padding-block:8px;border:1px solid color-mix(in srgb,var(--tone) 28%,var(--border-soft));background:color-mix(in srgb,var(--tone) 5%,var(--bg))}
+#workspace .turn.agent-reply:hover {background:color-mix(in srgb,var(--tone) 8%,var(--bg))}
 #workspace .turn.joined {padding-top:3px}
-.turn .byline strong {overflow-wrap:anywhere;color:var(--text)}
-.turn .byline strong {color:color-mix(in srgb,var(--tone,var(--text)) 55%,var(--text))}
+.turn .byline strong {overflow-wrap:anywhere;color:var(--tone,var(--text))}
 .turn.joined:not(.linked) .portrait {visibility:hidden;height:0}
 .turn.joined:not(.linked) .byline {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .turn:is(:hover,:focus-within) {background:color-mix(in srgb,var(--surface-2) 60%,transparent)}
-#workspace .turn.linked {background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+#workspace .turn.linked,#workspace .turn.linked:hover {background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
 #workspace .turn:focus-visible {box-shadow:0 0 0 2px var(--accent-line)}
 .turn-body {min-width:0;overflow-wrap:anywhere}
 .turn-body[data-folded] {max-height:19em;overflow:hidden;-webkit-mask-image:linear-gradient(#000 80%,transparent);mask-image:linear-gradient(#000 80%,transparent)}
@@ -20,7 +21,7 @@
 .code-block {min-width:0;margin:6px 0;border:1px solid var(--border);border-radius:10px;background:var(--surface-2)}
 .code-bar {display:flex;align-items:center;gap:4px 8px;min-width:0;padding:3px 6px 3px 14px;border-bottom:1px solid var(--border);color:var(--muted);font-size:12px;line-height:1.4;-webkit-user-select:none;user-select:none}
 .code-lang {flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono)}
-#workspace .code-bar button {flex:none;min-height:26px;padding:2px 9px;border:0;border-radius:7px;background:none;color:var(--accent-strong);font-size:12px;font-weight:600}
+#workspace .code-bar button {flex:none;margin-left:auto;min-height:26px;padding:2px 9px;border:0;border-radius:7px;background:none;color:var(--accent-strong);font-size:12px;font-weight:600;white-space:nowrap}
 #workspace .code-bar button:is(:hover,:focus-visible) {background:var(--surface-3)}
 .code-status {min-width:0;overflow-wrap:anywhere}
 #workspace .code-block pre {margin:0;padding:12px 14px;border:0;border-radius:0 0 9px 9px;background:none;white-space:pre;overflow-wrap:normal;tab-size:4}
@@ -42,6 +43,11 @@
 .new-divider::after {display:none}
 
 /* Message actions */
+.turn-head {display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;min-width:0}
+.turn-head .byline {min-width:0;flex-wrap:wrap;gap:2px 8px}
+.turn-head .turn-tools {display:flex;align-items:center;gap:2px;margin-left:auto;user-select:none}
+#workspace .turn-head .copy-message {display:flex;align-items:center;gap:6px;color:var(--tone,var(--accent-strong));font-weight:600;white-space:nowrap}
+.copy-message::before {content:"";width:9px;height:10px;margin:3px 0 0 3px;border:1.5px solid currentColor;border-radius:2px;box-shadow:-3px -3px 0 -1px var(--surface),-4px -4px 0 -1px currentColor}
 #workspace .turn>.turn-tools {position:absolute;top:6px;right:8px;display:flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:9px;background:var(--surface);opacity:0}
 #workspace .turn.joined>.turn-tools {top:-8px}
 #workspace .turn:is(:hover,:focus-within)>.turn-tools,
@@ -102,6 +108,9 @@
   #workspace .turn-tools .reply-turn {display:none}
   #workspace .turn-tools button {min-width:32px;min-height:30px;padding:0}
   .turn .byline {padding-right:36px}
+  .turn-head .byline {padding-right:0}
+  #workspace .turn-head .copy-message {min-height:36px;padding-inline:5px}
+  #workspace .turn.joined:not(.linked) .turn-head .turn-more {position:absolute;left:6px;top:5px}
   #workspace .code-bar button {min-height:36px;padding:4px 12px}
 }
 @media(max-width:720px) {

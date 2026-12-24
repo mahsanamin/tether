@@ -1,23 +1,24 @@
-import { createPrompts } from "./prompts.js?v=48";
-import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=48";
-import { button, el, node, options, uuid } from "./dom.js?v=48";
-import { createConversation } from "./conversation.js?v=48";
-import { createFileCards } from "./filecards.js?v=48";
-import { createTray } from "./filetray.js?v=48";
-import { agentTab, createDock, sharedTab } from "./dock.js?v=48";
-import { offersManagement } from "./management.js?v=48";
-import { createAddress } from "./links.js?v=48";
-import { createQuotes } from "./quotes.js?v=48";
-import { createMembers } from "./members.js?v=48";
-import { createReply } from "./reply.js?v=48";
-import { createReuse } from "./reuse.js?v=48";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=48";
-import { createRoomMenu } from "./roommenu.js?v=48";
-import { createSetup, PURPOSES } from "./setup.js?v=48";
-import { countText } from "./files.js?v=48";
-import { excerpt, prose, sender } from "./turns.js?v=48";
-import { usageOf } from "./usage.js?v=48";
-import { createWork, roomActions } from "./work.js?v=48";
+import { createPrompts } from "./prompts.js?v=49";
+import { agentProblem, createChooser, machineReason, providerName, providerNote, ready as usable } from "./agents.js?v=49";
+import { button, el, node, options, uuid } from "./dom.js?v=49";
+import { createConversation } from "./conversation.js?v=49";
+import { createFileCards } from "./filecards.js?v=49";
+import { createTray } from "./filetray.js?v=49";
+import { agentTab, createDock, sharedTab } from "./dock.js?v=49";
+import { offersManagement } from "./management.js?v=49";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=49";
+import { createAddress } from "./links.js?v=49";
+import { createQuotes } from "./quotes.js?v=49";
+import { createMembers } from "./members.js?v=49";
+import { createReply } from "./reply.js?v=49";
+import { createReuse } from "./reuse.js?v=49";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=49";
+import { createRoomMenu } from "./roommenu.js?v=49";
+import { createSetup, PURPOSES } from "./setup.js?v=49";
+import { countText } from "./files.js?v=49";
+import { excerpt, prose, sender } from "./turns.js?v=49";
+import { usageOf } from "./usage.js?v=49";
+import { createWork, roomActions } from "./work.js?v=49";
 
 export function directed(agents, selected, raw) {
   const input = raw.trim();
@@ -242,6 +243,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
   // The agent form. Joining flows can reuse it with the same calls.
   const chooser = createChooser(form, {
     rooms: () => rooms, room: formRoom,
+    identity: () => supports("room_agent_identity"),
     sessions: name => terminals({ machine: name }).map(s => s.name),
     setup() {
       modal.close();
@@ -354,6 +356,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
     return "";
   }
   const unsupported = (type, payload) => (ANNOUNCED.has(type) && !supports(type))
+    || (!supports("room_agent_identity") && needsIdentity(payload.agent || payload))
     || (type === "room_create" && "purpose" in payload && !supports("room_update"));
   function transmit() {
     clearTimeout(timer);
@@ -445,7 +448,8 @@ export function createRooms(send, navigate, openLive, terms, token) {
     }));
     el("no-machine-text").textContent = "An agent needs a connected machine with an allowed project and Codex or Claude Code installed."
       + (creating ? " You can create an empty room now and add the agent later." : "");
-    modal.toggleAttribute("data-wide", creating || choosing);
+    modal.toggleAttribute("data-wide", creating || choosing || operation === "room_agent_update");
+    modal.toggleAttribute("data-creating", creating);
   }
   // A refused form stays open to fix. Its message goes with the next change.
   form.onchange = () => {
@@ -640,14 +644,18 @@ export function createRooms(send, navigate, openLive, terms, token) {
     }
     return routed();
   }
+  function displayRecipient(to) {
+    accent(sendTo, to);
+    sendTo.textContent = to ? "To @" + to.name : "Choose recipient";
+    sendTo.title = to ? "Change recipient" : "Choose who gets this draft";
+    for (const chip of chips.children) chip.setAttribute("aria-pressed", String(chip.dataset.agent === to?.id));
+  }
   // Files only go into a note. Sending the text alone to an agent while files
   // wait here would look as if the agent got them too.
   function withFiles(over) {
     const to = orphaned() ? null : recipient();
     quotes.render(null, true);
-    sendTo.textContent = to ? "To @" + to.name : "Choose recipient";
-    sendTo.title = to ? "Change recipient" : "Choose who gets this draft";
-    for (const chip of chips.children) chip.setAttribute("aria-pressed", String(chip.dataset.agent === to?.id));
+    displayRecipient(to);
     el("room-send").disabled = true;
     el("draft-note").textContent = !online() ? "Offline. Draft and files kept in this tab." : over > 0 ? "Too long to add by " + over + " characters."
       : tray.problem() || "No agent gets files. Choose Add note, or remove the files to send a message" + (to ? " to @" + to.name : "") + ".";
@@ -662,9 +670,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
     if (agent && draft.value.trim().startsWith("@") && agent.id !== saved().to) remember(agent.id);
     const to = orphan ? null : recipient();
     quotes.render(to?.name);
-    sendTo.textContent = to ? "To @" + to.name : "Choose recipient";
-    sendTo.title = to ? "Change recipient" : "Choose who gets this draft";
-    for (const chip of chips.children) chip.setAttribute("aria-pressed", String(chip.dataset.agent === to?.id));
+    displayRecipient(to);
     if (orphan) {
       el("room-send").disabled = true;
       el("draft-note").textContent = saved().to === NOBODY ? "Written before this room had an agent. Choose one to send it, or add it as a note."
@@ -730,7 +736,8 @@ export function createRooms(send, navigate, openLive, terms, token) {
       row.setAttribute("role", "option");
       row.setAttribute("aria-selected", String(i === menu.index));
       if (!pickable(a)) row.setAttribute("aria-disabled", "true");
-      row.append(node("strong", "@" + a.name), node("span", stateLabel(state), "state " + state));
+      accent(row, a);
+      row.append(portrait(a), node("strong", "@" + a.name), node("span", stateLabel(state), "state " + state));
       // Act before the textarea can lose focus, which keeps a phone keyboard open.
       row.onpointerdown = e => {
         e.preventDefault();
@@ -830,6 +837,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
     chips.replaceChildren(...r.agents.map(a => {
       const state = status(a);
       const chip = button("@" + a.name, () => address(a.id), "chip");
+      accent(chip, a);
       chip.dataset.agent = a.id;
       if (!pickable(a)) {
         chip.classList.add("busy");
@@ -842,6 +850,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
   const opened = new Set(), extras = new Set(); // agent details and More left open
   function agentCard(a) {
     const card = node("article", null, "agent-card");
+    accent(card, a);
     const head = node("div", null, "room-row");
     const state = status(a);
     const identity = node("div", null, "identity");
@@ -857,7 +866,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
     const pill = waits ? button(badge, () => showQuestion(a)) : node("span", badge);
     pill.className = "state " + state;
     if (waits) pill.setAttribute("aria-label", badge + ". Go to the question from @" + a.name);
-    head.append(portrait(a, room().agents), identity, pill);
+    head.append(portrait(a), identity, pill);
     card.append(head);
     if (a.role) {
       const role = node("div", a.role, "agent-role");
@@ -905,7 +914,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
     if (chooser.supported()) {
       const change = button("Edit", () => edit("room_agent_update", a), "edit-agent");
       change.disabled = locked() || a.state !== "idle";
-      change.title = a.state === "idle" ? "Change the role or icon" : "Role and icon can change when the agent is ready";
+      change.title = a.state === "idle" ? "Edit agent identity" : "Edit when the agent is ready";
       less.push(change);
     }
     if (supports("room_agent_permission")) {
@@ -1354,6 +1363,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
     questions(isOpen(r) ? r : null);
     work.render();
     reply.render();
+    chooser.refresh();
     if (!r) {
       if (lost) empty(el("room-empty"), "Room not found", "The room in this link is not here. It may have been deleted, or the link belongs to another Tether. No other room was opened.",
         ...(rooms.length ? ["Open the latest room", () => select(ordered()[0].id)] : ["Create room", el("new-room").onclick]));
@@ -1361,7 +1371,6 @@ export function createRooms(send, navigate, openLive, terms, token) {
       else empty(el("room-empty"), "Create your first room", "Bring your agents and terminals together for one project.", "Create room", el("new-room").onclick);
       return;
     }
-    chooser.refresh();
     if (picker.open) refreshLinks();
     el("room-name").textContent = r.title;
     // Invited sessions are not agents, so they are counted apart.
@@ -1544,13 +1553,14 @@ export function createRooms(send, navigate, openLive, terms, token) {
     const list = online() && r ? waiting(r) : [];
     for (const id of expanded) if (!list.some(a => a.question_id === id)) expanded.delete(id);
     // Skip unchanged redraws so a phone keyboard and caret stay put while typing.
-    const key = JSON.stringify([r?.id, list.map(a => [a.id, a.name, a.question_id, a.question, status(a), a.paused]),
-      locked(), narrow.matches, r?.agents.map(a => [a.id, a.icon]), list.map(sessionKey), dismissing]);
+    const key = JSON.stringify([r?.id, list.map(a => [a.id, a.name, a.icon, tone(a), a.question_id, a.question, status(a), a.paused]),
+      locked(), narrow.matches, list.map(sessionKey), dismissing]);
     if (key === questionsKey) return;
     questionsKey = key;
     const focus = focused(box), top = box.scrollTop;
     box.replaceChildren(...list.map(a => {
       const card = node("details", null, "question-card");
+      accent(card, a);
       card.dataset.agent = a.id;
       card.dataset.ask = a.question_id;
       card.open = !narrow.matches || expanded.has(a.question_id);
@@ -1561,12 +1571,12 @@ export function createRooms(send, navigate, openLive, terms, token) {
       };
       const words = a.question.replace(/\s+/g, " ").trim();
       const summary = node("summary");
-      summary.append(node("strong", "@" + a.name + " needs input"), node("span", words, "question-preview"));
+      summary.append(portrait(a), node("strong", "@" + a.name + " needs input"), node("span", words, "question-preview"));
       const head = node("div", null, "room-row");
       const label = node("div", null, "identity");
       label.append(node("strong", "@" + a.name), node("small", "Needs input"));
       const jump = button("See in chat", () => talk.show(a.question_id), "see-in-chat");
-      head.append(portrait(a, r.agents), label, jump);
+      head.append(portrait(a), label, jump);
       const [reply, answer] = replyBox(r, a, focus);
       const actions = node("div", null, "actions");
       if (a.paused) {
@@ -1602,16 +1612,17 @@ export function createRooms(send, navigate, openLive, terms, token) {
     if (dismissing && !asks.some(([, a]) => a.question_id === dismissing)) dismissing = null;
     const count = asks.length + machines.reduce((n, m) => n + (m.prompts?.length || 0), 0);
     // Unrelated news leaves these cards alone, with their focus and selection.
-    const key = JSON.stringify([asks.map(([r, a]) => [r.id, r.title, a.id, a.name, a.icon, r.agents.indexOf(a), a.machine, a.state, a.question_id, a.question,
+    const key = JSON.stringify([asks.map(([r, a]) => [r.id, r.title, a.id, a.name, a.icon, tone(a), a.machine, a.state, a.question_id, a.question,
       status(a), a.paused, sessionKey(a), r.messages.some(m => m.id === a.question_id)]), locked(), dismissing]);
     const focus = focused(list);
     if (key !== waitingKey) list.replaceChildren();
     if (key !== waitingKey) for (const [r, a] of asks) {
       const card = node("article", null, "room-card");
+      accent(card, a);
       const head = node("div", null, "room-row");
       const label = node("div", null, "identity");
       label.append(node("strong", "@" + a.name), node("small", r.title + " · " + a.machine));
-      head.append(portrait(a, r.agents), label, button("Open room", () => select(r.id, a.id)));
+      head.append(portrait(a), label, button("Open room", () => select(r.id, a.id)));
       card.append(head);
       card.dataset.ask = a.question_id;
       const actions = node("div", null, "actions");

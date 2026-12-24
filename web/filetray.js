@@ -2,9 +2,9 @@
 // and leave it only through the Add note button. They never go to an agent, a
 // terminal or another room. A lost answer is never read as success: Retry
 // repeats the same request, so the server cannot add a second note.
-import { button, el, node, uuid } from "./dom.js?v=48";
-import { address, countText, isRaster, limitsOf, nameProblem, parse, refusal, sameFile, sizeText } from "./files.js?v=48";
-import { isUuid } from "./links.js?v=48";
+import { button, el, node, uuid } from "./dom.js?v=49";
+import { address, countText, isRaster, limitsOf, nameProblem, parse, refusal, sameFile, sizeText } from "./files.js?v=49";
+import { isUuid } from "./links.js?v=49";
 
 const STALL = 30000, ANSWER = 60000;
 // A short label in place of a preview, such as PDF.

@@ -59,10 +59,11 @@
 #room-compose:focus-within {border-color:var(--accent-line)}
 #draft {background:none;resize:vertical;width:100%;min-height:52px;max-height:25dvh;border:none;box-shadow:none;font-size:16px}
 #room-compose {position:relative}
-#workspace #send-to {max-width:65%;background:var(--surface-2);border:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#workspace #send-to {max-width:65%;background:var(--surface-2);color:var(--tone,var(--text));border:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #mention-list {position:absolute;left:10px;bottom:calc(100% + 6px);width:min(320px,calc(100% - 20px));max-height:min(40dvh,280px);overflow:auto;z-index:5;padding:5px;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-menu)}
 #mention-list .mention {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 10px;border-radius:8px;cursor:pointer;min-height:40px;touch-action:manipulation}
-#mention-list .mention strong {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mention-list .mention strong {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--tone)}
+#mention-list .portrait,.question-card summary .portrait {width:24px;height:24px;border-radius:8px}
 #mention-list .mention[aria-selected=true] {background:var(--accent-soft);color:var(--accent-strong)}
 #mention-list .mention[aria-disabled=true] {opacity:.55;cursor:default}
 #recipient-chips {display:none}
@@ -71,7 +72,7 @@
 .room-page h3 {margin-top:32px}
 .room-card {background:var(--surface);border:1px solid var(--border);border-radius:14px;margin:16px 0;padding:18px;display:grid;gap:6px}
 #room-feedback {padding:10px 18px;background:var(--surface-2);font-size:14px;flex-wrap:wrap}
-#room-modal {width:min(430px,94vw);padding:24px;box-shadow:var(--shadow-modal);border-radius:18px;max-height:92dvh}
+#room-modal {--inset:24px;width:min(430px,94vw);padding:var(--inset);box-shadow:var(--shadow-modal);border-radius:18px;max-height:92dvh;scroll-padding-block:12px 128px}
 #workspace button.danger,#room-modal button.danger {color:var(--danger)}
 #room-consequences {line-height:1.5;margin:14px 0}
 #room-modal::backdrop {background:#060b1380}
@@ -82,7 +83,7 @@
 #room-modal[data-wide] {width:min(580px,94vw)}
 #start-field {display:grid;grid-template-columns:1fr 1fr;gap:10px}
 #start-field[hidden] {display:none}
-#room-modal #start-field label {display:flex;align-items:flex-start;gap:10px;margin:4px 0 8px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);cursor:pointer}
+#room-modal #start-field label {display:flex;align-items:flex-start;gap:10px;margin:0;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);cursor:pointer}
 #room-modal #start-field label:has(:checked) {border-color:var(--accent-line);background:var(--accent-soft)}
 #room-modal #start-field label:has(:focus-visible) {outline:2px solid var(--accent-line);outline-offset:2px}
 #room-modal #start-field input {width:auto;flex:none;margin:3px 0 0;outline:none;box-shadow:none}
@@ -92,9 +93,9 @@
 #no-machine-reasons {list-style:none;margin:8px 0 0;padding:0;font-size:14px;line-height:1.45}
 #no-machine-reasons li {padding:6px 0;border-top:1px solid var(--border-soft)}
 #no-machine-reasons :is(strong,span) {display:block}
-#room-modal .modal-foot {position:sticky;bottom:-24px;margin:16px -24px -24px;padding:12px 24px 20px;background:var(--surface);border-top:1px solid var(--border-soft)}
+#room-modal .modal-foot {--outset:calc(-1 * var(--inset));position:sticky;z-index:2;bottom:var(--outset);margin:16px var(--outset) var(--outset);padding:12px var(--inset) 16px;background:var(--surface);border-top:1px solid var(--border-soft)}
 #room-modal .modal-foot .room-row {margin-top:0}
-#form-error:not(:empty) {margin-bottom:10px;font-size:14px;line-height:1.4}
+#form-error:not(:empty) {margin-bottom:10px;font-size:14px;line-height:1.4;max-height:18dvh;overflow:auto}
 #room-modal select:disabled {opacity:.7}
 /* Agent chooser */
 #room-modal #title-field {font-size:14px;font-weight:550}
@@ -118,12 +119,15 @@
 #agent-machine-note button {flex:none}
 #room-modal #provider-field {margin:6px 0 10px}
 #provider-cards {display:grid;grid-template-columns:1fr 1fr;gap:10px}
-#room-modal #provider-cards label {display:flex;align-items:flex-start;gap:10px;margin:0;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);cursor:pointer}
-#room-modal #provider-cards label:has(:checked) {border-color:var(--accent-line);background:var(--accent-soft)}
-#room-modal :is(#provider-cards,#icon-tiles) label:has(:focus-visible) {outline:2px solid var(--accent-line);outline-offset:2px}
+#room-modal #provider-cards label {display:flex;align-items:flex-start;gap:9px;margin:0;padding:11px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);cursor:pointer;color:var(--tone)}
+#provider-cards [data-provider=codex] {--tone:var(--agent-blue)}
+#provider-cards [data-provider=claude] {--tone:var(--agent-orange)}
+#provider-cards .provider-mark {flex:none;width:28px;height:28px}
+#provider-cards .provider-mark svg {display:block}
+#room-modal #provider-cards label:has(:checked) {border-color:var(--tone);background:color-mix(in srgb,var(--tone) 8%,var(--surface))}
+#room-modal :is(#provider-cards,#icon-tiles,#color-tiles) label:has(:focus-visible),#room-modal #trait-choices button:focus-visible {outline:2px solid var(--text);outline-offset:2px}
 #room-modal #provider-cards label[data-off] {background:none;border-style:dashed;cursor:default}
-#room-modal #provider-cards label[data-off] strong {color:var(--muted)}
-#room-modal #provider-cards input {width:auto;flex:none;margin:3px 0 0;outline:none;box-shadow:none}
+#room-modal #provider-cards input {width:16px;height:16px;flex:none;margin:3px 0 0 auto;accent-color:var(--tone);outline:none;box-shadow:none}
 #provider-cards :is(span,strong) {display:block;min-width:0;font-size:14px;line-height:1.4}
 #room-modal #provider-cards small {margin-top:2px;line-height:1.4}
 #provider-help>div {display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:10px;font-size:14px;color:var(--muted)}
@@ -131,11 +135,36 @@
 #model-choices {display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 #room-modal #model-choices button {max-width:100%;border-radius:16px;font-family:var(--mono);color:var(--text)}
 #room-modal #model-choices button[aria-pressed=true] {background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-strong)}
-#icon-tiles {display:flex;flex-wrap:wrap;gap:8px}
-#room-modal #icon-tiles label {position:relative;display:block;margin:0;padding:3px;border:2px solid transparent;border-radius:15px;cursor:pointer}
-#room-modal #icon-tiles label:has(:checked) {border-color:var(--accent-strong)}
-#room-modal #icon-tiles input {position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
-#icon-tiles .portrait {display:grid}
+/* The same tone supplies the portrait, name and accents on every surface. */
+:root {
+  --blue-tone:100% 76%;--orange-tone:100% 70%;--agent-ink:#101623;
+  --agent-blue:hsl(218 var(--blue-tone));--agent-orange:hsl(19 var(--orange-tone));
+  --agent-teal:#47d9c6;--agent-purple:#c1a1ff;--agent-rose:#ff8eb0;--agent-gold:#ffcb55;
+}
+:root[data-theme=light] {
+  --blue-tone:86% 41%;--orange-tone:91% 34%;--agent-ink:#fff;
+  --agent-teal:#007369;--agent-purple:#702bc7;--agent-rose:#bb1854;--agent-gold:#895800;
+}
+#agent-preview {display:flex;align-items:center;gap:10px;margin-top:12px;padding:14px 0 12px;border-top:1px solid var(--border-soft)}
+#agent-preview strong {font-size:16px;color:var(--tone)}
+#room-modal #agent-preview small {margin:0}
+#room-modal #color-field {margin-bottom:12px}
+#color-tiles,#trait-choices,#icon-tiles {display:grid;gap:6px}
+#color-tiles {grid-template-columns:repeat(7,minmax(0,1fr))}
+#room-modal :is(#icon-tiles,#color-tiles) label {position:relative;display:grid;justify-items:center;align-items:center;gap:4px;margin:0;cursor:pointer}
+#room-modal :is(#icon-tiles,#color-tiles) input {position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+#room-modal #color-tiles label {padding:4px 0;border-radius:8px;font-size:12px}
+.swatch {display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--tone);color:var(--agent-ink)}
+#color-tiles input:checked+.swatch {outline:2px solid var(--tone);outline-offset:2px}
+#color-tiles input:checked+.swatch::before {content:"✓";font-size:16px;font-weight:800}
+#trait-choices {grid-template-columns:repeat(4,minmax(0,1fr))}
+#room-modal #trait-choices button {display:flex;align-items:center;justify-content:center;gap:4px;padding:6px 2px;min-height:40px;font-size:13px}
+#trait-choices svg {flex:none;width:24px;height:24px;color:var(--tone)}
+#room-modal #trait-choices button[aria-pressed=true] {border-color:var(--tone);box-shadow:inset 0 0 0 1px var(--tone);background:color-mix(in srgb,var(--tone) 9%,var(--surface));font-weight:700}
+#icon-tiles {grid-template-columns:repeat(auto-fit,minmax(40px,1fr));gap:5px}
+#room-modal #icon-tiles label {min-height:42px;border:2px solid transparent;border-radius:12px}
+#room-modal #icon-tiles label:has(:checked) {border-color:var(--tone)}
+#icon-tiles .portrait {display:grid;width:32px;height:32px;border-radius:9px}
 #more-fields {margin:16px 0 4px;border-top:1px solid var(--border-soft);padding-top:4px}
 #more-fields summary {padding:10px 0;font-weight:600;font-size:14px;color:var(--accent-strong)}
 #more-summary {margin-left:6px;font-weight:400;color:var(--muted)}
@@ -145,9 +174,30 @@
   #room-modal[data-wide] #agent-fields>.full {grid-column:1/-1}
   #room-modal[data-wide] #agent-fields>.field {margin:8px 0}
 }
-@media(max-width:420px) {
-  #room-modal #start-field {grid-template-columns:1fr;gap:0}
+@media(max-width:540px) {
+  #room-modal {--inset:16px}
+  #room-modal #start-field {gap:6px}
+  #room-modal #start-field label {gap:6px;padding:8px}
+  #room-modal #start-field small {margin-top:2px;line-height:1.35}
+  #room-modal #trait-choices button {flex-direction:column;gap:1px;font-size:12px}
+  #color-tiles {gap:2px}
+  #room-modal #color-tiles label {font-size:11px}
+  #icon-tiles {grid-template-columns:repeat(6,minmax(0,1fr))}
+}
+@media(max-width:440px) {
   #provider-cards {grid-template-columns:1fr}
+}
+@media(max-width:359px) {
+  #room-modal #start-field {grid-template-columns:1fr}
+  #color-tiles {grid-template-columns:repeat(4,minmax(0,1fr))}
+  #trait-choices {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #room-modal #trait-choices button {flex-direction:row;gap:5px;min-height:44px}
+}
+@media(max-height:540px),(max-width:359px) {
+  #room-modal[data-creating] {--inset:14px;scroll-padding-bottom:96px}
+  #room-modal #start-field {gap:6px}
+  #room-modal #start-field label {padding:8px}
+  #room-modal #start-field small {display:none}
 }
 #permission-note {display:block;margin:-4px 0 10px;font-size:13px;font-weight:650;color:var(--warn)}
 #permission-note[hidden] {display:none}
@@ -178,8 +228,8 @@
   #workspace button,#room-modal button {min-height:42px}
   #workspace #send-to {font-size:16px}
   #recipient-chips:not([hidden]) {display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}
-  #workspace #recipient-chips .chip {flex:none;min-height:36px;padding:5px 11px;border-radius:18px;font-size:14px;background:var(--surface-2);border-color:transparent;white-space:nowrap}
-  #workspace #recipient-chips .chip[aria-pressed=true] {background:var(--accent-soft);color:var(--accent-strong);border-color:var(--accent-line)}
+  #workspace #recipient-chips .chip {flex:none;min-height:36px;padding:5px 11px;border-radius:18px;font-size:14px;background:var(--surface-2);color:var(--tone);border-color:transparent;white-space:nowrap}
+  #workspace #recipient-chips .chip[aria-pressed=true] {background:color-mix(in srgb,var(--tone) 9%,var(--surface));border-color:var(--tone);font-weight:700}
   #workspace #recipient-chips .chip.busy {opacity:.6}
   #recipient-chips .chip small {display:inline;margin-left:6px;font-size:12px;color:var(--muted)}
 }
@@ -194,6 +244,7 @@
 .state.question {color:var(--accent-strong);font-weight:600}
 #appearance {margin-left:auto;border:1px solid var(--border);background:var(--surface-2);padding:6px 8px;border-radius:8px;color:var(--text);font:500 13px var(--font)}
 .portrait {display:inline-grid;place-items:center;flex:none;width:36px;height:36px;border-radius:12px;background:var(--accent-soft);color:var(--accent-strong);font-weight:700}
+.portrait.agent-portrait {background:var(--tone);color:var(--agent-ink)}
 .portrait svg {width:100%;height:100%}
 .turn {display:grid;grid-template-columns:36px minmax(0,1fr);gap:3px 12px;padding:12px 0}
 .turn .portrait {grid-row:1 / span 2}
@@ -203,7 +254,7 @@
 .prose code {font: .9em var(--mono);background:var(--surface-3);border-radius:4px;padding:2px 4px}
 .identity {flex:1;min-width:0}
 .identity small {margin-top:3px}
-.agent-card {padding:12px 0;margin-top:0}
+#agents .agent-card {margin:8px -8px;padding:12px 8px;border-radius:12px;border:1px solid color-mix(in srgb,var(--tone) 28%,var(--border-soft));background:color-mix(in srgb,var(--tone) 5%,var(--surface))}
 .agent-card :is(.agent-reason,.agent-error) {margin-top:6px;font-size:13px;line-height:1.4}
 #agents {margin-top:14px}
 .agent-details {margin:6px 0 0 46px;font-size:12px;color:var(--muted)}
@@ -233,8 +284,8 @@ summary {cursor:pointer}
   .turn .portrait {width:28px;height:28px;border-radius:9px}
   #terminal-picker button {min-height:42px}
 }
-#workspace .agent-card button.address-agent {font:650 15px var(--font);padding:0;border:0;text-align:left;overflow-wrap:anywhere;background:none}
-#workspace .agent-card button.address-agent:hover {color:var(--accent-strong);text-decoration:underline}
+#workspace .agent-card button.address-agent {font:650 15px var(--font);padding:0;border:0;text-align:left;overflow-wrap:anywhere;background:none;color:var(--tone)}
+#workspace .agent-card button.address-agent:hover {text-decoration:underline}
 .portrait.self {font-size:11px}
 #waiting .room-card {gap:12px}
 #waiting .room-card .primary {justify-self:end}
@@ -304,7 +355,8 @@ summary {cursor:pointer}
 }
 #room-questions {flex:none;max-height:40%;overflow:auto;display:grid;gap:8px;margin:8px max(18px,calc((100% - 720px)/2)) 0;overscroll-behavior:contain}
 #room-questions[hidden] {display:none}
-.question-card {background:var(--surface);border:1px solid var(--accent-line);border-left:4px solid var(--warn);border-radius:14px;padding:12px 14px;min-width:0}
+.question-card {background:var(--surface);border:1px solid var(--accent-line);border-left:4px solid var(--tone);border-radius:14px;padding:12px 14px;min-width:0}
+.question-card summary strong,:is(.question-card,#waiting) .identity strong {color:var(--tone)}
 .question-card>summary {display:none}
 .question-card .room-row {gap:10px}
 .question-card .identity strong {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -317,11 +369,11 @@ summary {cursor:pointer}
 @media(max-width:720px) {
   #room-questions {margin:6px 10px 0}
   .question-card {padding:8px 12px}
-  .question-card>summary {display:flex;align-items:baseline;gap:8px;min-height:32px;list-style:none;min-width:0}
+  .question-card>summary {display:flex;align-items:center;gap:8px;min-height:32px;list-style:none;min-width:0}
   .question-card>summary::-webkit-details-marker {display:none}
   .question-card>summary::after {content:"▾";margin-left:auto;color:var(--muted);flex:none}
   .question-card[open]>summary::after {content:"▴"}
-  .question-card>summary strong {flex:none;white-space:nowrap}
+  .question-card>summary strong {flex:none;max-width:calc(100% - 60px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .question-preview {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:14px}
   .question-card[open] .question-preview {display:none}
   .question-card .room-row :is(.portrait,.identity) {display:none}

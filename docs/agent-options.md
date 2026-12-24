@@ -60,6 +60,8 @@ when native Claude and named profiles are available.
 ## Choose an agent
 
 These fields are optional on `room_create.agent` and `room_agent_add`.
+They also apply to the owner's `room_agent_request_approve.agent`, where
+the owner must explicitly supply `permission`.
 They persist in the room snapshot. Omitted fields on older agents use
 the same defaults.
 
@@ -69,8 +71,16 @@ the same defaults.
 | `model` | Empty or up to 128 characters matching `[A-Za-z0-9][A-Za-z0-9_.:/-]*`. Claude also accepts a final literal `[1m]` within the limit. |
 | `permission` | `read-only` by default, or explicit `workspace-write`. |
 | `role` | Empty or a single line of up to 240 printable characters. |
-| `icon` | Empty, `bot`, `code`, `search`, `shield`, `bug`, `pen`, `terminal` or `spark`. |
+| `icon` | Empty, `bot`, `code`, `search`, `shield`, `bug`, `pen`, `terminal`, `spark`, `flask` or `layers`. |
+| `color` | Empty or omitted for Auto, or one of `blue`, `orange`, `teal`, `purple`, `rose` and `gold`. |
 | `start_from` | `recent` by default, `latest` for messages after the agent joins, or a retained message ID in this room to start with that message. |
+
+Check for `room_agent_identity` in the [owner feature list](room-records.md#discover-support)
+before sending `color` or the `flask` and `layers` icons. These are local
+presentation choices. Automatic colors use the provider and case-insensitive
+name, independent of room ID, agent ID and list position. A trait fills in
+the existing `role` and `icon` fields in the browser. It has no protocol field.
+Icons and colors stay out of messages, connector requests and prompts.
 
 All history choices stay within the 12 most recent messages, up to 2,000
 characters each. A starting message can age out of that window. A duplicate
@@ -85,9 +95,10 @@ The server rechecks the selection before sending or resuming. Only
 stdin as untrusted reference text. Neither changes permissions.
 
 Send `room_agent_update` with a fresh `request_id`, `room_id`, `agent_id`
-and at least one of `role` and `icon`. Empty strings clear those fields.
+and at least one of `role`, `icon` and `color`. Omitted fields stay unchanged.
+Empty strings clear those fields.
 The agent must be idle or the server returns `agent_not_idle`. Invalid
-choices give `invalid_role`, `invalid_icon`, `invalid_profile`,
+choices give `invalid_role`, `invalid_icon`, `invalid_color`, `invalid_profile`,
 `invalid_start_from` or `invalid_model`. Show the returned
 `room_error.message` to the user. Replaying a request ID returns the
 original receipt, including an error.

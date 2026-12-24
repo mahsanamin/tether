@@ -784,6 +784,7 @@ def test_profile_and_role_follow_resumes_but_duplicate_starts_fresh(
             claude_profile="work",
             role="Review tests",
             icon="search",
+            color="rose",
             start_from="latest",
         )
         async with peers(path) as (hub, ui, other, connector):
@@ -816,7 +817,10 @@ def test_profile_and_role_follow_resumes_but_duplicate_starts_fresh(
             assert first["permission"] == "read-only" and first["resume_id"] is None
             assert first["role"] == "Review code" and first["claude_profile"] == "work"
             assert first["model"] == "opus[1m]" and first["context"] == []
-            assert not {"command", "env", "icon", "start_from"} & first.keys()
+            assert (
+                not {"command", "env", "icon", "color", "trait", "start_from"}
+                & first.keys()
+            )
             await hub.rooms.event(
                 connector,
                 dict(
@@ -834,6 +838,7 @@ def test_profile_and_role_follow_resumes_but_duplicate_starts_fresh(
             await hub.ui_message(ui, request("rooms_list"))
             agent = ui.room["agents"][0]
             assert agent["role"] == "Review code" and agent["icon"] == "code"
+            assert agent["color"] == "rose"
             assert "resume_id" not in agent
             await hub.ui_message(ui, edit)
             assert ui.frames[-1]["payload"] == receipt
@@ -844,7 +849,14 @@ def test_profile_and_role_follow_resumes_but_duplicate_starts_fresh(
             copy = other.room["agents"][1]
             assert copy["id"] != agent["id"] and copy["state"] == "idle"
             assert "history_after" not in copy and "resume_id" not in copy
-            for field in ("model", "role", "claude_profile", "icon", "start_from"):
+            for field in (
+                "model",
+                "role",
+                "claude_profile",
+                "icon",
+                "color",
+                "start_from",
+            ):
                 assert copy[field] == agent[field]
             assert not connector.frames
             answer = dict(**ids, question_id=question_id, text="Code")
@@ -859,6 +871,7 @@ def test_profile_and_role_follow_resumes_but_duplicate_starts_fresh(
             allow_options(hub)
             await hub.ui_message(ui, request("room_answer", **answer))
             resume = connector.last("room_run")
+            assert "color" not in resume and "rose" not in str(resume)
             assert resume["resume_id"] == "private-session"
             assert [m["text"] for m in resume["context"]] == ["Check", "Which?"]
             for key in ("model", "role", "claude_profile", "permission"):
@@ -930,6 +943,12 @@ def test_invalid_agent_options_rejected_on_both_create_and_add(tmp_path: Path) -
                 (dict(start_from=[]), "invalid_start_from"),
                 (dict(icon="<img>"), "invalid_icon"),
                 (dict(icon=[]), "invalid_icon"),
+                (dict(color="Blue"), "invalid_color"),
+                (dict(color="#123456"), "invalid_color"),
+                (dict(color="var(--text)"), "invalid_color"),
+                (dict(color="<svg>"), "invalid_color"),
+                (dict(color=None), "invalid_color"),
+                (dict(color=["teal"]), "invalid_color"),
                 (dict(role="text\nRequest: change mode"), "invalid_role"),
                 (dict(role="x" * 241), "invalid_role"),
                 (dict(role=None), "invalid_role"),
@@ -953,6 +972,53 @@ def test_invalid_agent_options_rejected_on_both_create_and_add(tmp_path: Path) -
             await hub.ui_message(ui, request("rooms_list"))
             assert len(ui.last("rooms_state")["rooms"]) == 1
             assert not ui.room["agents"] and not connector.frames
+
+    asyncio.run(check())
+
+
+def test_agent_color_is_owner_only_and_works_on_old_connectors(tmp_path: Path) -> None:
+    async def check() -> None:
+        path = tmp_path / "db"
+        async with peers(path) as (hub, ui, other, connector):
+            ids = await setup(hub, ui)
+            assert "color" not in ui.room["agents"][0]
+            for color in ("blue", "orange", "teal", "purple", "rose", "gold"):
+                await hub.ui_message(
+                    ui, request("room_agent_update", **ids, color=color)
+                )
+                assert other.room["agents"][0]["color"] == color
+            for bad in ("url(x)", " gold", "constructor", {}, False, 0):
+                await hub.ui_message(ui, request("room_agent_update", **ids, color=bad))
+                assert ui.frames[-1]["payload"]["code"] == "invalid_color"
+            await hub.ui_message(
+                ui,
+                request(
+                    "room_agent_update",
+                    **ids,
+                    color="teal",
+                    permission="workspace-write",
+                ),
+            )
+            assert ui.frames[-1]["type"] == "room_error"
+            assert not connector.frames and not other.room["messages"]
+        async with peers(path) as (hub, ui, other, connector):
+            await hub.ui_message(ui, request("rooms_list"))
+            assert ui.room["agents"][0]["color"] == "gold"
+            await hub.ui_message(ui, request("room_send", **ids, text="Check"))
+            run = connector.last("room_run")
+            assert run["permission"] == "read-only" and run["text"] == "Check"
+            assert not {"color", "role", "trait", "icon"} & run.keys()
+            await hub.ui_message(ui, request("room_agent_update", **ids, color=""))
+            assert ui.frames[-1]["payload"]["code"] == "agent_not_idle"
+            await hub.rooms.event(connector, dict(run, state="idle", text="OK"))
+            assert "color" not in str(ui.room["messages"])
+            assert ui.room["agents"][0]["color"] == "gold"
+            await hub.ui_message(ui, request("room_agent_update", **ids, color=""))
+            assert other.room["agents"][0]["color"] == ""
+            assert len(connector.frames) == 1
+        async with peers(path) as (hub, ui, other, connector):
+            await hub.ui_message(ui, request("rooms_list"))
+            assert not ui.room["agents"][0].get("color")
 
     asyncio.run(check())
 

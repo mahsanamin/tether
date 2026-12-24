@@ -13,13 +13,15 @@ iframe {flex:none;border:0;height:844px;display:block}
 const result = document.querySelector("#result");
 const source = await (await fetch("/web/index.html")).text();
 const assert = (ok, label) => { if (!ok) throw Error(label); };
-const FEATURES = ["room_update","room_terminal_link","room_terminal_replace","room_terminal_unlink","room_close","room_reopen",
+const FEATURES = ["room_update","room_agent_identity","room_terminal_link","room_terminal_replace","room_terminal_unlink","room_close","room_reopen",
   "room_archive","room_restore","room_mark_read","room_agent_pause","room_agent_resume","room_agent_permission","room_agent_add_terminal"];
 const copy = value => JSON.parse(JSON.stringify(value));
 
 async function check(width, theme) {
   const frame = document.createElement("iframe");
   frame.width = width;
+  if (width === 844) frame.style.height = "390px";
+  if (width === 320) frame.style.height = "640px";
   document.querySelector("#cases").append(frame);
   const loaded = new Promise(resolve => frame.onload = resolve);
   frame.srcdoc = source.replaceAll('="/', '="/web/').replace(/<script type="module"[^>]*><\/script>/, "");
@@ -198,6 +200,47 @@ async function check(width, theme) {
     assert(!shown("setup-old") && [...f.start].filter(i => i.getClientRects().length).length === 5, "broadcast keeps features");
     assert(f.start.value === "empty" && text("setup-summary").includes("empty room") && doc.activeElement === f.title, "short path first");
     fits("start");
+    // Measure the actual dialog, heading and all five targets, including
+    // changes from a short form to a scrolling form and back.
+    const rect = node => node.getBoundingClientRect();
+    const geometry = () => [dialog, el("modal-heading"), ...el("start-field").querySelectorAll("label")].map(n => {
+      const {left, top, width} = rect(n);
+      return [left, top, width];
+    });
+    const initial = geometry(), short = rect(dialog).height, count = sent.length;
+    type(f.title, "Keep this title");
+    for (const kind of ["agent","task","research","live","agent","empty"]) {
+      const radio = [...f.start].find(i => i.value === kind);
+      radio.focus({preventScroll:true});
+      radio.click();
+      assert(doc.activeElement === radio && radio.checked, kind + " keeps focus");
+      eq(geometry(), initial, kind + " keeps the header and choices still at " + width);
+      const box = rect(dialog), action = rect(el("room-submit"));
+      assert(box.top >= 0 && box.bottom <= w.innerHeight + 1 && action.top >= box.top && action.bottom <= box.bottom,
+        kind + " fits vertically with the action in reach");
+      assert(rect(el("start-field")).bottom <= rect(dialog.querySelector(".modal-foot")).top + 1,
+        kind + " choices clear the footer");
+      fits(kind);
+      if (kind === "agent") {
+        assert(dialog.scrollHeight > dialog.clientHeight && (w.innerHeight <= 640 || short < box.height), "only long forms need the extra space");
+        for (const choice of el("trait-choices").children) {
+          const range = doc.createRange();
+          range.selectNodeContents(choice.lastChild);
+          assert(range.getClientRects().length === 1 && rect(choice).height >= 40, choice.textContent + " fits on one line");
+        }
+        if (!f.model.value) {
+          type(f.model, "keep-model");
+          type(f.role, "Keep this draft");
+          [...f.color].find(i => i.value === "teal").click();
+        }
+      }
+      if (kind === "task") type(f.brief, "Keep the brief");
+    }
+    assert(f.title.value === "Keep this title" && f.brief.value === "Keep the brief" && f.model.value === "keep-model" &&
+      f.role.value === "Keep this draft" && f.color.value === "teal" && sent.length === count, "switching type preserves drafts without a request");
+    click("room-cancel");
+    if (width === 320 || width === 844) return;
+    click("new-room");
     // The short path with an agent stays one step.
     const caption = el("room-submit").firstChild;
     f.title.value = "Quick";
@@ -335,8 +378,12 @@ async function check(width, theme) {
     click("room-submit");
     assert(f.join.value === "yes" && shown("agent-fields"), "agent choice returns");
     f.name.value = "scout";
+    [...f.color].find(i => i.value === "teal").click();
+    el("trait-choices").firstElementChild.click();
+    const role = f.role.value;
     click("room-submit");
     assert(text("setup-review").includes("@scout") && text("setup-review").includes("Read only"), "agent in the review");
+    assert(role && text("setup-review").includes(role) && text("setup-review").includes("Teal"), "review shows the editable role and color");
     publish(studio);
     assert(el("room-submit").disabled && say(), "a machine that leaves blocks Create");
     publish(studio, lab);
@@ -355,6 +402,8 @@ async function check(width, theme) {
     el("room-feedback").querySelector("button").click();
     assert(last().payload.request_id === lost.payload.request_id && text("room-name") === "Which queue fits?", "same request on Retry");
     assert(last().payload.agent.name === "scout" && last().payload.agent.permission === "read-only", "research agent");
+    assert(last().payload.agent.color === "teal" && last().payload.agent.role === role &&
+      last().payload.agent.icon === "search" && !("trait" in last().payload.agent), "only reviewed settings survive retry");
     click("new-room");
     assert(!shown("setup-kept") && f.start.value === "empty", "confirmed draft is forgotten");
     click("room-cancel");
@@ -696,7 +745,7 @@ async function check(width, theme) {
   }
 }
 try {
-  const theme = location.search === "?dark" ? "dark" : "light", widths = [390, 900, 1440];
+  const theme = location.search === "?dark" ? "dark" : "light", widths = [320, 390, 844, 900, 1440];
   await Promise.all(widths.map(width => check(width, theme)));
   result.textContent = "PASS · " + widths.join(", ") + " · " + theme;
 } catch (e) { result.textContent = e + " " + e.stack; }

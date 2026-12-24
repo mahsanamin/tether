@@ -14,9 +14,11 @@ still contain only `rooms`. If the requested array is absent, use the
 [original room controls](rooms.md).
 
 The new actions below advertise their exact names. Check `room_update` for
-work fields on create, `room_terminal_link` for shared terminals on create,
-and `room_agent_add_terminal` for an optional pin on `room_agent_add`. The
-last name is a capability only.
+work fields on create and `room_terminal_link` for shared terminals on create.
+Two names advertise capabilities only. `room_agent_add_terminal` allows an
+optional pin on `room_agent_add`. `room_agent_identity` allows the named
+[agent colors and extra icons](agent-options.md) on creation, addition,
+owner approval and idle edits.
 
 Every change takes a new UUID `request_id`. Include `room_id` after creation
 and `agent_id` when addressing an existing agent. The server replies with
@@ -147,4 +149,4 @@ and `workspace-write`. The server checks the current project, provider and
 connector options. It preserves history and the provider session.
 Handle `agent_not_idle`, `invalid_permission` and `stale_permission` by
 reviewing the current agent before trying again. `room_agent_update`
-continues to accept only role and icon.
+accepts only role, icon and color.

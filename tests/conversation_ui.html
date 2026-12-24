@@ -14,7 +14,7 @@ const result = document.querySelector("#result");
 const source = await (await fetch("/web/index.html")).text();
 const assert = (ok, label) => { if (!ok) throw Error(label); };
 const eq = (a, b, label) => assert(JSON.stringify(a) === JSON.stringify(b), label + ": " + JSON.stringify(a) + " is not " + JSON.stringify(b));
-const FEATURES = ["room_update","room_terminal_link","room_terminal_replace","room_terminal_unlink","room_close","room_reopen",
+const FEATURES = ["room_update","room_agent_identity","room_terminal_link","room_terminal_replace","room_terminal_unlink","room_close","room_reopen",
   "room_archive","room_restore","room_mark_read","room_agent_pause","room_agent_resume","room_agent_permission","room_agent_add_terminal"];
 const copy = value => JSON.parse(JSON.stringify(value));
 const uid = (kind, n) => kind.repeat(8) + "-0000-4000-8000-" + String(n).padStart(12, "0");
@@ -119,7 +119,7 @@ async function check(width, theme, modern) {
   main.messages = [say(1, "You", 1, "Please check the build.", at(3, 0)), say(2, "builder", 1, long, at(3, 1)), say(3, "builder", 1, "Second part.", at(3, 2)),
     say(4, "reviewer", 2, "Looks right to me.", at(1, 0)),
     ...Array.from({length:30}, (_, i) => say(10 + i, i % 2 ? "builder" : "reviewer", i % 2 ? 1 : 2, "Update number " + i, at(0, i * 7)))];
-  const twin = make(2, "Release", {agents:[worker(3, "scout")]});
+  const twin = make(2, "Release", {agents:[worker(3, "scout"), worker(7, "Builder")]});
   twin.messages = [say(60, "scout", 3, "Twin room note with @builder and https://example.com/a in it.", at(1, 5))];
   const closed = make(3, "Old work", {status:modern ? "closed" : "open", agents:[worker(4, "cleaner")]});
   closed.messages = [say(70, "cleaner", 4, "Removed the importer.", at(2, 0)), ...Array.from({length:30}, (_, i) => say(71 + i, "cleaner", 4, "Step " + i, at(2, i * 7 + 7)))];
@@ -197,11 +197,57 @@ async function check(width, theme, modern) {
   await closedForm;
   await painted();
   assert(hist.dataset.room === twin.id && turn(60).classList.contains("linked"), "opened after the form");
+  const card = n => el("agents").querySelector('[data-agent="' + uid("a", n) + '"]');
+  const style = item => w.getComputedStyle(item);
+  const ink = item => style(item.querySelector(".portrait")).backgroundColor;
+  const otherBuilder = ink(card(7));
+  assert(style(turn(60).querySelector(".mention")).color === otherBuilder, "mention matches the other room's agent");
 
   // ---- groups, days, safe text ----
   await visit(link(1));
   assert(turn(3).classList.contains("joined") && !turn(2).classList.contains("joined") && turn(3).textContent.includes("builder"), "grouped, still named");
   assert(turn(2).style.getPropertyValue("--tone") && turn(2).style.getPropertyValue("--tone") !== turn(4).style.getPropertyValue("--tone"), "one color per agent");
+  {
+    const blue = ink(turn(2)), shade = ink(turn(4)), grouped = turn(3);
+    const channels = color => color.match(/\d+/g).map(Number);
+    const tint = item => [style(item).backgroundColor, style(item).borderTopColor];
+    assert(blue === otherBuilder && blue === ink(card(1)) && blue === style(turn(2).querySelector(".byline strong")).color,
+      "the same name has the same color across rooms, ids and case");
+    assert(channels(blue)[2] > channels(blue)[0] && blue !== shade, "different Codex names have distinct blue shades");
+    assert(!turn(1).querySelector(".copy-message") && !turn(1).classList.contains("agent-reply"), "owner message stays neutral");
+    for (const item of [turn(2), grouped, card(1)]) {
+      assert(style(item).borderTopWidth === "1px" && style(item).borderTopColor === style(turn(2)).borderTopColor &&
+        style(item).backgroundColor !== style(turn(1)).backgroundColor, "matching border and subtle tint on replies and cards");
+    }
+    const original = [tint(turn(2)), tint(card(1))];
+    main.agents.reverse();
+    state();
+    assert(turn(3) === grouped && ink(card(1)) === blue && ink(turn(4)) === shade, "reordering keeps the identity and grouped DOM");
+    main.agents.reverse();
+    const builder = main.agents[0];
+    builder.provider = "claude";
+    state();
+    const orange = channels(ink(turn(2)));
+    assert(orange[0] > orange[2] && ink(card(1)) === ink(turn(2)), "Claude defaults to orange on both surfaces");
+    builder.color = "teal";
+    state();
+    const explicit = ink(turn(2));
+    assert(explicit === ink(card(1)) && explicit !== blue && explicit !== shade, "explicit override");
+    [tint(turn(2)), tint(card(1))].forEach((pair, i) =>
+      assert(pair.every((value, j) => value !== original[i][j]), "recolor updates both tint and border"));
+    builder.provider = "codex";
+    state();
+    assert(ink(turn(2)) === explicit, "explicit color wins across providers");
+    builder.color = "red; background:url(https://example.com/)";
+    builder.icon = "<img src=x>";
+    state();
+    assert(ink(turn(2)) === blue && ink(card(1)) === blue && !turn(2).querySelector("img") &&
+      !card(1).outerHTML.includes("example.com"), "invalid presentation data falls back to local art and color");
+    delete builder.color;
+    delete builder.icon;
+    state();
+    eq([tint(turn(2)), tint(card(1))], original, "redraw restores the original automatic identity");
+  }
   const days = [...hist.querySelectorAll(".day-divider")].map(d => d.textContent);
   assert(days.length === 3 && days[1] === "Yesterday" && days[2] === "Today", "days: " + days);
   const evil = say(50, "reviewer", 2, "<img src=x onerror=alert(1)> [x](javascript:alert(1)) javascript:alert(1) https://user:pw@example.com/ "
@@ -226,6 +272,26 @@ async function check(width, theme, modern) {
   fill("half a thought");
   state();
   const block = turn(53).querySelector(".code-block"), copyCode = block.querySelector(".copy-code"), copyState = block.querySelector(".code-status");
+  const direct = n => turn(n).querySelector(".copy-message");
+  const raw = main.messages.find(m => m.id === uid("b", 53)).text;
+  assert(direct(3).offsetWidth && direct(53).offsetWidth && direct(53).textContent === "Copy message" &&
+    copyCode.textContent === "Copy code" && copyCode.offsetWidth, "visible controls on grouped and folded text and code");
+  direct(3).click();
+  await wait(10);
+  eq(copied, "Second part.", "a grouped reply copies just its own text");
+  const actions = turn(53).querySelector(".turn-more");
+  actions.focus();
+  key(actions, "ArrowLeft");
+  if (doc.activeElement.matches(".reply-turn")) key(doc.activeElement, "ArrowLeft");
+  assert(doc.activeElement === direct(53), "Copy message is reachable from the menu button");
+  direct(53).click();
+  await wait(10);
+  assert(copied === raw && el("turn-note").textContent === "Message copied" && turn(53).querySelector("[data-folded]") &&
+    el("turn-menu").hidden && draft.value === "half a thought", "copy raw fences, link syntax, whitespace and folded tail in one click");
+  key(doc.activeElement, "ArrowRight");
+  if (doc.activeElement.matches(".reply-turn")) key(doc.activeElement, "ArrowRight");
+  assert(doc.activeElement === actions, "the same keys lead back to the menu");
+  assert(style(turn(53).querySelector(".mention")).color === ink(card(2)), "a mention uses its own recipient's shade");
   eq([...turn(53).querySelectorAll(".mention"), ...turn(54).querySelectorAll(".mention")].map(n => n.textContent), ["@reviewer", "@all", "@builder"], "names of several people");
   eq(turn(53).querySelector(".web-link").textContent, "the notes (example.com:8443)", "the real host is shown");
   copied = null;
@@ -259,6 +325,13 @@ async function check(width, theme, modern) {
   eq([handed, copyState.textContent], [inner, "Copied"], "older browsers");
   eq(w.getSelection().toString().trim(), "@builder done", "a selection stays");
   doc.execCommand = () => false;
+  direct(53).click();
+  await wait(20);
+  const manual = el("turn-note").querySelector("textarea");
+  assert(manual.readOnly && manual.value === raw && manual.selectionStart === 0 && manual.selectionEnd === raw.length &&
+    doc.activeElement === manual, "clipboard refusal selects the raw reply in a read-only field");
+  el("turn-note").querySelector("button").click();
+  assert(doc.activeElement === direct(53) && turn(53).querySelector("[data-folded]"), "fallback restores its own button and keeps the fold");
   copyCode.click();
   await wait(20);
   assert(copyState.textContent.startsWith("Not copied") && w.getSelection().toString().replace(/\r/g, "").trim() === inner.trim(), "refused: selected for a copy by hand");
@@ -531,6 +604,10 @@ async function check(width, theme, modern) {
   eq(cardsNow().map(c => c.dataset.agent), [uid("a", 1), uid("a", 2)], "both questions");
   cardsNow().forEach(c => { c.open = true; });
   await wait(20);
+  main.agents[0].color = "purple";
+  state();
+  assert(ink(cardsNow()[0]) === ink(turn(400)) && ink(card(1)) === ink(turn(400)) &&
+    style(cardsNow()[0]).borderLeftColor === ink(turn(400)), "the open question follows the saved color");
   assert(cardsNow()[0].querySelector(".open-session").textContent === "Open build" && !cardsNow()[1].querySelector(".open-session"), "the exact session");
   fits("questions");
   const count = writes();
@@ -556,7 +633,11 @@ async function check(width, theme, modern) {
   click("input-shortcut");
   const waiting = () => el("waiting").querySelector(".room-card");
   waiting().querySelector("textarea").focus();
+  const previous = ink(waiting());
+  main.agents[0].color = "rose";
   state();
+  await wait(10);
+  assert(ink(waiting()) !== previous, "Needs input reflects a recolor");
   assert(doc.activeElement === waiting().querySelector("textarea"), "Needs input keeps focus");
   assert(waiting().querySelector(".open-session") && waiting().querySelector(".dismiss-question"), "same choices");
   waiting().querySelector(".see-in-chat").click();

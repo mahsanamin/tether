@@ -1,8 +1,9 @@
 // New room: what it is for, where it works, who joins, and a review of what
 // will be saved. It only builds one request. Nothing here starts an agent,
 // attaches a session or sends a message.
-import { providerName, searchable } from "./agents.js?v=48";
-import { el, linkProblem, node, options } from "./dom.js?v=48";
+import { providerName, searchable } from "./agents.js?v=49";
+import { el, linkProblem, node, options } from "./dom.js?v=49";
+import { colorLabel } from "./identity.js?v=49";
 
 export const PURPOSES = { general: "Room", task: "Task", research: "Research", live: "Running session" };
 export const briefName = purpose => ({ task: "Task", research: "Question" }[purpose] || "Brief");
@@ -169,7 +170,7 @@ export function createSetup(form, ctx) {
       ["Default place", b.machine ? b.machine + (b.project ? " / " + b.project : ", no project") : "None"],
       ["Agent", a ? "@" + a.name + " · " + providerName(a.provider) + " on " + a.machine + " / " + a.project : "None yet"]];
     if (a) rows.push(["Permission", access(a)], ["Role", a.role], ["Claude profile", a.claude_profile], ["Model", a.model || "Default"],
-      ["Icon", a.icon], ["Pinned terminal", a.terminal]);
+      ["Icon", a.icon], ["Color", a.color && colorLabel(a)], ["Pinned terminal", a.terminal]);
     el("setup-review").replaceChildren(...rows.filter(([, v]) => v).flatMap(([k, v]) => [node("dt", k), node("dd", v)]));
   }
 

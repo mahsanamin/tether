@@ -7,6 +7,7 @@ from typing import Any
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from server.agent_options import COLORS
 from server.terminals import MACHINE_RE, SESSION_RE, TermRelay
 
 type Data = dict[str, Any]
@@ -57,6 +58,8 @@ def with_defaults(room: Data) -> Data:
     """Give old rooms the same defaults as new rooms without a migration."""
     for agent in room["agents"]:
         agent.setdefault("paused", False)
+        if agent.get("color", "") not in COLORS:
+            agent.pop("color")
     return {
         **dict.fromkeys(TEXT_FIELDS, ""),
         "purpose": "general",

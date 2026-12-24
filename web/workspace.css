@@ -151,14 +151,24 @@
 .state.paused {color:var(--warn)}
 
 /* New room */
+/* Leave the bottom free to grow. WebKit needs overflow-y:scroll to reserve
+   the scrollbar even when the shorter choices fit without scrolling. */
+#room-modal[data-creating] {
+  --edge:min(4dvh,40px);
+  --above:max(var(--edge),env(safe-area-inset-top));
+  position:fixed;top:calc(var(--room-top,0px) + var(--above));bottom:auto;margin:0 auto;
+  max-height:calc(var(--room-height,100dvh) - var(--above) - max(var(--edge),env(safe-area-inset-bottom)));
+  overflow-y:scroll;overflow-anchor:none;overscroll-behavior:contain;
+}
 #room-modal [hidden] {display:none}
 #room-modal #start-field label[hidden],#room-modal #start-field[hidden] {display:none}
 #start-field label:last-of-type {grid-column:1/-1}
-#setup-step[hidden]~#start-field {margin-top:12px}
-#setup-step {margin:4px 0 12px;color:var(--muted);font-size:14px;outline:none}
+#room-modal #start-field {margin:14px 0}
+#setup-step {margin:6px 0 12px;color:var(--muted);font-size:14px;outline:none}
 #room-modal #setup-old,#room-modal #setup-summary {line-height:1.45;margin:0 0 10px}
 #setup-kept {display:flex;align-items:center;justify-content:space-between;gap:12px;margin:8px 0;font-size:14px;color:var(--muted)}
 #room-modal textarea {width:100%;min-height:96px;margin-top:5px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);color:var(--text);font:16px/1.45 var(--font);resize:vertical}
+#room-modal #agent-role {display:block;min-height:0;margin-top:0}
 #room-modal :is(#brief-label,#source-field label) {margin-bottom:0;font-size:14px;font-weight:550}
 #place-field .pair {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:0 14px}
 #room-modal #join-field {display:flex;flex-wrap:wrap;gap:8px 20px;margin:20px 0 18px}
