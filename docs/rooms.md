@@ -217,6 +217,20 @@ This needs a server that can limit how much history an agent reads.
 An older connector offers no profiles or roles until you update Tether on
 that machine. With an older server, icons, history and Edit are hidden too.
 
+### See what the last reply used
+
+On an agent's card, open the line that starts with **Read only** or **Can
+edit**. **Last reply usage** shows the provider, the time of the reply and the
+numbers that Codex or Claude Code reported for it.
+
+- Each number stands alone. Tether never adds them up, because some are part of others. Codex counts cached tokens within the input and reasoning within the output. A reported zero is shown, and a missing number is left out.
+- **CLI cost estimate** comes from Claude Code, only when a turn starts a new provider session. It is not a charge.
+- If you have asked the agent again since that reply, the card says the reading is older. A failed or stopped turn does not replace it. The next reply does, or clears it if it reports nothing.
+- Without this section, there is no reading. The agent has not replied, its last reply reported nothing, or the server or the connector is older. **Unknown** means a reading arrived but could not be used.
+- A reading belongs to one agent, not its name. A replacement starts empty. Invited sessions have none.
+
+This does not show how much of your account's quota is left.
+
 ## Read and reply in a room
 
 Right-click a message, or use its **...** button, for **Copy link**,

@@ -1,21 +1,22 @@
-import { createPrompts } from "./prompts.js?v=44";
-import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=44";
-import { button, el, node, options, uuid } from "./dom.js?v=44";
-import { createConversation } from "./conversation.js?v=44";
-import { createFileCards } from "./filecards.js?v=44";
-import { createTray } from "./filetray.js?v=44";
-import { agentTab, createDock, sharedTab } from "./dock.js?v=44";
-import { createAddress } from "./links.js?v=44";
-import { createQuotes } from "./quotes.js?v=44";
-import { createMembers } from "./members.js?v=44";
-import { createReply } from "./reply.js?v=44";
-import { createReuse } from "./reuse.js?v=44";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=44";
-import { createRoomMenu } from "./roommenu.js?v=44";
-import { createSetup, PURPOSES } from "./setup.js?v=44";
-import { countText } from "./files.js?v=44";
-import { excerpt, prose, sender } from "./turns.js?v=44";
-import { createWork, roomActions } from "./work.js?v=44";
+import { createPrompts } from "./prompts.js?v=45";
+import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=45";
+import { button, el, node, options, uuid } from "./dom.js?v=45";
+import { createConversation } from "./conversation.js?v=45";
+import { createFileCards } from "./filecards.js?v=45";
+import { createTray } from "./filetray.js?v=45";
+import { agentTab, createDock, sharedTab } from "./dock.js?v=45";
+import { createAddress } from "./links.js?v=45";
+import { createQuotes } from "./quotes.js?v=45";
+import { createMembers } from "./members.js?v=45";
+import { createReply } from "./reply.js?v=45";
+import { createReuse } from "./reuse.js?v=45";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=45";
+import { createRoomMenu } from "./roommenu.js?v=45";
+import { createSetup, PURPOSES } from "./setup.js?v=45";
+import { countText } from "./files.js?v=45";
+import { excerpt, prose, sender } from "./turns.js?v=45";
+import { usageOf } from "./usage.js?v=45";
+import { createWork, roomActions } from "./work.js?v=45";
 
 export function directed(agents, selected, raw) {
   const input = raw.trim();
@@ -871,6 +872,8 @@ export function createRooms(send, navigate, openLive, terms, token) {
       if (value) facts.append(node("dt", term), node("dd", value));
     }
     details.append(node("summary", (a.permission === "workspace-write" ? "Can edit" : "Read only") + " · " + a.machine), facts);
+    const usage = usageOf(a, room().messages);
+    if (usage) details.append(usage);
     card.append(details);
     if (a.paused) card.append(node("div", ["working", "waiting"].includes(state) ? "Pausing. It finishes this turn first."
       : state === "question" ? "Paused. Resume it to answer." : "Paused. Resume it to send messages. Resuming sends nothing.", "agent-reason"));

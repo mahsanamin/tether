@@ -2,8 +2,8 @@
 // agent suggestions were decided and what they have not read yet. People and
 // agents are matched by id, because a name can be used again. Nothing here is
 // a request, and nothing is guessed about whether a session is running.
-import { providerName } from "./agents.js?v=44";
-import { sender } from "./turns.js?v=44";
+import { providerName } from "./agents.js?v=45";
+import { sender } from "./turns.js?v=45";
 
 const count = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 const alike = (a, b) => a.toLowerCase() === b.toLowerCase();
