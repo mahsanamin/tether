@@ -195,6 +195,12 @@ lists and broadcasts retain the `{rooms}` payload.
   `start_from`. The icon and history boundary stay with the room.
   A `room_event` must match the active socket, agent and run ID. Only the
   connector launches the coding CLI. See [Rooms](docs/rooms.md).
+- An `idle` result may carry a [usage object](docs/agent-options.md#last-reply-usage).
+  The relay validates it for the selected provider only when accepting a
+  reply or question. It copies the reply's `id` and UTC `at` into
+  `agent.usage.message_id` and `agent.usage.at` in the owner `rooms_state`.
+  Measurements stay out of messages, member responses and future runs.
+  Older connectors can omit the field and older relays ignore it.
 
 ### Room members
 
@@ -447,6 +453,8 @@ retains up to 100 messages. Snapshots also store the purpose, work details,
 shared terminals, original live source, status, revision and read cursor.
 Older snapshots receive defaults on load. Agents keep their pause flag,
 optional profile alias, role, icon and history choice in the existing JSON.
+Each agent retains at most one usage reading. An accepted reply replaces
+it or clears it if no valid measurements arrived.
 For `latest`, the last message ID at creation stays private alongside the
 provider resume ID. Member records keep the history boundary at invitation,
 join state, lead flag and a separate read cursor. Pending agent requests

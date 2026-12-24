@@ -153,6 +153,42 @@ def target_error(p: dict, sessions: list[dict]) -> str | None:
     return None
 
 
+def room_usage(
+    provider: str, raw: object, *, cost_usd: object = None
+) -> dict[str, Any]:
+    """Copy only bounded measurements, both at CLI output and on relay input."""
+
+    def counts(source: object, *fields: str) -> dict[str, int]:
+        if not isinstance(source, dict):
+            return {}
+        return {
+            key: value
+            for key in fields
+            if type(value := source.get(key)) is int and 0 <= value <= 1_000_000_000
+        }
+
+    if provider not in ("codex", "claude"):
+        return {}
+    result: dict[str, Any] = counts(raw, "input_tokens", "output_tokens")
+    if provider == "codex":
+        result.update(counts(raw, "cached_input_tokens", "reasoning_output_tokens"))
+    else:
+        result.update(
+            counts(raw, "cache_creation_input_tokens", "cache_read_input_tokens")
+        )
+        if isinstance(raw, dict):
+            cache = counts(
+                raw.get("cache_creation"),
+                "ephemeral_5m_input_tokens",
+                "ephemeral_1h_input_tokens",
+            )
+            if cache:
+                result["cache_creation"] = cache
+        if type(cost_usd) in (int, float) and 0 <= cost_usd <= 1_000_000:
+            result["estimated_cost_usd"] = cost_usd
+    return result
+
+
 def now_iso() -> str:
     return datetime.now(UTC).isoformat()
 

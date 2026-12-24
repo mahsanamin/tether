@@ -24,6 +24,7 @@ from server.agent_options import (
     valid_model,
     valid_role,
 )
+from server.protocol import room_usage
 
 _UUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 PROFILE_ERROR = "Claude profile unavailable. Check the connector configuration."
@@ -317,6 +318,8 @@ async def _execute(
     provider: str,
     display: Callable[[str], None],
     profile: Path | None = None,
+    *,
+    resumed: bool = False,
 ) -> dict:
     env = _env()
     if profile is not None:
@@ -338,6 +341,7 @@ async def _execute(
         stderr=asyncio.subprocess.DEVNULL,
         limit=8 * 1024 * 1024,
     )
+    usage = {}
     answer = session = None
     complete = False
     try:
@@ -365,6 +369,7 @@ async def _execute(
                     display(answer)
                 elif kind == "turn.completed":
                     complete = True
+                    usage = room_usage(provider, event.get("usage"))
                 else:
                     display(f"{kind} {item.get('type', '')} {item.get('command', '')}")
             elif kind == "result":
@@ -385,6 +390,11 @@ async def _execute(
                     raise RuntimeError
                 session, answer = event["session_id"], event["result"]
                 complete = True
+                usage = room_usage(
+                    provider,
+                    event.get("usage"),
+                    cost_usd=None if resumed else event.get("total_cost_usd"),
+                )
                 display(answer)
             elif kind == "assistant":
                 for block in event["message"]["content"]:
@@ -401,13 +411,12 @@ async def _execute(
             raise RuntimeError
         if not _UUID.fullmatch(session):
             raise RuntimeError
+        result = {"text": answer, "resume_id": session}
         if answer.lstrip().startswith("[NEEDS_INPUT]"):
-            return {
-                "text": answer.lstrip()[13:].strip(),
-                "resume_id": session,
-                "needs_input": True,
-            }
-        return {"text": answer, "resume_id": session}
+            result.update(text=answer.lstrip()[13:].strip(), needs_input=True)
+        if usage:
+            result["usage"] = usage
+        return result
     finally:
         if proc.returncode is None:
             await _stop(proc)
@@ -570,7 +579,13 @@ class RoomRunner:
                         raise ValueError
                     reason = "Provider failed or returned no final answer"
                     result = await _execute(
-                        command, cwd, prompt, p["provider"], display, profile
+                        command,
+                        cwd,
+                        prompt,
+                        p["provider"],
+                        display,
+                        profile,
+                        resumed=p.get("resume_id") is not None,
                     )
                     (directory / "done").touch()
                     # Give the pane a chance to flush, even for brief turns.

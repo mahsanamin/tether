@@ -782,12 +782,24 @@ class Rooms:
             if state == "idle":
                 text = payload.get("text")
                 if isinstance(text, str) and text.strip() and len(text) <= 65536:
-                    append(room, agent, agent["name"], text)
+                    message_id = append(room, agent, agent["name"], text)
+                    raw = payload.get("usage")
+                    # A resumed CLI total may include more than this invocation.
+                    cost = None
+                    if isinstance(raw, dict) and not before.get("resume_id"):
+                        cost = raw.get("estimated_cost_usd")
+                    usage = P.room_usage(agent["provider"], raw, cost_usd=cost)
+                    if usage:
+                        agent["usage"] = dict(
+                            usage, message_id=message_id, at=room["messages"][-1]["at"]
+                        )
+                    else:
+                        agent.pop("usage", None)
                     if payload.get("needs_input") is True:
                         agent.update(
                             state="question",
                             question=text,
-                            question_id=room["messages"][-1]["id"],
+                            question_id=message_id,
                         )
                 else:
                     agent.update(state="error", error="Invalid agent response")
