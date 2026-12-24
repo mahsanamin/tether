@@ -8,7 +8,17 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from test_room_files import AUTH, PNG, SAMPLE, app, base, delete, post, refused
+from test_room_files import (
+    AUTH,
+    CLEAN_PNG,
+    PNG,
+    SAMPLE,
+    app,
+    base,
+    delete,
+    post,
+    refused,
+)
 from test_room_members import (
     call,
     change,
@@ -113,13 +123,13 @@ def test_retry_scope_confirmation_and_restart(
             409,
             "stale_request",
         )
-        assert [p.read_bytes() for p in folder.iterdir()] == [PNG]
+        assert [p.read_bytes() for p in folder.iterdir()] == [CLEAN_PNG]
     with app(monkeypatch, tmp_path) as client, owner(client) as ui:
         assert delete(client, path, remove).json() == deletion.json()
         remaining = base(room) + "/" + last["id"]
         refused(delete(client, remaining, remove), 409, "stale_request")
         refused(delete(client, other, remove), 409, "stale_request")
-        assert client.get(remaining, headers=AUTH).content == PNG
+        assert client.get(remaining, headers=AUTH).content == CLEAN_PNG
         (saved,) = snapshot(ui, room)["messages"]
         assert saved["id"] == note["id"] and saved["text"] == "Caption"
         removed, still = saved["attachments"]

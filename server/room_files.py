@@ -136,8 +136,8 @@ async def _retry(
             raise stale
         for old, new in zip(entries, files, strict=True):
             if (
-                old["filename"] != new.filename
-                or old["digest"] != new.digest
+                old.get("source_name", old["filename"]) != new.filename
+                or old.get("source_digest", old["digest"]) != new.source_digest
                 or await store.read(room["id"], old) is None
             ):
                 raise stale

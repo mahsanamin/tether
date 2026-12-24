@@ -1,0 +1,105 @@
+/* The same controls serve an ordinary stream and the Room dock. */
+#photo-open, #term-photo {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font: 550 14px var(--font);
+  color: var(--text);
+}
+#photo-open { min-height: 34px; margin-block: -6px; }
+#term-photo { width: 38px; padding-inline: 0; }
+#photo-open:hover, #term-photo:enabled:hover { color: var(--accent-strong); background: var(--accent-soft); }
+#term-open[data-photo-drop] .term-screen { outline: 3px solid var(--accent); outline-offset: -3px; }
+#photo-dialog {
+  width: min(440px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  color: var(--text);
+  box-shadow: var(--shadow-modal);
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+#photo-dialog[open] { display: flex; flex-direction: column; }
+#photo-dialog::backdrop { background: #060b1399; }
+.photo-heading, .photo-actions { display: flex; align-items: center; gap: 8px; padding: 12px 20px; }
+.photo-heading { justify-content: space-between; padding-right: 10px; padding-bottom: 6px; }
+.photo-heading h2 { margin: 0; font-size: 19px; letter-spacing: -.35px; }
+#photo-close { font-size: 26px; width: 44px; height: 44px; }
+.photo-body {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 14px;
+  padding: 4px 20px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#photo-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 136px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px dashed var(--muted);
+  background: var(--surface-2);
+  color: var(--accent-strong);
+  cursor: pointer;
+}
+#photo-drop:hover, #photo-dialog[data-photo-drop] #photo-drop { border-color: var(--accent); background: var(--accent-soft); }
+#photo-drop strong { font-size: 15px; font-weight: 600; }
+#photo-formats, #photo-help { color: var(--muted); font-size: 13px; }
+#photo-preview { max-height: min(30dvh, 240px); max-width: 100%; object-fit: contain; border-radius: 5px; background: white; }
+#photo-drop:has(img:not([hidden])) svg { display: none; }
+#photo-paste { display: block; margin: 8px auto 0; }
+#photo-dialog label { display: block; font-weight: 550; }
+#photo-target, #photo-path {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  color: var(--text);
+  background: var(--surface-2);
+  font: 16px var(--font);
+}
+#photo-target { min-height: 44px; text-overflow: ellipsis; }
+#photo-target:focus-visible { outline: 2px solid var(--accent-line); }
+#photo-path { max-height: min(36dvh, calc(10.5em + 22px)); overflow: auto; resize: vertical; overflow-wrap: anywhere; white-space: pre-wrap; font: 14px/1.5 var(--mono); }
+#photo-saved { display: block; color: var(--accent-strong); margin-bottom: 12px; }
+#photo-dialog p { margin: 0; }
+#photo-dialog p:empty { display: none; }
+#photo-status[data-error] { color: var(--danger); }
+#photo-progress { width: 100%; height: 6px; }
+.photo-actions { border-top: 1px solid var(--border-soft); justify-content: flex-end; flex-wrap: wrap; }
+#photo-dialog .term-btn { min-height: 44px; }
+#photo-another { margin-right: auto; }
+#photo-dialog :is(#photo-share,#photo-connect,#photo-insert) { background: #14764f; color: white; border-color: transparent; }
+@media (max-width: 720px) {
+  #photo-open, #term-photo { width: 42px; min-height: 42px; }
+  #photo-open span { display: none; }
+  .term-bar:has(#term-photo:not([hidden])) .term-label { flex-basis: calc(100% - 116px); }
+  .photo-heading { padding: 6px 8px 4px 16px; }
+  .photo-body { padding: 4px 16px 14px; gap: 12px; }
+  .photo-actions { padding: 10px 14px; gap: 6px; }
+  .photo-actions .term-btn { padding-inline: 9px; }
+  #photo-path { font-size: 16px; }
+}
+@media (max-width: 365px) {
+  #photo-another { flex-basis: 100%; }
+  .photo-actions .term-btn { flex-grow: 1; }
+}
+#term-photo:is([data-path],[data-sharing]) { color: var(--accent-strong); background: var(--accent-soft); }
+@media (max-width: 380px) {
+  .term-bar .term-btn { padding-inline: 6px; font-size: 12px; }
+  .term-bar, #room-terminals .term-bar { padding-inline: 8px; gap: 4px; }
+}

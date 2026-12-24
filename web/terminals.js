@@ -1,8 +1,9 @@
-import { providerNote } from "./agents.js?v=49";
-import { copyText } from "./links.js?v=49";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=49";
-import { attachCommand, createStars, matches } from "./picker.js?v=49";
-import { createPrompts } from "./prompts.js?v=49";
+import { providerNote } from "./agents.js?v=50";
+import { copyText } from "./links.js?v=50";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=50";
+import { attachCommand, createStars, matches } from "./picker.js?v=50";
+import { createPrompts } from "./prompts.js?v=50";
+import { createPhotos } from "./photos.js?v=50";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. View only until "Type" is switched on.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -641,6 +642,16 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     },
     detach: detachForChange,
   });
+  const photos = createPhotos({
+    send, machines: () => machines, online: () => online, current: () => current,
+    epoch: name => hostFor(name)?.photo_epoch, progress: isProgress,
+    changing: management.changing, typing: () => typing, opening: () => !!opening,
+    insert: sendInput,
+    open(target) {
+      navigate("terminals");
+      open(target.machine, target.session, null, null, null, false, target.epoch);
+    },
+  });
 
   function detachForChange() {
     line.value = "";
@@ -811,6 +822,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   function setTyping(on) {
     if (on && (!current?.stream || current.progress)) return;
     typing = on;
+    photos.update();
     typeBtn.setAttribute("aria-pressed", String(on));
     typeBtn.textContent = on ? "Typing on" : "Enable typing";
     typeBtn.classList.toggle("on", on);
@@ -852,6 +864,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   // computer's name here is only a label, so it is never put in a command.
   function drawMore() {
     management.update();
+    photos.update();
     const live = !!current && !current.progress && machines.some(m => m.name === current.machine && !m.error
       && m.sessions.some(s => s.name === current.session && !s.exited));
     const command = live ? attachCommand(current.session) : "";
@@ -905,7 +918,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     for (const item of covered) item.inert = false;
     covered = [];
     if (on) for (let at = openEl; at !== document.body; at = at.parentElement) {
-      for (const other of at.parentElement.children) if (other !== at && !other.inert) {
+      for (const other of at.parentElement.children) if (other !== at && other.id !== "photo-dialog" && !other.inert) {
         other.inert = true;
         covered.push(other);
       }
@@ -932,13 +945,14 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     const { machine, session } = current;
     opening = current;
     lastSize = `${term.rows}x${term.cols}`;
-    if (send("term_open", { machine, session, ...current.identity, rows: term.rows, cols: term.cols })) return;
+    const selection = current.photoSelection ? { photo_epoch: current.photoSelection } : {};
+    if (send("term_open", { machine, session, ...current.identity, ...selection, rows: term.rows, cols: term.cols })) return;
     opening = null;
     noteEl.textContent = "Offline. Reconnecting…";
   }
 
   // back is where a terminal opened from a room returns to: {title, go}.
-  function open(machine, session, pane, roomTab, back, again) {
+  function open(machine, session, pane, roomTab, back, again, photoSelection) {
     if (management.changing(machine, session)) return;
     // Text written for one session is never left in the box for another.
     const target = { machine, session, identity: identity(hostFor(machine), session) };
@@ -948,7 +962,8 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     release();
     setFull(full);
     const progress = roomTab?.progress || isProgress(machine, session);
-    current = { ...target, roomTab, progress, back, again, stream: null };
+    current = { ...target, roomTab, progress, back, again, stream: null,
+      photoSelection, photoEpoch: hostFor(machine)?.photo_epoch };
     lastOpen = { ...target, pane, roomTab, back };
     (roomTab ? dock : view).append(openEl);
     emptyEl.hidden = !roomTab;
@@ -971,6 +986,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   function release() {
     if (current?.stream) send("term_close", { stream: current.stream });
     current = null;
+    photos.update();
     management.update();
     if (typing) setTyping(false);
     // xterm writes asynchronously. Never paint queued output into another tab.
@@ -1029,7 +1045,9 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
 
   function onFrame(f) {
     const p = f.payload || {};
-    if (f.type === "term_machines") {
+    if (f.type.startsWith("term_photo_")) {
+      photos.frame(f.type, p);
+    } else if (f.type === "term_machines") {
       updateMachines(p);
     } else if (f.type === "term_managed" || f.type === "term_manage_failed") {
       management.result(f.type, p);
@@ -1050,6 +1068,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
         return requestOpen();
       }
       current.stream = p.stream;
+      photos.update();
       typeBtn.disabled = current.progress;
       management.update();
       drawSend();
@@ -1074,6 +1093,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
       if (!wanted) return requestOpen();
       lastOpen = null;
       management.update();
+      photos.update();
       noteEl.textContent = p.message || "Could not open that session.";
     }
   }
@@ -1125,6 +1145,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
         drawMore();
       }
       management.update();
+      photos.update();
     },
     // Is the chosen session connected, or on its way?
     live: () => !!current && (!!current.stream || opening === current),

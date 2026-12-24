@@ -2,9 +2,9 @@
 // and leave it only through the Add note button. They never go to an agent, a
 // terminal or another room. A lost answer is never read as success: Retry
 // repeats the same request, so the server cannot add a second note.
-import { button, el, node, uuid } from "./dom.js?v=49";
-import { address, countText, isRaster, limitsOf, nameProblem, parse, refusal, sameFile, sizeText } from "./files.js?v=49";
-import { isUuid } from "./links.js?v=49";
+import { button, el, node, uuid } from "./dom.js?v=50";
+import { address, countText, isRaster, limitsOf, nameProblem, parse, refusal, retention, sameFile, sizeText } from "./files.js?v=50";
+import { isUuid } from "./links.js?v=50";
 
 const STALL = 30000, ANSWER = 60000;
 // A short label in place of a preview, such as PDF.
@@ -330,7 +330,7 @@ export function createTray(ctx) {
       el("file-list").replaceChildren(...files.map(f => row(t, f, fixed)));
       el("file-count").textContent = limits ? files.length + " of " + countText(limits.files) + " · " + sizeText(total(files)) + " of " + sizeText(limits.post_bytes) : countText(files.length);
       el("file-audience").textContent = "Files go into a note, for people signed in to this Tether. Agents, invited sessions and their command line tools can read only the text of the note, never the files."
-        + (limits ? " Files are deleted after " + limits.days + (limits.days === 1 ? " day." : " days.") : "");
+        + retention(limits);
     }
     bar.hidden = !state;
     bar.dataset.state = state;

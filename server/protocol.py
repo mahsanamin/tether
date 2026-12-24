@@ -6,6 +6,7 @@ moves between UI clients and routine clients.
 
 from __future__ import annotations
 
+import base64
 import re
 import uuid
 from datetime import UTC, datetime
@@ -210,3 +211,32 @@ def frame(
 
 TERM_PROMPTS = "term_prompts"  # connector snapshot
 TERM_ANSWER = "term_answer"  # one UI answer to one connector
+
+# A photo only travels over an existing terminal stream. Both hops stay well
+# below the 1 MiB connector WebSocket and SSH line limits, including base64.
+TERM_PHOTO = "term_photo"  # UI -> relay -> connector, one chunk
+TERM_PHOTO_NEXT = "term_photo_next"  # relay -> UI, next byte offset
+TERM_PHOTO_READY = "term_photo_ready"  # connector -> relay -> requesting UI
+TERM_PHOTO_FAILED = "term_photo_failed"
+PHOTO_CHUNK = 192 * 1024
+PHOTO_FIELDS = {"machine", "session", "stream", "request", "size", "offset", "data"}
+
+
+def photo_chunk(payload: dict, received: int, size: int) -> bytes:
+    """Accept only the exact next full chunk or the final remainder."""
+    data = payload.get("data")
+    count = min(PHOTO_CHUNK, size - received)
+    if (
+        type(payload.get("size")) is not int
+        or payload["size"] != size
+        or type(payload.get("offset")) is not int
+        or payload["offset"] != received
+        or count <= 0
+        or not isinstance(data, str)
+        or len(data) != 4 * ((count + 2) // 3)
+    ):
+        raise ValueError("Invalid chunk")
+    chunk = base64.b64decode(data, validate=True)
+    if len(chunk) != count:
+        raise ValueError("Invalid chunk")
+    return chunk

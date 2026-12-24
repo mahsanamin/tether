@@ -1,7 +1,7 @@
 // Files in room notes: limits, names, wording and the requests themselves.
 // Every request stays on this origin and carries the owner token in a header,
 // never in an address. Nothing here is stored or logged.
-import { isUuid } from "./links.js?v=49";
+import { isUuid } from "./links.js?v=50";
 
 const STALL = 30000;
 const RASTER = /^image\/(png|jpeg|webp)$/;
@@ -10,8 +10,16 @@ export const isRaster = type => RASTER.test(type);
 // What the server accepts, or null when it did not say.
 export function limitsOf(value) {
   const keys = ["files", "file_bytes", "post_bytes", "days"];
-  return value && keys.every(k => Number.isFinite(value[k]) && value[k] > 0)
+  if (Number.isInteger(value?.photo_days) && value.photo_days >= 0) keys.push("photo_days");
+  return value && keys.every(k => Number.isFinite(value[k]) && (k === "photo_days" || value[k] > 0))
     ? Object.fromEntries(keys.map(k => [k, value[k]])) : null;
+}
+export function retention(limits) {
+  if (!limits) return "";
+  const days = n => n + (n === 1 ? " day." : " days.");
+  if (limits.photo_days == null) return " Files are deleted after " + days(limits.days);
+  return (limits.photo_days ? " Photos expire after " + days(limits.photo_days) : " Photos have no expiry.")
+    + " Other files expire after " + days(limits.days);
 }
 export function sizeText(n) {
   if (!Number.isFinite(n) || n < 0) return "Unknown size";

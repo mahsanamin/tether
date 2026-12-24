@@ -66,7 +66,8 @@ async def remote(connector):
     )
     writer = asyncio.StreamWriter(transport, protocol, None, loop)
     try:
-        await connector.serve(Pipe(reader, writer), stdio=True)
+        async with connector.photos.maintain():
+            await connector.serve(Pipe(reader, writer), stdio=True)
     finally:
         writer.close()
 
@@ -157,6 +158,7 @@ class Bridge(Connector):
                 "backend": "zellij",
                 "transport": "ssh",
                 "token": TOKEN,
+                "photos": payload.get("photos") is True,
                 "create": self.allow_create and payload.get("create") is True,
                 "manage": self.allow_manage
                 and payload.get("create") is True
@@ -202,12 +204,13 @@ class Bridge(Connector):
 
                 async def pump(source, dest):
                     async for msg in source:
-                        if (
-                            dest is pipe
-                            and not registration["payload"]["manage"]
-                            and json.loads(msg).get("type") == P.TERM_MANAGE
-                        ):
-                            continue
+                        if dest is pipe:
+                            kind = json.loads(msg).get("type")
+                            offered = registration["payload"]
+                            if kind == P.TERM_MANAGE and not offered["manage"]:
+                                continue
+                            if kind == P.TERM_PHOTO and not offered["photos"]:
+                                continue
                         await dest.send(msg)
 
                 tasks = [

@@ -1,6 +1,6 @@
 """Media helpers: classify uploads and (optionally) transcribe voice notes.
 
-tether just stores and serves bytes. Transcription is a media transform (audio
+Still photos are processed before storage. Transcription is a media transform (audio
 to text), never interpretation, and is off by default in favour of client-side
 Web Speech. Server-side Whisper is enabled with `voice = whisper` and requires
 the optional extra: `uv sync --extra whisper`.
@@ -9,8 +9,51 @@ the optional extra: `uv sync --extra whisper`.
 from __future__ import annotations
 
 import os
+from collections.abc import AsyncIterator
+
+from fastapi import Request
+from starlette.datastructures import UploadFile
+from starlette.formparsers import MultiPartParser
+
+from server import photos
+from server.room_file_upload import bounded_body
+from server.room_records import Invalid
 
 _whisper_model = None
+
+
+async def receive(request: Request, maximum: int) -> tuple[bytes, str, str, str]:
+    """Cap the multipart stream before it can fill memory or temporary disk."""
+    if not request.headers.get("content-type", "").startswith("multipart/form-data"):
+        raise ValueError
+
+    async def stream() -> AsyncIterator[bytes]:
+        try:
+            async for chunk in bounded_body(request, maximum + 65536):
+                yield chunk
+        except Invalid as exc:
+            if exc.code == "limit":
+                raise OverflowError from exc
+            raise
+
+    parser = MultiPartParser(request.headers, stream(), max_files=1, max_fields=1)
+    parser.spool_max_size = min(maximum, photos.MAX_INPUT) + 65536
+    form = await parser.parse()
+    try:
+        file = form.get("file")
+        if not isinstance(file, UploadFile):
+            raise ValueError
+        data = await file.read(maximum + 1)
+        if len(data) > maximum:
+            raise OverflowError
+        return (
+            data,
+            file.filename or "",
+            file.content_type or "",
+            str(form.get("kind", "")),
+        )
+    finally:
+        await form.close()
 
 
 # MIME types safe to serve inline (the browser renders them as media, not code).

@@ -16,19 +16,18 @@ from urllib.parse import urlparse
 
 from fastapi import (
     FastAPI,
-    File,
-    Form,
     Query,
     Request,
-    UploadFile,
     WebSocket,
     WebSocketDisconnect,
 )
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.formparsers import MultiPartException
 
 from server import config as config_mod
-from server import room_files, room_members_ws, uploads
+from server import photos, room_files, room_members_ws, uploads
+from server.chat_photos import ChatPhotos
 from server.db import Database
 from server.hosts import TrustedHostGuard
 from server.hub import Hub
@@ -65,8 +64,18 @@ async def lifespan(app: FastAPI):
     try:
         # A static mount would bypass every file authorization check.
         hub.rooms.files = None
+        hub.chat_photos = None
+        hub.term.photos.limit = min(MAX_BYTES, photos.MAX_INPUT)
+        hub.term.photos.days = CFG["uploads"]["terminal_photo_days"]
         if not (await asyncio.to_thread(UPLOAD_DIR.resolve)).is_relative_to(WEB_DIR):
-            hub.rooms.files = RoomFileStore(UPLOAD_DIR, MAX_BYTES)
+            hub.rooms.files = RoomFileStore(
+                UPLOAD_DIR, MAX_BYTES, CFG["uploads"]["room_photo_days"]
+            )
+            hub.chat_photos = ChatPhotos(
+                db, UPLOAD_DIR, CFG["uploads"]["chat_photo_days"]
+            )
+            await hub.chat_photos.sweep()
+            tasks.append(asyncio.create_task(hub.chat_photos.maintain()))
             await room_files.sweep(hub.rooms)
             tasks.append(asyncio.create_task(room_files.maintain(hub.rooms)))
         if hub.legacy:
@@ -311,17 +320,7 @@ async def delete_session(session_id: str) -> dict:
 
 async def _enrich(msgs: list[dict]) -> list[dict]:
     for m in msgs:
-        atts = await db.message_attachments(m["id"])
-        m["attachments"] = [
-            {
-                "id": a["id"],
-                "kind": a["kind"],
-                "mime": a["mime"],
-                "url": f"/attachment/{a['id']}",
-                "transcript": a["transcript"],
-            }
-            for a in atts
-        ]
+        m["attachments"] = await hub._attachments_payload(m["id"], history=True)
     return msgs
 
 
@@ -350,25 +349,47 @@ async def post_reply(session_id: str, body: dict) -> dict:
 
 
 @app.post("/upload")
-async def upload(file: UploadFile = File(...), kind: str = Form(default="file")):
-    data = await file.read()
-    if len(data) > MAX_BYTES:
+async def upload(request: Request) -> Response:
+    if hub.uploading >= 2:
+        return JSONResponse({"error": "other uploads in progress"}, status_code=429)
+    hub.uploading += 1
+    try:
+        data, name, mime, requested = await uploads.receive(request, MAX_BYTES)
+        ext = Path(name).suffix
+        base = mime.partition(";")[0].strip().lower()
+        if (
+            photos.detect(data)
+            or ext[1:].lower() in photos.FORMATS
+            or ext[1:].lower() in photos.UNSUPPORTED
+            or (base.startswith("image/") and base != "image/svg+xml")
+            or requested == "image"
+        ):
+            if not hub.chat_photos:
+                raise OSError
+            att = await hub.chat_photos.save(data, MAX_BYTES)
+        else:
+            mime = uploads.safe_mime(mime)
+            dest = UPLOAD_DIR / f"{uuid.uuid4().hex}{ext}"
+            await asyncio.to_thread(dest.write_bytes, data)
+            att = await db.create_attachment(
+                uploads.guess_kind(mime), str(dest), mime, len(data)
+            )
+    except OverflowError:
         return JSONResponse({"error": "file too large"}, status_code=413)
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    ext = Path(file.filename or "").suffix
-    dest = UPLOAD_DIR / f"{uuid.uuid4().hex}{ext}"
-    dest.write_bytes(data)
-    # Never trust the client MIME or kind: normalize to a safe-to-inline type or
-    # a download, and derive the kind from that.
-    mime = uploads.safe_mime(file.content_type or "")
-    realkind = uploads.guess_kind(mime)
-    att = await db.create_attachment(realkind, str(dest), mime, len(data))
-    return {
-        "attachment_id": att["id"],
-        "kind": realkind,
-        "mime": mime,
-        "bytes": len(data),
-    }
+    except (ValueError, MultiPartException):
+        return JSONResponse({"error": photos.INVALID}, status_code=400)
+    except OSError:
+        return JSONResponse({"error": "storage unavailable"}, status_code=503)
+    finally:
+        hub.uploading -= 1
+    return JSONResponse(
+        {
+            "attachment_id": att["id"],
+            "kind": att["kind"],
+            "mime": att["mime"],
+            "bytes": att["bytes"],
+        }
+    )
 
 
 @app.get("/attachment/{attachment_id}")
@@ -380,6 +401,14 @@ async def get_attachment(attachment_id: str):
         "Content-Security-Policy": "default-src 'none'; sandbox",
         "X-Content-Type-Options": "nosniff",
     }
+    if att["photo_expires"] is not None:
+        data = hub.chat_photos and await asyncio.to_thread(
+            hub.chat_photos.store.read, att
+        )
+        if data is None:
+            return JSONResponse({"error": "photo unavailable"}, status_code=410)
+        headers["Cache-Control"] = "private, no-store"
+        return Response(data, media_type=att["mime"], headers=headers)
     if att["mime"] in uploads.INLINE_MIMES:
         return FileResponse(att["path"], media_type=att["mime"], headers=headers)
     # Unknown/unsafe type: force a download so the browser never renders it inline.

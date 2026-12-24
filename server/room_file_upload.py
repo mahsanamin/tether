@@ -11,6 +11,7 @@ from fastapi import Request
 from python_multipart import MultipartParser
 from python_multipart.multipart import parse_options_header
 
+from server import photos
 from server import room_members as members
 from server.room_file_types import media_type, safe_name
 from server.room_records import Invalid
@@ -31,11 +32,19 @@ def limits(max_bytes: int) -> dict[str, int]:
 class Upload:
     filename: str
     media_type: str
-    data: bytearray
-    digest: str
+    data: bytes | bytearray
+    source_digest: str
+
+    @property
+    def stored_name(self) -> str:
+        if not self.media_type.startswith("image/"):
+            return self.filename
+        stem = self.filename.rpartition(".")[0] or self.filename
+        suffix = ".png" if self.media_type == "image/png" else ".jpg"
+        return stem[:116].rstrip(". ") + suffix
 
 
-async def _body(request: Request, maximum: int) -> AsyncIterator[bytes]:
+async def bounded_body(request: Request, maximum: int) -> AsyncIterator[bytes]:
     if (
         len(request.headers.getlist("content-length")) > 1
         or len(request.headers.getlist("content-type")) != 1
@@ -71,7 +80,7 @@ async def confirmation(request: Request) -> str:
     ):
         raise Invalid("Confirm removal with JSON.")
     raw = bytearray()
-    async for chunk in _body(request, 1024):
+    async for chunk in bounded_body(request, 1024):
         raw.extend(chunk)
 
     def unique(pairs: list[tuple[str, object]]) -> dict:
@@ -166,12 +175,26 @@ class _Parts:
 
     def validate(self) -> list[Upload]:
         uploads: list[Upload] = []
+        stored = 0
         for raw, claimed, data in self.files:
             name = safe_name(raw)
             mime = media_type(name, claimed, data)
             digest = hashlib.sha256(data).hexdigest()
-            if any(u.filename == name and u.digest == digest for u in uploads):
+            if any(u.filename == name and u.source_digest == digest for u in uploads):
                 raise Invalid("Remove the duplicate attachment.", "duplicate_file")
+            if mime.startswith("image/"):
+                try:
+                    photo = photos.convert(data)
+                except ValueError as exc:
+                    raise Invalid(photos.INVALID, "invalid_file") from exc
+                data.clear()
+                mime, data = photo.mime, photo.data
+            stored += len(data)
+            if (
+                len(data) > self.policy["file_bytes"]
+                or stored > self.policy["post_bytes"]
+            ):
+                raise Invalid("The processed images exceed the file limits.", "limit")
             uploads.append(Upload(name, mime, data, digest))
         return uploads
 
@@ -197,7 +220,7 @@ async def note(
         },
     )
     # Leave space for a UTF-8 caption, MIME headers and form boundaries.
-    async for chunk in _body(request, policy["post_bytes"] + 256 * 1024):
+    async for chunk in bounded_body(request, policy["post_bytes"] + 256 * 1024):
         parser.write(chunk)
     parser.finalize()
     # finalize() alone can silently accept a truncated final part.

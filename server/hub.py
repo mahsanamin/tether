@@ -17,6 +17,7 @@ from typing import Any
 from fastapi import WebSocket
 
 from server import protocol as P
+from server.chat_photos import ChatPhotos
 from server.db import Database
 from server.rooms import Rooms
 from server.terminals import TermRelay
@@ -31,6 +32,8 @@ class Hub:
     def __init__(self, db: Database):
         self.db = db
         self.legacy = False
+        self.uploading = 0
+        self.chat_photos: ChatPhotos | None = None
         self.ui: dict[WebSocket, str] = {}  # UI socket -> session it watches
         self.routines: dict[str, WebSocket] = {}  # routine_id -> socket
         self.routine_ids: dict[WebSocket, str] = {}  # socket -> routine_id
@@ -95,19 +98,29 @@ class Hub:
         )
         return msg
 
-    async def _attachments_payload(self, message_id: str) -> list[dict[str, Any]]:
-        atts = await self.db.message_attachments(message_id)
-        return [
-            {
-                "id": a["id"],
-                "kind": a["kind"],
-                "mime": a["mime"],
-                "url": f"/attachment/{a['id']}",
-                "path": a["path"],
-                "transcript": a["transcript"],
-            }
-            for a in atts
-        ]
+    async def _attachments_payload(
+        self, message_id: str, *, history: bool = False
+    ) -> list[dict[str, Any]]:
+        result = []
+        for a in await self.db.message_attachments(message_id):
+            if a["photo_expires"] is not None and (
+                not self.chat_photos
+                or not await asyncio.to_thread(self.chat_photos.store.read, a)
+            ):
+                if history:
+                    result.append({"kind": "image", "unavailable": True})
+                continue
+            result.append(
+                {
+                    "id": a["id"],
+                    "kind": a["kind"],
+                    "mime": a["mime"],
+                    "url": f"/attachment/{a['id']}",
+                    **({} if history else {"path": a["path"]}),
+                    "transcript": a["transcript"],
+                }
+            )
+        return result
 
     async def _handle_audio_transcripts(self, message_id: str, text: str) -> None:
         from server import uploads

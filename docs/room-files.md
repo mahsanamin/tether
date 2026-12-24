@@ -31,7 +31,8 @@ subdirectory. Leave it under the server user's control.
 After welcome, send `rooms_list` with `{"features":true,"members":true}`.
 Check for `room_files` in the `rooms_state` payload's `features` array on
 each connection. The same payload gives `room_file_limits` with `files`,
-`file_bytes`, `post_bytes` and `days`. Disable file controls when absent.
+`file_bytes`, `post_bytes`, `days` for other files and `photo_days` for new
+photos. Older servers use `days` for both. Disable controls without the feature.
 Both settings of `legacy_routines` support the same API.
 
 Use same-origin HTTP requests with the owner token in `X-Tether-Token`
@@ -42,7 +43,7 @@ All paths below are relative to `/api/rooms/{room_id}/files`.
 | Method | Path | Request |
 |---|---|---|
 | POST | Base path | Send one multipart form with `request_id`, optional `text` and repeated `files` parts. |
-| GET | `/{id}` | Download the original bytes with a safe filename. |
+| GET | `/{id}` | Download the stored file with a safe filename. Photos use the processed bytes. |
 | GET | `/{id}/preview` | Fetch an available image with `preview: true`. |
 | DELETE | `/{id}` | After confirmation send JSON with `request_id` and `confirmed: true`. |
 
@@ -57,9 +58,10 @@ A lower `uploads.max_mb` caps both sizes. The server checks bytes as they
 arrive. It refuses duplicate files with the same safe name and contents.
 Display names use up to 120 ASCII characters. Known executable formats,
 active scripts, HTML, SVG and macro-enabled formats are blocked. Treat
-downloads as untrusted. The server checks raster headers and structure for
-still PNG, JPEG and WebP previews. It never decodes pixels, resizes photos
-or unpacks archives. Other permitted files are download only.
+downloads as untrusted. The server decodes and [processes still images](photos.md)
+before saving them. Both input and output must fit the file and note limits.
+The name, size, preview and download reflect the saved PNG or JPEG.
+Other permitted files are download only. Tether never unpacks archives.
 
 ## Delivery and retries
 
@@ -71,7 +73,9 @@ separate send or WebSocket acknowledgement.
 Keep the caption and files until success. After a timeout, lost response
 or `503 unconfirmed`, retry the identical request with the **same UUID**.
 The server verifies the saved receipt against current history under the
-room lock. A replay never adds a second note or extends expiry. For a
+room lock. For photos, it compares the private digest and safe name of
+the original upload and checks the stored image against its own digest.
+A replay never adds a second note or extends expiry. For a
 different operation, changed contents, trimmed note or unavailable upload,
 `409 stale_request` means review the room before starting a new request.
 
@@ -84,13 +88,16 @@ file, request or storage limit was reached. Retry later on `429 busy`.
 
 The owner sees a note by You with `agent_id: null`, caption in `text` and
 ordered `attachments`. Each entry contains `filename`, `size_bytes`,
-`media_type`, `preview`, `expires_at` (UTC) and `status`. Only `available`
+`media_type`, `preview`, `expires_at` (UTC or `null` for no expiry) and
+`status`. Only `available`
 and `missing` entries include `id`. Missing files can still be removed.
 Only available files can be fetched. Fetch previews and downloads as
 authenticated blobs. Release temporary object URLs on close, removal or
 expiry, even if no newer snapshot arrives.
 
-Files expire after 14 days and share a 2 GiB limit across all rooms.
+New photos expire after 4 days by default. Set `uploads.room_photo_days`
+to 0 for no automatic expiry. Other files expire after 14 days. Existing
+deadlines stay in force. All files share a 2 GiB limit across all rooms.
 `expired` and `removed` entries preserve the note without a link. Trimming
 history to the last 100 messages and permanent room deletion also remove
 the corresponding files. A sweep at startup and every minute removes

@@ -791,6 +791,116 @@ async function createdSession(theme) {
   a.gone();
 }
 
+// A delayed relay and two computers with the same session name.
+async function photos(width, theme) {
+  const s = serverFor(true), lab = s.host("lab");
+  Object.assign(lab, {photos:true, photo_epoch:"a".repeat(32), photo_days:1, photo_bytes:25 * 1024 * 1024});
+  lab.sessions.forEach(row => row.exited = false);
+  lab.sessions.push({name:PROGRESS, exited:false}, {name:"ended", exited:true});
+  const a = await browser(s, width, theme), {w, doc, el, click, shown, count, last} = a;
+  const wait = () => new Promise(resolve => setTimeout(resolve, 10));
+  async function until(ok, label) {
+    for (let i = 0; i < 300; ++i) { if (ok()) return; await wait(); }
+    throw Error(label);
+  }
+  const canvas = doc.createElement("canvas");
+  canvas.width = canvas.height = 320;
+  const ctx = canvas.getContext("2d"), image = ctx.createImageData(320, 320);
+  for (let i = 0; i < image.data.length; i += 65536) w.crypto.getRandomValues(image.data.subarray(i, i + 65536));
+  ctx.putImageData(image, 0, 0);
+  const blob = await new Promise(resolve => canvas.toBlob(resolve));
+  const file = new w.File([blob], "screenshot; echo do-not-type.png", {type:"image/png"});
+  assert(file.size > 196608, "multi-frame photo fixture");
+  function photo(target, type) {
+    const data = new w.DataTransfer();
+    data.items.add(file);
+    data.setData("text/plain", "do not type this\n");
+    if (type === "change") {
+      target.files = data.files;
+      target.dispatchEvent(new w.Event("change"));
+    } else {
+      const e = new w.Event(type, {bubbles:true, cancelable:true});
+      Object.defineProperty(e, type === "drop" ? "dataTransfer" : "clipboardData", {value:data});
+      assert(!target.dispatchEvent(e), "image captured before terminal " + type);
+    }
+  }
+  const close = async () => { click("photo-close"); await wait(); };
+  const ready = () => until(() => !el("photo-share").disabled, "photo preview");
+  click("photo-open");
+  photo(el("photo-input"), "change");
+  const choice = el("photo-target");
+  eq([...choice.options].slice(1).map(o => o.text), ["build on lab · SSH","logs on lab · SSH"], "only capable live sessions");
+  choice.selectedIndex = 1;
+  choice.dispatchEvent(new w.Event("change"));
+  assert(!a.at() && !count("term_photo") && shown("photo-connect"), "no implicit open or upload");
+  click("photo-connect");
+  await ready();
+  assert(a.at() === "build on lab" && a.viewOnly() && !shown("photo-open") && shown("term-photo"), "explicit view only, one button");
+  a.fits("photo preview");
+  click("photo-share");
+  await until(() => count("term_photo") === 1, "first part sent");
+  const {request, stream, size, machine, session} = last("term_photo");
+  assert(!JSON.stringify(last("term_photo")).includes(file.name), "no filename");
+  const reply = {request, stream, machine, session, expires:0, path:"/test/" + "long".repeat(16) + "/.tether-photos/" + "b".repeat(32) + ".0.png"};
+  await close();
+  click("term-photo");
+  assert(shown("photo-progress") && el("photo-share").disabled, "reopen progress");
+  await close();
+  for (let offset = 196608; offset < size; offset += 196608) {
+    a.receive("term_photo_next", {request, stream, offset});
+    await until(() => last("term_photo").offset === offset, "closed panel finishes sharing");
+  }
+  a.receive("term_photo_ready", {...reply,stream:"other"});
+  assert(!el("term-photo").hasAttribute("data-path"), "other stream cannot confirm");
+  a.receive("term_photo_ready", reply);
+  click("term-photo");
+  assert(!shown("photo-insert") && el("photo-path").value === reply.path && !a.keys.length, "no typing in view only");
+  assert(el("photo-path").scrollHeight <= el("photo-path").clientHeight + 2, "long path fits");
+  click("photo-copy");
+  assert(a.copied === reply.path && !a.keys.length, "copy has no keys");
+  a.fits("photo result");
+  await close();
+  click("term-type");
+  click("term-photo");
+  assert(shown("photo-insert"), "insert requires typing");
+  click("photo-insert");
+  await wait();
+  eq(a.keys, [["lab","build",reply.path]], "generated path only, no Return");
+  const before = count("term_photo");
+  photo(el("term-screen").querySelector("textarea"), "paste");
+  await ready();
+  assert(a.keys.length === 1 && count("term_photo") === before, "mixed paste cannot send text or image");
+  a.hide(true);
+  a.hide(false);
+  assert(el("photo-share").disabled && !shown("photo-insert") && !el("photo-path").value, "stream loss clears selection and path");
+  await close();
+  click("nav-rooms");
+  a.room(R1);
+  click("show-terminals");
+  a.tab("Shared").click();
+  click("term-type");
+  click("term-full");
+  photo(el("term-screen"), "drop");
+  await ready();
+  assert(el("photo-dialog").open && !el("photo-dialog").inert && a.keys.length === 1 && count("term_photo") === before,
+    "drop in embedded full screen only previews");
+  const box = el("photo-dialog").getBoundingClientRect();
+  assert(box.left >= 0 && box.right <= width && box.top >= 0 && box.bottom <= w.innerHeight, "full screen dialog fits");
+  for (const control of el("photo-dialog").querySelectorAll("button,select,img")) {
+    const r = control.getBoundingClientRect();
+    if (r.width) assert(r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom,
+      "full screen photo control fits: " + control.id);
+  }
+  const strip = el("term-keys");
+  if (strip.clientWidth && strip.scrollWidth > strip.clientWidth) {
+    strip.scrollLeft = strip.scrollWidth;
+    assert(strip.scrollLeft > 0 && strip.getBoundingClientRect().right <= width && !doc.documentElement.scrollLeft,
+      "the terminal keys scroll inside their own strip");
+  }
+  await close();
+  a.gone();
+}
+
 // An older server: tabs, detach and typing work. Sharing is not offered.
 async function older(width, theme) {
   const server = serverFor(false), a = await browser(server, width, theme);
@@ -813,6 +923,7 @@ try {
   const widths = [390, 900, 1440];
   for (const width of widths) await check(width, theme).catch(e => { e.message = width + ": " + e.message; throw e; });
   await older(390, theme);
+  for (const width of [390,1440]) await photos(width, theme);
   for (const width of [390,1440]) await management(width, theme);
   await changedSessions(theme);
   await createdSession(theme);

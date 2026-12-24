@@ -2,9 +2,9 @@
 // removal. Bytes come only through an authenticated request and live in a
 // temporary object URL. It is released when the message leaves the page, the
 // room changes, or the file expires or is removed.
-import { button, el, node, uuid } from "./dom.js?v=49";
-import { address, erase, isRaster, load, sizeText } from "./files.js?v=49";
-import { isUuid } from "./links.js?v=49";
+import { button, el, node, uuid } from "./dom.js?v=50";
+import { address, erase, isRaster, load, sizeText } from "./files.js?v=50";
+import { isUuid } from "./links.js?v=50";
 
 const AUTO = 2 * 1024 * 1024; // larger images load when they are opened
 const STATES = {
@@ -24,7 +24,10 @@ export function createFileCards(ctx) {
   function stateOf(file) {
     if (["removed", "expired"].includes(file.status)) return file.status;
     if (!["available", "missing"].includes(file.status) || !isUuid(file.id)) return "unavailable";
-    return Date.parse(file.expires_at) <= Date.now() ? "expired" : file.status;
+    if (file.expires_at === null) return file.status;
+    const end = Date.parse(file.expires_at);
+    if (!Number.isFinite(end)) return "unavailable";
+    return end <= Date.now() ? "expired" : file.status;
   }
   // The same file in the newest snapshot. A removed file has no id any more,
   // so its place in the note finds it.
@@ -267,7 +270,8 @@ export function createFileCards(ctx) {
   function refreshCard(c) {
     const state = stateOf(c.file), off = blocked(), r = ctx.rooms().find(item => item.id === c.room), live = state === "available";
     c.el.dataset.status = state;
-    const words = [sizeText(c.file.size_bytes), live ? "Expires " + ctx.when(c.file.expires_at) : STATES[state]].join(" · ");
+    const end = !live ? STATES[state] : c.file.expires_at === null ? "No expiry" : "Expires " + ctx.when(c.file.expires_at);
+    const words = [sizeText(c.file.size_bytes), end].join(" · ");
     if (c.meta.textContent !== words) c.meta.textContent = words;
     c.save.hidden = !live;
     c.save.disabled = !!off || !!c.saving;
@@ -303,7 +307,7 @@ export function createFileCards(ctx) {
     for (const id of thumbs.keys()) if (!kept.has(id)) forget(id);
     for (const c of cards) {
       refreshCard(c);
-      if (stateOf(c.file) === "available") next = Math.min(next, Date.parse(c.file.expires_at) - Date.now());
+      if (stateOf(c.file) === "available" && c.file.expires_at !== null) next = Math.min(next, Date.parse(c.file.expires_at) - Date.now());
     }
     look();
     check();

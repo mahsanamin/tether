@@ -21,7 +21,13 @@ DEFAULTS: dict[str, Any] = {
         "allowed_hosts": [],
         "legacy_routines": False,
     },
-    "uploads": {"dir": "./data/attachments", "max_mb": 25},
+    "uploads": {
+        "dir": "./data/attachments",
+        "max_mb": 25,
+        "terminal_photo_days": 1,
+        "chat_photo_days": 4,
+        "room_photo_days": 4,
+    },
     "voice": {"provider": "browser", "whisper_url": "http://127.0.0.1:9000"},
 }
 
@@ -49,6 +55,12 @@ def load(root: Path) -> dict[str, Any]:
     cfg["uploads"]["max_mb"] = int(
         os.environ.get("TETHER_MAX_MB", cfg["uploads"]["max_mb"])
     )
+    for area in ("terminal", "chat", "room"):
+        key = f"{area}_photo_days"
+        value = os.environ.get(f"TETHER_{key.upper()}", cfg["uploads"][key])
+        if str(value) not in ("0", "1", "2", "3", "4"):
+            raise ValueError(f"uploads.{key} must be 0 (keep) or 1 to 4 days.")
+        cfg["uploads"][key] = int(value)
     cfg["voice"]["provider"] = os.environ.get("TETHER_VOICE", cfg["voice"]["provider"])
     # bridge voice provider to the env that uploads.transcribe_audio reads
     os.environ["TETHER_VOICE"] = cfg["voice"]["provider"]
