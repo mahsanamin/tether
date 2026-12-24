@@ -50,6 +50,9 @@ def room(room_id: str, title: str, messages: list, agents: list) -> dict:
         "title": title,
         "messages": messages,
         "agents": agents,
+        # These fixtures replace the loaded rooms after the storage upgrade.
+        "members": [],
+        "agent_requests": [],
         "future": PRIVATE,
     }
 

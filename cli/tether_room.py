@@ -1,4 +1,4 @@
-"""Create and inspect Tether rooms from a terminal, using the MCP room scope."""
+"""Create or inspect rooms. Set TETHER_ROOM_MEMBER_FILE for member commands."""
 
 import argparse
 import asyncio
@@ -6,10 +6,14 @@ import json
 import os
 import re
 import sys
+from collections.abc import Awaitable, Callable
 from uuid import uuid4
 
 from cli import room_client
 from cli.room_client import Data, RoomError, Scope
+from cli.room_member import Member
+from cli.room_member_config import MEMBER_FILE, invitation
+from cli.room_member_data import DEFAULT_LIMIT, KINDS
 
 # Room text must not drive the terminal, reorder it or fake a line of output.
 UNSAFE = re.compile(
@@ -100,18 +104,157 @@ def show_agents(result: Data) -> None:
         print("  More agents are in the room.")
 
 
+async def participate(args: argparse.Namespace) -> Data:
+    member = Member(invitation())
+    query = {
+        key: value
+        for key, value in vars(args).items()
+        if key not in {"command", "run", "show", "json", "seconds", "mentions"}
+    }
+    if args.command == "wait":
+        return await member.wait(query, args.seconds, args.mentions)
+    return await member.call("room_" + args.command.replace("-", "_"), query)
+
+
+def show_member(result: Data) -> None:
+    if "rooms" in result:
+        print(result["rooms"][0]["room_id"])
+        return
+    print(f"Room {result['room_id']}")
+    if "member" in result:
+        member = result["member"]
+        lead = " (lead)" if member["lead"] else ""
+        print(f"Joined as @{member['name']} ({member['kind']}){lead}")
+        print(result["help"])
+    if "agents" in result:
+        for agent in result["agents"]:
+            paused = "paused" if agent["paused"] else "unpaused"
+            print(
+                f"  {agent['id']}  @{agent['name']}  {agent['provider']}  "
+                f"{agent['state']}  {paused}"
+            )
+        if not result["agents"]:
+            print("  No managed agents.")
+        if result["truncated"]:
+            print("  More agents are in the room.")
+    if "messages" in result:
+        for msg in result["messages"]:
+            print(
+                f"\n{msg['message_id']}  {line(msg['author'])} "
+                f"({msg['author_kind']})  {line(msg['at'])}"
+            )
+            for row in safe(msg["text"]).split("\n"):
+                print(f"    {row}")
+            if msg["truncated"]:
+                print("  Message shortened.")
+        if result.get("timed_out"):
+            print("Wait expired without a matching message.")
+        elif not result["messages"]:
+            print("No messages.")
+        if result["cursor"]:
+            print(f"Cursor: --after {result['cursor']}")
+        if result["has_more"]:
+            print("More messages available.")
+    if "request_id" in result:
+        if "message_id" in result:
+            print(f"Posted message {result['message_id']}")
+        elif "agent_request_id" in result:
+            print(f"Pending owner review: {result['agent_request_id']}")
+        else:
+            print(f"Pause acknowledged for {result['agent_id']}")
+        print(f"Request: {result['request_id']}")
+
+
+class RoomParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        # Don't echo arbitrary values from invalid flags or arguments.
+        super().error("Invalid arguments. Use --help for usage.")
+
+
 def parser() -> argparse.ArgumentParser:
-    root = argparse.ArgumentParser(prog="tether-room", description=__doc__)
+    root = RoomParser(prog="tether-room", description=__doc__)
     commands = root.add_subparsers(dest="command", required=True)
     output = argparse.ArgumentParser(add_help=False)
     output.add_argument("--json", action="store_true", help="print one JSON object")
 
-    def add(name, run, show, summary) -> argparse.ArgumentParser:
+    def add(
+        name: str,
+        run: Callable[[argparse.Namespace], Awaitable[Data]],
+        show: Callable[[Data], None],
+        summary: str,
+    ) -> argparse.ArgumentParser:
         command = commands.add_parser(
-            name, parents=[output], help=summary, description=summary
+            name,
+            parents=[output],
+            help=summary,
+            description=summary,
+            allow_abbrev=False,
         )
         command.set_defaults(run=run, show=show)
         return command
+
+    if MEMBER_FILE in os.environ:
+        add("list", participate, show_member, "Confirm the invited room.")
+        add("agents", participate, show_member, "List managed agents and pause status.")
+        for name, summary in (
+            ("join", "Join and read one page from saved progress."),
+            ("read", "Read a page forward from saved progress or a chosen start."),
+            ("wait", "Wait for messages once. Press Ctrl-C to stop."),
+        ):
+            command = add(name, participate, show_member, summary)
+            command.add_argument(
+                "--limit",
+                type=int,
+                default=DEFAULT_LIMIT,
+                help="messages per page, 1 to 20 (default 12)",
+            )
+            if name != "join":
+                start = command.add_mutually_exclusive_group()
+                start.add_argument(
+                    "--after",
+                    default=argparse.SUPPRESS,
+                    help="read after this visible message UUID",
+                )
+                start.add_argument(
+                    "--from-start",
+                    dest="after",
+                    action="store_const",
+                    const=None,
+                    default=argparse.SUPPRESS,
+                    help="reread from the earliest allowed message",
+                )
+            if name == "wait":
+                command.add_argument(
+                    "--seconds",
+                    type=int,
+                    default=30,
+                    help="1 to 300 seconds (default 30)",
+                )
+                command.add_argument(
+                    "--mentions",
+                    action="store_true",
+                    help="show only @mentions, advancing past others",
+                )
+        for name, summary in (
+            ("post", "Post plain text without starting a turn."),
+            ("request-agent", "Ask the room owner to review an agent request."),
+            ("pause", "Pause a managed agent as the appointed lead."),
+        ):
+            command = add(name, participate, show_member, summary)
+            command.add_argument(
+                "--request-id",
+                default=argparse.SUPPRESS,
+                help="fresh UUID, reuse only for an identical retry",
+            )
+            if name == "post":
+                command.add_argument("text")
+            elif name == "request-agent":
+                command.add_argument("name")
+                command.add_argument("provider", choices=KINDS)
+                command.add_argument("reason")
+            else:
+                command.add_argument("agent_id")
+        return root
 
     command = add("create", create, show_create, "Create an empty room.")
     command.add_argument("title")

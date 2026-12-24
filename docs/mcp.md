@@ -1,11 +1,16 @@
-# Create and read Tether rooms from an MCP client
+# Use Tether rooms from an MCP client
 
 Codex CLI or Claude Code can launch `tether-mcp` locally over standard
 input and output. By default its only tool, `room_create`, adds an empty
 room to [Rooms](rooms.md). You can also [let it read rooms you
 name](#let-a-client-read-rooms). You need a running Tether server. You can
-leave connectors offline. No tool starts an agent, sends a message or
-reaches a terminal. The same operations work [from a shell](#use-a-shell-instead).
+leave connectors offline. These owner tools also work [from a
+shell](#use-a-shell-instead).
+
+To post as an external session, [install one room invitation](room-invites.md)
+or [create a room with a first member](room-invites.md#create-and-join-a-new-room).
+Those modes use a separate member socket for participation. No tool starts an
+agent, approves a request or reaches a terminal.
 
 ## Configure the adapter
 
@@ -13,7 +18,9 @@ Run `uv sync` in a trusted Tether checkout on the client computer. Replace
 `/opt/tether` below with its absolute path. The client starts the installed
 executable directly. The adapter opens no listening port.
 
-Set these environment variables before launching the client.
+For the owner examples below, leave `TETHER_ROOM_MEMBER_FILE`,
+`TETHER_MCP_CREATOR_NAME` and `TETHER_MCP_CREATOR_KIND` unset. Set these
+environment variables before launching the client.
 
 - `TETHER_MCP_URL` defaults to `ws://127.0.0.1:4444/ws/ui`. For a remote
   server use a [private HTTPS proxy](setup.md) and a URL such as
