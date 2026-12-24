@@ -69,6 +69,10 @@ async function check(width, theme) {
     return r;
   };
   const command = () => el("connector-command").textContent, status = () => el("setup-status").textContent;
+  const copyExactly = (button, text) => {
+    click(button);
+    assert(copied.length === 1 && copied.pop() === text, button + " copies just the visible command");
+  };
   const reject = (input, why) => {
     click("show-command");
     const error = el(input.getAttribute("aria-describedby"));
@@ -88,6 +92,9 @@ async function check(width, theme) {
   click("nav-machines");
   const before = [sent.length, writes.length, fetched.length, w.location.href];
   const url = " --url 'ws://" + new URL(doc.baseURI).host + "/ws/terminal'";
+  const install = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/6b41c5f75cb354f76bcf9ea447c230133d0b8ab7.zip'";
+  const tool = '"$(uv tool dir --bin)/tether-term"';
+  const args = " --machine lab" + url;
   const flags = " --project 'dev-s-app=/work/dev'\\''s app'";
   const privatePath = "/private/team's QA = $HOME";
   const named = " --claude-profile 'Team.1_a-b=/private/team'\\''s QA = $HOME' --claude-profile 'team.1_a-b=/private/other'";
@@ -97,11 +104,34 @@ async function check(width, theme) {
     click("connect-from-rooms");
     if (ssh) el("machine-form").elements.method[1].click();
     put(el(ssh ? "ssh-host" : "machine"), ssh ? "dev@lab" : "lab");
-    const base = (ssh ? "uv run tether-ssh dev@lab" : "uv run tether-term") + " --machine lab" + url;
+    const base = (ssh ? "uv run tether-ssh dev@lab" : install + " && " + tool) + args;
+    assert(shown("copy-install") === ssh && !shown("direct-options"), "only SSH has a separate install step");
+    assert(!el("advanced").open && el("ssh-bin").disabled && !el("ssh-path").textContent &&
+      !shown("ssh-path") && !shown("copy-path"), "closed Advanced has no visible path command or copy button");
+    click("copy-path");
+    assert(!copied.length, "a hidden path control cannot copy");
+    if (ssh) {
+      assert(el("ssh-install").textContent === install && el("install-where").textContent.includes("remote"), "same install on remote computer");
+      copyExactly("copy-install", install);
+      assert(!command() && !status() && shown("machine-form"), "copying the install does not start the bridge");
+    }
     assert(!shown("agent-tools") && !shown("add-profile") && !shown("provider-tips"), "no agent steps for terminals");
     click("show-command");
-    assert(command() === base, "one name, no access flags");
+    assert(command() === base && shown("direct-options") === !ssh && !shown("copy-install"), "one name, no access flags");
+    if (!ssh) {
+      const where = el("run-where").textContent;
+      assert(el("first-run").checked && where.includes("any folder") && where.includes("GitHub") &&
+        where.includes("Zellij") && where.includes("uv") && where.includes("only the connector"), "first run on target without a checkout");
+      copyExactly("copy-command", base);
+      click("reconnect");
+      assert(command() === "tether-term" + args && el("run-where").textContent.includes("PATH"), "short reconnect without installation");
+      copyExactly("copy-command", command());
+      el("command-help").open = true;
+      assert(el("tool-path").textContent === tool && el("direct-help").textContent.includes("uv run --offline"), "PATH and checkout recovery");
+      fits();
+    }
     click("edit-setup");
+    assert(!command() && !el("command-help").open && !el("reconnect").checked, "edit drops the command and resets first run");
     assert(!shown("with-manage") && !el("with-manage").checked && el("with-manage").disabled, "management starts off");
     click("with-create");
     assert(shown("with-manage") && !el("with-manage").checked && !shown("manage-warning"), "creation alone grants no management");
@@ -112,6 +142,10 @@ async function check(width, theme) {
     click("show-command");
     const managed = base + " --allow-new-terminals --allow-manage-terminals";
     assert(command() === managed && el("run-access").textContent.includes("verified new sessions"), "explicit second option on the chosen connector");
+    if (!ssh) {
+      click("reconnect");
+      assert(command() === "tether-term" + args + " --allow-new-terminals --allow-manage-terminals", "reconnect keeps both explicit grants");
+    }
     const connected = {name:"lab",transport:ssh ? "ssh" : "local",sessions:[],create:true,reported:true};
     const enabled = {...connected,manage:true,generation:"c".repeat(32)};
     for (const m of [connected, {...enabled,manage:false}, {...enabled,generation:"bad"}]) {
@@ -166,6 +200,13 @@ async function check(width, theme) {
     click("show-command");
     assert(command() === base + flags + named && doc.activeElement === el("run-title") && shown("profile-version"), "literal paths, exact alias case and order");
     assert(!el("run-access").textContent.includes("/private/") && !copied.length, "aliases only in summary, no automatic copy");
+    if (!ssh) {
+      click("reconnect");
+      assert(command() === "tether-term" + args + flags + named && shown("profile-version"), "same quoted folders and profiles on reconnect");
+      copyExactly("copy-command", command());
+      click("first-run");
+      assert(command() === base + flags + named, "switching back restores only the install prefix");
+    }
     fits();
     const machine = {name:"lab",projects:["dev-s-app"],transport:ssh ? "ssh" : "local",sessions:[],reported:true,providers:["codex","claude"]};
     terms(machine);
@@ -194,10 +235,7 @@ async function check(width, theme) {
     assert(doc.activeElement === second.name && !el("profile-help").hidden, "remove focuses surviving profile");
     click("show-command");
     assert(command() === base + flags + " --claude-profile 'new=/private/other'", "edited and removed names do not linger");
-    if (ssh) {
-      click("copy-command");
-      assert(copied.length === 1 && copied[0] === command(), "one explicit copy");
-    }
+    if (ssh) copyExactly("copy-command", command());
     click("edit-setup");
     second.remove.click();
     assert(doc.activeElement === el("add-profile") && !shown("profile-help"), "all profiles can be removed");
@@ -205,6 +243,15 @@ async function check(width, theme) {
     assert(el("add-profile").disabled, "profile limit");
     click("show-command");
     assert(command().split("--claude-profile").length === 33, "all 32 valid entries");
+    const preview = el("connector-command");
+    assert(preview.scrollWidth <= preview.clientWidth + 1 && preview.clientHeight < preview.scrollHeight, "long command wraps and scrolls vertically");
+    if (!ssh) {
+      preview.scrollTop = preview.scrollHeight;
+      click("reconnect");
+      assert(!preview.scrollTop && command().startsWith("tether-term" + args), "switching a long preview shows its new first line");
+    }
+    copyExactly("copy-command", command());
+    fits();
     click("edit-setup");
     click("with-project");
     click("show-command");
@@ -228,10 +275,11 @@ async function check(width, theme) {
     add("new", privatePath);
     click("cancel-setup");
     assert(!command() && !el("profiles").childElementCount && !el("folders").childElementCount &&
+      !el("ssh-install").textContent && !el("ssh-check").textContent && !el("ssh-path").textContent &&
       doc.activeElement === el("connect-from-rooms"), "closing forgets setup");
   }
   assert(JSON.stringify(before) === JSON.stringify([sent.length, writes.length, fetched.length, w.location.href]) &&
-    !logged.join(" ").includes("/private/") && copied.length === 1, "no setup traffic, storage, history changes, logging or silent copies");
+    !logged.join(" ").includes("/private/") && !copied.length, "no setup traffic, storage, history changes, logging or silent copies");
   click("connect-from-rooms");
   put(el("machine"), "lab");
   click("with-project");

@@ -68,11 +68,16 @@ On a phone, open the navigation menu first.
 
 ## Add another computer
 
-In **Machines** or **Terminals**, choose **Connect a computer**, then connect
-directly or over SSH. Terminals need no project. To use agents too, select
-**Enable coding agents** and list the folders you trust. Tether builds a
-command, says where to run it and waits for the computer to connect. See [Rooms and SSH](docs/rooms.md) and
-[private phone access](docs/setup.md).
+Install uv and Zellij on the other computer. In **Machines** or **Terminals**,
+choose **Connect a computer → Directly**. Enter a name, choose **Show command**
+and copy the **Install and connect** command. Run it in any folder on the
+other computer. It installs `tether-term` from
+GitHub for your account and starts only the connector. Leave it running.
+Choose **Reconnect** if `tether-term` is already on PATH.
+
+Terminals need no project. For agents, select **Enable coding agents** and
+list the folders you trust. See [SSH setup](docs/rooms.md#reach-a-computer-over-ssh)
+and [private phone access](docs/setup.md).
 
 **Protect every route with a private network or authenticated HTTPS proxy.**
 Anyone with access can type as you and request agent edits. Project aliases

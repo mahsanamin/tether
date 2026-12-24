@@ -2,7 +2,7 @@
 // the room (shared sessions, progress, pins) and from sessions opened here.
 // Closing or minimizing only stops viewing. Nothing here ends or renames a
 // session, and opening one is always an explicit choice.
-import { button, el, node, options } from "./dom.js?v=52";
+import { button, el, node, options } from "./dom.js?v=53";
 
 const TABS = "tether-dock-tabs", SIZE = "tether-dock-size";
 const pairName = t => t.session + " on " + t.machine;

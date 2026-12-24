@@ -7,19 +7,28 @@ in the same room, even across machines.
 
 ## Connect a computer
 
-Choose **Connect a computer** in **Machines** or **Terminals**. The guide
-builds a command. You run it yourself: Tether never connects, checks a host
-or sends what you type in the form.
+Choose **Connect a computer** in **Machines** or **Terminals**. The browser
+builds commands locally. It never checks a host, runs a command or sends
+what you type in the form.
 
-| | Run the command on | Choose it when |
+| | Start the connection on | Choose it when |
 | --- | --- | --- |
 | **Directly** | The computer with your Zellij sessions | You can open a terminal there |
 | **Connect over SSH** | The Tether server | The server can log in to it with an SSH key |
 
-Both need Zellij and a Tether checkout on the computer with the sessions.
-Run `uv sync` in that checkout to install `tether-term`. A direct command
-uses the address you opened Tether at, so `127.0.0.1` only works on the
-server itself. It is fine for SSH, because that command runs on the server.
+Install uv and Zellij on the computer with the sessions. For **Directly**,
+choose **Show command → Install and connect → Copy command**. Paste it in
+a terminal in any folder on that computer. It checks Zellij, installs
+`tether-term` for your account from a pinned Tether download on GitHub,
+and starts only the connector. No checkout is needed. Leave it running.
+Choose [Reconnect](setup.md#reconnect-without-installing) for an existing
+installation or a prepared local checkout.
+
+The command uses the address you opened Tether at. For another computer,
+use a private network address. A loopback address such as `127.0.0.1` only
+works on the server itself, including the [SSH bridge](#reach-a-computer-over-ssh).
+Enter any proxy login at the terminal prompt. If required, set `TETHER_TOKEN`
+privately in the terminal that starts the connection.
 
 Terminal access needs no project or coding CLI. Existing sessions open view
 only by default. **Allow new terminals from Tether** and **Enable coding agents** are
@@ -28,17 +37,20 @@ connection or the SSH host.
 
 For agents, list each folder by its full path. Tether suggests a label from
 the folder name, and you can change it. The label is the project name you pick
-when you add an agent. It does not limit terminals and is not a sandbox.
+when you add an agent. The path only sets the agent’s working folder.
+It does not limit terminals or isolate the agent.
 To change folders or profiles later, stop the connector and run a new command.
 
 ## Connect a project
 
 Run the connector as the user who can run Zellij and the signed-in CLI.
 Use the same Tether version on both sides. Omit all project flags for
-terminal access alone.
+terminal access alone. The direct examples here assume `tether-term` is on
+PATH and the server is local. For a different server, keep the `--url`
+from the guide.
 
 ```sh
-uv run tether-term --machine studio --project api=/work/api --project site=/work/site
+tether-term --machine studio --project api=/work/api --project site=/work/site
 ```
 
 **Machines** lists installed providers and project aliases. Discovery
@@ -66,24 +78,34 @@ reports only the names. Omit the flags for the default sign-in.
 
 ## Reach a computer over SSH
 
-On the remote host, install Zellij and Tether, plus the coding CLI if you
-want agents. On the server, connect normally once and verify the host key.
-Configure key-based login and any nonstandard port in OpenSSH. Then check
-that SSH finds both programs. Replace `office` with your host.
+**On the remote computer**, install uv and Zellij as the user who owns
+the sessions. In **Connect over SSH**, choose **Copy install command**
+and run it there once in any folder. Skip this step if `tether-term` is
+already installed. Install and sign in to a coding CLI there if you want agents.
+
+**On the Tether server**, configure key-based login and any nonstandard
+port in OpenSSH. Log in once and verify the host key. After logging out,
+check that SSH finds both programs. Replace `office` with your host.
 
 ```sh
 ssh office 'command -v zellij && command -v tether-term'
 ```
 
-- **Two paths:** ready.
-- **One path:** SSH cannot find tether-term. In the Tether checkout on the remote host, run `echo "$PWD/.venv/bin/tether-term"`. Enter the result under **Advanced**, or pass it as `--remote-bin`.
-- **No paths:** SSH cannot find Zellij. SSH commands can use a shorter PATH than your login shell. Add Zellij's folder to PATH in `~/.zshenv` for zsh, or near the top of `~/.bashrc` for bash.
+- **Two paths** means you can start the bridge.
+- **One path** means SSH cannot find `tether-term`. Open **Advanced** and
+  choose **Copy path command**. Run `printf '%s\n' "$(uv tool dir --bin)/tether-term"`
+  on the remote computer after the uv tool install. Paste the printed path
+  into **Advanced** and leave it open. For an existing checkout, use the
+  absolute path to its `.venv/bin/tether-term` instead.
+- **No paths** means SSH cannot find Zellij. Check that the remote account
+  has Zellij on PATH for non-interactive SSH commands and try again.
 
-Start the bridge beside the server and leave it running.
+Choose **Show command**. Start the bridge in the Tether checkout on the
+server and leave it running. Here is an example with a remote path.
 
 ```sh
 uv run tether-ssh user@host --machine lab --project api=/work/api \
-  --remote-bin /opt/tether/.venv/bin/tether-term
+  --remote-bin /home/user/.local/bin/tether-term
 ```
 
 Omit the last option if tether-term is on the remote PATH. The bridge
@@ -143,7 +165,7 @@ it on where the connector starts, for a direct connector or for the SSH bridge.
 Under **Machines**, **Allow new terminals from Tether** adds the option for you.
 
 ```sh
-uv run tether-term --machine studio --allow-new-terminals
+tether-term --machine studio --allow-new-terminals
 uv run tether-ssh user@host --machine lab --allow-new-terminals
 ```
 
@@ -175,7 +197,7 @@ SSH, on the Tether server. Anyone with access to your Tether can then request
 these changes. Keep it private.
 
 ```sh
-uv run tether-term --machine studio --allow-new-terminals --allow-manage-terminals
+tether-term --machine studio --allow-new-terminals --allow-manage-terminals
 uv run tether-ssh user@host --machine lab --allow-new-terminals --allow-manage-terminals
 ```
 
