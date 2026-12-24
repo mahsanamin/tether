@@ -1,10 +1,12 @@
 // The room details panel: what the room is for, its plan and links, the shared
 // session it started from, and its life cycle. People write all of it. Nothing
-// is extracted, summarized or sent from here.
-import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=41";
-import { roomLink } from "./links.js?v=41";
-import { statusOf } from "./roomlist.js?v=41";
-import { briefName, createPlace, PURPOSES } from "./setup.js?v=41";
+// is extracted, summarized or sent from here. What messages report is listed
+// apart, by reports.js, and never fills in these details.
+import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=42";
+import { copyText, roomLink } from "./links.js?v=42";
+import { createReports } from "./reports.js?v=42";
+import { statusOf } from "./roomlist.js?v=42";
+import { briefName, createPlace, PURPOSES } from "./setup.js?v=42";
 
 const TEXT = ["title", "brief", "source_url", "intent", "context", "now", "next"];
 const LABELS = { title: "Title", brief: "Brief", source_url: "Source link", intent: "Intent", context: "Context", now: "Now",
@@ -14,6 +16,7 @@ const details = r => ({
   place: { machine: r.machine || "", project: r.project || "" },
 });
 const equal = (a, b) => !!a && !!b && a.machine === b.machine && a.session === b.session;
+const briefText = r => r.brief ? [r.brief, r.source_url && !linkProblem(r.source_url) && "Source: " + r.source_url].filter(Boolean).join("\n\n") : "";
 const plain = v => typeof v === "string" ? v : Array.isArray(v) ? v.join("\n") : v.machine ? v.machine + (v.project ? " / " + v.project : "") : "";
 
 // What can be done with a room in its present state, for this server.
@@ -28,9 +31,11 @@ export const roomActions = (r, supports) => [...ACTIONS[statusOf(r)].filter(([ty
 // ctx: room(), rooms(), supports(name), online(), locked(), request(type, data, extra),
 // edit(type) for a named confirmation, live(pair), sessions(), openShared(pair),
 // keep(pair) and unshare(pair) confirm replacement or removal,
-// addressed(agentId, text), closed() after the panel hides.
+// addressed(agentId, text), closed() after the panel hides, open(target) to
+// show a message.
 export function createWork(ctx) {
   const panel = el("room-work"), form = el("work-form"), fields = form.elements;
+  const reports = createReports(ctx);
   // Unsaved edits per room: the saved values they started from, the edited
   // values and the revision they were checked against. Kept in this tab only.
   const drafts = new Map(), conflicts = new Map();
@@ -222,6 +227,46 @@ export function createWork(ctx) {
     el("work-facts").replaceChildren(...facts);
   }
 
+  // Copy what is saved, only when asked, to use anywhere else.
+  const COPY = {
+    "copy-brief": briefText,
+    "copy-work": r => {
+      const parts = ["intent", "now", "next", "context"].filter(k => r[k]).map(k => LABELS[k] + ":\n" + r[k]);
+      for (const k of ["links", "outcomes"]) {
+        const items = (r[k] || []).filter(v => k === "outcomes" || !linkProblem(v));
+        if (items.length) parts.push(LABELS[k] + ":\n" + items.map(v => "- " + v).join("\n"));
+      }
+      return parts.length ? [r.title, ...parts].join("\n\n") : "";
+    },
+  };
+  let copyRoom = null, copyTimer;
+  function copied(text, manual = "") {
+    clearTimeout(copyTimer);
+    el("copy-status").textContent = text;
+    el("copy-text").value = manual;
+    el("copy-manual").hidden = !manual;
+  }
+  function copies(r) {
+    if (copyRoom !== r.id) copied("");
+    copyRoom = r.id;
+    el("copy-brief").textContent = "Copy " + briefName(r.purpose).toLowerCase();
+    for (const [id, make] of Object.entries(COPY)) el(id).hidden = !make(r);
+  }
+  for (const [id, make] of Object.entries(COPY)) el(id).onclick = async () => {
+    const r = ctx.room(), text = make(r), done = await copyText(text);
+    if (ctx.room()?.id !== r.id) return;
+    copied(done ? "Copied." : "This browser did not allow copying. Copy it here:", done ? "" : text);
+    if (done) copyTimer = setTimeout(() => copied(""), 2500);
+    else {
+      el("copy-text").focus();
+      el("copy-text").select();
+    }
+    el("copy-close").onclick = () => {
+      copied("");
+      el(id).focus();
+    };
+  };
+
   // The session a live room started from stays named after it ends, goes
   // offline or is replaced. Every change is one explicit choice.
   function live(r) {
@@ -317,7 +362,7 @@ export function createWork(ctx) {
   el("brief-draft").onclick = () => {
     const r = ctx.room(), id = el("brief-agent").value;
     if (!r.agents.some(a => a.id === id)) return;
-    const text = [r.brief, r.source_url && "Source: " + r.source_url].filter(Boolean).join("\n\n");
+    const text = briefText(r);
     close(false);
     ctx.addressed(id, text);
   };
@@ -364,6 +409,8 @@ export function createWork(ctx) {
     el("work-edit").hidden = !open;
     el("work-edit").disabled = !ctx.supports("room_update");
     el("work-kept").hidden = open || !d;
+    copies(r);
+    reports.render(r);
     live(r);
     brief(r);
     if (el("room-id").value !== r.id) {
@@ -375,6 +422,7 @@ export function createWork(ctx) {
   function close(focus = true) {
     if (panel.hidden) return;
     panel.hidden = true;
+    reports.close();
     render();
     ctx.closed();
     if (focus) el("show-work").focus({ preventScroll: true });
@@ -383,7 +431,7 @@ export function createWork(ctx) {
   panel.addEventListener("keydown", e => {
     if (e.key === "Escape" && !e.isComposing) {
       e.preventDefault();
-      close();
+      if (!reports.back()) close();
     }
   });
   return {
@@ -392,6 +440,7 @@ export function createWork(ctx) {
     open() {
       panel.hidden = false;
       render();
+      if (reports.resume()) return;
       panel.scrollTop = 0;
       el("work-title").focus({ preventScroll: true });
     },
@@ -400,6 +449,7 @@ export function createWork(ctx) {
     follow(rooms) {
       for (const id of drafts.keys()) if (!rooms.some(r => r.id === id)) drafts.delete(id);
       for (const r of rooms) follow(r);
+      reports.forget(new Set(rooms.map(r => r.id)));
     },
   };
 }

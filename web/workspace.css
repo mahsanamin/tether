@@ -97,7 +97,6 @@
 #workspace #work-facts :is(p,a) {margin:0;color:var(--text);font-size:14px}
 #workspace #work-facts a {color:var(--accent-strong)}
 #workspace #room-work button {font-size:13px;padding:7px 11px}
-#work-edit {margin-top:10px}
 #room-work .with-button {margin-top:8px}
 #room-work .with-button :is(input,select,textarea) {flex:1;min-width:0}
 #room-work .with-button button {flex:none}

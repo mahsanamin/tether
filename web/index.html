@@ -7,21 +7,22 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=41"></script>
-    <meta name="app-version" content="41" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=41" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=41" />
-    <link rel="manifest" href="/manifest.webmanifest?v=41" />
+    <script src="/appearance.js?v=42"></script>
+    <meta name="app-version" content="42" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=42" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=42" />
+    <link rel="manifest" href="/manifest.webmanifest?v=42" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=41" />
-    <link rel="stylesheet" href="/style.css?v=41" />
-    <link rel="stylesheet" href="/rooms.css?v=41" />
-    <link rel="stylesheet" href="/workspace.css?v=41" />
-    <link rel="stylesheet" href="/conversation.css?v=41" />
-    <link rel="stylesheet" href="/terminals.css?v=41" />
-    <link rel="stylesheet" href="/members.css?v=41" />
-    <link rel="stylesheet" href="/files.css?v=41" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=42" />
+    <link rel="stylesheet" href="/style.css?v=42" />
+    <link rel="stylesheet" href="/rooms.css?v=42" />
+    <link rel="stylesheet" href="/workspace.css?v=42" />
+    <link rel="stylesheet" href="/conversation.css?v=42" />
+    <link rel="stylesheet" href="/terminals.css?v=42" />
+    <link rel="stylesheet" href="/members.css?v=42" />
+    <link rel="stylesheet" href="/files.css?v=42" />
+    <link rel="stylesheet" href="/reports.css?v=42" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -172,7 +173,9 @@
                     <dl id="work-facts"></dl>
                     <p id="work-empty"></p>
                     <p id="work-kept" hidden>Your unsaved edits are kept in this tab until the room is open again.</p>
-                    <button type="button" id="work-edit">Edit details</button>
+                    <div class="actions"><button type="button" id="work-edit">Edit details</button><button type="button" id="copy-brief" hidden></button><button type="button" id="copy-work" hidden>Copy work</button></div>
+                    <p id="copy-status" role="status"></p>
+                    <div id="copy-manual" hidden><textarea id="copy-text" rows="6" readonly aria-label="Text to copy"></textarea><button type="button" id="copy-close">Close</button></div>
                   </section>
                   <form id="work-form" novalidate hidden>
                     <div id="work-conflict" role="status" hidden></div>
@@ -195,6 +198,11 @@
                       <div class="actions"><button type="button" id="work-cancel">Discard edits</button><button class="primary" id="work-save">Save</button></div>
                     </div>
                   </form>
+                  <section id="work-reports" aria-labelledby="reports-heading">
+                    <h4 id="reports-heading">From the conversation</h4>
+                    <p id="reports-count"></p>
+                    <div class="actions"><button type="button" id="show-reports">Browse results and links</button></div>
+                  </section>
                   <section id="work-brief" hidden>
                     <h4>Use it in a message</h4>
                     <p>Puts the brief in the message box. You check it and send it.</p>
@@ -212,6 +220,16 @@
                     <p id="work-life"></p>
                     <div class="actions" id="work-actions"></div>
                   </section>
+                  <div id="reports-view" role="region" aria-labelledby="reports-title" hidden>
+                    <button type="button" id="reports-back">← Details</button>
+                    <h4 id="reports-title" tabindex="-1">From the conversation</h4>
+                    <p id="reports-about">Written by people and agents in this room. Nothing here is checked, and it never changes the details you keep.</p>
+                    <p id="reports-note" role="status" hidden></p>
+                    <div id="reports-tabs" role="group" aria-label="What to show"></div>
+                    <p id="reports-empty" hidden></p>
+                    <div id="reports-list"></div>
+                    <button type="button" id="reports-more" hidden>Show more</button>
+                  </div>
                 </aside>
               </div>
             </div>
@@ -738,8 +756,8 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=41"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=41"></script>
-    <script type="module" src="/app.js?v=41"></script>
+    <script src="/vendor/xterm/xterm.js?v=42"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=42"></script>
+    <script type="module" src="/app.js?v=42"></script>
   </body>
 </html>

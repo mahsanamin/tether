@@ -1,0 +1,357 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Results and links checks</title>
+<!-- Serve the repository locally and open /tests/reports_ui.html. The server below is a stub. No provider, terminal or credential is used. -->
+<style>
+body {font:16px system-ui;margin:8px}
+iframe {flex:none;border:0;height:844px;display:block}
+#cases {display:flex;gap:10px}
+</style>
+<div id="result">Running…</div>
+<div id="cases"></div>
+<script type="module">
+import { collect, scan } from "/web/reports.js?v=42";
+import { quoted, quoteText, shorten } from "/web/turns.js?v=42";
+const result = document.querySelector("#result");
+const source = await (await fetch("/web/index.html")).text();
+const assert = (ok, label) => { if (!ok) throw Error(label); };
+const eq = (a, b, label) => assert(JSON.stringify(a) === JSON.stringify(b), label + ": " + JSON.stringify(a) + " is not " + JSON.stringify(b));
+const copy = value => JSON.parse(JSON.stringify(value));
+const wait = ms => new Promise(done => setTimeout(done, ms));
+const uid = (kind, n) => kind.repeat(8) + "-0000-4000-8000-" + String(n).padStart(12, "0");
+const F = "```", PULL = "https://github.com/example/project/pull/42";
+let serial = 0;
+const said = (text, name = "builder", id = uid("a", 1), extra = {}) => ({id:uid("b", ++serial), author:name, author_kind:"agent", author_id:id, agent_id:id, text,
+  at:new Date(Date.UTC(2026, 0, 1, 9, serial)).toISOString(), ...extra});
+const mine = (text, extra) => said(text, "You", "owner", {author_kind:"owner", agent_id:null, ...extra});
+const member = (text, n, name = "scout") => said(text, name, uid("d", n), {author_kind:"member", agent_id:null});
+
+// ---------- the reader alone ----------
+const kinds = text => scan(text).items.map(i => [i.kind, i.dest?.raw || i.text]);
+const reports = text => scan(text).items.filter(i => i.kind !== "link").map(i => i.kind + " " + i.text);
+const read = (...messages) => collect({agents:[{id:uid("a", 1), name:"builder"}], members:[], messages});
+const shape = list => list.map(t => [t.state, t.now.map(e => e.who.name), t.entries.length]);
+
+function labels() {
+  eq(reports("Work outcome: tests pass\nwork DISCARDED:the old plan\n  - Work outcome: a\n* WORK OUTCOME: b\n+\tWork outcome: c\n• Work outcome: d"),
+    ["outcome tests pass", "discarded the old plan", "outcome a", "outcome b", "outcome c", "outcome d"], "labels, bullets, capitals");
+  eq(reports("Hi\r\nWork outcome: one  \r\n\r\nWork discarded: two\rWork outcome: three"), ["outcome one", "discarded two", "outcome three"], "Windows and old Mac line breaks");
+  for (const no of ["My Work outcome: x", "Work outcomes: x", "Work outcome x", "Work outcome:", "Work outcome:   ", "Work outcome: ...", "The label is Work outcome: x", "Network outcome: x",
+    "**Work outcome:** x", "# Work outcome: x", "1. Work outcome: x", "[Work outcome: x](https://example.com/)", "Done! I finished the work. ✅", "Outcome: x", "Discarded: x"]) eq(reports(no), [], "not a report: " + no);
+  for (const quote of ["> Work outcome: x", "  > Work outcome: x", ">> Work outcome: x", "- > Work outcome: x", ">Work outcome: x", "> said\nWork outcome: x", "> - said\nand\nWork outcome: x"]) eq(reports(quote), [], "quoted: " + quote);
+  eq(reports("> said\n\nWork outcome: x\n>\nWork outcome: y\n> z\n- Work outcome: w"), ["outcome x", "outcome y", "outcome w"], "after a quote");
+  for (const code of [F + "\nWork outcome: x\n" + F, F + "md\r\nWork outcome: x\r\n" + F, "  " + F + "\n  Work outcome: x\n  " + F, F + "\nWork outcome: x", "~~~\nWork outcome: x\n~~~", "~~~~ md\n~~~\nWork outcome: x\n~~~~",
+    "````\n" + F + "\nWork outcome: x\n" + F + "\n````", "Run " + F + "\nWork outcome: x\n" + F, "`Work outcome: x`", "    Work outcome: x", "\tWork outcome: x", "  \tWork outcome: x", "-      Work outcome: x", "a\n\n    Work outcome: x",
+    "say `one\nWork outcome: x\ntwo`", "``a\nb`` Work outcome: x", F + "a" + F + "\n" + F + "\nls\n" + F + " Work outcome: x", "Work outcome: `https://example.com/x`", "Work outcome: **`x`**", "> " + F + "\n> Work outcome: x\n> " + F]) {
+    eq(reports(code), [], "code: " + code);
+  }
+  eq(reports("~~~\na\n~~~\nWork outcome: x\n" + F + "\nb\n" + F + "\nWork outcome: y\na `b\n\nWork outcome: z\nc` d"), ["outcome x", "outcome y", "outcome z"], "after code");
+  eq(reports("Work outcome: fixed `cart.total()` **now**"), ["outcome fixed `cart.total()` **now**"], "code inside a result stays");
+  const about = said("Work outcome: from the source\nhttps://example.com/source");
+  eq(kinds("Fine\n\n" + quoteText(quoted(uid("c", 1), about, "builder"))), [], "a reply does not repeat its quote");
+}
+
+function places() {
+  eq(kinds("See [docs](https://example.com/a_(b)), https://example.com/c). **https://example.com/d** mdnest://@team/plan.md."),
+    [["link", "[docs](https://example.com/a_(b))"], ["link", "https://example.com/c"], ["link", "https://example.com/d"], ["link", "mdnest://@team/plan.md"]], "references");
+  eq(scan("> https://example.com/a\nhttps://example.com/b\n\nhttps://example.com/c").items.map(i => i.quoted), [true, true, false], "quoted links say so");
+  for (const no of ["javascript:alert(1)", "[x](javascript:alert(1))", "[x](data:text/html,a)", "ftp://example.com/a", "ssh://host/a", "[x](https://user:pw@example.com/)", "https://user@example.com/", "https://exa\u202emple.com/",
+    "[x](//example.com)", "mdnest://user:pw@host/a.md", "mdnest://@a/\u202eb.md", "[ \u200b ](https://example.com/)", "`https://example.com/`", F + "\nhttps://example.com/\n" + F, "![a](https://user:pw@example.com/a.png)"]) {
+    eq(kinds(no), [], "not a reference: " + no);
+    const found = scan("Work outcome: ready " + no).items;
+    if (!no.includes(F)) eq(found.map(i => [i.kind, !!i.dest, i.text]), [["outcome", false, "ready " + no]], "but a result keeps it as text: " + no);
+  }
+  const one = (a, b) => { const r = read(said(a), said(b)); return r.links.length + r.results.length === 1; };
+  for (const [a, b] of [[PULL, PULL + "/files#diff-1"], [PULL + "/commits/abc?w=1", "https://GitHub.com/Example/Project/pull/42/"], ["https://jira.example.com/browse/ABC-1", "https://jira.example.com/browse/abc-1/?focusedCommentId=1#c"],
+    ["https://EXAMPLE.com:443/a", "https://example.com/a"]]) assert(one(a, b), "same place: " + a + " " + b);
+  for (const [a, b] of [[PULL, PULL.replace("42", "421")], [PULL, "https://github.com/example/other/pull/42"], [PULL, "http://github.com/example/project/pull/42"], [PULL, PULL.replace("github.com", "github.com:8443")], [PULL, PULL.replace("github.com", "github.com.evil.example")],
+    [PULL, PULL.replace("github.com", "git.example.com")], ["https://a.example/browse/ABC-1", "https://b.example/browse/ABC-1"], ["https://a.example/browse/ABC-1", "https://a.example:8443/browse/ABC-1"], ["https://a.example/browse/ABC-1", "http://a.example/browse/ABC-1"],
+    ["https://a.example/browse/ABC-1", "https://a.example/x/browse/ABC-1"], ["https://a.example/p?a=1", "https://a.example/p?a=2"], ["https://a.example/p#a", "https://a.example/p#b"], ["mdnest://@a/b.md", "mdnest://@c/b.md"]]) assert(!one(a, b), "not the same: " + a + " " + b);
+  const both = read(said("Work discarded: " + PULL + " and https://example.com/b, replaced"));
+  eq(shape(both.results), [["discarded", ["builder"], 1], ["discarded", ["builder"], 1]], "every link of a report");
+  eq(read(said(PULL + "\nmdnest://@team/a.page.md merged and shipped")).results, [], "the kind of link never makes a result");
+}
+
+function history() {
+  const a = uid("a", 1), b = uid("a", 2);
+  let r = read(said("Work outcome: [Cache fix](" + PULL + ")"), said("Work outcome: [Cache fix](" + PULL + ")"), said("Work outcome: [Cache rewrite](" + PULL + ")"), said("Work discarded: " + PULL + "/files too slow"),
+    said("Discarded? " + PULL), said("Work outcome: " + PULL));
+  eq(r.results[0].entries.map(e => e.kind + " " + (e.change || "")), ["outcome ", "outcome repeated", "outcome updated", "discarded ", "link ", "outcome restored"], "one history");
+  eq([r.results[0].state, r.results[0].now.length, r.links.length], ["outcome", 1, 0], "the newest statement of the writer counts");
+  eq(r.results[0].entries[3].dest.raw, PULL + "/files", "the original address stays");
+  // Another writer stands beside, never on top.
+  r = read(said("Work outcome: " + PULL), said("Work discarded: " + PULL, "reviewer", b), mine("I like " + PULL));
+  eq(shape(r.results), [["mixed", ["reviewer (removed)", "builder"], 3]], "both stay");
+  r = read(said("Work discarded: The old plan"), said("Work outcome: the   **old** plan", "x", b), said("Work discarded: The old plan", "x", b));
+  eq(shape(r.results), [["discarded", ["x (removed)", "builder"], 3]], "text results match by their words");
+  // The same name, two sessions one after the other.
+  r = read(member("Work outcome: " + PULL, 1), member("Work discarded: " + PULL, 2), member("Work outcome: " + PULL, 1));
+  eq([r.results[0].state, r.results[0].now.map(e => e.who.tag)], ["mixed", ["removed session, ID " + uid("d", 1), "removed session, ID " + uid("d", 2)]], "told apart by id");
+  // No stable id: never merged and never guessed.
+  const old = {author_kind:undefined, author_id:undefined, agent_id:null};
+  r = read(said("Work outcome: " + PULL, "ghost", a, old), said("Work discarded: " + PULL, "ghost", a, old));
+  eq([r.results[0].state, r.results[0].now.map(e => [e.who.name, e.who.tag])], ["mixed", [["ghost", "writer not recorded"], ["ghost", "writer not recorded"]]], "unknown writers");
+  // The original has left the room.
+  r = read(said("Work discarded: " + PULL));
+  assert(r.results[0].now[0].alone, "nothing earlier is known");
+  assert(!read(said("Work outcome: " + PULL), said("Work discarded: " + PULL)).results[0].now[0].alone, "the outcome is here");
+  // A label is kept with the message it came from.
+  r = read(said("[Design](https://example.com/d)", "x", b), said("https://example.com/d"));
+  eq(r.links[0].now.map(e => [e.dest.raw, e.who.name]), [["[Design](https://example.com/d)", "x (removed)"]], "useful label");
+}
+
+function bounded() {
+  eq(shorten("go to https://example.com/abc now", 20), "go to …", "a link is never cut");
+  eq(shorten("[a](https://example.com/abc) now", 5), "[a](https://example.com/abc) …", "or lost when it is all there is");
+  const big = scan("Work outcome: x\nWork discarded: x\n".repeat(900));
+  assert(big.items.length === 100 && big.cut, "a limit per message, and it is said");
+  let worst = [0];
+  for (const piece of ["`", "``a\n", "`\n", "~~~\n", "> ", ">", "- ", "\n- `", "Work outcome: ", "Work outcome: `\n", "\n \t", "[a](", "https://a)", "https://a ", "**", "\t", "1. ", "https://github.com/a/", "mdnest://a", "~"]) {
+    const text = piece.repeat(Math.ceil(32768 / piece.length)).slice(0, 32768), began = performance.now();
+    for (const odd of [text, text + "`", "Work outcome: " + text, F + "\n" + text]) scan(odd);
+    const ms = Math.round(performance.now() - began);
+    if (ms > worst[0]) worst = [ms, piece];
+  }
+  assert(worst[0] < 1500, "odd long text is quick: " + JSON.stringify(worst));
+  const full = Array.from({length:100}, (_, i) => said(("Work outcome: result " + i + " https://example.com/" + i + "\n" + "words ".repeat(30) + "\n").repeat(150), "w" + i % 9, uid("a", i % 9))), seen = new Map();
+  const room = {agents:[], members:[], messages:full};
+  collect(room, seen);
+  const began = performance.now();
+  collect(room, seen);
+  assert(performance.now() - began < 300, "unchanged messages are not read again");
+}
+
+// ---------- in the page ----------
+async function check(width, theme) {
+  const frame = document.createElement("iframe"), narrow = width <= 1100;
+  frame.width = width;
+  document.querySelector("#cases").replaceChildren(frame);
+  const loaded = new Promise(resolve => frame.onload = resolve);
+  frame.srcdoc = source.replaceAll('="/', '="/web/').replace(/<script type="module"[^>]*><\/script>/, "");
+  await loaded;
+  const w = frame.contentWindow, doc = frame.contentDocument;
+  doc.documentElement.dataset.theme = theme;
+  const area = map => ({getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: k => map.delete(k)});
+  for (const name of ["localStorage", "sessionStorage"]) Object.defineProperty(w, name, {configurable:true, value:area(new Map())});
+  let clipboard = true;
+  const copied = [], outside = [], sent = [];
+  Object.defineProperty(w.navigator, "clipboard", {configurable:true, value:{writeText: text => clipboard ? (copied.push(text), Promise.resolve()) : Promise.reject(Error("denied"))}});
+  Object.defineProperty(w.navigator, "sendBeacon", {configurable:true, value: url => outside.push(url)});
+  doc.execCommand = () => false;
+  w.fetch = url => (outside.push(String(url)), Promise.reject(Error("no")));
+  w.open = url => { outside.push(String(url)); };
+  w.XMLHttpRequest = class { open(_, url) { outside.push(url); } send() {} };
+
+  let rooms = [], socket, features = ["room_update","room_close","room_reopen","room_archive","room_restore","room_note"];
+  const receive = (type, payload) => socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload:copy(payload)})}));
+  const state = () => receive("rooms_state", {rooms, features});
+  const quiet = ["hello","rooms_list","room_mark_read","term_list"], writes = () => sent.filter(f => !quiet.includes(f.type));
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      super();
+      socket = this;
+      queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
+    }
+    send(data) { sent.push(JSON.parse(data)); }
+  };
+  const make = (id, title, messages, extra = {}) => ({purpose:"general",brief:"",source_url:"",machine:"",project:"",intent:"",context:"",now:"",next:"",links:[],outcomes:[],revision:0,status:"open",terminals:[],
+    live_source:null,read_id:null,id,title,agents:[],messages,members:[],agent_requests:[], ...extra});
+  const el = id => doc.getElementById(id), click = id => el(id).click(), text = id => el(id).textContent, shown = id => el(id).getClientRects().length > 0;
+  const cards = () => [...el("reports-list").querySelectorAll(".report")], card = words => cards().find(c => c.textContent.includes(words));
+  const key = (item, k) => item.dispatchEvent(new w.KeyboardEvent("keydown", {key:k,bubbles:true,cancelable:true}));
+  const row = r => {
+    el("room-filter").querySelector('[data-status="' + r.status + '"]').click();
+    el("room-list").querySelector('[data-room="' + r.id + '"]').click();
+  };
+  const browse = () => {
+    if (!shown("room-work")) click("show-work");
+    if (!shown("reports-view")) click("show-reports");
+  };
+  const fits = label => {
+    assert(doc.documentElement.scrollWidth <= width && el("room-work").scrollWidth <= el("room-work").clientWidth, label + " fits");
+    const right = el("room-work").getBoundingClientRect().right + 1;
+    for (const item of el("room-work").querySelectorAll("button,a,time,p,bdi,small,summary")) assert(!item.getClientRects().length || item.getBoundingClientRect().right <= right, label + " cut off: " + item.textContent.slice(0, 40));
+  };
+
+  const agent = {id:uid("a", 1), name:"builder", machine:"studio", project:"api", provider:"codex", model:"", permission:"read-only", state:"idle", session:null, terminal:"", paused:false, start_from:"recent"};
+  const evil = said("Work outcome: [https://bank.example/safe](https://evil.example:8443/x) is ready");
+  const main = make(uid("c", 1), "Release", [mine("Work outcome: Totals match to the cent"), said("Work outcome: [Cache fix](" + PULL + ")"), said("Work outcome: [Cache fix v2](" + PULL + "/files)"), member("Work discarded: " + PULL + " too slow", 1), evil,
+    said("Work discarded: https://user:pw@example.com/plan"), said("Read [the plan](mdnest://@team/notes/plan.md) and https://docs.example.com:8443/a?b=1"), mine("> https://docs.example.com:8443/a?b=1\n\nYes"),
+    ...Array.from({length:30}, (_, i) => said("Line " + i + "\n\nmore text")), said("Work outcome: " + "very long words ".repeat(400) + " https://example.com/" + "long".repeat(300))],
+    {agents:[agent], members:[{id:uid("d", 1), name:"scout", kind:"claude", start_from:"latest", state:"joined", read_id:null, lead:false}], brief:"Fix the totals", source_url:"https://example.com/task", intent:"Correct totals", now:"Checking", links:["https://example.com/one"], outcomes:["My own outcome"]});
+  const closed = make(uid("c", 2), "Finished", [said("Work outcome: shipped")], {status:"closed", now:"Nothing"});
+  const kept = make(uid("c", 3), "Archive", [said("Only words")], {status:"archived"});
+  const empty = make(uid("c", 4), "Empty", []);
+  rooms = [empty, kept, closed, main];
+  const script = doc.createElement("script");
+  script.type = "module";
+  script.src = "/web/app.js";
+  const started = new Promise(resolve => script.onload = resolve);
+  doc.body.append(script);
+  await started;
+  await wait(10);
+  receive("welcome", {legacy:false,terminals:{machines:[{name:"studio",transport:"local",reported:true,projects:["api"],providers:["codex"],prompts:[],sessions:[],agent_options:true,claude_profiles:[]}]}});
+  state();
+  row(main);
+  const panel = el("room-work"), before = JSON.stringify(rooms), draft = el("draft");
+  draft.value = "Half a thought";
+
+  // Details says how much there is, apart from the owner's own work.
+  click("show-work");
+  assert(text("reports-count").startsWith("5 reported results (1 discarded) and 2 links"), "counts: " + text("reports-count"));
+  assert(text("work-facts").includes("My own outcome") && !text("work-facts").includes("Cache fix"), "own details stay own");
+  // Copies are explicit, exact, and possible without a clipboard.
+  assert(!copied.length, "nothing copied by itself");
+  click("copy-brief");
+  await wait(5);
+  click("copy-work");
+  await wait(5);
+  eq(copied, ["Fix the totals\n\nSource: https://example.com/task", "Release\n\nIntent:\nCorrect totals\n\nNow:\nChecking\n\nLinks:\n- https://example.com/one\n\nOutcomes:\n- My own outcome"], "copies");
+  assert(text("copy-status") === "Copied." && !shown("copy-manual"), "says so");
+  clipboard = false;
+  click("copy-brief");
+  await wait(5);
+  assert(shown("copy-manual") && el("copy-text").value === copied[0] && doc.activeElement === el("copy-text") && el("copy-text").selectionEnd === copied[0].length, "selected to copy by hand");
+  fits("copy");
+  state();
+  assert(shown("copy-manual"), "stays during other news");
+  click("copy-close");
+  assert(!shown("copy-manual") && doc.activeElement === el("copy-brief"), "closed");
+  // Unsaved edits stay in the form while looking at reports.
+  click("work-edit");
+  el("work-form").elements.next.value = "Unsaved";
+  el("work-form").elements.next.dispatchEvent(new w.Event("input", {bubbles:true}));
+  assert(!shown("copy-work"), "no copy of something half edited");
+  panel.scrollTop = 200;
+  const at = panel.scrollTop;
+  click("show-reports");
+  assert(shown("reports-view") && !shown("work-form") && doc.activeElement === el("reports-title") && text("reports-title") === "From # Release" && panel.scrollTop === 0, "its own view");
+  key(doc.activeElement, "Escape");
+  assert(shown("work-form") && el("work-form").elements.next.value === "Unsaved" && Math.abs(panel.scrollTop - at) < 2 && doc.activeElement === el("show-reports"), "back in the same place");
+  click("work-cancel");
+
+  // Results.
+  browse();
+  eq([...el("reports-list").querySelectorAll("h5")].map(h => h.textContent), ["Reported outcomes (3)", "Reports that disagree (1)", "Reported as discarded (1)"], "groups");
+  eq(cards().map(c => c.dataset.state), ["outcome", "outcome", "outcome", "mixed", "discarded"], "states");
+  const own = card("Totals match"), split = card("Cache fix v2"), fake = card("bank.example"), login = card("user:pw");
+  assert(own.querySelector(".report-who").textContent === "You" && own.querySelector("time").dateTime === main.messages[0].at, "who and when");
+  eq([...split.querySelectorAll(":scope>.report-entry")].map(e => [e.dataset.kind, e.querySelector(".report-who").textContent, e.querySelector(".report-tag")?.textContent, e.querySelector(".report-kind").textContent]),
+    [["discarded", "scout", "session", "Discarded"], ["outcome", "builder", undefined, "Outcome, updated"]], "two writers, both shown");
+  assert(split.querySelector("a[href='" + PULL + "/files']").textContent === "Cache fix v2 (github.com)", "original target and host");
+  assert(fake.querySelector("a").textContent === "https://bank.example/safe (evil.example:8443)" && fake.querySelector(".report-address").textContent === "https://evil.example:8443/x", "a misleading label shows where it goes");
+  assert(!login.querySelector("a") && login.textContent.includes("only text") && login.textContent.includes("No earlier outcome"), "a login is never a link");
+  const long = card("very long words");
+  assert(long.textContent.length < 700 && !long.querySelector("a[href*='…']"), "long text is cut");
+  for (const a of el("reports-list").querySelectorAll("a")) assert(a.target === "_blank" && a.rel === "noopener noreferrer", "kept apart");
+  fits("results");
+  // History opens on demand and stays open through other news, as do focus and selection.
+  const past = split.querySelector("details");
+  assert(past.querySelector("summary").textContent === "History, 3 entries" && !past.querySelector(".report-entry"), "filled when opened");
+  past.open = true;
+  await wait(20);
+  eq([...past.querySelectorAll(".report-entry")].map(e => e.querySelector(".report-kind").textContent), ["Discarded", "Outcome, updated", "Outcome"], "newest first");
+  fits("history");
+  past.querySelector("summary").focus();
+  const words = own.querySelector(".report-text");
+  w.getSelection().selectAllChildren(words);
+  panel.scrollTop = 120;
+  const place = own.getBoundingClientRect().top;
+  main.messages.push(said("Work outcome: Something newer"));
+  state();
+  assert(card("Something newer") === cards()[0] && words.isConnected && w.getSelection().toString().includes("Totals match") && past.open && doc.activeElement === past.querySelector("summary"), "other news changes nothing else");
+  assert(Math.abs(own.getBoundingClientRect().top - place) < 2 || panel.scrollTop === 0, "and moves nothing");
+  main.messages.push(said("Work outcome: " + PULL));
+  state();
+  await wait(20);
+  const newer = card("scout");
+  assert(newer.querySelector("details").open && newer.querySelectorAll("details .report-entry").length === 4 && doc.activeElement === newer.querySelector("summary"), "news of its own keeps it open");
+  // The exact message, and back to the same place.
+  const link = card("bank.example").querySelector(".report-source");
+  panel.scrollTop = 60;
+  const top = panel.scrollTop;
+  link.click();
+  assert(doc.activeElement.dataset.message === evil.id && doc.activeElement.classList.contains("linked"), "the message itself");
+  eq(shown("room-work"), !narrow, "a small page shows the message");
+  if (narrow) {
+    click("show-work");
+    assert(shown("reports-view") && Math.abs(panel.scrollTop - top) < 2 && doc.activeElement.dataset.message === evil.id && panel.contains(doc.activeElement), "back where I was");
+    click("close-work");
+    click("show-work");
+    assert(!shown("reports-view") && shown("work-facts"), "once");
+    browse();
+  }
+  // Links.
+  el("reports-tabs").lastChild.click();
+  assert(el("reports-tabs").lastChild.getAttribute("aria-pressed") === "true" && cards().length === 2, "links");
+  const plan = card("mdnest://"), docs = card("docs.example.com:8443");
+  assert(!plan.querySelector("a") && plan.querySelector(".address").textContent === "mdnest://@team/notes/plan.md" && plan.textContent.includes("Select the address"), "an address to copy");
+  assert(docs.querySelector(".report-tag").textContent.includes("note") && docs.textContent.includes("in a quote") && docs.querySelector("summary").textContent === "All 2 mentions", "quoted, and by whom");
+  fits("links");
+
+  // A source removed from the history.
+  main.messages.splice(6, 2);
+  state();
+  assert(!cards().length && shown("reports-empty") && text("reports-note").includes("2 messages with results or links left"), "gone, and it says so");
+  main.messages = [...Array.from({length:60}, (_, i) => said("Work outcome: result number " + i + ".")), ...Array.from({length:40}, () => said("x"))];
+  state();
+  el("reports-tabs").firstChild.click();
+  assert(cards().length === 20 && text("reports-more") === "Show more, 40 left" && text("reports-note").includes("latest 100 messages"), "a page at a time");
+  click("reports-more");
+  assert(cards().length === 40 && doc.activeElement === cards()[20].querySelector(".report-source"), "more, from there");
+  // A new name, offline, then other rooms.
+  main.title = "Release two";
+  state();
+  assert(text("reports-title") === "From # Release two" && cards().length === 40, "renamed");
+  socket.dispatchEvent(new w.Event("close"));
+  assert(text("reports-note").startsWith("Offline.") && cards().length === 40, "offline keeps what is known");
+  fits("offline");
+  row(closed);
+  assert(!shown("reports-view"), "another room starts at its details");
+  browse();
+  assert(cards().length === 1 && text("reports-list").includes("shipped") && !text("reports-list").includes("result number") && shown("room-closed"), "only this room, also when closed");
+  row(kept);
+  browse();
+  assert(text("reports-empty") === "No results reported here.", "read only and empty");
+  row(empty);
+  browse();
+  assert(text("reports-empty").includes("Work discarded:") && !cards().length, "how to report");
+  fits("empty");
+  key(el("reports-title"), "Escape");
+  key(el("show-reports"), "Escape");
+  assert(!shown("room-work"), "Escape twice closes Details");
+
+  eq(writes(), [], "nothing was sent");
+  eq(outside, [], "nothing was fetched or opened");
+  eq(copied.length, 2, "only the copies I asked for");
+  for (const e of w.performance.getEntriesByType("resource")) assert(new URL(e.name).origin === location.origin, "loaded " + e.name);
+  row(main);
+  assert(draft.value === "Half a thought", "draft kept");
+  assert(JSON.parse(before).length === rooms.length, "records untouched");
+
+  // An older server: no details to keep, the conversation is still there.
+  rooms = [{id:main.id, title:"Old", agents:[{...agent}], messages:[{id:uid("b", 900), author:"You", agent_id:agent.id, text:"Work outcome: from me", at:"bad"}, {author:"builder", agent_id:agent.id, text:"Work outcome: no id", at:"2026-01-01T00:00:00Z"}]}];
+  features = [];
+  receive("welcome", {legacy:false,terminals:{machines:[]}});
+  state();
+  browse();
+  assert(!el("copy-work").getClientRects().length && cards().length === 2 && card("from me").textContent.includes("Time not recorded") && card("no id").textContent.includes("cannot be opened"), "older records");
+}
+
+const theme = location.search === "?dark" ? "dark" : "light", widths = [390, 900, 1440];
+try {
+  labels();
+  places();
+  history();
+  bounded();
+  // One at a time: frames side by side take the keyboard focus from each other.
+  for (const width of widths) await check(width, theme).catch(e => { throw Error(width + ": " + e.stack); });
+  result.textContent = "PASS · text, " + widths.join(", ") + " · " + theme;
+} catch (e) {
+  console.error(e);
+  result.textContent = "FAIL " + e.message;
+}
+document.title = result.textContent.slice(0, 120);
+</script>
