@@ -2,11 +2,11 @@
 // folding, previews of linked messages, the message menu, and where the reader
 // is. A message already on screen is never rebuilt for unrelated news, so a
 // selection, focus or an open fold survives. It shows messages. It never sends.
-import { COLORS, portrait } from "./agents.js?v=39";
-import { button, el, node, same } from "./dom.js?v=39";
-import { copyText, roomLink } from "./links.js?v=39";
-import { sessionMark } from "./members.js?v=39";
-import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=39";
+import { COLORS, portrait } from "./agents.js?v=40";
+import { button, el, node, same } from "./dom.js?v=40";
+import { copyText, roomLink } from "./links.js?v=40";
+import { sessionMark } from "./members.js?v=40";
+import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=40";
 
 const LONG_CHARS = 1600, LONG_LINES = 20, GAP = 5 * 60000, NEAR = 64;
 
@@ -151,8 +151,10 @@ export function createConversation(ctx) {
       }, "show-more"));
       fold(item, key);
       // Tabbing to something hidden by the fold opens it.
-      content.addEventListener("focusin", () => {
+      content.addEventListener("focusin", e => {
         if (open.has(key)) return;
+        // Copying code that is in view leaves the message as it is.
+        if (e.target.matches(".copy-code") && e.target.getBoundingClientRect().bottom <= content.getBoundingClientRect().bottom) return;
         open.add(key);
         fold(item, key);
       });

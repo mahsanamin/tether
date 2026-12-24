@@ -219,6 +219,63 @@ async function check(width, theme, modern) {
   assert(performance.now() - began < 3000 && turn(51), "odd long input");
   main.messages.pop();
 
+  // ---- copying code, names and labeled links ----
+  const inner = "  if x:\n\tgo()  \n\n# @reviewer", chosen = el("send-to").textContent;
+  main.messages.push(say(53, "builder", 1, "@reviewer @all see [the notes](https://example.com:8443/a)\n```py\n" + inner + "\n```\n" + "More.\n".repeat(30), at(0, 303)),
+    say(54, "reviewer", 2, "@builder done", at(0, 304)));
+  fill("half a thought");
+  state();
+  const block = turn(53).querySelector(".code-block"), copyCode = block.querySelector(".copy-code"), copyState = block.querySelector(".code-status");
+  eq([...turn(53).querySelectorAll(".mention"), ...turn(54).querySelectorAll(".mention")].map(n => n.textContent), ["@reviewer", "@all", "@builder"], "names of several people");
+  eq(turn(53).querySelector(".web-link").textContent, "the notes (example.com:8443)", "the real host is shown");
+  copied = null;
+  copyCode.focus();
+  copyCode.click();
+  await wait(20);
+  assert(copied === inner && copyState.textContent === "Copied" && turn(53).querySelector("[data-folded]"), "one block, exactly, still folded");
+  main.messages.push(say(56, "builder", 1, "Next.", at(0, 305)), say(55, "builder", 1, "```\n" + "x = 1; ".repeat(3640) + "\n```", at(0, 305)));
+  state();
+  const wide = turn(55).querySelector("pre");
+  assert(wide.scrollWidth > 25000 && wide.clientWidth < width && wide.clientHeight < 80 && w.getComputedStyle(wide).whiteSpace === "pre", "a long line scrolls inside its block");
+  assert(turn(55).getBoundingClientRect().right <= width, "and never widens the message");
+  fits("long code");
+  if (width === 390) assert(turn(55).classList.contains("joined") && turn(55).querySelector(".turn-more").getBoundingClientRect().right <= turn(55).querySelector(".code-block").getBoundingClientRect().left, "the menu button stays off the code");
+  main.messages.splice(-2);
+  state();
+  for (const n of turn(53).querySelectorAll(".mention")) n.click();
+  clipboard = false;
+  const command = doc.execCommand;
+  let handed = null;
+  // The older command, first working and then refused.
+  doc.execCommand = () => {
+    const data = new w.DataTransfer(), event = new w.ClipboardEvent("copy", {clipboardData:data,bubbles:true,cancelable:true});
+    doc.activeElement.dispatchEvent(event);
+    handed = event.clipboardData?.getData("text/plain");
+    return true;
+  };
+  w.getSelection().selectAllChildren(turn(54).querySelector(".prose"));
+  copyCode.click();
+  await wait(20);
+  eq([handed, copyState.textContent], [inner, "Copied"], "older browsers");
+  eq(w.getSelection().toString().trim(), "@builder done", "a selection stays");
+  doc.execCommand = () => false;
+  copyCode.click();
+  await wait(20);
+  assert(copyState.textContent.startsWith("Not copied") && w.getSelection().toString().replace(/\r/g, "").trim() === inner.trim(), "refused: selected for a copy by hand");
+  fits("copy refused");
+  state();
+  assert(copyState.isConnected && copyState.textContent.startsWith("Not copied"), "other news leaves it alone");
+  doc.execCommand = command;
+  clipboard = true;
+  act(53, "text");
+  await wait(10);
+  assert(copied === main.messages.find(m => m.id === uid("b", 53)).text, "the whole message still copies as written");
+  assert(!writes() && !fetched.length && draft.value === "half a thought" && el("send-to").textContent === chosen, "nothing sent, fetched or picked");
+  fill("");
+  w.getSelection().removeAllRanges();
+  main.messages = main.messages.filter(m => ![53, 54].some(n => m.id === uid("b", n)));
+  state();
+
   // ---- previews of linked messages ----
   const base = new URL(document.baseURI);
   const full = base.origin + base.pathname + link(2, 60);
