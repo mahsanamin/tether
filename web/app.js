@@ -1,8 +1,8 @@
-import { createRooms } from "./rooms.js?v=49";
+import { createRooms } from "./rooms.js?v=50";
 // tether chat client. One WebSocket, multiple sessions, images, voice notes,
 // live render, auto-reconnect. tether runs no LLM: this just sends and renders.
 
-import { createTerminals } from "./terminals.js?v=49";
+import { createTerminals } from "./terminals.js?v=50";
 
 const proto = location.protocol === "https:" ? "wss" : "ws";
 
@@ -195,7 +195,13 @@ function addMessage(role, content, attachments, taskId) {
   el.className = `msg msg-${role}`;
   for (const a of attachments || []) {
     if (a.kind === "image") {
+      if (a.unavailable) {
+        el.append("Photo unavailable");
+        continue;
+      }
       const img = document.createElement("img");
+      img.alt = "Attached photo";
+      img.onerror = () => img.replaceWith("Photo unavailable");
       img.src = a.url || `/attachment/${a.id}`;
       img.className = "att-image";
       el.appendChild(img);
@@ -339,7 +345,7 @@ on(fileInput, "change", async () => {
   if (!file) return;
   const att = await uploadFile(file, "image");
   if (att) {
-    pendingAttachments.push(att);
+    pendingAttachments.push({ ...att, id: att.attachment_id });
     addMessage("system", `attached: ${file.name}`);
   }
 });

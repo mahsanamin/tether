@@ -22,6 +22,10 @@ server:
 uploads:
   dir: "./data/attachments"  # images and voice notes stored at real host paths
   max_mb: 25
+  # New photos only. Choose 1 to 4 days, or 0 for no automatic expiry.
+  terminal_photo_days: 1   # on the computer running the selected terminal
+  chat_photo_days: 4       # on the server, including unattached Chat photos
+  room_photo_days: 4       # other Room files still expire in 14 days
 
 voice:
   provider: "browser"        # browser (client-side STT, no server model) | whisper | none

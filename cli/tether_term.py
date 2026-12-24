@@ -52,6 +52,7 @@ from websockets.headers import build_authorization_basic
 
 from cli.prompt_socket import PromptSocket, check_directory
 from cli.terminal_identity import Instance, count_created, socket_directory, socket_root
+from cli.terminal_photos import Receiver
 from cli.tether_connect import TOKEN
 from server import protocol as P
 from server.agent_options import MAX_PROFILES, PROFILE_RE, ROOM_PROVIDERS
@@ -458,6 +459,7 @@ class Connector:
         self.proxy_auth: str | None = None
         self.machine = machine
         self.backend = backend
+        self.photos = Receiver(self)
         self.streams: dict[str, Attachment] = {}
         self.senders: dict[str, asyncio.Future] = {}
         self.known: set[str] = set()
@@ -711,6 +713,7 @@ class Connector:
         loop.add_reader(att.master, readable)
 
     async def _ended(self, sid: str) -> None:
+        self.photos.clear(sid)
         att = self.streams.pop(sid, None)
         task = self.senders.pop(sid, None)
         if task:
@@ -722,6 +725,7 @@ class Connector:
             await self.send("term_closed", {"stream": sid, "reason": "detached"})
 
     async def _detach(self, sid: str) -> None:
+        self.photos.clear(sid)
         att = self.streams.pop(sid, None)
         task = self.senders.pop(sid, None)
         if task:
@@ -754,6 +758,8 @@ class Connector:
                 return
         if t in ("room_run", "room_cancel") and self.runner:
             await self.runner.handle(frame)
+        elif t == P.TERM_PHOTO:
+            await self.photos.receive(p)
         elif t == P.TERM_CREATE:
             await self._start_create(p.get("request"))
         elif t == P.TERM_MANAGE:
@@ -819,6 +825,7 @@ class Connector:
                     "payload": {
                         "machine": self.machine,
                         "backend": self.backend.name,
+                        "photos": bool(self.backend.binary),
                         "token": "" if stdio else TOKEN,
                         "projects": list(self.projects),
                         "providers": self.runner.providers if self.runner else [],
@@ -849,6 +856,9 @@ class Connector:
         )
         self.ws = ws
         reply = first.get("payload", {})
+        self.photos.enabled = bool(self.backend.binary) and (
+            reply.get("ok") is True and reply.get("photos") is True
+        )
         generation = reply.get("generation")
         if self.allow_manage and reply.get("ok") is True and P.opaque_id(generation):
             self.generation = generation
@@ -861,6 +871,8 @@ class Connector:
                 await self.handle(json.loads(raw))
         finally:
             self.ws = None
+            self.photos.enabled = False
+            self.photos.clear()
             tasks = [t for t in (poller, self.creating, self.managing) if t]
             for task in tasks:
                 task.cancel()
@@ -880,6 +892,10 @@ class Connector:
                 await self._detach(sid)
 
     async def run(self, path: Path | None = None) -> None:
+        async with self.photos.maintain():
+            await self._run(path)
+
+    async def _run(self, path: Path | None) -> None:
         if not path:
             await self._connect()
             return

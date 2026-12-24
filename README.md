@@ -44,6 +44,11 @@ shell, start `zellij --session demo` on the computer. Choose **Pin a session**
 on an agent and select **demo**. Open that shortcut and enable typing
 to send keys. **← Room** returns to the conversation. The shell stays live.
 
+To [share a screenshot](docs/photos.md), choose the photo icon in the top
+bar or a live terminal. Pick, paste or drop an image, check the session
+and choose **Share photo**. Copy the path on the selected computer,
+including over SSH. Sharing works in view only and sends no keystrokes.
+
 Picked the wrong project? Remove the agent and add it again with the
 right folder. Its earlier messages stay in the room. [Managing rooms](docs/rooms.md#manage-a-room)
 explains what happens when you delete a conversation.

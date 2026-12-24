@@ -29,7 +29,10 @@ def _key(room_id: str, file: Data) -> str:
 
 
 def _live(file: Data, at: datetime) -> bool:
-    return not file.get("removed") and at < datetime.fromisoformat(file["expires_at"])
+    expires = file["expires_at"]
+    return not file.get("removed") and (
+        expires is None or at < datetime.fromisoformat(expires)
+    )
 
 
 def _regular(info: os.stat_result, size: int) -> bool:
@@ -43,9 +46,9 @@ def _unlink(folder: int, key: str) -> None:
 
 
 class Store:
-    def __init__(self, root: Path, max_bytes: int) -> None:
+    def __init__(self, root: Path, max_bytes: int, photo_days: int = 4) -> None:
         self.root = root
-        self.policy = limits(max_bytes)
+        self.policy = dict(limits(max_bytes), photo_days=photo_days)
         self.uploading = 0
         self.pending: set[asyncio.Task] = set()
         self.live: set[str] = set()
@@ -69,7 +72,7 @@ class Store:
             os.close(folder)
 
     def write(self, room_id: str, uploads: list[Upload]) -> list[Data]:
-        expires = (now() + timedelta(days=self.policy["days"])).isoformat()
+        uploaded = now()
         files = []
         with self._folder(create=True) as folder:
             with os.scandir(folder) as entries:
@@ -84,14 +87,23 @@ class Store:
                 )
             try:
                 for upload in uploads:
+                    photo = upload.media_type in PREVIEWS
+                    days = self.policy["photo_days" if photo else "days"]
                     file = dict(
                         id=str(uuid4()),
-                        filename=upload.filename,
+                        filename=upload.stored_name,
                         media_type=upload.media_type,
                         size_bytes=len(upload.data),
-                        digest=upload.digest,
-                        expires_at=expires,
+                        digest=hashlib.sha256(upload.data).hexdigest(),
+                        expires_at=(uploaded + timedelta(days=days)).isoformat()
+                        if days
+                        else None,
                     )
+                    if photo:
+                        file.update(
+                            source_name=upload.filename,
+                            source_digest=upload.source_digest,
+                        )
                     fd = os.open(
                         _key(room_id, file),
                         os.O_CREAT | os.O_WRONLY | os.O_EXCL | os.O_NOFOLLOW,

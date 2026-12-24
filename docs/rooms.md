@@ -476,7 +476,9 @@ pick it as the recipient. Choose an agent, or add the text as a note.
 
 Choose **Attach**, paste an image or file into the message box, or drop files
 on it. **Add note** then uploads them with the text, which can be empty.
-Pasted text still goes into the box, and a paste into a terminal stays there.
+Pasted text still goes into the box. An image pasted into a live terminal
+uses the separate [terminal photo tool](photos.md). Any accompanying text
+is kept out of the terminal.
 
 - Files are for people signed in to this Tether. No agent, invited session or terminal gets them. They can read the text of the note. While files wait in the box, **Send** is off.
 - A note holds up to 5 files, 10 MB each and 20 MB together, unless the server sets lower limits. Tether refuses scripts, web pages, programs and files that are already attached, and names each one it left out.
@@ -487,7 +489,8 @@ Files need a server with a private `server.auth_token`. Without one, or with
 an older server, the page says why it cannot attach them.
 
 In the conversation, choose an image to view it larger, or **Download** to
-save a file. Files are deleted after 14 days, and the card shows the date.
+save a file. New photos expire after 4 days by default. Other files expire
+after 14 days. The card shows the deadline or **No expiry**.
 **Remove** deletes a file for everyone after you confirm. The note and its
 text stay, and copies someone already downloaded are not affected. A closed
 room keeps its downloads, but you cannot add or remove files there.

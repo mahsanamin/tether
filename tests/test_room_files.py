@@ -5,12 +5,14 @@ import json
 import os
 import sqlite3
 from collections.abc import AsyncIterator
+from io import BytesIO
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from starlette.requests import Request
 from test_room_members import (
     AGENT,
@@ -37,6 +39,11 @@ PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8A"
     "AQUBAScY42YAAAAASUVORK5CYII="
 )
+# This 1x1 opaque black fixture has an alpha channel. The cleaned version
+# is a newly encoded RGB PNG, smaller than a JPEG at this size.
+_clean = BytesIO()
+Image.new("RGB", (1, 1), "black").save(_clean, "PNG")
+CLEAN_PNG = _clean.getvalue()
 SAMPLE = ("private.txt", b"private file contents", "text/plain")
 type Part = tuple[str, bytes, str]
 
@@ -97,7 +104,7 @@ def test_discover_and_share_one_atomic_note_with_owners(
         initial = state(ui)
         assert "room_files" in initial["features"]
         assert initial["room_file_limits"] == dict(
-            files=5, file_bytes=10 * MIB, post_bytes=20 * MIB, days=14
+            files=5, file_bytes=10 * MIB, post_bytes=20 * MIB, days=14, photo_days=4
         )
         rid = str(uuid4())
         with owner(client) as other:
@@ -136,7 +143,7 @@ def test_discover_and_share_one_atomic_note_with_owners(
         doc, picture = msg["attachments"]
         assert doc["filename"] == SAMPLE[0] and not doc["preview"]
         assert picture["preview"] and picture["media_type"] == "image/png"
-        for record, contents in ((doc, SAMPLE[1]), (picture, PNG)):
+        for record, contents in ((doc, SAMPLE[1]), (picture, CLEAN_PNG)):
             assert set(record) == {
                 "filename",
                 "status",
@@ -171,13 +178,13 @@ def test_discover_and_share_one_atomic_note_with_owners(
                 )
             if record is picture:
                 assert preview.headers["content-type"] == "image/png"
-                assert preview.content == PNG
+                assert preview.content == CLEAN_PNG != PNG
                 assert preview.headers["content-disposition"].startswith("inline;")
             else:
                 refused(preview, 410, "unavailable")
         folder = tmp_path / "room-files"
         assert folder.stat().st_mode & 0o777 == 0o700
-        assert {p.read_bytes() for p in folder.iterdir()} == {SAMPLE[1], PNG}
+        assert {p.read_bytes() for p in folder.iterdir()} == {SAMPLE[1], CLEAN_PNG}
         assert all(p.stat().st_mode & 0o777 == 0o600 for p in folder.iterdir())
         assert all(
             p.suffix == ".blob" and "private" not in p.name for p in folder.iterdir()

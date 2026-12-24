@@ -10,7 +10,7 @@ iframe {border:0;height:844px;display:block}
 <div id="result">Running…</div>
 <div id="cases"></div>
 <script type="module">
-import { address, limitsOf, nameProblem, refusal, sameFile, sizeText } from "/web/files.js";
+import { address, limitsOf, nameProblem, refusal, retention, sameFile, sizeText } from "/web/files.js";
 import { preview, quoted, quoteText, splitQuote } from "/web/turns.js";
 const result = document.querySelector("#result");
 const source = await (await fetch("/web/index.html")).text();
@@ -27,6 +27,10 @@ const PNG = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAA
 // ---- pure parts ----
 {
   eq(limitsOf(LIMITS), LIMITS, "limits");
+  for (const days of [0, 1, 4]) {
+    const copy = retention(limitsOf({...LIMITS, photo_days:days}));
+    assert(copy.includes("Other files expire after 14 days") && copy.includes(days ? "Photos expire after " + days : "Photos have no expiry"), "separate photo retention");
+  }
   eq([limitsOf(), limitsOf({...LIMITS, files:0}), limitsOf({...LIMITS, days:"14"})], [null, null, null], "incomplete limits are no limits");
   eq([sizeText(1), sizeText(900), sizeText(2048), sizeText(10485760), sizeText(1572864), sizeText("x")], ["1 byte", "900 bytes", "2 KB", "10 MB", "1.5 MB", "Unknown size"], "sizes");
   for (const name of ["a.html", "a.SVG", "run.sh", "x.py.txt", "a/b.txt", "a:b", " ", "a\u0000b"]) assert(nameProblem(name), "refused " + name);
@@ -464,7 +468,7 @@ async function check(width, theme) {
   announce();
 
   // ---- files in the conversation ----
-  const pic = picture("chart.png"), odd = picture(hostile), doc1 = stored("report.pdf", new Uint8Array(3000)), lost = stored("lost.txt", PNG, {status:"missing"});
+  const pic = picture("chart.png", {expires_at:null}), odd = picture(hostile), doc1 = stored("report.pdf", new Uint8Array(3000)), lost = stored("lost.txt", PNG, {status:"missing"});
   const past = {...stored("old.txt", PNG), status:"expired"}, dropped = {...stored("cut.txt", PNG), status:"removed"}, big = picture("big.png", {size_bytes:9e6});
   delete past.id;
   delete dropped.id;
@@ -478,6 +482,7 @@ async function check(width, theme) {
   assert(!hist.querySelector("b,[onerror]") && card(odd).querySelector("strong").textContent === hostile, "names are plain text");
   eq([pic, lost, past, dropped].map(f => card(f).dataset.status), ["available", "missing", "expired", "removed"], "states");
   eq([lost, past].map(f => [...card(f).querySelectorAll("button")].filter(b => !b.hidden).map(b => b.textContent)), [["Remove"], []], "only what can be done");
+  assert(card(pic).textContent.includes("No expiry"), "no expiry date on a retained photo");
   fits("conversation files");
   // Unrelated news keeps the message, a selection and its previews.
   const turn = card(pic).closest(".turn"), range = doc.createRange(), before = calls.length;

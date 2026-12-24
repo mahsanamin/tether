@@ -275,7 +275,7 @@ Every frame is JSON:
 { "type": "user_message", "id": "<uuid>", "session_id": "<uuid|null>", "ts": "<iso8601>", "payload": { } }
 ```
 
-### Media upload (HTTP, not WebSocket)
+### Legacy Chat media upload (HTTP)
 
 `POST /upload` (multipart) stores an image, voice note, or file and returns
 `{ attachment_id, kind, mime, bytes }`. The id is then referenced in a
@@ -343,19 +343,24 @@ while the browser has typing switched on, so a session opens view only.
 
 | direction | type | payload | meaning |
 |---|---|---|---|
-| connector to server | `term_register` | `{ token, machine, backend?, create?, manage?, transport?, projects?, providers?, provider_status?, agent_options?, claude_profiles? }` | the connector uses the routine token rule. `create` and `manage` are separate offers |
+| connector to server | `term_register` | `{ token, machine, backend?, create?, manage?, photos?, transport?, projects?, providers?, provider_status?, agent_options?, claude_profiles? }` | the connector uses the routine token rule. `create`, `manage` and `photos` are separate offers |
 | connector to server | `term_sessions` | `{ sessions[], error?, managed_request? }` | each session has `{ name, tabs[], exited, created, manage_id? }`. A management result follows its tagged list |
 | connector to server | `term_output` | `{ stream, data }` | bytes from an attached session |
 | connector to server | `term_closed` | `{ stream, reason? }` | the attachment ended |
 | connector to server | `term_created` | `{ request, session }` | a new session is running and listed |
 | connector to server | `term_create_failed` | `{ request, code }` | no new session is confirmed |
 | server to connector | `term_create` | `{ request }` | start one new session; `request` is chosen by the server |
-| server to connector | `term_registered` | `{ ok, generation? }` | registration accepted. Only management registrations get a generation |
+| server to connector | `term_registered` | `{ ok, generation?, photos? }` | registration accepted. Only management registrations get a generation |
 | server to connector | `term_attach` / `term_detach` | `{ stream, session, cols, rows, manage_id? }` / `{ stream }` | open or close an attachment |
 | server to connector | `term_input` / `term_resize` / `term_typing` | `{ stream, data }` / `{ stream, cols, rows }` / `{ stream, on }` | keys, size, and whether keys are allowed |
 | UI to server | `term_list` | `{}` | ask for the machine list again |
 | UI to server | `term_create` | `{ machine, request }` | ask one machine for a new session; `request` is 32 random hex digits |
-| UI to server | `term_open` / `term_close` | `{ machine, session, cols, rows, generation?, manage_id? }` / `{ stream }` | open a reported session or detach a stream |
+| UI to server | `term_open` / `term_close` | `{ machine, session, cols, rows, generation?, manage_id?, photo_epoch? }` / `{ stream }` | open a reported session or detach a stream |
+| UI to server to connector | `term_photo` | `{ request, machine, session, stream, offset, size, data }` | one base64 chunk. The relay adds `extension` and `expires` on the connector hop |
+| server to UI | `term_photo_next` | `{ request, stream, offset }` | send the next chunk at this byte offset |
+| connector to server to UI | `term_photo_ready` | `{ request, machine, session, stream, path }` | the relay adds `expires` to the private acknowledgement |
+| connector to server | `term_photo_failed` | `{ request, machine, session, stream }` | the computer could not confirm storage |
+| server to UI | `term_photo_failed` | `{ request, code, message }` | fixed explanation for the requesting browser |
 | UI to server to connector | `term_manage` | `{ request, machine, generation, action, session, manage_id, confirm, new_name? }` | `rename` requires `new_name`. `end` forbids it. `confirm` repeats `{ session, manage_id }` |
 | connector to server to UI | `term_managed` | `{ request, machine, generation, action, session, manage_id, new_name? }` | confirmed against the refreshed session list, only for the requester |
 | connector to server | `term_manage_failed` | `{ request, code }` | refused or uncertain outcome |
@@ -375,6 +380,25 @@ the owning connector can write to a stream. One socket registers one machine, an
 `/ws/terminal` must be `term_register` within 10 seconds. If a browser falls more
 than 64 output frames behind, its stream is closed so other streams keep moving;
 the connector stops reading a session while its own send queue is full.
+
+**[Terminal photos](docs/photos.md).** A Zellij connector offers `photos: true`
+and requires the same acknowledgement. SSH passes through that offer.
+After a complete report the machine list includes `photos`, `photo_bytes`,
+`photo_days` and a random `photo_epoch` per registration. An open from the
+photo tool must still match that epoch. Both ends check the active stream,
+computer and session. The relay also checks the UI socket. Progress displays,
+changing sessions, incomplete reports and detached streams are ineligible.
+
+The UI sends one chunk at a time after explicit confirmation. Chunks are
+192 KiB before base64, except the last, to fit the 1 MiB WebSocket and
+SSH line limits. Off the event loop the server processes the image in
+memory and sends new chunks with a fresh request ID and an absolute Unix
+expiry in seconds (0 keeps the file). The connector verifies the image
+and saves it privately as `~/.tether-photos/<id>.<expiry>.<png|jpg>`.
+Only the requesting UI receives the confirmed absolute path. No terminal
+input is part of this protocol. A separate explicit insertion uses the
+usual typing checks. Allow one transfer per UI and connector, two total,
+with a 90 second relay timeout. Detaching invalidates pending results.
 
 **Agent options.** The relay publishes the validated registration fields
 in `welcome.terminals.machines` and `term_machines.machines`. A project
@@ -485,9 +509,11 @@ use a separate namespace per member. A single SQLite statement commits a
 change with its receipt and any new key.
 
 Room file notes store ordered attachment metadata in the same snapshot,
-including a private content digest. The bytes live in a separate private
-directory under `uploads.dir`. Removing a file or reaching its 14-day
-expiry leaves a historical entry without a download handle. Trimming the
+including a private content digest. Processed photos also record the safe
+source name and source digest privately for exact retries. The bytes live
+in a private directory under `uploads.dir`. New photos default to 4 days
+and other files to 14 days. A null deadline disables time expiry.
+Removal or expiry leaves a historical entry without a download handle. Trimming the
 note or deleting the room drops the entry as well. A startup and periodic
 sweep removes abandoned files. The legacy tables follow.
 
@@ -505,6 +531,8 @@ attachments(
   id TEXT PK, message_id FK, kind TEXT,        -- image | audio | file
   path TEXT, mime TEXT, bytes INTEGER,
   transcript TEXT NULL,                        -- audio only, when transcribed
+  photo_expires INTEGER NULL,                  -- Unix seconds, 0 keeps, NULL unmanaged
+  photo_digest TEXT NULL,                      -- SHA-256 of stored photo
   created_at
 )
 
@@ -556,11 +584,12 @@ an `audio` attachment. A routine that consumes text needs a transcript.
 
 ### Legacy images and files
 
-Stored as attachments and passed to the routine by url and by real host path. A
-compatible routine reads images directly. Because tether runs natively,
-every attachment also has a real filesystem path, so a routine on the same
-machine can open it directly instead of fetching it. tether does nothing to them
-beyond storing and serving.
+Available attachments reach routines by URL and by real host path. New
+images use the [same processing](docs/photos.md) as Room and terminal
+photos. They expire after 4 days by default. A missing or expired managed
+image returns 410, leaves an unavailable marker in history and is omitted
+from subsequent routine payloads. Older attachments keep their original
+paths and have no new cleanup deadline.
 
 ### Folder picker
 

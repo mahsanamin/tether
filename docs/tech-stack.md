@@ -17,6 +17,7 @@ launch opted-in coding CLIs. Legacy routines are optional.
 | ASGI server | `uvicorn` | Standard FastAPI server |
 | Storage | SQLite via `aiosqlite`, WAL mode | Single-file, zero-admin, survives restarts; WAL for concurrent writes |
 | Attachments | Files on the local disk + metadata rows in SQLite | Real host paths a native routine can open directly (no container translation) |
+| Photo processing | Pillow | Validate and orient still images, resize, flatten transparency and choose the smaller of a clean PNG and a single quality-60 JPEG encode. |
 | Frontend | Buildless: HTML + vanilla JS (ES modules) + CSS | No npm, no build step; one WebSocket; light and swappable later |
 | Rooms | SQLite, WebSockets, Codex CLI or Claude Code | Keep provider credentials and execution on the chosen computer |
 | [External room tools](mcp.md) | Local `tether-mcp` stdio adapter and `tether-room` CLI (Python stdlib and `websockets`) | Create rooms and read explicitly selected rooms through the UI socket without a new listener |

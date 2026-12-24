@@ -38,6 +38,8 @@ CREATE TABLE IF NOT EXISTS attachments (
   mime TEXT NOT NULL,
   bytes INTEGER NOT NULL,
   transcript TEXT,
+  photo_expires INTEGER,
+  photo_digest TEXT,
   created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS tasks (
@@ -105,6 +107,16 @@ class Database:
             ),
             ("tasks", "command", "ALTER TABLE tasks ADD COLUMN command TEXT"),
             ("widgets", "params", "ALTER TABLE widgets ADD COLUMN params TEXT"),
+            (
+                "attachments",
+                "photo_expires",
+                "ALTER TABLE attachments ADD COLUMN photo_expires INTEGER",
+            ),
+            (
+                "attachments",
+                "photo_digest",
+                "ALTER TABLE attachments ADD COLUMN photo_digest TEXT",
+            ),
         ):
             cur = await self._db.execute(f"PRAGMA table_info({table})")
             if not any(r["name"] == col for r in await cur.fetchall()):
@@ -328,12 +340,26 @@ class Database:
         mime: str,
         nbytes: int,
         transcript: str | None = None,
+        *,
+        photo_expires: int | None = None,
+        photo_digest: str | None = None,
     ) -> dict[str, Any]:
         aid, now = _id(), _now()
         await self.conn.execute(
             "INSERT INTO attachments (id, message_id, kind, path, mime, bytes,"
-            " transcript, created_at) VALUES (?, NULL, ?, ?, ?, ?, ?, ?)",
-            (aid, kind, path, mime, nbytes, transcript, now),
+            " transcript, created_at, photo_expires, photo_digest)"
+            " VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                aid,
+                kind,
+                path,
+                mime,
+                nbytes,
+                transcript,
+                now,
+                photo_expires,
+                photo_digest,
+            ),
         )
         await self.conn.commit()
         return {"id": aid, "kind": kind, "path": path, "mime": mime, "bytes": nbytes}

@@ -2,10 +2,12 @@
 
 import base64
 import re
+from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from PIL import Image
 from test_room_files import AUTH, PNG, SAMPLE, app, base, post, refused
 from test_room_members import change, owner, snapshot, state
 
@@ -199,7 +201,7 @@ def test_bound_names_download_only_and_validated_image_previews(
         for item, (_, body, _), mime in zip(
             entries,
             files,
-            [BINARY, BINARY, "image/jpeg", "image/webp", "image/png"],
+            [BINARY, BINARY, "image/png", "image/png", "image/png"],
             strict=True,
         ):
             name = item["filename"]
@@ -212,7 +214,16 @@ def test_bound_names_download_only_and_validated_image_previews(
                 refused(preview, 410, "unavailable")
             else:
                 assert item["preview"] and preview.headers["content-type"] == mime
-                assert preview.content == body
+                assert name.endswith(".png")
+                with (
+                    Image.open(BytesIO(body)) as source,
+                    Image.open(BytesIO(preview.content)) as output,
+                ):
+                    assert output.format == "PNG" and output.mode == "RGB"
+                    assert output.size == source.size
+                    assert output.tobytes() == source.convert("RGB").tobytes()
+                assert preview.content != body
+                body = preview.content
             result = client.get(url, headers=AUTH)
             assert result.content == body
             assert (

@@ -31,6 +31,7 @@ from server import protocol as P
 from server.agent_options import capabilities
 from server.prompts import matches, prompt
 from server.terminal_management import Management
+from server.terminal_photos import TerminalPhotos
 
 MACHINE_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 SESSION_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
@@ -83,6 +84,7 @@ class Machine:
     retiring: set[str] = field(default_factory=set)
     retired: set[str] = field(default_factory=set)
     prompts: list[dict] | None = None
+    photo_epoch: str | None = None
 
     def visible(self) -> list[dict]:
         live = {s["name"] for s in self.sessions if not s["exited"]}
@@ -158,6 +160,7 @@ class TermRelay:
         self._has_progress = has_progress
         self.invalidate = invalidate
         self.management = Management(self)
+        self.photos = TerminalPhotos(self)
         self.machines: dict[str, Machine] = {}
         self.disconnecting: set[str] = set()
         self.by_ws: dict[WebSocket, str] = {}  # connector socket -> machine name
@@ -234,6 +237,9 @@ class TermRelay:
                     await self.invalidate(m.name, lost, None)
                 m.retiring.clear()
         self.management.snapshot(m, p.get("managed_request"))
+        for job in list(self.photos.pending.values()):
+            if job.stream.connector is m.ws and not self.photos._live(job.stream):
+                await self.photos.closed(job.stream)
         await self.broadcast_machines()
 
     # ---- state the browser sees ----
@@ -257,6 +263,16 @@ class TermRelay:
                     **({"generation": m.generation} if m.generation else {}),
                     "prompts": m.visible(),
                     "monitored": m.prompts is not None,
+                    **(
+                        {
+                            "photos": True,
+                            "photo_epoch": m.photo_epoch,
+                            "photo_bytes": self.photos.limit,
+                            "photo_days": self.photos.days,
+                        }
+                        if m.photo_epoch and m.complete
+                        else {}
+                    ),
                 }
                 for m in sorted(self.machines.values(), key=lambda m: m.name.lower())
             ]
@@ -271,6 +287,7 @@ class TermRelay:
         st = self.streams.pop(sid, None)
         if not st:
             return
+        await self.photos.closed(st)
         if st.sender and st.sender is not asyncio.current_task():
             st.sender.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -396,6 +413,10 @@ class TermRelay:
                 return
             projects = p.get("projects")
             registration = {"ok": True}
+            photo_epoch = None
+            if p.get("photos") is True and p.get("backend", "zellij") == "zellij":
+                registration["photos"] = True
+                photo_epoch = uuid.uuid4().hex
             generation = None
             if (
                 p.get("create") is True
@@ -420,6 +441,7 @@ class TermRelay:
                 transport="ssh" if p.get("transport") == "ssh" else "local",
                 create=p.get("create") is True,
                 generation=generation,
+                photo_epoch=photo_epoch,
             )
             self.by_ws[ws] = name
             await self._send(ws, P.frame(P.TERM_REGISTERED, registration))
@@ -451,6 +473,10 @@ class TermRelay:
 
         if type_ == P.TERM_SESSIONS:
             await self._report(m, p)
+            return
+
+        if type_ in (P.TERM_PHOTO_READY, P.TERM_PHOTO_FAILED):
+            await self.photos.result(m, type_, p)
             return
 
         if type_ in (P.TERM_MANAGED, P.TERM_MANAGE_FAILED):
@@ -519,6 +545,10 @@ class TermRelay:
             await self._send(ws, P.frame(P.TERM_MACHINES, self.machines_payload()))
             return
 
+        if type_ == P.TERM_PHOTO:
+            await self.photos.receive(ws, p)
+            return
+
         if type_ == P.TERM_ANSWER:
             machine = p.get("machine")
             m = self.machines.get(machine) if isinstance(machine, str) else None
@@ -557,6 +587,17 @@ class TermRelay:
                 or self.changing(m, session)
                 or ("manage_id" in p and p["manage_id"] != known[0].get("manage_id"))
                 or ("generation" in p and p["generation"] != m.generation)
+                or (
+                    "photo_epoch" in p
+                    and (
+                        not m.photo_epoch
+                        or p["photo_epoch"] != m.photo_epoch
+                        or not m.complete
+                        or known[0]["exited"]
+                        or self.is_progress(machine, session)
+                        or P.target_error(p, m.sessions)
+                    )
+                )
             ):
                 await self._send(
                     ws,
