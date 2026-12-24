@@ -19,7 +19,7 @@ launch opted-in coding CLIs. Legacy routines are optional.
 | Attachments | Files on the local disk + metadata rows in SQLite | Real host paths a native routine can open directly (no container translation) |
 | Frontend | Buildless: HTML + vanilla JS (ES modules) + CSS | No npm, no build step; one WebSocket; light and swappable later |
 | Rooms | SQLite, WebSockets, Codex CLI or Claude Code | Keep provider credentials and execution on the chosen computer |
-| [Room creation over MCP](mcp.md) | Local `tether-mcp` stdio adapter (Python stdlib and `websockets`) | Let external clients create rooms through the existing UI socket without adding a network listener |
+| [External room tools](mcp.md) | Local `tether-mcp` stdio adapter and `tether-room` CLI (Python stdlib and `websockets`) | Create rooms and read explicitly selected rooms through the UI socket without a new listener |
 | Remote connector | OpenSSH with verified host keys | Reach a machine without storing keys on the server |
 | Terminal view | `xterm.js` 5.5 + fit addon, vendored as plain files in `web/vendor/xterm/` | Draws a real terminal in the browser for the Terminals view; vendored so there is still no npm and no build step |
 | Terminal connector | `tether-term` CLI (stdlib `pty` + `websockets` client), talks to `zellij` | A separate process on each machine that lists and attaches zellij sessions; tether only relays its bytes |

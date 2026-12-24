@@ -16,7 +16,8 @@ from websockets.asyncio.client import connect
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.http11 import Request, Response
 
-from cli import tether_mcp
+from cli import room_client, tether_mcp
+from cli.room_client import Scope
 from server import main
 from server import protocol as P
 from server.db import Database
@@ -72,10 +73,16 @@ class Client:
 
 
 @asynccontextmanager
-async def adapter(url: str, token: str = TOKEN) -> AsyncIterator[Client]:
+async def adapter(
+    url: str, token: str = TOKEN, rooms: str | None = None
+) -> AsyncIterator[Client]:
+    env = {"TETHER_MCP_URL": url, "TETHER_TOKEN": token}
+    if rooms is not None:
+        env["TETHER_MCP_ROOMS"] = rooms
     process = await asyncio.create_subprocess_exec(
         Path(sys.executable).with_name("tether-mcp"),
-        env={"TETHER_MCP_URL": url, "TETHER_TOKEN": token},
+        env=env,
+        limit=2**20,
         stdin=PIPE,
         stdout=PIPE,
         stderr=PIPE,
@@ -255,8 +262,10 @@ def test_timeout_and_cancellation(
             url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}/ws/ui"
             monkeypatch.setenv("TETHER_MCP_URL", url)
             monkeypatch.setenv("TETHER_TOKEN", TOKEN)
-            monkeypatch.setattr(tether_mcp, "TIMEOUT", 0.25)
-            await asyncio.wait_for(tether_mcp.call(1, {"title": "Test"}, False), 2)
+            monkeypatch.setattr(room_client, "TIMEOUT", 0.25)
+            await asyncio.wait_for(
+                tether_mcp.call(1, "room_create", {"title": "Test"}, False, Scope()), 2
+            )
             result = json.loads(capsys.readouterr().out)["result"]
             assert waiting.is_set() and result["isError"]
             assert "timed out" in result["content"][0]["text"]
