@@ -8,7 +8,8 @@ opens on Rooms. The legacy routine path requires explicit opt-in.
 
 - **[Rooms](docs/rooms.md)** stores named conversations. The server forwards each turn to one agent on a connector. Only the connector launches the coding CLI.
 - **Terminals** opens existing Zellij sessions through a connector on each
-  machine. A terminal session belongs to the machine running Zellij.
+  machine. A connector started with `--allow-new-terminals` can also create
+  one. A terminal session belongs to the machine running Zellij.
 - **Legacy Chat and Taps** create tasks for external routines. A chat session is a
   stored thread. Selecting a terminal does not select a routine.
 
@@ -236,25 +237,32 @@ done by `tether-term`, a connector process that runs on each machine as the user
 dials out to `/ws/terminal`, lists its zellij sessions, and attaches to one inside
 a pty when asked. The server never starts, attaches or kills anything: it keeps
 the list each connector reports and relays bytes between a browser and the
-connector that owns the session. Output is base64 text; input is forwarded only
+connector that owns the session. A connector whose owner passed
+`--allow-new-terminals` also starts a new session on request. Output is base64 text; input is forwarded only
 while the browser has typing switched on, so a session opens view only.
 
 | direction | type | payload | meaning |
 |---|---|---|---|
-| connector to server | `term_register` | `{ token, machine, backend? }` | a connector joins (same token rule as routines) |
+| connector to server | `term_register` | `{ token, machine, backend?, create? }` | a connector joins (same token rule as routines); `create: true` offers new sessions |
 | connector to server | `term_sessions` | `{ sessions[], error? }` | this machine's zellij sessions, each `{ name, tabs[], exited, created }`; `error` when listing failed |
 | connector to server | `term_output` | `{ stream, data }` | bytes from an attached session |
 | connector to server | `term_closed` | `{ stream, reason? }` | the attachment ended |
+| connector to server | `term_created` | `{ request, session }` | a new session is running and listed |
+| connector to server | `term_create_failed` | `{ request, code }` | no new session is confirmed |
+| server to connector | `term_create` | `{ request }` | start one new session; `request` is chosen by the server |
 | server to connector | `term_registered` | `{ ok }` | registration accepted |
 | server to connector | `term_attach` / `term_detach` | `{ stream, session, cols, rows }` / `{ stream }` | open or close an attachment |
 | server to connector | `term_input` / `term_resize` / `term_typing` | `{ stream, data }` / `{ stream, cols, rows }` / `{ stream, on }` | keys, size, and whether keys are allowed |
 | UI to server | `term_list` | `{}` | ask for the machine list again |
+| UI to server | `term_create` | `{ machine, request }` | ask one machine for a new session; `request` is 32 random hex digits |
 | UI to server | `term_open` / `term_close` | `{ machine, session, cols, rows }` / `{ stream }` | open a reported session, or close it |
 | UI to server | `term_input` / `term_resize` / `term_typing` | as above | forwarded to the owning connector |
 | connector to server | `term_prompts` | `{ prompts[] }` | [Git editor](docs/needs-input.md) snapshot for live panes |
 | UI to server to connector | `term_answer` | `{ machine, session, pane, generation, answer }` | one answer for a current prompt |
 | server to UI | `term_machines` | `{ machines[] }` | machines and their sessions changed (also in `welcome.terminals`) |
 | server to UI | `term_opened` / `term_output` / `term_closed` | `{ stream, machine, session }` / `{ stream, data }` / `{ stream, reason }` | stream lifecycle and bytes |
+| server to UI | `term_created` | `{ request, machine, session }` | the session this browser asked for can be opened |
+| server to UI | `term_create_failed` | `{ request, machine, code, message }` | the request was refused or is not confirmed |
 | server to UI | `term_error` | `{ message }` | an open was refused (unknown session, too many open) |
 
 Limits: four open streams per browser, 16K characters per input frame, 256K per
@@ -263,6 +271,25 @@ the owning connector can write to a stream. One socket registers one machine, an
 `/ws/terminal` must be `term_register` within 10 seconds. If a browser falls more
 than 64 output frames behind, its stream is closed so other streams keep moving;
 the connector stops reading a session while its own send queue is full.
+
+**New sessions.** `term_machines` marks a machine with `create: true` only when
+its connector offered it at registration. Older connectors never do. For SSH,
+the flag must be given to `tether-ssh`, which passes it to the remote connector
+and drops an offer it did not ask for. The connector checks its own flag again.
+
+The server passes on a request ID and nothing else. The connector picks a
+`term-` name that Zellij does not list, live or exited, and runs
+`zellij attach --create-background <name>` in the home folder, without
+`TETHER_*` variables or proxy addresses that contain a login. It confirms after
+Zellij lists the session and the new list was sent. The browser then uses the
+usual `term_open`, so the session starts view only.
+
+An answer counts only for a pending request on the same connector socket, and
+goes only to the browser that asked. Each browser and each machine has one
+pending request. A repeated ID is ignored. Nothing is queued or retried. After
+30 seconds, or when the connector leaves, the code is `unconfirmed`: a session
+may exist. The other codes are `offline`, `refused`, `busy`, `limit` (16 live
+`term-` sessions on a machine) and `failed`.
 
 ### Task lifecycle
 
@@ -430,7 +457,8 @@ a command runner. Do not load the templates directly.
 ## 12. Limits
 
 The browser generates SSH setup commands. It has no SSH login,
-automatic prompt detection or general session manager. Notifications require
+automatic prompt detection or general session manager. It can request a
+new session but cannot rename or delete one. Notifications require
 an open tab. The supplied background installer uses macOS launchd.
 
 ## 13. Delivery semantics
@@ -449,7 +477,8 @@ even when the underlying job is still running.
 
 Tether combines named coding agents, project conversations and interactive
 terminals. Connectors launch explicitly selected coding tools in allowed
-projects and attach to Zellij. Terminal access works without a provider.
+projects, attach to Zellij and, when allowed, start a new Zellij session with
+the default shell. Terminal access works without a provider.
 
 ## 15. Privacy model
 

@@ -7,16 +7,16 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=29"></script>
-    <meta name="app-version" content="29" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=29" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=29" />
-    <link rel="manifest" href="/manifest.webmanifest?v=29" />
+    <script src="/appearance.js?v=30"></script>
+    <meta name="app-version" content="30" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=30" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=30" />
+    <link rel="manifest" href="/manifest.webmanifest?v=30" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=29" />
-    <link rel="stylesheet" href="/style.css?v=29" />
-    <link rel="stylesheet" href="/rooms.css?v=29" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=30" />
+    <link rel="stylesheet" href="/style.css?v=30" />
+    <link rel="stylesheet" href="/rooms.css?v=30" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -70,6 +70,7 @@
             </div>
           </div>
         </header>
+        <div id="create-notice" role="status" hidden></div>
         <section id="workspace">
           <div id="room-feedback" role="status" hidden></div>
           <section id="rooms-view">
@@ -77,6 +78,7 @@
             <div id="room-detail" hidden>
               <div class="room-head">
                 <h2 id="room-name"></h2>
+                <button id="room-new-terminal" type="button" aria-haspopup="dialog">New terminal</button>
                 <button id="rename-room">Rename</button>
                 <button id="delete-room" class="danger">Delete room</button>
                 <button id="toggle-agents" aria-expanded="false" aria-controls="roster">Agents</button>
@@ -128,6 +130,8 @@
                   <label>Folder on that computer<input id="project-path" placeholder="/work/app" disabled required autocapitalize="none"></label>
                   <p class="setup-wide">Use a trusted folder. Sign in to Codex or Claude Code on that computer.</p>
                 </div>
+                <label class="setup-wide"><input type="checkbox" id="with-create"> Allow new terminals from Tether</label>
+                <p id="create-options" class="setup-wide" hidden>Anyone who can open this Tether can then start a shell as you on that computer. To turn it off, restart the connector without this option.</p>
                 <button class="term-btn" id="show-command">Show command</button>
               </form>
               <p id="loopback" hidden>This address only works on the server itself. For another computer, reopen Tether at its reachable private address.</p>
@@ -159,6 +163,26 @@
               <button type="button" id="unlink">Unpin</button>
               <button type="button" id="cancel-link">Cancel</button>
               <button class="primary" id="save-link">Pin a session</button>
+            </div>
+          </form>
+        </dialog>
+        <dialog id="create-dialog" aria-labelledby="create-heading">
+          <form id="create-form">
+            <h2 id="create-heading">New terminal</h2>
+            <div id="create-fields">
+              <label for="create-machine">Computer</label>
+              <select id="create-machine" required></select>
+              <p>Starts a new Zellij session with your default shell in your home folder. It opens view only and keeps running after you detach.</p>
+            </div>
+            <div id="create-none" hidden>
+              <strong id="create-none-title"></strong>
+              <p id="create-none-text"></p>
+            </div>
+            <p id="create-status" role="status"></p>
+            <div class="actions">
+              <button type="button" class="term-btn" id="create-cancel">Cancel</button>
+              <button type="button" class="term-btn" id="create-setup" hidden>Open Machines</button>
+              <button class="term-btn" id="create-submit">Create terminal</button>
             </div>
           </form>
         </dialog>
@@ -201,7 +225,10 @@
           <div id="term-empty" class="term-empty">
             <div class="session-head">
               <div><h2>Sessions</h2><p id="connection" role="status">Connecting to Tether…</p></div>
-              <button class="term-btn" id="connect-machine">Connect a computer</button>
+              <div class="session-actions">
+                <button class="term-btn" id="new-terminal" type="button" aria-haspopup="dialog">New terminal</button>
+                <button class="term-btn" id="connect-machine">Connect a computer</button>
+              </div>
             </div>
             <input type="search" id="find-session" aria-label="Find a session, tab or computer" placeholder="Find a session, tab or computer" autocomplete="off" spellcheck="false" />
             <ul id="term-pick" class="term-list term-pick" aria-label="Terminal sessions"></ul>
@@ -347,8 +374,8 @@
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=29"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=29"></script>
-    <script type="module" src="/app.js?v=29"></script>
+    <script src="/vendor/xterm/xterm.js?v=30"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=30"></script>
+    <script type="module" src="/app.js?v=30"></script>
   </body>
 </html>

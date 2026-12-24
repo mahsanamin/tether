@@ -223,3 +223,27 @@ summary {cursor:pointer}
   #draft {resize:none;max-height:120px;overflow-y:auto}
   #mention-list {max-height:min(280px,calc(var(--room-height,100dvh) * .4))}
 }
+/* New terminal */
+.session-actions {display:flex;flex-wrap:wrap;gap:10px}
+#new-terminal {min-height:44px;padding:10px 14px}
+#create-dialog {width:min(92vw,420px);padding:22px;border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-modal);overflow-wrap:anywhere}
+#create-dialog::backdrop {background:#060b1380}
+#create-dialog h2 {font-size:20px;margin:0 0 16px;letter-spacing:-.4px}
+#create-dialog label {font-size:14px;font-weight:550}
+#create-dialog select {display:block;width:100%;margin-top:6px;padding:10px;border:1px solid var(--border);border-radius:9px;background:var(--surface-2);color:var(--text);font-size:16px}
+#create-dialog p {margin:10px 0 0;font-size:14px;line-height:1.5;color:var(--muted)}
+#create-dialog #create-status {color:var(--text)}
+#create-dialog #create-status:empty {display:none}
+#create-dialog .actions {justify-content:flex-end;margin-top:20px}
+#create-dialog .term-btn {min-height:42px}
+#create-dialog :is(#create-submit,#create-setup) {background:#14764f;color:white;border-color:transparent}
+#create-dialog .term-btn:disabled {opacity:.55;cursor:default}
+#create-notice {display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 18px;background:var(--surface-2);border-bottom:1px solid var(--border);font-size:14px;overflow-wrap:anywhere}
+#create-notice[hidden] {display:none}
+#create-notice span {flex:1 1 140px;min-width:0}
+#workspace #room-new-terminal {font-size:13px;padding:6px 10px;color:var(--accent-strong);white-space:nowrap}
+/* Four room actions stay on one row on a phone. */
+@media(max-width:720px) {
+  .room-head {column-gap:4px}
+  #workspace :is(#room-new-terminal,#rename-room,#delete-room,#toggle-agents) {padding-inline:6px}
+}

@@ -46,4 +46,5 @@ def _fresh_hub():
         d.clear()
     for d in (hub.term.machines, hub.term.by_ws, hub.term.streams):
         d.clear()
+    hub.term.creations.clear()
     yield
