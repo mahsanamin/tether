@@ -412,9 +412,11 @@ def progress(room: Data) -> list[Data]:
 
 
 def read_page(room: Data, member: Data, data: Data) -> Data:
+    if "wait_mode" in data and data["wait_mode"] not in ("all", "mentions"):
+        raise Invalid("Choose all or mentions for wait_mode.", "invalid_request")
     limit = data.get("limit", 12)
     if (
-        data.keys() - {"after", "limit"}
+        data.keys() - {"after", "limit", "wait_mode"}
         or type(limit) is not int
         or not 1 <= limit <= 20
     ):

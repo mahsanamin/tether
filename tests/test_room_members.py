@@ -206,7 +206,9 @@ def test_owner_only_invite_authenticated_room_scope_and_no_secrets(
                 "member",
                 "help",
                 "agents",
+                "wait_status",
             }
+            assert join["wait_status"] is True
             assert secret not in str(join) and digest not in str(join)
             assert "Owner only" not in str(join)
             assert len(main.hub.ui) == 2 and len(main.hub.rooms.member_sockets) == 1
