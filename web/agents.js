@@ -1,16 +1,10 @@
 // The agent chooser: which machine, coding agent and project, and how the agent
 // looks. It reads what connectors report and builds one request. It never starts
 // anything, and it never moves a choice the user made to something else.
+import { el, node } from "./dom.js?v=34";
 
-const el = id => document.getElementById(id);
 // Keep a command flag such as --project on one line.
 const phrase = text => text.split(/(--[a-z-]+)/).map((part, i) => i % 2 ? node("span", part, "flag") : part);
-function node(tag, text, cls) {
-  const item = document.createElement(tag);
-  if (text != null) item.textContent = text;
-  if (cls) item.className = cls;
-  return item;
-}
 
 // Same order as the server, so the first card is also the default.
 const PROVIDERS = { codex: "Codex", claude: "Claude Code" };
@@ -140,7 +134,7 @@ function modelProblem(model, provider) {
 // The native select stays the control. A search box joins it for long lists and
 // only narrows what is listed. The current choice always stays in the list.
 const LONG = 8;
-function searchable(select, what) {
+export function searchable(select, what) {
   const box = node("input"), count = node("span", null, "pick-count");
   box.type = "search";
   box.placeholder = "Search " + what;
@@ -252,7 +246,7 @@ export function createChooser(form, ctx) {
   };
   let machines = [], mode = "", target = null, notice = "", profile = "";
   // Only deliberate choices are kept here. A default may change with the machine.
-  let want = {}, last = "", memory = {}, pinnedOn = "", suggested = "";
+  let want = {}, last = "", memory = {}, pinnedOn = "", suggested = "", touched = false;
 
   const machine = () => machines.find(m => m.name === fields.machine.value);
   const provider = () => fields.provider.value;
@@ -526,12 +520,14 @@ export function createChooser(form, ctx) {
   }
 
   function moved() {
+    touched = true;
     follow();
     readOnly("machine");
     draw();
   }
   fields.machine.onchange = moved;
   fields.project.onchange = () => {
+    touched = true;
     want.project = fields.project.value;
     readOnly("project");
     settle();
@@ -605,6 +601,7 @@ export function createChooser(form, ctx) {
       notice = profile = last = pinnedOn = suggested = "";
       want = {};
       memory = {};
+      touched = !!agent;
       helpKey = historyKey = undefined;
       for (const p of Object.values(pick)) p.clear();
       fields.terminal.replaceChildren();
@@ -624,6 +621,22 @@ export function createChooser(form, ctx) {
       draw();
     },
     close() { mode = ""; },
+    // Start from a room's default machine and project. It never replaces a
+    // choice made here, and permission stays Read only.
+    prefer(name, project) {
+      const m = machines.find(item => item.name === name);
+      if (!mode || touched || !ready(m)) return;
+      if (fields.machine.value !== name) {
+        listMachines(name);
+        readOnly("machine");
+      }
+      if (m.projects.includes(project)) {
+        if (fields.project.value !== project) readOnly("project");
+        listProjects(project);
+      }
+      follow();
+      draw();
+    },
     // New machine list. A machine, project or provider that leaves is never
     // replaced. With nothing ready before, the first one is only a default.
     machines(next) {
