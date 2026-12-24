@@ -7,22 +7,23 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=42"></script>
-    <meta name="app-version" content="42" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=42" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=42" />
-    <link rel="manifest" href="/manifest.webmanifest?v=42" />
+    <script src="/appearance.js?v=43"></script>
+    <meta name="app-version" content="43" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=43" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=43" />
+    <link rel="manifest" href="/manifest.webmanifest?v=43" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=42" />
-    <link rel="stylesheet" href="/style.css?v=42" />
-    <link rel="stylesheet" href="/rooms.css?v=42" />
-    <link rel="stylesheet" href="/workspace.css?v=42" />
-    <link rel="stylesheet" href="/conversation.css?v=42" />
-    <link rel="stylesheet" href="/terminals.css?v=42" />
-    <link rel="stylesheet" href="/members.css?v=42" />
-    <link rel="stylesheet" href="/files.css?v=42" />
-    <link rel="stylesheet" href="/reports.css?v=42" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=43" />
+    <link rel="stylesheet" href="/style.css?v=43" />
+    <link rel="stylesheet" href="/rooms.css?v=43" />
+    <link rel="stylesheet" href="/workspace.css?v=43" />
+    <link rel="stylesheet" href="/conversation.css?v=43" />
+    <link rel="stylesheet" href="/terminals.css?v=43" />
+    <link rel="stylesheet" href="/members.css?v=43" />
+    <link rel="stylesheet" href="/files.css?v=43" />
+    <link rel="stylesheet" href="/reports.css?v=43" />
+    <link rel="stylesheet" href="/reply.css?v=43" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -113,6 +114,7 @@
                   <div id="room-activity" role="status" hidden></div>
                   <div id="room-questions" role="region" aria-label="Questions waiting for you" hidden></div>
                   <div id="request-notice" role="status" hidden></div>
+                  <div id="reply-bar" hidden><span id="reply-bar-text" role="status"></span><button type="button" id="reply-open" aria-expanded="false" aria-controls="reply-review">Review</button></div>
                   <form id="room-compose" hidden>
                     <div id="mention-list" role="listbox" aria-label="Agents" hidden></div>
                     <div id="recipient-chips" role="group" aria-label="Address an agent"></div>
@@ -229,6 +231,39 @@
                     <p id="reports-empty" hidden></p>
                     <div id="reports-list"></div>
                     <button type="button" id="reports-more" hidden>Show more</button>
+                  </div>
+                </aside>
+                <aside id="reply-review" aria-labelledby="reply-title" hidden>
+                  <div class="room-row"><h3 id="reply-title" tabindex="-1">Reply draft</h3><button type="button" id="reply-close">Close</button></div>
+                  <p id="reply-room"></p>
+                  <p>Copy it and use it where you like. Tether never sends or posts it, and it is gone when this tab reloads.</p>
+                  <p id="reply-note" role="status" hidden>Offline. Messages are as this page last received them.</p>
+                  <section aria-labelledby="reply-from">
+                    <div class="room-row"><h4 id="reply-from">Messages in it</h4><button type="button" id="reply-clear">Clear selection</button></div>
+                    <p id="reply-empty">None chosen. Pick them below, or use the menu of a message.</p>
+                    <ol id="reply-sources"></ol>
+                    <details id="reply-more">
+                      <summary>Choose messages</summary>
+                      <p id="reply-none">No messages in this room yet.</p>
+                      <div id="reply-list" role="group" aria-label="Messages to put in the reply"></div>
+                    </details>
+                    <p id="reply-error" role="alert"></p>
+                  </section>
+                  <section aria-labelledby="reply-label">
+                    <h4><label id="reply-label" for="reply-text">Your reply</label></h4>
+                    <p>Starts as the text of the chosen messages. Edit it, and check it for private details.</p>
+                    <div id="reply-conflict" role="status" hidden>
+                      <span id="reply-drift"></span>
+                      <div class="actions"><button type="button" id="reply-append">Add at the end</button><button type="button" id="reply-keep">Keep my text</button><button type="button" id="reply-replace">Replace my text with the messages</button></div>
+                    </div>
+                    <textarea id="reply-text" rows="9" autocomplete="off" aria-describedby="reply-count reply-problem" placeholder="Choose messages, or write here"></textarea>
+                    <small id="reply-count"></small>
+                  </section>
+                  <div class="reply-foot">
+                    <p id="reply-problem" role="status"></p>
+                    <p id="reply-status" role="status"></p>
+                    <div class="actions" id="reply-actions"><button type="button" class="danger" id="reply-discard">Discard draft</button><button type="button" class="primary" id="reply-copy">Copy reply</button></div>
+                    <div id="reply-confirm" role="group" aria-label="Discard this draft?" hidden><span>Discard the text and the selection? This cannot be undone.</span><button type="button" id="reply-discard-no">Keep</button><button type="button" class="danger" id="reply-discard-yes">Discard</button></div>
                   </div>
                 </aside>
               </div>
@@ -756,8 +791,8 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=42"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=42"></script>
-    <script type="module" src="/app.js?v=42"></script>
+    <script src="/vendor/xterm/xterm.js?v=43"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=43"></script>
+    <script type="module" src="/app.js?v=43"></script>
   </body>
 </html>

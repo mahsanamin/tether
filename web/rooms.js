@@ -1,20 +1,21 @@
-import { createPrompts } from "./prompts.js?v=42";
-import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=42";
-import { button, el, node, options, uuid } from "./dom.js?v=42";
-import { createConversation } from "./conversation.js?v=42";
-import { createFileCards } from "./filecards.js?v=42";
-import { createTray } from "./filetray.js?v=42";
-import { agentTab, createDock, sharedTab } from "./dock.js?v=42";
-import { createAddress } from "./links.js?v=42";
-import { createQuotes } from "./quotes.js?v=42";
-import { createMembers } from "./members.js?v=42";
-import { createReuse } from "./reuse.js?v=42";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=42";
-import { createRoomMenu } from "./roommenu.js?v=42";
-import { createSetup, PURPOSES } from "./setup.js?v=42";
-import { countText } from "./files.js?v=42";
-import { excerpt, prose, sender } from "./turns.js?v=42";
-import { createWork, roomActions } from "./work.js?v=42";
+import { createPrompts } from "./prompts.js?v=43";
+import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=43";
+import { button, el, node, options, uuid } from "./dom.js?v=43";
+import { createConversation } from "./conversation.js?v=43";
+import { createFileCards } from "./filecards.js?v=43";
+import { createTray } from "./filetray.js?v=43";
+import { agentTab, createDock, sharedTab } from "./dock.js?v=43";
+import { createAddress } from "./links.js?v=43";
+import { createQuotes } from "./quotes.js?v=43";
+import { createMembers } from "./members.js?v=43";
+import { createReply } from "./reply.js?v=43";
+import { createReuse } from "./reuse.js?v=43";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=43";
+import { createRoomMenu } from "./roommenu.js?v=43";
+import { createSetup, PURPOSES } from "./setup.js?v=43";
+import { countText } from "./files.js?v=43";
+import { excerpt, prose, sender } from "./turns.js?v=43";
+import { createWork, roomActions } from "./work.js?v=43";
 
 export function directed(agents, selected, raw) {
   const input = raw.trim();
@@ -150,7 +151,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
     if (pushed) bar.push(id, message);
     // The conversation must be in view to show a message.
     if (narrow.matches && dock.covers()) dock.leave();
-    if (matchMedia("(max-width: 1100px)").matches) work.close(false);
+    if (matchMedia("(max-width: 1100px)").matches) aside();
     if (message && found) talk.want({ room: id, message });
     select(id, undefined, { message });
     if (!found) notice("That message is no longer in this room. A room keeps only its latest messages.");
@@ -570,7 +571,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
   el("toggle-agents").onclick = e => {
     const b = e.currentTarget;
     b.setAttribute("aria-expanded", String(b.getAttribute("aria-expanded") !== "true"));
-    work.close(false);
+    aside();
   };
   el("input-shortcut").onclick = () => navigate("input");
   for (const id of ["connect-from-rooms", "connect-machine"]) {
@@ -1066,7 +1067,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
   // Bring the panel with sessions and agents into view.
   function revealPeople() {
     if (narrow.matches && dock.covers()) dock.leave();
-    work.close(false);
+    aside();
     // On a wide page the panel is already there. Opening it over the room
     // would cover the message box without a button to close it.
     if (!el("roster").getClientRects().length) el("toggle-agents").setAttribute("aria-expanded", "true");
@@ -1105,7 +1106,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
     if (!enter(id)) return;
     const agent = room().agents.find(a => a.id === who);
     if (kind === "question" && agent) {
-      if (matchMedia("(max-width: 1100px)").matches) work.close(false);
+      if (matchMedia("(max-width: 1100px)").matches) aside();
       return showQuestion(agent);
     }
     revealPeople();
@@ -1145,6 +1146,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
     },
     canInvite: r => people.canInvite(r),
     invite: m => people.invite(m.id),
+    picked: () => reply.picked(), usable: m => reply.usable(m), collect: m => reply.toggle(m.id),
     open: target => visit(target, true),
     caught() {
       markRead(room());
@@ -1156,6 +1158,18 @@ export function createRooms(send, navigate, openLive, terms, token) {
     changed: () => compose(),
     focus: () => draft.focus({ preventScroll: true }),
   });
+  const reply = createReply({
+    room, online, notice, rooms: () => rooms, open: target => visit(target, true), changed: () => talk.picks(),
+    opening() {
+      work.close(false);
+      el("toggle-agents").setAttribute("aria-expanded", "false");
+    },
+  });
+  // Make room for the conversation, a terminal or another panel.
+  function aside() {
+    work.close(false);
+    reply.close(false);
+  }
   // Agents that are working on a turn right now, as the connector reports it.
   let activityKey;
   function activity(r) {
@@ -1231,7 +1245,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
     sessions: machine => terminals({ machine }).map(s => s.name),
     viewing: () => view === "rooms",
     opening() {
-      work.close(false);
+      aside();
       el("toggle-agents").setAttribute("aria-expanded", "false");
     },
     changed: () => render(),
@@ -1334,6 +1348,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
     el("room-empty").hidden = !!r;
     questions(isOpen(r) ? r : null);
     work.render();
+    reply.render();
     if (!r) {
       if (lost) empty(el("room-empty"), "Room not found", "The room in this link is not here. It may have been deleted, or the link belongs to another Tether. No other room was opened.",
         ...(rooms.length ? ["Open the latest room", () => select(ordered()[0].id)] : ["Create room", el("new-room").onclick]));
@@ -1685,6 +1700,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
   });
   function openWork(focus) {
     el("toggle-agents").setAttribute("aria-expanded", "false");
+    reply.close(false);
     work.open();
     if (focus) el(focus).focus();
   }
@@ -1775,6 +1791,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
         dock.forget(ids);
         for (const id of marked.keys()) if (!ids.has(id)) marked.delete(id);
         quotes.forget(ids);
+        const dropped = reply.forget(ids);
         tray.forget(ids);
         people.follow(ids);
         // Another browser decided first. An answer of our own is still coming.
@@ -1808,6 +1825,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
             closeMenu();
           }
         }
+        if (dropped) notice("A room was deleted, and its reply draft went with it.");
         if (modal.open) layout();
         render();
       } else if (type === "room_ack" || type === "room_error") response(type, p);

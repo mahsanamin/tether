@@ -84,24 +84,28 @@
 #room-work:has(#work-form:not([hidden])) {overflow-y:scroll}
 #room-detail:has(#room-work:not([hidden])) #toggle-agents {display:block}
 #room-detail:has(#room-work:not([hidden])) #roster {display:none}
-#room-work :is(h3,h4) {margin:0;letter-spacing:-.2px;outline:none}
-#room-work h3 {font-size:17px}
-#room-work h4 {font-size:14px}
-#room-work section {margin-top:18px;padding-top:16px;border-top:1px solid var(--border-soft)}
+/* The reply draft takes the same place. */
+#reply-review {flex:none;width:380px;padding:18px;overflow:auto;border-left:1px solid var(--border);background:var(--surface);font-size:14px;line-height:1.5}
+#room-detail:has(#reply-review:not([hidden])) #toggle-agents {display:block}
+#room-detail:has(#reply-review:not([hidden])) #roster {display:none}
+:is(#room-work,#reply-review) :is(h3,h4) {margin:0;letter-spacing:-.2px;outline:none}
+:is(#room-work,#reply-review) h3 {font-size:17px}
+:is(#room-work,#reply-review) h4 {font-size:14px}
+:is(#room-work,#reply-review) section {margin-top:18px;padding-top:16px;border-top:1px solid var(--border-soft)}
 #room-work section[hidden] {display:none}
-#room-work section p,#room-work>p {margin:4px 0 0}
-#room-work small {display:block;margin-top:8px;color:var(--muted);font-size:13px}
+:is(#room-work,#reply-review) section p,:is(#room-work,#reply-review)>p {margin:4px 0 0}
+:is(#room-work,#reply-review) small {display:block;margin-top:8px;color:var(--muted);font-size:13px}
 #work-facts {margin:0}
 #work-facts dt {color:var(--muted);font-size:12px;font-weight:600}
 #work-facts dd {margin:2px 0 14px;white-space:pre-wrap;overflow-wrap:anywhere}
 #workspace #work-facts :is(p,a) {margin:0;color:var(--text);font-size:14px}
 #workspace #work-facts a {color:var(--accent-strong)}
-#workspace #room-work button {font-size:13px;padding:7px 11px}
+#workspace :is(#room-work,#reply-review) button {font-size:13px;padding:7px 11px}
 #room-work .with-button {margin-top:8px}
 #room-work .with-button :is(input,select,textarea) {flex:1;min-width:0}
 #room-work .with-button button {flex:none}
-#room-work :is(input,select,textarea) {width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:9px;background:var(--surface-2);color:var(--text);font:400 15px/1.45 var(--font)}
-#room-work textarea {resize:vertical}
+:is(#room-work,#reply-review) :is(input,select,textarea) {width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:9px;background:var(--surface-2);color:var(--text);font:400 15px/1.45 var(--font)}
+:is(#room-work,#reply-review) textarea {resize:vertical}
 #room-work input[readonly] {font:13px var(--mono);color:var(--muted)}
 #work-form {margin-top:14px}
 #work-form fieldset {min-width:0;margin:0;padding:0;border:0}
@@ -122,14 +126,14 @@
 .session-state:is(.ended,.offline) {color:var(--warn)}
 #work-live label {display:block;margin-top:12px;font-size:13px;font-weight:600}
 @media(max-width:1100px) {
-  #room-work {position:absolute;inset:0 0 0 auto;width:min(400px,100%);box-shadow:var(--shadow-menu);z-index:7}
+  :is(#room-work,#reply-review) {position:absolute;inset:0 0 0 auto;width:min(400px,100%);box-shadow:var(--shadow-menu);z-index:7}
 }
 @media(min-width:1101px) {
-  #room-detail:has(#room-terminals:not([hidden])) #room-work {position:absolute;inset:0 0 0 auto;box-shadow:var(--shadow-menu);z-index:7}
+  #room-detail:has(#room-terminals:not([hidden])) :is(#room-work,#reply-review) {position:absolute;inset:0 0 0 auto;box-shadow:var(--shadow-menu);z-index:7}
 }
 @media(max-width:720px) {
-  #room-work {width:100%;border:0;box-shadow:none;padding-bottom:max(18px,env(safe-area-inset-bottom))}
-  #room-work :is(input,select,textarea) {font-size:16px}
+  :is(#room-work,#reply-review) {width:100%;border:0;box-shadow:none;padding-bottom:max(18px,env(safe-area-inset-bottom))}
+  :is(#room-work,#reply-review) :is(input,select,textarea) {font-size:16px}
   #room-work input[readonly] {font-size:13px}
   #workspace #room-context {padding:6px 12px;min-height:34px}
   #room-closed {margin-inline:10px}
