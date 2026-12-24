@@ -1,6 +1,7 @@
-import { copyText } from "./links.js?v=38";
-import { attachCommand, createStars, matches } from "./picker.js?v=38";
-import { createPrompts } from "./prompts.js?v=38";
+import { providerNote } from "./agents.js?v=39";
+import { copyText } from "./links.js?v=39";
+import { attachCommand, createStars, matches } from "./picker.js?v=39";
+import { createPrompts } from "./prompts.js?v=39";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. View only until "Type" is switched on.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -68,19 +69,21 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   const project = field("with-project"), allow = field("with-create"), advanced = field("advanced");
   const command = field("connector-command"), instructions = field("instructions");
   const status = field("setup-status"), copy = field("copy-command"), folders = field("folders");
-  const MAX_FOLDERS = 100; // the connector accepts no more
+  const MAX_FOLDERS = 100, MAX_PROFILES = 32; // connector limits
   const NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+  const PROFILE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,31}$/;
   const HOST = /^(?:\w[\w.-]*@)?\w[\w.-]*$/;
   let online = false;
   let request = null; // what the command on screen asks for
-  let rows = []; // {box, path, label, auto}
-  let autoName = true, lastHost = "", folderId = 0;
+  const rows = [], profiles = [];
+  let autoName = true, lastComputer = "", rowId = 0;
   const endpoint = new URL("/ws/terminal", document.baseURI);
   endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
   endpoint.username = endpoint.password = "";
   const loopback = /^(localhost$|127\.|\[::1\]$|0\.0\.0\.0$)/i.test(location.hostname);
 
   const overSsh = () => form.elements.method.value === "ssh";
+  const computer = () => (overSsh() ? host : machine).value.trim();
   // POSIX shell literals, including an embedded apostrophe.
   const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
   const nickname = text => text.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^[._-]+/, "").slice(0, 64).replace(/[._-]+$/, "");
@@ -114,17 +117,19 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     else input.removeAttribute("aria-invalid");
   }
 
-  function addFolder() {
-    const id = "folder-" + ++folderId;
+  function addRow(kind, list, fields) {
+    const id = kind + "-" + ++rowId;
     const box = document.createElement("div");
-    box.className = "folder";
+    box.className = kind;
     box.setAttribute("role", "group");
-    const row = { box, auto: true };
-    for (const [key, text, placeholder] of [["path", "Folder on that computer", "/work/app"], ["label", "Label", "app"]]) {
+    const row = { box };
+    for (const [key, text, placeholder] of fields) {
       const label = document.createElement("label"), input = document.createElement("input"), error = document.createElement("small");
       input.id = id + "-" + key;
       input.placeholder = placeholder;
+      input.autocomplete = "off";
       input.autocapitalize = "none";
+      input.setAttribute("autocorrect", "off");
       input.spellcheck = false;
       error.id = input.id + "-error";
       error.className = "field-error";
@@ -133,18 +138,33 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
       box.append(label);
       row[key] = input;
     }
-    row.label.maxLength = 64;
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "term-btn";
     remove.textContent = "Remove";
     remove.onclick = () => {
-      const at = rows.indexOf(row);
-      rows.splice(at, 1);
+      const at = list.indexOf(row);
+      list.splice(at, 1);
       box.remove();
+      clearErrors(list);
       refresh();
-      (rows[at] || rows.at(-1)).path.focus();
+      const next = list[at] || list.at(-1);
+      (next ? next.box.querySelector("input") : field("add-" + kind)).focus();
     };
+    box.append(remove);
+    list.push(row);
+    field(kind + "s").append(box);
+    return row;
+  }
+
+  function clearErrors(list) {
+    for (const row of list) for (const input of [row.path, row.label || row.name]) fail(input, "");
+  }
+
+  function addFolder() {
+    const row = addRow("folder", rows, [["path", "Folder on that computer", "/work/app"], ["label", "Label", "app"]]);
+    row.auto = true;
+    row.label.maxLength = 64;
     row.path.addEventListener("input", () => {
       if (row.auto) row.label.value = row.path.value ? suggest(row) : "";
     });
@@ -152,9 +172,6 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     row.label.addEventListener("change", () => {
       if (row.auto && row.path.value) row.label.value = suggest(row);
     });
-    box.append(remove);
-    rows.push(row);
-    folders.append(box);
     return row;
   }
 
@@ -163,7 +180,11 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     const ssh = overSsh();
     request = null;
     command.textContent = "";
+    field("run-access").replaceChildren();
+    field("run-where").textContent = "";
+    field("run-title").textContent = "";
     status.textContent = "";
+    delete status.dataset.state;
     copy.textContent = "Copy command";
     instructions.hidden = true;
     form.hidden = false;
@@ -174,6 +195,11 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     binary.disabled = !ssh || !advanced.open;
     field("create-options").hidden = !allow.checked;
     field("project-options").hidden = !project.checked;
+    if (!project.checked) {
+      profiles.length = 0;
+      field("profiles").replaceChildren();
+      field("provider-tips").open = false;
+    }
     rows.forEach((row, i) => {
       row.box.setAttribute("aria-label", "Folder " + (i + 1));
       row.box.querySelector("button").hidden = rows.length === 1;
@@ -181,6 +207,12 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
       row.path.disabled = row.label.disabled = !project.checked;
     });
     field("add-folder").disabled = rows.length >= MAX_FOLDERS;
+    profiles.forEach((row, i) => {
+      row.box.setAttribute("aria-label", "Claude profile " + (i + 1));
+      row.box.querySelector("button").setAttribute("aria-label", "Remove Claude profile " + (i + 1));
+    });
+    field("profile-help").hidden = !profiles.length;
+    field("add-profile").disabled = profiles.length >= MAX_PROFILES;
     field("loopback").hidden = ssh || !loopback;
     field("machine-help").textContent = ssh ? "Suggested from the host. You can change it." : "Any short nickname for that computer.";
     field("install-where").textContent = ssh ? "On the other computer" : "On the computer you are connecting";
@@ -191,12 +223,21 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     field("ssh-example").textContent = valid ? "" : "Replace office with your SSH host.";
     field("ssh-login").textContent = "ssh " + target;
     field("ssh-check").textContent = `ssh ${target} ${quote("command -v zellij && command -v " + program)}`;
+    field("agent-where").textContent = ssh
+      ? "Set up agents on the remote computer" + (valid ? " (" + typed + ")" : "")
+      : "Set up agents on " + (NAME.test(machine.value.trim()) ? machine.value.trim() : "the computer you are connecting");
+    const checks = ["command -v codex", "command -v claude", 'echo "TETHER_PROVIDERS=${TETHER_PROVIDERS-unset}"'];
+    field("agent-check").textContent = !ssh ? checks.join("\n")
+      : valid ? `ssh ${typed} ${quote(checks.join("; "))}` : "Enter your SSH host above to see the check.";
   }
 
   // Access chosen for one computer never carries over to another.
   function dropAccess() {
     field("access-note").hidden = !(project.checked || allow.checked);
     project.checked = allow.checked = false;
+    rows.length = 0;
+    folders.replaceChildren();
+    lastComputer = "";
     binary.value = "";
     advanced.open = false;
     fail(binary, "");
@@ -204,13 +245,9 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
 
   function clearSetup() {
     form.reset();
-    advanced.open = false;
-    rows = [];
-    folders.replaceChildren();
+    dropAccess();
     autoName = true;
-    lastHost = "";
-    field("access-note").hidden = true;
-    for (const input of [host, machine, binary]) fail(input, "");
+    for (const input of [host, machine]) fail(input, "");
     refresh();
   }
 
@@ -233,19 +270,17 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
       fail(machine, "");
     } else if (input === machine) autoName = !machine.value;
     else if (input === allow || input === project) field("access-note").hidden = true;
+    // Enter can submit a new address before the field loses focus.
+    if (lastComputer && lastComputer !== computer()) dropAccess();
     if (input.id && field(input.id + "-error")) fail(input, "");
     // A new path or label can settle a clash reported on another row.
-    if (rows.some(r => r.path === input || r.label === input)) for (const r of rows) for (const i of [r.path, r.label]) fail(i, "");
+    if (folders.contains(input)) clearErrors(rows);
+    if (field("profiles").contains(input)) clearErrors(profiles);
     refresh();
   });
-  host.addEventListener("change", () => {
-    const value = host.value.trim();
-    if (!HOST.test(value)) return;
-    if (lastHost && value !== lastHost) {
-      dropAccess();
-      refresh();
-    }
-    lastHost = value;
+  form.addEventListener("change", () => {
+    const value = computer();
+    lastComputer = (overSsh() ? HOST : NAME).test(value) ? value : "";
   });
   machine.addEventListener("change", () => {
     if (autoName && overSsh()) machine.value = hostName(host.value);
@@ -258,6 +293,15 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     const row = addFolder();
     refresh();
     row.path.focus();
+  };
+  field("add-profile").onclick = () => {
+    if (!project.checked || profiles.length >= MAX_PROFILES) return;
+    const row = addRow("profile", profiles, [
+      ["name", "Public name", "e.g. work"],
+      ["path", "Private configuration directory", "Full path starting with /"],
+    ]);
+    refresh();
+    row.name.focus();
   };
 
   function nameError(name) {
@@ -286,6 +330,15 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
         paths.add(folder);
         labels.add(key);
       }
+      const names = new Set();
+      for (const row of profiles) {
+        const alias = row.name.value;
+        checks.push([row.name, !alias ? "Enter a profile name." : !PROFILE.test(alias)
+          ? "Use 1 to 32 characters (A-Z, a-z, 0-9, dot, dash or underscore). Start with a letter or digit."
+          : names.has(alias) ? "Another profile has this name. Choose a different one." : ""]);
+        checks.push([row.path, pathError(row.path.value, "the full configuration directory path")]);
+        names.add(alias);
+      }
     }
     for (const [input, message] of checks) fail(input, message);
     const invalid = checks.find(([, message]) => message);
@@ -296,12 +349,15 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   };
 
   function showCommand(ssh, name, target) {
+    lastComputer = computer();
     const list = project.checked ? rows.map(r => [r.label.value.trim(), r.path.value]) : [];
+    const named = project.checked ? profiles.map(r => [r.name.value, r.path.value]) : [];
     const args = ["uv run", ssh ? "tether-ssh " + target : "tether-term", "--machine", name, "--url", quote(endpoint.href)];
     if (!binary.disabled && binary.value) args.push("--remote-bin", quote(binary.value));
     for (const [label, path] of list) args.push("--project", quote(label + "=" + path));
+    for (const [alias, path] of named) args.push("--claude-profile", quote(alias + "=" + path));
     if (allow.checked) args.push("--allow-new-terminals");
-    request = { name, ssh, create: allow.checked, projects: list.map(([label]) => label) };
+    request = { name, ssh, create: allow.checked, projects: list.map(([label]) => label), profiles: named.map(([alias]) => alias) };
     command.textContent = args.join(" ");
     field("run-title").textContent = "Connect " + name;
     field("run-where").textContent = ssh
@@ -311,6 +367,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
       "Existing terminals: view only until you enable typing",
       "New terminals: " + (allow.checked ? "allowed" : "off"),
       ...(list.length ? list.map(([label, path]) => `Agent folder ${label}: ${path}`) : ["Coding agents: off"]),
+      ...(named.length ? ["Claude profiles · " + request.profiles.join(", ")] : []),
     ].map(text => {
       const item = document.createElement("li");
       item.textContent = text;
@@ -334,42 +391,54 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   };
   copy.onclick = async () => {
     const text = command.textContent;
+    if (!text) return;
     let outcome = "Copied";
     try {
       await navigator.clipboard.writeText(text);
     } catch {
       outcome = "Select the command to copy manually";
     }
-    if (!text || command.textContent !== text) return; // edited or closed meanwhile
+    if (command.textContent !== text) return; // edited or closed meanwhile
     copy.textContent = outcome;
     if (outcome !== "Copied") window.getSelection().selectAllChildren(command);
   };
 
   function progress() {
-    const { name, ssh, create, projects } = request;
+    const { name, ssh, create, projects, profiles } = request;
     const m = machines.find(m => m.name === name);
-    if (!online) return "Connection lost. Rechecking…";
-    if (!m) return `Waiting for ${name}…`;
-    if ((m.transport === "ssh") !== ssh) return `A computer named ${name} connected another way. Choose Edit and use a different name.`;
+    if (!online) return ["waiting", "Connection lost. Rechecking…"];
+    if (!m) return ["waiting", `Waiting for ${name}…`];
+    if ((m.transport === "ssh") !== ssh) return ["issue", `A computer named ${name} connected another way. Choose Edit and use a different name.`];
     const allowed = m.projects || [];
     const missing = projects.filter(p => !allowed.includes(p)), extra = allowed.filter(p => !projects.includes(p));
-    if (missing.length) return `${name} connected, but these folders are missing: ${missing.join(", ")}. Check that it is running this command.`;
-    if (extra.length || (m.create && !create)) return `${name} connected with access this command does not include. Stop its older connector, then run this command.`;
-    if (!m.reported) return `${name} connected. Checking sessions…`;
-    if (m.error) return `${name} connected. ${m.error}`;
-    if (create && !m.create) return `${name} connected, but new terminals are off. Check Zellij and the Tether version on that computer.`;
-    if (projects.length && !m.providers?.length) return `${name} connected, but no coding agent was found. Check Codex or Claude Code on that computer.`;
-    if (projects.length) return `${name} connected. Open Rooms to add an agent.`;
-    return m.sessions.some(s => !s.exited)
+    if (missing.length) return ["issue", `${name} connected, but these folders are missing: ${missing.join(", ")}. Check that it is running this command.`];
+    const offered = m.claude_profiles || [];
+    if (extra.length || (m.create && !create) || offered.some(p => !profiles.includes(p))) {
+      return ["issue", `${name} connected with access this command does not include. Stop its older connector, then run this command.`];
+    }
+    if (!m.reported) return ["waiting", `${name} connected. Checking sessions…`];
+    if (m.error) return ["issue", `${name} connected. ${m.error}`];
+    if (create && !m.create) return ["issue", `${name} connected, but new terminals are off. Check Zellij and the Tether version on that computer.`];
+    if (profiles.length) {
+      if (m.agent_options !== true) return ["issue", `${name} connected, but cannot confirm Claude profiles. Update Tether on the server and on ${name}, then restart the connector.`];
+      if (!m.providers?.includes("claude")) return ["issue", `${name} connected, but Claude Code is unavailable. ${providerNote(m, "claude")}`];
+      const absent = profiles.filter(p => !offered.includes(p));
+      if (absent.length) return ["issue", `${name} connected, but ${absent.join(", ")} ${absent.length === 1 ? "is" : "are"} missing from its Claude profiles. Check native Claude Code and the configuration directories on ${name}, then restart the connector.`];
+    }
+    if (projects.length && !m.providers?.length) return ["issue", `${name} connected, but no coding agent is available. Check the reasons in Machines below.`];
+    if (projects.length) return ["ready", `${name} connected. Open Rooms to add an agent.`];
+    return ["ready", m.sessions.some(s => !s.exited)
       ? `${name} connected. Open Terminals to view a session.`
-      : `${name} connected. It has no open sessions yet. On ${name}, run zellij --session demo${create ? ", or choose New terminal in Terminals" : ""}.`;
+      : `${name} connected. It has no open sessions yet. On ${name}, run zellij --session demo${create ? ", or choose New terminal in Terminals" : ""}.`];
   }
 
   function updateSetup() {
     field("connection").textContent = !online
       ? "Connecting to Tether…" : machines.length ? `${machines.length} computer${machines.length === 1 ? "" : "s"} connected` : "Connect the computer where you run Zellij.";
     if (!request) return;
-    const text = progress();
+    const [state, text] = progress();
+    status.dataset.state = state;
+    field("profile-version").hidden = state !== "waiting" || !request.profiles.length;
     if (status.textContent !== text) status.textContent = text;
   }
   clearSetup();

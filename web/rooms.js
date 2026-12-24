@@ -1,18 +1,18 @@
-import { createPrompts } from "./prompts.js?v=38";
-import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=38";
-import { button, el, node, options, uuid } from "./dom.js?v=38";
-import { createConversation } from "./conversation.js?v=38";
-import { createFileCards } from "./filecards.js?v=38";
-import { createTray } from "./filetray.js?v=38";
-import { agentTab, createDock, sharedTab } from "./dock.js?v=38";
-import { createAddress } from "./links.js?v=38";
-import { createQuotes } from "./quotes.js?v=38";
-import { createMembers } from "./members.js?v=38";
-import { createRoomList, statusOf } from "./roomlist.js?v=38";
-import { createSetup, PURPOSES } from "./setup.js?v=38";
-import { countText } from "./files.js?v=38";
-import { prose, sender } from "./turns.js?v=38";
-import { createWork } from "./work.js?v=38";
+import { createPrompts } from "./prompts.js?v=39";
+import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=39";
+import { button, el, node, options, uuid } from "./dom.js?v=39";
+import { createConversation } from "./conversation.js?v=39";
+import { createFileCards } from "./filecards.js?v=39";
+import { createTray } from "./filetray.js?v=39";
+import { agentTab, createDock, sharedTab } from "./dock.js?v=39";
+import { createAddress } from "./links.js?v=39";
+import { createQuotes } from "./quotes.js?v=39";
+import { createMembers } from "./members.js?v=39";
+import { createRoomList, statusOf } from "./roomlist.js?v=39";
+import { createSetup, PURPOSES } from "./setup.js?v=39";
+import { countText } from "./files.js?v=39";
+import { prose, sender } from "./turns.js?v=39";
+import { createWork } from "./work.js?v=39";
 
 export function directed(agents, selected, raw) {
   const input = raw.trim();
@@ -413,7 +413,9 @@ export function createRooms(send, navigate, openLive, terms, token) {
     el("no-machine-title").textContent = machines.length ? "No connected machine is ready for agents." : "No machines connected.";
     el("no-machine-reasons").replaceChildren(...machines.map(m => {
       const item = node("li");
-      item.append(node("strong", m.name), node("span", machineReason(m)));
+      item.append(node("strong", m.name));
+      if (m.error || !m.projects?.length) item.append(node("span", machineReason(m)));
+      else item.append(...providerLines(m, "span"));
       return item;
     }));
     el("no-machine-text").textContent = "An agent needs a connected machine with an allowed project and Codex or Claude Code installed."
@@ -1503,6 +1505,9 @@ export function createRooms(send, navigate, openLive, terms, token) {
       ? ""
       : "Nothing needs your input. Agent questions and Git editor prompts appear here.";
   }
+  function providerLines(m, tag) {
+    return ["codex", "claude"].map(id => node(tag, providerName(id) + " · " + providerNote(m, id)));
+  }
   function updateMachines(payload) {
     const next = payload?.machines || [];
     const shape = list => JSON.stringify(list.map(m => [m.name, m.transport, m.projects, m.providers, m.error, m.prompts, m.provider_status,
@@ -1515,8 +1520,9 @@ export function createRooms(send, navigate, openLive, terms, token) {
       const card = node("article", null, "room-card");
       card.append(node("strong", m.name), node("small", [m.transport, m.sessions.length + " sessions"].filter(Boolean).join(" · ")),
         node("div", "Projects · " + (m.projects?.join(", ") || "None allowed. Agents need one. Terminals do not.")),
-        ...["codex", "claude"].map(id => node("div", providerName(id) + " · " + providerNote(m, id))),
-        ...(m.claude_profiles?.length ? [node("div", "Claude profiles · " + m.claude_profiles.join(", "))] : []),
+        ...providerLines(m, "div"),
+        ...(m.agent_options === true && m.providers?.includes("claude") && m.claude_profiles?.length
+          ? [node("div", "Claude profiles · " + m.claude_profiles.join(", "))] : []),
         node("div", "New terminals · " + (m.create ? "Allowed" : "Off")));
       if (m.error) card.append(node("div", m.error, "agent-error"));
       return card;

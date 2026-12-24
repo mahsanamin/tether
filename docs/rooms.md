@@ -29,7 +29,7 @@ connection or the SSH host.
 For agents, list each folder by its full path. Tether suggests a label from
 the folder name, and you can change it. The label is the project name you pick
 when you add an agent. It does not limit terminals and is not a sandbox.
-To add, rename or remove folders later, stop the connector and run a new command.
+To change folders or profiles later, stop the connector and run a new command.
 
 ## Connect a project
 
@@ -48,6 +48,21 @@ with restricted mode. Custom shell wrappers are skipped. Set
 `TETHER_PROVIDERS=codex` or `TETHER_PROVIDERS=claude` on the connector
 to offer only that provider. Codex runs without user config and custom
 exec policy rules to avoid inheriting local integrations and grants.
+
+With **Enable coding agents** on, follow the sign-in steps as the user who
+runs `tether-term`. For SSH this is the remote account. Its non-interactive
+PATH and `TETHER_PROVIDERS` control discovery. If the owner wants both tools,
+they can add the missing name to the list (`codex,claude`) and restart the
+connector. The guide leaves that setting alone.
+
+**Add Claude profile** gives a public name to a private Claude configuration
+directory on that machine. The project still selects the working folder.
+Use native Claude Code and an existing directory for each sign-in. Inside
+it, run `CLAUDE_CONFIG_DIR="$PWD" claude auth login`, then check with
+`CLAUDE_CONFIG_DIR="$PWD" claude auth status`. The connector rejects symbolic
+links. The guide adds one `--claude-profile 'NAME=/absolute/path'` per profile
+to `tether-term` or `tether-ssh`. Keep the command private. The connector
+reports only the names. Omit the flags for the default sign-in.
 
 ## Reach a computer over SSH
 

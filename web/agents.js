@@ -1,7 +1,7 @@
 // The agent chooser: which machine, coding agent and project, and how the agent
 // looks. It reads what connectors report and builds one request. It never starts
 // anything, and it never moves a choice the user made to something else.
-import { el, node } from "./dom.js?v=38";
+import { el, node } from "./dom.js?v=39";
 
 // Keep a command flag such as --project on one line.
 const phrase = text => text.split(/(--[a-z-]+)/).map((part, i) => i % 2 ? node("span", part, "flag") : part);
@@ -74,12 +74,13 @@ export function providerNote(m, id) {
   const version = typeof status.version === "string" ? status.version : "";
   if (m.providers?.includes(id)) return version ? "Version " + version : "Available";
   if (!m.provider_status) return `Not offered by ${m.name}. It may be missing or turned off there.`;
+  const account = m.transport === "ssh" ? "remote SSH account" : "connector account";
   return {
-    disabled: `Turned off on ${m.name}. Check TETHER_PROVIDERS there.`,
+    disabled: `Turned off on ${m.name}. The owner can add ${id} to the ${account}’s TETHER_PROVIDERS list and restart the connector.`,
     no_projects: "Needs an allowed project. Restart the connector with --project.",
     missing_zellij: `Needs Zellij. Install it on ${m.name}.`,
-    missing_cli: `Not found on ${m.name}. Install ${name} on its PATH.`,
-    unsupported_cli: (version ? `Version ${version} is` : "This install is") + ` not supported. Update ${name} on ${m.name}.`,
+    missing_cli: `Not found on ${m.name}. Install ${name}, check the ${account}’s PATH and restart the connector.`,
+    unsupported_cli: (version ? `Version ${version} is` : "This install is") + ` not supported. Update the official ${name} CLI on ${m.name} and restart the connector.`,
   }[status.code] || `Not confirmed on ${m.name}. Check the install and restart the connector.`;
 }
 // Why an existing agent cannot run now. The server makes the same checks.
@@ -377,7 +378,7 @@ export function createChooser(form, ctx) {
     const m = machine(), list = m?.agent_options === true ? m.claude_profiles || [] : [];
     const show = provider() === "claude" && (list.length > 0 || !!profile);
     el("profile-field").hidden = !show;
-    const pairs = [["", "Default"], ...list.map(p => [p, p])];
+    const pairs = [["", "Default sign-in"], ...list.map(p => [p, p])];
     if (profile && !list.includes(profile)) pairs.push([profile, profile + " (not on " + (m?.name || "this machine") + ")"]);
     const key = JSON.stringify(pairs);
     if (key !== fields.claude_profile.dataset.key) {

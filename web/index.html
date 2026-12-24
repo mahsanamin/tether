@@ -7,21 +7,21 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=38"></script>
-    <meta name="app-version" content="38" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=38" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=38" />
-    <link rel="manifest" href="/manifest.webmanifest?v=38" />
+    <script src="/appearance.js?v=39"></script>
+    <meta name="app-version" content="39" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=39" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=39" />
+    <link rel="manifest" href="/manifest.webmanifest?v=39" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=38" />
-    <link rel="stylesheet" href="/style.css?v=38" />
-    <link rel="stylesheet" href="/rooms.css?v=38" />
-    <link rel="stylesheet" href="/workspace.css?v=38" />
-    <link rel="stylesheet" href="/conversation.css?v=38" />
-    <link rel="stylesheet" href="/terminals.css?v=38" />
-    <link rel="stylesheet" href="/members.css?v=38" />
-    <link rel="stylesheet" href="/files.css?v=38" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=39" />
+    <link rel="stylesheet" href="/style.css?v=39" />
+    <link rel="stylesheet" href="/rooms.css?v=39" />
+    <link rel="stylesheet" href="/workspace.css?v=39" />
+    <link rel="stylesheet" href="/conversation.css?v=39" />
+    <link rel="stylesheet" href="/terminals.css?v=39" />
+    <link rel="stylesheet" href="/members.css?v=39" />
+    <link rel="stylesheet" href="/files.css?v=39" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -290,10 +290,44 @@ uv run tether-term --help</code></li>
                   <p id="create-options" class="setup-note" hidden>Anyone who can open this Tether can then start a shell as you on that computer. To turn it off, restart the connector without this option.</p>
                   <label class="setup-check"><input type="checkbox" id="with-project" /><span>Enable coding agents <small>Optional. Give agents one or more project folders.</small></span></label>
                   <div id="project-options" hidden>
-                    <p>Install and sign in to Codex or Claude Code on that computer. Then list the folders agents may work in. Choose only folders you trust.</p>
+                    <h4 id="agent-where"></h4>
+                    <p>Use the account that runs <code>tether-term</code>. Install one or both tools and sign in there. Keep passwords and keys out of Tether.</p>
+                    <div class="setup-fields" id="agent-tools">
+                      <div>
+                        <a href="https://developers.openai.com/codex/cli/" target="_blank" rel="noopener noreferrer">Install Codex CLI</a>
+                        <p>Run <code>codex</code> to sign in.<br />Check with <code>codex login status</code>.</p>
+                      </div>
+                      <div>
+                        <a href="https://code.claude.com/docs/en/quickstart" target="_blank" rel="noopener noreferrer">Install Claude Code</a>
+                        <p>Run <code>claude</code> to sign in.<br />Check with <code>claude auth status</code>.</p>
+                      </div>
+                    </div>
+                    <details id="provider-tips">
+                      <summary>Missing or disabled in Machines?</summary>
+                      <p data-method="direct">Check the programs and provider list in the terminal where you start the connector.</p>
+                      <p data-method="ssh" hidden>Run this check on the Tether server. The connector uses the remote account’s PATH and provider list for SSH commands. Your interactive login can have different settings.</p>
+                      <code class="setup-code" id="agent-check"></code>
+                      <ul>
+                        <li><strong>Missing path?</strong> Expect a full path for each installed tool. Add its folder to that account’s PATH if needed. Use current official programs. Tether skips custom shell wrappers.</li>
+                        <li><strong>Turned off?</strong> An unset <code>TETHER_PROVIDERS</code> allows both tools. If the owner wants both, add the missing name to the list (<code>codex,claude</code> without spaces). This guide keeps your settings.</li>
+                        <li>Restart the connector after changes. Machines shows which tools it found. Check sign-in separately.</li>
+                      </ul>
+                    </details>
+                    <h4>Choose trusted project folders</h4>
+                    <p>Enter full paths on that computer. Pick the label in Rooms to set an agent’s starting folder. This does not limit your terminal.</p>
                     <div id="folders"></div>
                     <button type="button" class="term-btn" id="add-folder">+ Add another folder</button>
-                    <p>Each folder appears as a project when you add an agent. Edit the suggested label if you like. This sets the agent’s starting folder. Your terminal can still use other folders. To change the list later, restart the connector with a new command.</p>
+                    <h4>Claude profiles <span>Optional</span></h4>
+                    <p>A profile names a Claude configuration directory on that computer. Leave this empty for the default sign-in. Tether receives only the name. Keep the command private.</p>
+                    <div id="profile-help" hidden>
+                      <p>Use native Claude Code. Choose an existing directory separate from your project. Avoid symbolic links, executables and shell wrappers. Run these inside each configuration directory.</p>
+                      <code class="setup-code">CLAUDE_CONFIG_DIR="$PWD" claude auth login
+CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
+                      <p>Use up to 32 unique, case-sensitive names. The connector checks each directory at startup.</p>
+                    </div>
+                    <div id="profiles"></div>
+                    <button type="button" class="term-btn" id="add-profile">+ Add Claude profile</button>
+                    <small>To change folders or profiles later, restart the connector with a new command.</small>
                   </div>
                 </fieldset>
                 <p id="form-status" role="alert"></p>
@@ -309,6 +343,7 @@ uv run tether-term --help</code></li>
                 </div>
                 <ul id="run-access"></ul>
                 <strong id="setup-status" role="status"></strong>
+                <p id="profile-version" hidden>If <code>--claude-profile</code> is unrecognized, update Tether on the server and the computer running Claude Code.</p>
                 <p>Leave the command running. Closing it disconnects the computer and keeps its Zellij sessions.</p>
                 <details>
                   <summary>If it asks for a login or token</summary>
@@ -487,7 +522,7 @@ uv run tether-term --help</code></li>
                 <div id="provider-cards"></div>
                 <div id="provider-help"></div>
               </fieldset>
-              <div class="field full" id="profile-field" hidden><label for="agent-profile">Claude profile</label><select name="claude_profile" id="agent-profile" aria-describedby="profile-note"></select><small id="profile-note">Set up by the owner of that connector.</small></div>
+              <div class="field full" id="profile-field" hidden><label for="agent-profile">Claude profile</label><select name="claude_profile" id="agent-profile" aria-describedby="profile-note"></select><small id="profile-note">Chooses a Claude configuration on this machine. The project stays the same.</small></div>
               <div class="field"><label for="agent-name">Name</label>
                 <div class="with-button"><input name="name" id="agent-name" required maxlength="32" pattern="[a-zA-Z0-9_\-]+" title="Letters, numbers, - and _" placeholder="reviewer" autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="name-note" /><button type="button" id="suggest-name">Suggest</button></div>
                 <span id="name-note" class="field-note" role="status"></span>
@@ -693,8 +728,8 @@ uv run tether-term --help</code></li>
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=38"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=38"></script>
-    <script type="module" src="/app.js?v=38"></script>
+    <script src="/vendor/xterm/xterm.js?v=39"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=39"></script>
+    <script type="module" src="/app.js?v=39"></script>
   </body>
 </html>

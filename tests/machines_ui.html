@@ -1,0 +1,220 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Machine setup checks</title>
+<!-- Serve the repository locally and open /tests/machines_ui.html. No host or credential is used. -->
+<style>
+body {font:16px system-ui}
+iframe {border:0;height:844px;display:block}
+#cases {display:flex;gap:10px}
+</style>
+<div id="result">Running…</div>
+<div id="cases"></div>
+<script type="module">
+const result = document.querySelector("#result");
+const source = await (await fetch("/web/index.html")).text();
+const assert = (ok, label) => { if (!ok) throw Error(label); };
+
+async function check(width, theme) {
+  const frame = document.createElement("iframe");
+  frame.width = width;
+  document.querySelector("#cases").append(frame);
+  const loaded = new Promise(resolve => frame.onload = resolve);
+  frame.srcdoc = source.replaceAll('="/', '="/web/').replace(/<script type="module"[^>]*><\/script>/, "");
+  await loaded;
+  const w = frame.contentWindow, doc = frame.contentDocument;
+  doc.documentElement.dataset.theme = theme;
+  const sent = [], copied = [], writes = [], logged = [], fetched = [];
+  for (const area of ["localStorage", "sessionStorage"]) {
+    Object.defineProperty(w, area, {value:{getItem: () => null, setItem: (...a) => writes.push(a), removeItem: k => writes.push(k)}});
+  }
+  Object.defineProperty(w.navigator, "clipboard", {value:{writeText: async text => copied.push(text)}});
+  for (const key of ["log","info","warn","error","debug"]) w.console[key] = (...a) => logged.push(a.join(" "));
+  w.fetch = (...a) => { fetched.push(a); return new Promise(() => {}); };
+  let socket;
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      super();
+      socket = this;
+      queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
+    }
+    send(data) { sent.push(JSON.parse(data)); }
+  };
+  const script = doc.createElement("script");
+  script.type = "module";
+  script.src = "/web/app.js";
+  const started = new Promise(resolve => script.onload = resolve);
+  doc.body.append(script);
+  await started;
+  const receive = (type, payload) => socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload})}));
+  const terms = (...machines) => receive("term_machines", {machines});
+  const el = id => doc.getElementById(id), click = id => el(id).click(), shown = id => !!el(id).offsetHeight;
+  const put = (input, value, change = true) => {
+    input.value = value;
+    input.dispatchEvent(new w.Event("input",{bubbles:true}));
+    if (change) input.dispatchEvent(new w.Event("change",{bubbles:true}));
+  };
+  const row = i => {
+    const box = el("profiles").children[i];
+    const [name, path] = box.querySelectorAll("input");
+    return {name, path, remove:box.querySelector("button")};
+  };
+  const add = (name, path) => {
+    click("add-profile");
+    const r = row(el("profiles").childElementCount - 1);
+    assert(doc.activeElement === r.name && !r.name.value && !r.path.value, "starts empty at the public name");
+    put(r.name, name);
+    put(r.path, path);
+    return r;
+  };
+  const command = () => el("connector-command").textContent, status = () => el("setup-status").textContent;
+  const reject = (input, why) => {
+    click("show-command");
+    const error = el(input.getAttribute("aria-describedby"));
+    assert(!command() && !status() && doc.activeElement === input && input.getAttribute("aria-invalid") === "true"
+      && error.textContent.includes(why), "first invalid field explains " + why);
+  };
+  const fits = () => {
+    const box = el("machines-view");
+    assert(doc.documentElement.scrollWidth === width && box.scrollWidth <= box.clientWidth, "Machines fits");
+    for (const n of doc.querySelectorAll("#setup input,#setup button,#setup code")) {
+      const rect = n.getBoundingClientRect();
+      assert(!rect.width || (rect.left >= 0 && rect.right <= width + 1), "visible " + n.id);
+    }
+  };
+  receive("welcome", {legacy:false,terminals:{machines:[]}});
+  receive("rooms_state", {rooms:[]});
+  click("nav-machines");
+  const before = [sent.length, writes.length, fetched.length, w.location.href];
+  const url = " --url 'ws://" + new URL(doc.baseURI).host + "/ws/terminal'";
+  const flags = " --project 'dev-s-app=/work/dev'\\''s app'";
+  const privatePath = "/private/team's QA = $HOME";
+  const named = " --claude-profile 'Team.1_a-b=/private/team'\\''s QA = $HOME' --claude-profile 'team.1_a-b=/private/other'";
+  const path = () => el("folders").querySelector("input");
+
+  for (const ssh of [false,true]) {
+    click("connect-from-rooms");
+    if (ssh) el("machine-form").elements.method[1].click();
+    put(el(ssh ? "ssh-host" : "machine"), ssh ? "dev@lab" : "lab");
+    const base = (ssh ? "uv run tether-ssh dev@lab" : "uv run tether-term") + " --machine lab" + url;
+    assert(!shown("agent-tools") && !shown("add-profile") && !shown("provider-tips"), "no agent steps for terminals");
+    click("show-command");
+    assert(command() === base, "one name, no access flags");
+    click("edit-setup");
+    click("with-project");
+    const help = el("agent-check").textContent;
+    assert(shown("agent-tools") && shown("add-profile") && !el("profiles").childElementCount &&
+      el("agent-where").textContent.includes(ssh ? "remote computer (dev@lab)" : "on lab") &&
+      help.includes("command -v codex") && help.includes("command -v claude") && help.includes("TETHER_PROVIDERS") &&
+      help.startsWith(ssh ? "ssh dev@lab '" : "command -v"), "checks run on the right computer");
+    put(path(), "/work/dev's app");
+    click("show-command");
+    assert(command() === base + flags && !shown("profile-version"), "no profile required");
+    click("edit-setup");
+    const first = add("", privatePath);
+    assert(!first.name.value, "directory never suggests a public name");
+    reject(first.name, "Enter");
+    for (const bad of [".hidden","_one","-one","u=n","a/b"," hi","hi ","two words","é","a".repeat(33)]) {
+      put(first.name, bad);
+      reject(first.name, "1 to 32");
+    }
+    put(first.name, "Team.1_a-b");
+    const second = add("Team.1_a-b", "");
+    reject(second.name, "Another profile");
+    put(second.name, "team.1_a-b");
+    reject(second.path, "Enter");
+    for (const bad of ["~/dir","relative","'/quoted'"]) {
+      put(second.path, bad);
+      reject(second.path, "Start with /");
+    }
+    put(second.path, "/private/\u0007dir");
+    reject(second.path, "hidden");
+    put(second.path, "/private/other");
+    el("provider-tips").open = true;
+    fits();
+    click("show-command");
+    assert(command() === base + flags + named && doc.activeElement === el("run-title") && shown("profile-version"), "literal paths, exact alias case and order");
+    assert(!el("run-access").textContent.includes("/private/") && !copied.length, "aliases only in summary, no automatic copy");
+    fits();
+    const machine = {name:"lab",projects:["dev-s-app"],transport:ssh ? "ssh" : "local",sessions:[],reported:true,providers:["codex","claude"]};
+    terms(machine);
+    assert(status().includes("Update Tether") && el("setup-status").dataset.state === "issue", "older server cannot confirm profiles");
+    terms({...machine,agent_options:false});
+    assert(status().includes("Update Tether"), "older connector cannot confirm profiles");
+    const capable = {...machine,agent_options:true,claude_profiles:["team.1_a-b","Team.1_a-b"]};
+    for (const [code, why] of [["disabled","TETHER_PROVIDERS"],["missing_cli","PATH"],["unsupported_cli","not supported"],
+      ["missing_zellij","Zellij"],["unknown","Not confirmed"]]) {
+      terms({...capable,providers:["codex"],provider_status:{claude:{code}},claude_profiles:[]});
+      assert(status().includes(why) && !status().includes("Open Rooms") && !status().includes("/private/"), "Claude unavailable " + code);
+      if (ssh && code === "disabled") assert(status().includes("remote SSH account"), "SSH restrictions apply remotely");
+    }
+    terms({...capable,claude_profiles:["Team.1_a-b"]});
+    assert(status().includes("missing") && status().includes("team.1_a-b") && !status().includes("/private/"), "missing alias");
+    terms({...capable,claude_profiles:[...capable.claude_profiles,"extra"]});
+    assert(status().includes("access this command does not include"), "unexpected profiles");
+    terms(capable);
+    assert(status().includes("Open Rooms") && el("setup-status").dataset.state === "ready" &&
+      !shown("profile-version") && el("machines").textContent.includes("team.1_a-b"), "every alias confirmed");
+    terms();
+    click("edit-setup");
+    assert(!command() && !el("run-access").textContent && first.path.value === privatePath && path().value === "/work/dev's app", "edit in place");
+    put(second.name, "new");
+    first.remove.click();
+    assert(doc.activeElement === second.name && !el("profile-help").hidden, "remove focuses surviving profile");
+    click("show-command");
+    assert(command() === base + flags + " --claude-profile 'new=/private/other'", "edited and removed names do not linger");
+    if (ssh) {
+      click("copy-command");
+      assert(copied.length === 1 && copied[0] === command(), "one explicit copy");
+    }
+    click("edit-setup");
+    second.remove.click();
+    assert(doc.activeElement === el("add-profile") && !shown("profile-help"), "all profiles can be removed");
+    for (let i = 0; i < 32; i++) add(i ? String(i) : "9".repeat(32), "/private/" + i);
+    assert(el("add-profile").disabled, "profile limit");
+    click("show-command");
+    assert(command().split("--claude-profile").length === 33, "all 32 valid entries");
+    click("edit-setup");
+    click("with-project");
+    click("show-command");
+    assert(command() === base && !el("profiles").childElementCount, "turning agents off removes all their flags");
+    click("edit-setup");
+    click("with-project");
+    assert(path().value === "/work/dev's app", "same computer retains folder edits");
+    add("new", privatePath);
+    click("with-create");
+    put(el(ssh ? "ssh-host" : "machine"), ssh ? "other@lab" : "other", false);
+    assert(!el("with-project").checked && !el("with-create").checked && !el("folders").childElementCount &&
+      !el("profiles").childElementCount && !command(), "different computer or account resets access before blur");
+    click("with-project");
+    put(path(), "/work/demo");
+    add("new", privatePath);
+    el("machine-form").elements.method[ssh ? 0 : 1].click();
+    assert(!el("with-project").checked && !el("profiles").childElementCount && !el("folders").childElementCount, "method change forgets paths");
+    click("with-project");
+    put(path(), "/work/demo");
+    add("new", privatePath);
+    click("cancel-setup");
+    assert(!command() && !el("profiles").childElementCount && !el("folders").childElementCount &&
+      doc.activeElement === el("connect-from-rooms"), "closing forgets setup");
+  }
+  assert(JSON.stringify(before) === JSON.stringify([sent.length, writes.length, fetched.length, w.location.href]) &&
+    !logged.join(" ").includes("/private/") && copied.length === 1, "no setup traffic, storage, history changes, logging or silent copies");
+  click("connect-from-rooms");
+  put(el("machine"), "lab");
+  click("with-project");
+  put(path(), "/work/app");
+  add("lab", privatePath);
+  socket.dispatchEvent(new w.Event("close"));
+  click("show-command");
+  assert(!command() && el("form-status").textContent.includes("offline"), "offline keeps edits without generating a command");
+  fits();
+}
+try {
+  const theme = location.search === "?dark" ? "dark" : "light";
+  await Promise.all([390,1440].map(width => check(width,theme)));
+  result.textContent = "PASS · 390, 1440 · " + theme;
+} catch (e) { result.textContent = e + " " + e.stack; }
+document.title = result.textContent.slice(0, 120);
+</script>
