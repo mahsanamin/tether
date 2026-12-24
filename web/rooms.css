@@ -79,6 +79,27 @@
 #room-modal label {display:grid;gap:5px;margin:12px 0}
 #room-modal :is(input,select) {width:100%;background:var(--surface-2);font-size:16px}
 #room-modal .room-row {margin-top:20px}
+#room-modal[data-wide] {width:min(540px,94vw)}
+#start-field {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#start-field[hidden] {display:none}
+#room-modal #start-field label {display:flex;align-items:flex-start;gap:10px;margin:4px 0 8px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);cursor:pointer}
+#room-modal #start-field label:has(:checked) {border-color:var(--accent-line);background:var(--accent-soft)}
+#room-modal #start-field label:has(:focus-visible) {outline:2px solid var(--accent-line);outline-offset:2px}
+#room-modal #start-field input {width:auto;flex:none;margin:3px 0 0;outline:none;box-shadow:none}
+#start-field strong {font-size:14px;line-height:1.4}
+#no-machine {margin:8px 0;padding:14px;border:1px solid var(--border);border-radius:12px}
+#no-machine p {margin:6px 0 12px;font-size:14px;line-height:1.5;color:var(--muted)}
+#pin-field {margin-top:16px;padding-top:4px;border-top:1px solid var(--border)}
+#room-modal .modal-foot {position:sticky;bottom:-24px;margin:16px -24px -24px;padding:12px 24px 20px;background:var(--surface);border-top:1px solid var(--border-soft)}
+#room-modal .modal-foot .room-row {margin-top:0}
+#form-error:not(:empty) {margin-bottom:10px;font-size:14px;line-height:1.4}
+#room-modal select:disabled {opacity:.7}
+@media(min-width:560px) {
+  #room-modal[data-wide] #agent-fields:not([hidden]) {display:grid;grid-template-columns:1fr 1fr;column-gap:14px}
+  #room-modal[data-wide] #agent-fields>label {margin:7px 0;align-content:start}
+  #room-modal[data-wide] #agent-fields>:is(:first-child,strong,small,#pin-field) {grid-column:1/-1}
+}
+@media(max-width:420px) {#room-modal #start-field {grid-template-columns:1fr;gap:0}}
 #permission-note {display:block;margin:-4px 0 10px;font-size:13px;font-weight:650;color:var(--warn)}
 #permission-note[hidden] {display:none}
 @media(max-width:1100px) {

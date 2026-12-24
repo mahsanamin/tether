@@ -145,7 +145,13 @@ legacy routine endpoint is `/ws/routine`.
 After welcome, `rooms_list` requests a `rooms_state` snapshot. The server
 broadcasts changes to connected browsers. Provider resume IDs stay private.
 
-- `room_create` and `room_rename` manage the room title.
+- `room_create` takes a `title` and an optional `agent` object with the
+  `room_agent_add` fields (`name`, `machine`, `project`, `provider`, and
+  optional `model` and `permission`) plus an optional `terminal` to pin.
+  The server checks every choice against the live connector, then saves the
+  room, agent, pin and receipt in one statement. If any check fails it saves
+  no room. The ack carries `room_id`, and `agent_id` when an agent was given.
+  Creation sends nothing to the connector. `room_rename` changes the title.
 - `room_agent_add` selects a named agent on a connector and project.
   `room_agent_terminal` pins or clears a Zellij shortcut.
   `room_agent_stop` and `room_agent_start` control availability.

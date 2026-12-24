@@ -7,16 +7,16 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=28"></script>
-    <meta name="app-version" content="28" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=28" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=28" />
-    <link rel="manifest" href="/manifest.webmanifest?v=28" />
+    <script src="/appearance.js?v=29"></script>
+    <meta name="app-version" content="29" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=29" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=29" />
+    <link rel="manifest" href="/manifest.webmanifest?v=29" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=28" />
-    <link rel="stylesheet" href="/style.css?v=28" />
-    <link rel="stylesheet" href="/rooms.css?v=28" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=29" />
+    <link rel="stylesheet" href="/style.css?v=29" />
+    <link rel="stylesheet" href="/rooms.css?v=29" />
   </head>
   <body class="terminal-only">
     <div id="layout">
@@ -165,7 +165,16 @@
         <dialog id="room-modal" aria-labelledby="modal-heading">
           <form id="room-form">
             <h2 id="modal-heading"></h2>
-            <label id="title-field">Room title<input name="title" required placeholder="Release planning" /></label>
+            <label id="title-field">Room title<input name="title" required maxlength="160" placeholder="Release planning" /></label>
+            <fieldset id="start-field" aria-label="Start with">
+              <label><input type="radio" name="start" value="empty" checked /><span><strong>Empty room</strong><small>Add agents any time.</small></span></label>
+              <label><input type="radio" name="start" value="agent" /><span><strong>Room with an agent</strong><small>Choose its machine now.</small></span></label>
+            </fieldset>
+            <div id="no-machine" hidden>
+              <strong id="no-machine-title"></strong>
+              <p>An agent needs a connected machine with an allowed project and a signed-in Codex or Claude Code. You can create an empty room now and add the agent later.</p>
+              <button type="button" id="setup-machine">Set up a machine</button>
+            </div>
             <fieldset id="agent-fields">
               <label>Agent name<input name="name" required maxlength="32" pattern="[a-zA-Z0-9_\-]+" placeholder="reviewer" autocapitalize="none" /></label>
               <label>Machine<select name="machine" required></select></label>
@@ -176,10 +185,16 @@
               <label>Permission<select name="permission"><option value="read-only">Read only</option><option value="workspace-write">Workspace write</option></select></label>
               <strong id="permission-note" hidden>This agent can edit files in the project.</strong>
               <small>Starts on your first message. Recent room messages go to this provider. Workspace write lets the agent edit files. Use trusted projects only.</small>
+              <div id="pin-field">
+                <label>Pin a terminal (optional)<select name="terminal" aria-describedby="pin-note"></select></label>
+                <small id="pin-note">The agent answers messages in this room. A terminal is a live session you open and type in yourself. A pin is only a shortcut to it, and nothing is typed into it.</small>
+              </div>
             </fieldset>
             <p id="room-consequences" hidden></p>
-            <div id="form-error" role="alert"></div>
-            <div class="room-row"><button type="button" id="room-cancel">Cancel</button><button class="primary" id="room-submit"></button></div>
+            <div class="modal-foot">
+              <div id="form-error" role="alert"></div>
+              <div class="room-row"><button type="button" id="room-cancel">Cancel</button><button class="primary" id="room-submit"></button></div>
+            </div>
           </form>
         </dialog>
         <section id="term-view" class="term-view" hidden>
@@ -332,8 +347,8 @@
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
-    <script src="/vendor/xterm/xterm.js?v=28"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=28"></script>
-    <script type="module" src="/app.js?v=28"></script>
+    <script src="/vendor/xterm/xterm.js?v=29"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=29"></script>
+    <script type="module" src="/app.js?v=29"></script>
   </body>
 </html>

@@ -40,6 +40,22 @@ uses strict host checking, disables agent and port forwarding, and
 authenticates to Tether locally. The remote connector uses standard
 input and output. Keep shell startup messages off standard output.
 
+## Create a room
+
+Choose **New room**, enter a title and pick a starting point.
+
+- **Empty room** needs no machine. Add agents whenever you are ready.
+- **Room with an agent** also asks for the agent's name, machine, project, provider, model and permission. Machines are marked local or SSH. Permission starts at Read only, and goes back to it if you change the machine or project.
+
+An agent answers messages in the room. A terminal is a live Zellij session
+that you open and type in yourself. You can pin one from the selected machine
+while creating the room. The pin is only a shortcut. Creating a room never
+sends a message, starts a turn or types into a terminal.
+
+The room, agent and pin are saved together. If the machine, project or
+session is no longer available, nothing is saved and the form says what to
+change. A machine that disconnects is never replaced by another one for you.
+
 ## Pin a terminal session
 
 For a live look at the current turn, choose **View progress**. This

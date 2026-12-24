@@ -8,6 +8,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
+
 from server.db import Database
 from server.hub import Hub
 from server.rooms import HISTORY, append
@@ -578,6 +580,145 @@ def test_unconfirmed_blocks_management_after_restart(tmp_path: Path) -> None:
             await hub.ui_message(ui, request("room_agent_stop", **ids))
             await hub.ui_message(ui, request("room_delete", room_id=ids["room_id"]))
             assert other.last("rooms_state") == {"rooms": []}
+            assert not connector.frames
+
+    asyncio.run(check())
+
+
+LIVE = [
+    dict(name="code", exited=False),
+    dict(name="old", exited=True),
+    dict(name="room-0123456789abcdef", exited=False),
+]
+
+
+def test_create_with_agent_and_pin_is_one_change(tmp_path: Path) -> None:
+    async def check() -> None:
+        path = tmp_path / "db"
+        async with peers(path) as (hub, ui, other, connector):
+            hub.term.machines["box"].sessions = LIVE
+            create = request(
+                "room_create", title=" Demo ", agent={**ADD, "terminal": "code"}
+            )
+            await asyncio.gather(
+                hub.ui_message(ui, create), hub.ui_message(other, create)
+            )
+            ack = ui.last("room_ack")
+            assert ack == other.last("room_ack")
+            states = [f for f in ui.frames if f["type"] == "rooms_state"]
+            assert len(states) == 1 and len(states[0]["payload"]["rooms"]) == 1
+            room = other.room
+            agent = room["agents"][0]
+            assert room == ui.room and room["title"] == "Demo"
+            assert (ack["room_id"], ack["agent_id"]) == (room["id"], agent["id"])
+            assert agent["terminal"] == "code" and agent["machine"] == "box"
+            assert agent["permission"] == "read-only" and agent["state"] == "idle"
+            assert room["messages"] == [] and not hub.rooms.runs
+            assert not connector.frames
+        async with peers(path) as (hub, ui, other, connector):
+            # A retry after a restart returns the receipt, not a second room.
+            hub.term.machines.clear()
+            await hub.ui_message(ui, create)
+            assert ui.frames[-1]["payload"] == ack
+            await hub.ui_message(ui, dict(type="rooms_list"))
+            assert ui.last("rooms_state") == {"rooms": [room]}
+            assert not connector.frames
+
+    asyncio.run(check())
+
+
+def test_create_without_pin_or_agent(tmp_path: Path) -> None:
+    async def check() -> None:
+        async with peers(tmp_path / "db") as (hub, ui, other, connector):
+            agent = {**ADD, "terminal": "", "permission": "workspace-write"}
+            await hub.ui_message(ui, request("room_create", title="A", agent=agent))
+            assert ui.room["agents"][0]["permission"] == "workspace-write"
+            assert not ui.room["agents"][0].get("terminal")
+            hub.term.machines.clear()
+            await hub.ui_message(ui, request("room_create", title="B"))
+            assert "agent_id" not in ui.last("room_ack")
+            assert other.last("rooms_state")["rooms"][1]["agents"] == []
+            assert not connector.frames
+
+    asyncio.run(check())
+
+
+def test_failed_setup_leaves_no_room(tmp_path: Path) -> None:
+    async def check() -> None:
+        path = tmp_path / "db"
+        async with peers(path) as (hub, ui, other, connector):
+            box = hub.term.machines["box"]
+            box.sessions = LIVE
+            hub.term.machines["lab"] = SimpleNamespace(
+                ws=Socket(),
+                projects=["demo"],
+                providers=["codex"],
+                sessions=[dict(name="shell", exited=False)],
+            )
+            bad = [
+                dict(title="Demo", agent=agent)
+                for agent in (
+                    None,
+                    [],
+                    "Blue",
+                    {},
+                    *(
+                        {**ADD, **override}
+                        for override in (
+                            dict(name="you"),
+                            dict(name="x x"),
+                            dict(machine="gone"),
+                            dict(project="other"),
+                            dict(project="/tmp"),
+                            dict(provider="claude"),
+                            dict(permission="all"),
+                            dict(model="--flag"),
+                            dict(terminal=None),
+                            dict(terminal="old"),
+                            dict(terminal="shell"),
+                            dict(terminal="room-0123456789abcdef"),
+                        )
+                    ),
+                )
+            ]
+            bad += [dict(title=title, agent=ADD) for title in (" ", None, "x" * 161)]
+            for data in bad:
+                await hub.ui_message(ui, request("room_create", **data))
+                assert ui.frames[-1]["type"] == "room_error", data
+            # Both choices were valid when shown, then changed before saving.
+            pinned = {**ADD, "terminal": "code"}
+            box.sessions = []
+            stale = request("room_create", title="Demo", agent=pinned)
+            await hub.ui_message(ui, stale)
+            assert "Terminal unavailable" in ui.last("room_error")["message"]
+            box.projects = []
+            await hub.ui_message(ui, request("room_create", title="Demo", agent=ADD))
+            assert "unavailable" in ui.last("room_error")["message"]
+            assert hub.rooms.rooms == [] and not connector.frames
+            assert not other.frames
+        async with peers(path) as (hub, ui, other, connector):
+            await hub.ui_message(ui, dict(type="rooms_list"))
+            assert ui.last("rooms_state") == {"rooms": []}
+
+    asyncio.run(check())
+
+
+def test_unsaved_setup_is_not_shown_and_can_be_retried(tmp_path, monkeypatch):
+    async def check():
+        async with peers(tmp_path / "db") as (hub, ui, other, connector):
+            create = request("room_create", title="Demo", agent=ADD)
+            save = hub.rooms._save
+
+            async def fail(*_):
+                raise OSError("disk full")
+
+            monkeypatch.setattr(hub.rooms, "_save", fail)
+            with pytest.raises(OSError):
+                await hub.ui_message(ui, create)
+            assert hub.rooms.rooms == [] and not ui.frames and not other.frames
+            monkeypatch.setattr(hub.rooms, "_save", save)
+            await hub.ui_message(ui, create)
+            assert len(other.last("rooms_state")["rooms"]) == 1
             assert not connector.frames
 
     asyncio.run(check())
