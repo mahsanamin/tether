@@ -5,8 +5,13 @@ import base64
 import json
 import os
 import select
+import socket
+import tempfile
 import threading
 from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -15,6 +20,8 @@ from test_zellij_management import Sandbox
 from test_zellij_management import sandbox as sandbox
 
 from cli import tether_term as term
+from cli import zellij_contract as modern
+from cli.zellij_tabs import Directory, _targets
 from server import protocol as P
 
 # An additional version can be tested without replacing the installed binary.
@@ -216,14 +223,11 @@ def test_actual_tab_input_and_independent_focus(
     asyncio.run(exercise())
 
 
-def test_tab_discovery_requires_complete_unambiguous_metadata():
-    from cli.zellij_tabs import Directory, _targets
-
-    assert Directory.detect("zellij 0.46.1", "[CACHE DIR]: /tmp") is None
-    text = """name "games"
+METADATA = """name "games"
 tabs {
     tab {
         name "Designer"
+        tab_id 7
         position 0
         is_sync_panes_active false
         are_floating_panes_visible false
@@ -247,6 +251,12 @@ panes {
     }
 }
 """
+
+
+def test_tab_discovery_requires_complete_unambiguous_metadata() -> None:
+    assert Directory.detect("zellij 0.45.0", "[CACHE DIR]: /tmp") is None
+    assert Directory.detect("zellij 0.46.1", "[CACHE DIR]: /tmp") is None
+    text = METADATA
     names = ["Designer"]
     [target] = _targets(text, "original", names)
     assert target.pane == 3
@@ -269,6 +279,226 @@ panes {
         assert not _targets(
             text.replace(f"{key} false", f"{key} true"), "original", names
         )
+
+
+@pytest.fixture
+def contract(monkeypatch: pytest.MonkeyPatch) -> Iterator[Directory]:
+    # Keep the Unix socket path short even when pytest's tmp_path is long.
+    with tempfile.TemporaryDirectory(prefix="tabs.", dir="/tmp") as temp:
+        root = Path(temp).resolve()
+        home = root / "home"
+        home.mkdir(mode=0o700)
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("XDG_RUNTIME_DIR", str(root))
+        monkeypatch.setenv("ZELLIJ_SOCKET_DIR", str(root / "zellij"))
+        directory = Directory.detect(
+            "zellij 0.46.2", f"[CACHE DIR]: {home}/.cache/zellij"
+        )
+        assert directory and directory.sockets.name == modern.CONTRACT
+        directory.sockets.mkdir(mode=0o700, parents=True)
+        directory.sockets.parent.chmod(0o775)
+        directory.metadata.mkdir(parents=True)
+        yield directory
+
+
+@contextmanager
+def listener(
+    directory: Directory, basename: str, name: str = "games"
+) -> Iterator[Path]:
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.bind(str(directory.sockets / basename))
+        sock.listen()
+        folder = directory.metadata / basename
+        folder.mkdir()
+        file = folder / "session-metadata.kdl"
+        file.write_text(METADATA.replace('"games"', f'"{name}"'))
+        yield file
+
+
+LIVE = [dict(name="games", exited=False)]
+GENERATED = "abc123def456"
+
+
+@pytest.mark.parametrize("basename", ["games", GENERATED])
+def test_private_linux_cache_and_socket_identity(
+    contract: Directory, basename: str
+) -> None:
+    with listener(contract, basename) as file:
+        # Linux umask 002. Only the home above this tree is private.
+        home = Path.home()
+        for folder in file.parents[: len(file.relative_to(home).parts) - 1]:
+            folder.chmod(0o775)
+        file.chmod(0o664)
+        bound = contract.bind(LIVE)["games"]
+        assert bound.socket_id == basename
+        [target] = bound.targets("games", ["Designer"])
+        assert (target.tab_id, target.pane) == (7, 3)
+        assert contract.bind(LIVE)["games"].targets("games", ["Designer"]) == [target]
+        assert file.stat().st_mode & 0o777 == 0o664
+        home.chmod(0o755)
+        assert not bound.targets("games", ["Designer"])
+        assert not contract.bind(LIVE)
+        home.chmod(0o700)
+        (contract.sockets / basename).unlink()
+        with socket.socket(socket.AF_UNIX) as replacement:
+            replacement.bind(str(contract.sockets / basename))
+            file.touch()
+            [other] = bound.targets("games", ["Designer"])
+            assert other.tab != target.tab
+
+
+@pytest.mark.parametrize("basename", ["other", "ABC123DEF456", GENERATED])
+def test_mismatched_socket_names(contract: Directory, basename: str) -> None:
+    with listener(contract, basename):
+        assert not contract.bind(LIVE + [dict(name=basename, exited=False)])
+        if basename != GENERATED:
+            assert not contract.bind(LIVE)
+            assert not Directory(contract.sockets, contract.metadata, basename).targets(
+                "games", ["Designer"]
+            )
+
+
+def test_only_one_live_session_can_bind(contract: Directory) -> None:
+    with listener(contract, GENERATED):
+        assert not contract.bind(LIVE * 2)
+        assert not contract.bind(LIVE + [dict(name="GAMES", exited=False)])
+        assert not contract.bind([dict(name="games", exited=True)])
+
+
+def test_named_and_generated_sockets_cannot_claim_one_session(
+    contract: Directory,
+) -> None:
+    with listener(contract, GENERATED), listener(contract, "games"):
+        assert not contract.bind(LIVE)
+        with listener(contract, "abcdef012345"):
+            assert not contract.bind(LIVE)
+
+
+@pytest.mark.parametrize("entry", ["home", "cache", "file", "socket"])
+def test_foreign_owner_fails_closed(
+    contract: Directory, entry: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with listener(contract, GENERATED) as file:
+        bound = contract.bind(LIVE)["games"]
+        foreign = {
+            "home": Path.home(),
+            "cache": contract.metadata,
+            "file": file,
+            "socket": contract.sockets / GENERATED,
+        }[entry]
+        lstat = Path.lstat
+
+        def other_owner(path: Path) -> os.stat_result:
+            info = lstat(path)
+            if path == foreign:
+                return os.stat_result((*info[:4], os.getuid() + 1, *info[5:]))
+            return info
+
+        monkeypatch.setattr(Path, "lstat", other_owner)
+        assert not contract.bind(LIVE)
+        assert not bound.targets("games", ["Designer"])
+
+
+@pytest.mark.parametrize(
+    "unsafe", ["public", "link", "file", "alias", "stale", "socket", "writable sockets"]
+)
+def test_unsafe_cache_or_socket_fails_closed(contract: Directory, unsafe: str) -> None:
+    with listener(contract, GENERATED) as file:
+        bound = contract.bind(LIVE)["games"]
+        parent = Path.home() / ".cache"
+        if unsafe == "public":
+            parent.chmod(0o777)
+        elif unsafe == "link":
+            parent.symlink_to(parent.rename(Path.home() / "elsewhere"))
+        elif unsafe == "file":
+            file.chmod(0o666)
+        elif unsafe == "alias":
+            os.link(file, Path.home().parent / "shared")
+        elif unsafe == "stale":
+            os.utime(file, (1, 1))
+        elif unsafe == "writable sockets":
+            contract.sockets.chmod(0o775)
+        else:
+            (contract.sockets / GENERATED).unlink()
+            (contract.sockets / GENERATED).touch()
+        assert not contract.bind(LIVE)
+        assert not bound.targets("games", ["Designer"])
+
+
+def test_missing_collapse_flag_requires_one_usable_named_pane(tmp_path: Path) -> None:
+    tab = dict(
+        name="Designer",
+        tab_id=7,
+        is_sync_panes_active=False,
+        are_floating_panes_visible=False,
+        is_fullscreen_active=False,
+        selectable_tiled_panes_count=1,
+        selectable_floating_panes_count=0,
+    )
+    row = dict(
+        id=3,
+        tab_id=7,
+        tab_name="Designer",
+        is_plugin=False,
+        is_selectable=True,
+        is_fullscreen=False,
+        is_held=False,
+        exited=False,
+        is_floating=False,
+        is_suppressed=False,
+        pane_rows=76,
+        pane_content_rows=74,
+        pane_columns=285,
+        pane_content_columns=283,
+    )
+
+    async def check(basename: str, listing: dict, *panes: dict) -> None:
+        client = modern.PaneClient(tmp_path / basename)
+        client._list = AsyncMock(side_effect=[[listing], panes])
+        assert await client.names() == ["Designer"]
+        await client.verify("Designer", 7, 3)
+
+    async def exercise() -> None:
+        await check("games", tab, row)
+        await check(GENERATED, tab, dict(row, is_collapsed=False))
+        with pytest.raises(ValueError):
+            await check(GENERATED, tab, row)
+        with pytest.raises(ValueError):
+            await check("games", tab, row, dict(row, id=4))
+        for field, value in (
+            ("is_fullscreen_active", True),
+            ("is_sync_panes_active", True),
+            ("are_floating_panes_visible", True),
+            ("selectable_tiled_panes_count", 2),
+            ("selectable_tiled_panes_count", True),
+            ("selectable_floating_panes_count", 1),
+        ):
+            with pytest.raises(ValueError):
+                await check("games", {**tab, field: value}, row)
+        for field, value in (
+            ("is_collapsed", True),
+            ("is_collapsed", None),
+            ("is_collapsed", 0),
+            ("is_selectable", False),
+            ("is_fullscreen", True),
+            ("is_held", True),
+            ("is_suppressed", True),
+            ("is_floating", True),
+            ("exited", True),
+            ("id", 4),
+            ("pane_content_rows", 0),
+            ("pane_content_columns", True),
+            ("pane_columns", 282),
+            ("pane_rows", "76"),
+        ):
+            with pytest.raises(ValueError):
+                await check("games", tab, {**row, field: value})
+        with pytest.raises(ValueError):
+            await check(
+                "games", tab, {k: v for k, v in row.items() if k != "pane_rows"}
+            )
+
+    asyncio.run(exercise())
 
 
 def test_oversize_tab_report_keeps_whole_lists_and_all_session_names():

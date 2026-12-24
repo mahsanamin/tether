@@ -8,6 +8,7 @@ change is necessary. Only the fields used here are accepted.
 
 import asyncio
 import json
+import re
 from collections.abc import Iterator
 from io import BytesIO
 
@@ -15,6 +16,7 @@ from cli.zellij_ipc import LIMIT, Connection
 
 VERSION = "0.46.2"
 CONTRACT = "contract_version_1"
+SOCKET_ID = re.compile(r"[0-9a-f]{12}")
 
 
 def _varint(n: int) -> bytes:
@@ -109,6 +111,34 @@ class PaneClient(Connection):
         self.tabs = await self._list(104)
         return [t["name"] for t in self.tabs]
 
+    def _expanded(self, tab: dict, row: dict) -> bool:
+        if "is_collapsed" in row:
+            return row["is_collapsed"] is False
+        # Older contract v1 servers with a session-name socket omit this flag.
+        # Require the only terminal to be tiled with a usable content area.
+        if (
+            SOCKET_ID.fullmatch(self.path.name)
+            or tab.get("is_fullscreen_active") is not False
+            or row.get("is_fullscreen") is not False
+        ):
+            return False
+        for key, count in (
+            ("selectable_tiled_panes_count", 1),
+            ("selectable_floating_panes_count", 0),
+        ):
+            if type(tab.get(key)) is not int or tab[key] != count:
+                return False
+        for axis in ("rows", "columns"):
+            size = row.get(f"pane_{axis}")
+            content = row.get(f"pane_content_{axis}")
+            if (
+                type(size) is not int
+                or type(content) is not int
+                or not 0 < content <= size
+            ):
+                return False
+        return True
+
     async def verify(self, name: str, tab_id: int, pane: int) -> None:
         [tab] = [t for t in self.tabs if t.get("name") == name]
         [row] = [
@@ -125,14 +155,9 @@ class PaneClient(Connection):
             or row["is_selectable"] is not True
             or any(
                 row[k] is not False
-                for k in (
-                    "exited",
-                    "is_held",
-                    "is_suppressed",
-                    "is_floating",
-                    "is_collapsed",
-                )
+                for k in ("exited", "is_held", "is_suppressed", "is_floating")
             )
+            or not self._expanded(tab, row)
         ):
             raise ValueError("Pane changed")
 

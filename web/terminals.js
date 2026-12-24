@@ -1,12 +1,12 @@
-import { sameTab } from "./room-tabs.js?v=57";
-import { providerFix, providerNote } from "./agents.js?v=57";
-import { copyText } from "./links.js?v=57";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=57";
-import { createPairing, hostProblem } from "./pairing.js?v=57";
-import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=57";
-import { createPrompts } from "./prompts.js?v=57";
-import { createPhotos } from "./photos.js?v=57";
-import { createTerminalText } from "./terminal-text.js?v=57";
+import { sameTab } from "./room-tabs.js?v=58";
+import { providerFix, providerNote } from "./agents.js?v=58";
+import { copyText } from "./links.js?v=58";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=58";
+import { createPairing, hostProblem } from "./pairing.js?v=58";
+import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=58";
+import { createPrompts } from "./prompts.js?v=58";
+import { createPhotos } from "./photos.js?v=58";
+import { createTerminalText } from "./terminal-text.js?v=58";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -75,7 +75,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   const command = field("connector-command"), instructions = field("instructions");
   const status = field("setup-status"), folders = field("folders"), direct = field("direct-options");
   // Update the reviewed archive for both setup methods when the connector changes.
-  const INSTALL = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/c86fa3a38bd56e64d9ff5223d3c8afd461ca5040.zip'";
+  const INSTALL = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/b2d139a94c6b0892a5966dc19cc7a59962d37e36.zip'";
   const TOOL_PATH = '"$(uv tool dir --bin)/tether-term"';
   const copies = [...field("setup").querySelectorAll("[data-copy]")].map(button => [button, button.textContent]);
   let copyVersion = 0;

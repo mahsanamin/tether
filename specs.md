@@ -558,10 +558,15 @@ including rename, end and new session creation, stay in Terminals.
   before releasing output, filtering Zellij's bar rows from renders.
 - Zellij [0.46.2](https://github.com/zellij-org/zellij/tree/v0.46.2/zellij-utils/src/client_server_contract)
   uses the version 1 local contract to list tabs and panes, subscribe to the
-  selected pane and write by pane ID without an interactive client. The
-  connector refreshes quiet subscriptions and discards unrelated notices.
-  Neither version puts typed text in command arguments or simulates
-  navigation keystrokes.
+  selected pane and write by pane ID without an interactive client. A live
+  session must match one owned socket by generated ID or exact session name
+  and have fresh, matching metadata. Group-writable cache entries require
+  an owned mode 0700 directory at or below the home or verified cache root.
+  World-writable entries and symlinks are rejected. For existing named
+  0.45.0 sessions that omit the collapse flag, the connector also checks
+  live pane counts, fullscreen state and content dimensions before use.
+  It refreshes quiet subscriptions and discards unrelated notices. Neither
+  version puts typed text in command arguments or simulates navigation keys.
 
 Every room attachment starts view only. The relay rejects typing and input for
 progress, even if a client requests typing directly or the display is
