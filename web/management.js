@@ -1,6 +1,6 @@
 // One explicit change to a live Zellij session. The list identifies the
 // session. Only the reply to this browser's request confirms the change.
-import { el } from "./dom.js?v=51";
+import { el } from "./dom.js?v=52";
 
 export function requestId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)),
@@ -123,7 +123,7 @@ export function createManagement(ctx) {
     el("manage-session").textContent = t.session;
     el("manage-machine").textContent = t.machine;
     el("manage-effect").textContent = end
-      ? "This stops all tabs and running commands in this session for everyone. Unsaved work may be lost. To leave it running, cancel and choose Detach."
+      ? "This stops all tabs and running commands in this session for everyone. Unsaved work may be lost. To leave it running, cancel and choose " + (t.roomTab ? "Detach." : "Switch session.")
       : "Running commands continue under the new name. You and other viewers will need to open the renamed session again.";
     el("manage-label").textContent = end ? "Type " + t.session + " to confirm" : "New session name";
     confirm.textContent = end ? "End session" : "Rename session";

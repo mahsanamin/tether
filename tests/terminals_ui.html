@@ -685,6 +685,16 @@ async function changedSessions(theme) {
     a.fill("manage-name",name);
     assert(shown("manage-dialog") && !el("manage-confirm").disabled, "fresh end dialog");
   };
+  open();
+  click("term-type");
+  a.fill("term-line","private to the original grant");
+  a.hide(true);
+  m.sessions[0].manage_id = "4".repeat(32);
+  s.publish();
+  a.hide(false);
+  assert(!a.at() && !el("term-line").value && !a.keys.length, "same name with a different identity cannot restore a draft");
+  reset();
+  s.publish();
   for (const patch of [
     {manage:undefined,generation:undefined}, {manage:false}, {generation:"invalid"}, {generation:"3".repeat(32)},
     {sessions:[{name,exited:false}]}, {sessions:[{...row,exited:true}]}, {sessions:[{...row,manage_id:"4".repeat(32)}]},
@@ -919,6 +929,350 @@ async function photos(width, theme) {
   a.gone();
 }
 
+// Use the same relay as the dock tests, including its one-stream assertion.
+async function standalone(width, theme) {
+  const s = serverFor(true), studio = s.host("studio"), lab = s.host("lab");
+  const extra = Array.from({length:7}, (_, i) => "project-" + i);
+  studio.sessions.push(...extra.map(name => ({name,exited:false})), {name:"old",exited:true});
+  const a = await browser(s, width, theme), {el, click, shown, count, text, last} = a;
+  const pick = (session, machine = "studio", list = "term-list") =>
+    el(list).querySelector('[aria-label="Open ' + session + ' on ' + machine + '"]').click();
+  const recent = () => [...el("recent-sessions").children];
+  const names = () => recent().map(b => b.title);
+  const enabled = () => el("term-type").getAttribute("aria-pressed") === "true"
+    && text("term-type") === "Typing on" && [...a.streams.values()][0]?.typing;
+  const openMore = () => { el("term-more").open = true; };
+  const grants = () => a.sent.filter(f => f.type === "term_typing" && f.payload.on).length;
+  const resolve = () => {
+    const [payload] = a.slow;
+    a.slow = null;
+    s.handle(a, {type:"term_open", payload});
+  };
+
+  click("nav-terms");
+  assert(shown("start-typing") && !el("start-typing").checked && !shown("term-recents"), "fresh picker starts off");
+  el("term-pick").querySelector('[aria-label="Star build on studio"]').click();
+  click("starred-only");
+  a.fill("find-session", "tests");
+  pick("build", "studio", "term-pick");
+  assert(a.viewOnly() && !shown("term-recents") && text("term-close") === "Switch session", "single standalone session");
+  openMore();
+  const pref = el("start-typing");
+  assert(shown("start-typing") && el("term-more").contains(pref), "the same preference moves to More");
+  click("start-typing");
+  assert(a.viewOnly() && !count("term_typing"), "preference change leaves this stream alone");
+  click("term-type");
+  assert(enabled() && !shown("term-note") && !a.doc.querySelector(".term-label").offsetHeight, "no empty status row");
+  click("term-type");
+  assert(a.viewOnly() && pref.checked && !last("term_typing").on, "manual off does not change the default");
+  click("term-close");
+  assert(!a.at() && el("term-empty").scrollTop === 0 && !el("find-session").value
+    && el("starred-only").getAttribute("aria-pressed") === "false" && text("term-pick").includes("shell"), "complete picker again");
+  assert(pref === el("start-typing") && el("term-empty").contains(pref) && a.doc.activeElement === el(width <= 720 ? "sessions-title" : "find-session"),
+    "picker focus and preference");
+  eq(names(), ["build on studio"], "one-click return to the previous session");
+
+  a.slow = true;
+  pick("build", "lab", "term-pick");
+  const before = count("term_open"), allowed = grants();
+  pick("build", "lab");
+  assert(count("term_open") === before && el("term-type").disabled && a.viewOnly(), "same pending target opens once");
+  a.receive("term_opened", {machine:"studio",session:"build",stream:"wrong"});
+  assert(last("term_close").stream === "wrong" && grants() === allowed, "wrong computer does not enable typing");
+  resolve();
+  assert(enabled() && grants() === allowed + 1 && last("term_typing").stream === [...a.streams.keys()][0], "confirmed picker choice");
+  if (width <= 720) {
+    assert(shown("term-text") && a.doc.activeElement !== el("term-line") && !el("term-screen").contains(a.doc.activeElement),
+      "automatic typing leaves the phone keyboard closed");
+    assert(a.doc.querySelector(".term-bar").offsetHeight <= 110 && el("term-more").offsetWidth, "two phone rows with More");
+  } else assert(el("term-screen").contains(a.doc.activeElement), "desktop keyboard ready");
+  a.fill("term-line", "private to lab");
+  pick("build", "lab");
+  assert(count("term_open") === before && enabled(), "active sidebar choice is a no-op");
+  click("term-full");
+  assert(recent()[0].getAttribute("aria-label") === "Switch to build on studio", "recent names both parts");
+  recent()[0].click();
+  assert(a.at() === "build on studio" && enabled() && !el("term-line").value && el("term-open").hasAttribute("data-full"),
+    "quick switch keeps full screen and clears previous text");
+  eq(names(), ["build on lab"], "same name on a different machine stays distinct");
+  click("term-full");
+
+  a.slow = true;
+  pick("project-0");
+  const races = count("term_open"), prior = grants();
+  pick("project-1");
+  pick("shell");
+  assert(count("term_open") === races && a.viewOnly(), "serial opens while switching fast");
+  resolve();
+  assert(a.at() === "shell on studio" && enabled() && grants() === prior + 1 && !names().some(n => n.startsWith("project-")),
+    "only the final choice gets typing or history");
+  a.slow = true;
+  pick("project-2");
+  a.slow = null;
+  a.receive("term_error", {message:"Unavailable now"});
+  assert(text("term-note") === "Unavailable now" && a.viewOnly() && el("term-type").disabled, "failed choice stays off");
+  click("term-close");
+  assert(!names().includes("project-2 on studio"), "no failed history");
+  a.slow = true;
+  pick("project-3");
+  click("term-close");
+  resolve();
+  assert(!a.at() && a.viewOnly() && !names().includes("project-3 on studio"), "a cancelled open cannot take over");
+  a.slow = true;
+  pick("project-4");
+  openMore();
+  click("start-typing");
+  resolve();
+  assert(a.viewOnly(), "opting out cancels a pending grant");
+  pick("shell");
+  assert(a.viewOnly(), "opt-out applies to sidebar");
+  a.slow = true;
+  pick("build");
+  openMore();
+  click("start-typing");
+  resolve();
+  assert(a.viewOnly(), "enabling the default cannot arm an earlier choice");
+
+  pick("logs", "lab");
+  assert(enabled(), "sidebar opt-in");
+  a.hide(true);
+  a.hide(false);
+  assert(a.viewOnly() && text("term-note").includes("typing is off"), "foreground never restores typing");
+  click("term-type");
+  a.drop();
+  await a.join();
+  assert(a.viewOnly() && a.at() === "logs on lab" && pref.checked && text("term-note").includes("typing is off"), "reconnect stays off");
+  pick(PROGRESS);
+  assert(a.viewOnly() && !shown("term-type") && text("term-note").includes("Agent progress"), "reserved progress");
+  pick("old");
+  assert(a.viewOnly(), "resuming an exited target never starts typing");
+  a.slow = true;
+  pick("project-5");
+  s.room(R1).agents[0].session = "project-5";
+  s.sync();
+  resolve();
+  assert(a.viewOnly() && !shown("term-type"), "late progress announcement before the stream");
+  click("term-close");
+  assert(names().every(n => ![PROGRESS, "old", "project-5"].includes(n.split(" ")[0])), "no protected recent");
+  click("new-terminal");
+  el("create-machine").value = "studio";
+  el("create-machine").dispatchEvent(new a.w.Event("change"));
+  click("create-submit");
+  assert(enabled() && a.at().startsWith("term-"), "successful standalone creation honors the preference");
+  click("term-close");
+  assert(names()[0].startsWith("term-"), "created session is recent");
+  Object.assign(lab, {photos:true, photo_epoch:"e".repeat(32), photo_days:1, photo_bytes:100000});
+  lab.sessions.forEach(row => row.exited = false);
+  s.publish();
+  const history = names();
+  click("photo-open");
+  el("photo-target").selectedIndex = 1;
+  el("photo-target").dispatchEvent(new a.w.Event("change"));
+  click("photo-connect");
+  assert(a.at() === "build on lab" && a.viewOnly(), "photo attach stays view only");
+  click("photo-close");
+  click("term-close");
+  eq(names(), history, "photo attach does not promote a recent");
+  click("nav-rooms");
+  a.room(R1);
+  click("show-terminals");
+  a.tab("Shared").click();
+  openMore();
+  assert(a.viewOnly() && text("term-close") === "Detach" && !shown("start-typing") && !shown("term-recents"), "room dock stays separate");
+  click("term-manager");
+  assert(a.viewOnly() && shown("term-back"), "continuing from a room carries no typing grant");
+  click("term-back");
+  assert(a.viewOnly() && shown("room-terminals"), "room return");
+  click("nav-terms");
+  s.room(R1).agents[0].session = PROGRESS;
+  s.sync();
+  for (const name of extra) pick(name);
+  click("term-close");
+  const expected = extra.slice(1).reverse().map(n => n + " on studio");
+  eq(names(), expected, "six most recent successful pairs");
+  recent()[0].focus();
+  a.key(a.doc.activeElement, "End");
+  assert(a.doc.activeElement === recent().at(-1) && !a.at(), "End focuses without opening");
+  a.key(a.doc.activeElement, "ArrowRight");
+  assert(a.doc.activeElement === recent()[0], "arrow wraps");
+  s.publish();
+  assert(a.doc.activeElement === recent()[0], "unrelated reports keep focus");
+  if (width <= 720) assert(el("recent-sessions").scrollWidth > el("recent-sessions").clientWidth
+    && a.doc.documentElement.scrollWidth <= width, "recent buttons scroll inside the phone");
+  assert(!count("term_input") && !count("room_send"), "no automatic keys or room messages");
+  a.gone();
+
+  const b = await browser(s, width, theme, a);
+  b.click("nav-terms");
+  const saved = () => [...b.el("recent-sessions").children].map(button => button.title);
+  eq(saved(), expected, "reload retains recency");
+  assert(b.el("start-typing").checked && !b.count("term_open"), "reload restores only the preference");
+  studio.sessions = studio.sessions.filter(row => row.name !== "project-6");
+  studio.sessions.find(row => row.name === "project-5").exited = true;
+  s.room(R1).agents[0].session = "project-4";
+  s.publish();
+  s.sync();
+  eq(saved(), expected.slice(3), "missing, exited and progress sessions are filtered");
+  studio.error = "Unavailable";
+  s.publish();
+  assert(!b.shown("term-recents"), "unavailable computer");
+  b.gone();
+}
+
+// Use the real xterm renderer, with a local clipboard and no navigation.
+async function terminalText(width, theme) {
+  const s = serverFor(true), a = await browser(s, width, theme);
+  const {w, doc, el, click, shown, text} = a;
+  const Terminal = w.Terminal, opened = [];
+  let term;
+  w.Terminal = class extends Terminal {
+    constructor(options) { super(options); term = this; }
+  };
+  w.open = (...args) => opened.push(args);
+  const pick = name => el("term-list").querySelector('[aria-label="Open ' + name + ' on studio"]').click();
+  const tool = id => { el("term-more").open = true; click("term-" + id); };
+  const box = el("clipboard-text"), modal = el("term-clipboard"), send = el("clipboard-confirm");
+  const wait = () => new Promise(resolve => setTimeout(resolve));
+  const paste = value => {
+    const event = new w.Event("paste", {bubbles:true,cancelable:true});
+    Object.defineProperty(event, "clipboardData", {value:{files:[],types:["text/plain"],getData:() => value}});
+    assert(!term.textarea.dispatchEvent(event), "native paste is intercepted before xterm");
+  };
+  const write = async data => {
+    const stream = [...a.streams.keys()][0];
+    a.receive("term_output", {stream, data:btoa(String.fromCharCode(...new TextEncoder().encode(data)))});
+    await new Promise(resolve => term.write("", resolve));
+  };
+  click("nav-terms");
+  pick("build");
+  const url = "https://example.test/docs?q=1&mode=read", local = "http://localhost:4444/a_(b)";
+  const long = "https://example.test/" + "wrap".repeat(43);
+  const lines = ["Checkout café", "Docs " + url + ".", "(" + local + ").", "跳 " + long,
+    "javascript:alert(1) ftp://example.test https://user:pass@example.test"];
+  await write(lines.join("\r\n"));
+  tool("copy");
+  assert(modal.open && box.readOnly && box.value.includes(long) && text("clipboard-target") === "build on studio", "selectable screen, soft wraps joined");
+  const links = [...el("clipboard-links").querySelectorAll("a")];
+  eq(links.map(a => a.textContent), [url, local, long], "web links only, balanced punctuation and no login");
+  assert(links.every(a => a.target === "_blank" && a.relList.contains("noopener") && a.relList.contains("noreferrer")), "link isolation");
+  assert(!opened.length && !a.keys.length, "showing text never opens a link or sends input");
+  box.setSelectionRange(0,8);
+  send.click();
+  await wait();
+  assert(a.copied === "Checkout" && !a.keys.length, "copy just the selected part in view only");
+  click("clipboard-cancel");
+  assert(!box.value && !el("clipboard-links").childElementCount, "close drops the snapshot");
+  paste("must not send");
+  assert(!modal.open && el("term-paste").disabled && !a.keys.length, "no view-only paste");
+
+  const shortcut = mods => {
+    const e = new w.KeyboardEvent("keydown", {key:"c",bubbles:true,cancelable:true,...mods});
+    Object.defineProperty(e, "keyCode", {value:67});
+    term.textarea.dispatchEvent(e);
+  };
+  term.select(0,0,8);
+  for (const mods of [{metaKey:true},{ctrlKey:true,shiftKey:true},{ctrlKey:true}]) {
+    a.copied = null;
+    shortcut(mods);
+    assert(a.copied === "Checkout" && !a.keys.length, "selection copied without interrupting the program");
+  }
+  term.clearSelection();
+  click("term-type");
+  shortcut({ctrlKey:true});
+  eq(a.keys.splice(0), [["studio","build","\x03"]], "raw Ctrl+C when nothing is selected");
+  await write("\x1b[?1000h\x1b[?1006h");
+  const screen = term.element.querySelector(".xterm-screen");
+  function hit(col, row, touch = false) {
+    const bounds = screen.getBoundingClientRect();
+    const point = {clientX:bounds.left + (col + .5) * bounds.width / term.cols,
+      clientY:bounds.top + (row + .5) * bounds.height / term.rows, bubbles:true, cancelable:true};
+    if (touch) screen.dispatchEvent(new w.PointerEvent("click", {...point, pointerType:"touch"}));
+    else for (const type of ["mousemove","mousedown","mouseup","click"]) screen.dispatchEvent(new w.MouseEvent(type,point));
+  }
+  hit(7,1);
+  hit(4,4,true);
+  eq(opened, [[url,"_blank","noopener,noreferrer"],[long,"_blank","noopener,noreferrer"]], "mouse click and tap on a wrapped link");
+  assert(!a.keys.length, "link clicks stay out of terminal mouse reporting");
+  const osc = "https://example.test/guide";
+  await write("\x1b[2J\x1b[H\x1b]8;;" + osc + "\x07Read guide\x1b]8;;\x07");
+  hit(2,0);
+  assert(opened.length === 3 && opened[2][0] === osc && !a.keys.length, "OSC 8 label in mouse mode");
+
+  a.fill("term-line", "keep this unsent line");
+  paste("never restore a paste");
+  assert(modal.open && box.value, "a paste preview is separate from the plain draft");
+  a.hide(true);
+  assert(!modal.open && !box.value && !el("term-line").value && !a.at(), "background clears the stream and preview");
+  a.hide(false);
+  assert(a.at() === "build on studio" && a.viewOnly() && !modal.open && !box.value && !a.keys.length,
+    "returning from a link restores only the view");
+  click("term-type");
+  assert(el("term-line").value === "keep this unsent line" && !a.keys.length, "same session keeps only the plain draft");
+  click("term-close");
+  pick("build");
+  click("term-type");
+  assert(!el("term-line").value, "even an explicit switch back to the same name starts empty");
+
+  click("term-full");
+  paste("one\r\ntwo\t\x1b\x03");
+  assert(modal.open && !modal.inert && !box.readOnly && box.value === "one two " && !a.keys.length, "preview contains only safe text");
+  a.fill("clipboard-text", "x".repeat(16385));
+  assert(send.disabled, "no silent truncation");
+  a.fill("clipboard-text", "reviewed");
+  send.click();
+  eq(a.keys.splice(0), [["studio","build","reviewed"]], "only explicit, edited text without Enter");
+  assert(!modal.open && !box.value && el("term-open").hasAttribute("data-full"), "returns to full screen");
+  w.navigator.clipboard.readText = async () => { throw Error("denied"); };
+  tool("paste");
+  await wait();
+  assert(modal.open && !box.value && send.disabled && doc.activeElement === box, "manual paste when clipboard access fails");
+  a.fill("clipboard-text", "cancelled");
+  click("clipboard-cancel");
+  click("term-full");
+  let finish;
+  w.navigator.clipboard.readText = () => new Promise(resolve => { finish = resolve; });
+  tool("paste");
+  const stale = finish;
+  pick("shell");
+  click("term-type");
+  tool("paste");
+  stale("old stream");
+  await wait();
+  assert(!box.value && send.disabled, "an earlier clipboard read cannot fill another session");
+  a.fill("clipboard-text","my edit");
+  finish("late clipboard");
+  await wait();
+  assert(box.value === "my edit", "a delayed clipboard read cannot overwrite edits");
+  const [stream, target] = [...a.streams.entries()][0];
+  assert(a.at() === "shell on studio" && target.typing && modal.open && !send.disabled, "paste is ready on the active stream");
+  Object.assign(s.room(R1).agents[0], {machine:target.machine, session:target.session, state:"working"});
+  s.sync();
+  send.click();
+  eq(a.last("term_typing"), {stream,on:false}, "late progress revokes this exact stream at the relay");
+  assert(!modal.open && !box.value && el("term-paste").hidden && a.viewOnly() && !a.keys.length, "progress revokes even a prepared paste");
+  pick("build");
+  click("term-type");
+  paste("not after a reconnect");
+  a.drop();
+  await a.join();
+  send.click();
+  assert(!modal.open && !box.value && a.viewOnly() && !a.keys.length, "reconnect discards a pending paste");
+  a.gone();
+}
+
+async function storageOff(theme) {
+  const s = serverFor(true), blocked = () => { throw Error("storage unavailable"); };
+  const a = await browser(s,390,theme,{local:{get:blocked,set:blocked,delete:blocked}});
+  a.click("nav-terms");
+  a.click("start-typing");
+  assert(a.el("start-typing").disabled, "failed write disables the preference");
+  a.local.get = key => key === "tether-start-typing" ? "true" : null;
+  a.w.dispatchEvent(new a.w.StorageEvent("storage", {key:"tether-start-typing"}));
+  a.el("term-pick").querySelector(".term-item").click();
+  assert(!a.el("start-typing").checked && a.viewOnly() && !a.count("term_typing"), "no saved preference, no automatic typing");
+  a.gone();
+}
+
 // An older server: tabs, detach and typing work. Sharing is not offered.
 async function older(width, theme) {
   const server = serverFor(false), a = await browser(server, width, theme);
@@ -945,7 +1299,12 @@ try {
   for (const width of [390,1440]) await management(width, theme);
   await changedSessions(theme);
   await createdSession(theme);
-  result.textContent = "PASS · " + widths.join(", ") + ", two browsers, new and old server, create, rename and end · " + theme;
+  for (const width of [390,1440]) {
+    await standalone(width, theme);
+    await terminalText(width, theme);
+  }
+  await storageOff(theme);
+  result.textContent = "PASS · " + widths.join(", ") + ", two browsers, new and old server, create, rename, end, typing, recents, clipboard and links · " + theme;
 } catch (e) { result.textContent = e + " " + e.stack; }
 document.title = result.textContent.slice(0, 120);
 </script>

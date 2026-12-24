@@ -338,8 +338,8 @@ a pty when asked. The server never starts, attaches or kills anything: it keeps
 the list each connector reports and relays bytes between a browser and the
 connector that owns the session. A connector whose owner passed
 `--allow-new-terminals` also starts a new session on request. Management
-requires separate permission. Output is base64 text. Input is forwarded only
-while the browser has typing switched on, so a session opens view only.
+requires separate permission. Output is base64 text. Every stream starts
+with typing off. Only a `term_typing` request can enable input for that stream.
 
 | direction | type | payload | meaning |
 |---|---|---|---|
@@ -381,6 +381,35 @@ the owning connector can write to a stream. One socket registers one machine, an
 than 64 output frames behind, its stream is closed so other streams keep moving;
 the connector stops reading a session while its own send queue is full.
 
+**Standalone sessions.** The picker, sidebar and recent buttons select an
+exact computer and session. **Switch session** detaches the viewer and clears
+the picker filters. A recent button replaces the current stream and keeps
+full screen. The browser remembers the six most recent successful choices
+in `localStorage`, keyed by computer and session. It omits the current
+session, unavailable or exited sessions, pending changes and agent progress.
+Reloading the page restores shortcuts without attaching.
+
+**Start with typing on** is a browser preference, off by default. Only an
+explicit standalone selection of a running session or a confirmed new
+terminal can apply it. The browser checks the current choice, live listing
+and progress state on the matching `term_opened` before enabling typing.
+Changing the preference never changes the active stream. Reconnects,
+foreground restores, room tabs, Git prompt and photo attachments stay view
+only until a manual toggle. Selecting a session sends no keystrokes.
+If an open stream becomes agent progress, the browser revokes its typing
+grant. On a passive return to the same session, the browser can restore
+unsent text from the phone input box. The draft lives only in memory and
+is cleared on a switch, identity change or disconnect.
+
+**Terminal text.** Selection, the visible screen snapshot and web links
+come from xterm in the browser. Only an explicit click or tap opens a
+validated HTTP(S) destination in an isolated new tab. The clipboard preview
+belongs to one live stream. It replaces line breaks and tabs with spaces
+and removes other control characters. It sends one `term_input` only on
+confirmation while typing is still enabled on that stream. Detaching or
+losing typing access discards the paste. No terminal text goes into browser
+storage or a room message.
+
 **[Terminal photos](docs/photos.md).** A Zellij connector offers `photos: true`
 and requires the same acknowledgement. SSH passes through that offer.
 After a complete report the machine list includes `photos`, `photo_bytes`,
@@ -421,7 +450,7 @@ server's room snapshot. `room_terminal_link`,
 shortcut per machine. Each target includes both machine and session.
 Changing a shortcut leaves the stream and typing controls alone.
 
-Every attachment starts view only. The relay rejects typing and input for
+Every room attachment starts view only. The relay rejects typing and input for
 progress, even if a client requests typing directly or the display is
 announced after a session opens. Both the reserved `room-` names with 16
 lowercase hexadecimal digits and the active machine and session pairs
@@ -441,7 +470,7 @@ The server passes on a request ID and nothing else. The connector picks a
 `zellij attach --create-background <name>` in the home folder, without
 `TETHER_*` variables or proxy addresses that contain a login. It confirms after
 Zellij lists the session and the new list was sent. The browser then uses the
-usual `term_open`, so the session starts view only.
+usual `term_open` and applies the standalone typing preference only if eligible.
 
 An answer counts only for a pending request on the same connector socket, and
 goes only to the browser that asked. Each browser and each machine has one
@@ -669,8 +698,8 @@ a command runner. Do not load the templates directly.
 The browser generates SSH setup commands. It has no SSH login,
 automatic prompt detection or general session manager. The terminal
 protocol supports creating sessions and, with separate permission,
-renaming or ending verified new sessions. The current UI only offers
-creation and attachment controls. Notifications require
+renaming or ending verified new sessions. The browser exposes those
+actions in **More** for eligible sessions. Notifications require
 an open tab. The supplied background installer uses macOS launchd.
 
 ## 13. Delivery semantics
@@ -698,7 +727,8 @@ its own verified sessions. Terminal access works without a provider.
 The server stores messages and task records in SQLite and attachments on
 disk. It keeps terminal streams in memory. Anyone with interactive terminal
 access can act as the connector user. View-only mode prevents accidental
-typing until the user enables input. It is not a permission boundary.
+typing until the user enables input for a stream or opts in to starting
+with typing on in Terminals. It is not a permission boundary.
 
 Selected coding providers receive the prompt and any selected role and
 room history, including recent owner notes and external posts. The

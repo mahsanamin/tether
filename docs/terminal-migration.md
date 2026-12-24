@@ -7,7 +7,7 @@ New and upgraded servers open Rooms and Terminals unless you explicitly enable l
 1. Check for active work. Let it finish and stop routine listeners on every machine before switching versions. An already running command may continue independently. On macOS, use `scripts/tetherctl stop routine` for the installed shell agent. Move its unloaded plist out of `~/Library/LaunchAgents` if you want it to stay off after login. Save it for rollback.
 2. Stop the old server and connector. Back up the database (including any SQLite WAL files), attachment directory and config together. Keep the same paths when switching versions. Stop manually started instances yourself. The installer no longer kills processes by name.
 3. Leave `server.legacy_routines` absent or set it to `false` in config.yaml. Start the server with `uv run tether` and the local connector with `uv run tether-term` in a separate terminal. Alternatively, on macOS run `bash deploy/install.sh`. It loads the server and, when Zellij is available, the connector. It leaves any existing shell agent alone. The default tetherctl group excludes the routine.
-4. Reload Tether. Choose **Connect a computer** for another host. Use a trusted private address, configure authentication and protect traffic in transit. Anyone with terminal access can enable typing and send keys. Open a session, check its computer name and select **Detach** to leave it running.
+4. Reload Tether. Choose **Connect a computer** for another host. Use a trusted private address, configure authentication and protect traffic in transit. Anyone with terminal access can enable typing and send keys. Open a session in Terminals, check its computer name and select **Switch session** to leave it running.
 
 ## Restore legacy access deliberately
 

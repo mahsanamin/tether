@@ -1,5 +1,5 @@
-// Finding a session: multi-word search, starred sessions, and the command that
-// attaches one from a terminal on its own computer.
+// Finding a session and remembering choices in this browser.
+import { button, el, node } from "./dom.js?v=52";
 
 // Every word must appear somewhere, in any order and in any part.
 export function matches(query, parts) {
@@ -40,6 +40,99 @@ export function createStars(changed) {
         : [...pairs, [machine, session]].slice(-MAX);
       try { localStorage.setItem(KEY, JSON.stringify(pairs)); } catch {}
       changed();
+    },
+  };
+}
+
+// A preference for future choices only. Neither changing it nor receiving a
+// change from another tab can enable input on an existing stream.
+export function createTypingDefault() {
+  const key = "tether-start-typing", input = el("start-typing");
+  function read() {
+    try { input.checked = !input.disabled && localStorage.getItem(key) === "true"; }
+    catch { input.checked = false; }
+  }
+  read();
+  addEventListener("storage", e => {
+    if (e.key === key || e.key === null) read();
+  });
+  input.onchange = () => {
+    try {
+      if (input.checked) localStorage.setItem(key, "true");
+      else localStorage.removeItem(key);
+    } catch {
+      input.checked = false;
+      input.disabled = true;
+      el("typing-scope").textContent = "Could not save this setting. Typing starts off.";
+    }
+  };
+  return () => !input.disabled && input.checked;
+}
+
+// Only names are saved. Check the live list again at the point of selection.
+export function createRecents({ available, current, choose }) {
+  const key = "tether-recent-terminals", limit = 6;
+  const strip = el("term-recents"), list = el("recent-sessions");
+  let pairs = [], drawn;
+  const same = (pair, machine, session) => pair[0] === machine && pair[1] === session;
+  function read() {
+    pairs = [];
+    try {
+      const saved = JSON.parse(localStorage.getItem(key));
+      if (!Array.isArray(saved)) return;
+      for (const pair of saved) {
+        if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(s => typeof s === "string" && s)) continue;
+        if (!pairs.some(p => same(p, ...pair))) pairs.push(pair);
+        if (pairs.length === limit) break;
+      }
+    } catch {}
+  }
+  function draw() {
+    const t = current();
+    const targets = pairs.filter(p => !same(p, t?.machine, t?.session) && available(...p));
+    const stamp = JSON.stringify(targets);
+    if (drawn === stamp) return;
+    drawn = stamp;
+    strip.hidden = !targets.length;
+    const focused = list.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
+    list.replaceChildren(...targets.map(([machine, session]) => {
+      const b = button("", () => {
+        if (b.isConnected && available(machine, session)) choose(machine, session);
+      });
+      b.title = session + " on " + machine;
+      b.setAttribute("aria-label", "Switch to " + b.title);
+      b.append(node("span", session), node("small", machine));
+      return b;
+    }));
+    list.scrollLeft = 0;
+    if (focused) [...list.children].find(b => b.getAttribute("aria-label") === focused)?.focus();
+  }
+  list.onkeydown = e => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const items = [...list.children], i = items.indexOf(e.target);
+    const next = e.key === "Home" ? items[0] : e.key === "End" ? items.at(-1)
+      : items[(i + (e.key === "ArrowRight" ? 1 : -1) + items.length) % items.length];
+    next?.focus();
+  };
+  read();
+  addEventListener("storage", e => {
+    if (e.key !== key && e.key !== null) return;
+    read();
+    draw();
+  });
+  function save(next) {
+    pairs = next.slice(0, limit);
+    try { localStorage.setItem(key, JSON.stringify(pairs)); } catch {}
+    draw();
+  }
+  return {
+    draw,
+    remember(machine, session) {
+      save([[machine, session], ...pairs.filter(p => !same(p, machine, session))]);
+    },
+    forget(machine, session) {
+      if (pairs.some(p => same(p, machine, session))) save(pairs.filter(p => !same(p, machine, session)));
     },
   };
 }

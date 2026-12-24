@@ -1,8 +1,8 @@
 // A selected file stays in this tab until Share photo. Only a confirmed path
 // on the same stream can be inserted, and only by the separate Insert button.
-import { el, options } from "./dom.js?v=51";
-import { sizeText } from "./files.js?v=51";
-import { requestId } from "./management.js?v=51";
+import { el, options } from "./dom.js?v=52";
+import { sizeText } from "./files.js?v=52";
+import { requestId } from "./management.js?v=52";
 
 const CHUNK = 192 * 1024, MAX = 25 * 1024 * 1024;
 const TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
