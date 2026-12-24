@@ -13,7 +13,7 @@
 #photo-open:hover, #term-photo:enabled:hover { color: var(--accent-strong); background: var(--accent-soft); }
 #term-open[data-photo-drop] .term-screen { outline: 3px solid var(--accent); outline-offset: -3px; }
 #photo-dialog {
-  width: min(440px, calc(100vw - 24px));
+  width: min(492px, calc(100vw - 24px));
   max-width: none;
   max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   padding: 0;
@@ -27,14 +27,15 @@
 }
 #photo-dialog[open] { display: flex; flex-direction: column; }
 #photo-dialog::backdrop { background: #060b1399; }
-.photo-heading, .photo-actions { display: flex; align-items: center; gap: 8px; padding: 12px 20px; }
-.photo-heading { justify-content: space-between; padding-right: 10px; padding-bottom: 6px; }
+.photo-heading, .photo-actions { display: flex; flex: none; align-items: center; gap: 8px; padding: 12px 20px; }
+.photo-heading { padding-right: 10px; padding-bottom: 6px; }
 .photo-heading h2 { margin: 0; font-size: 19px; letter-spacing: -.35px; }
-#photo-close { font-size: 26px; width: 44px; height: 44px; }
+#photo-count { color: var(--accent-strong); background: var(--accent-soft); padding: 3px 9px; border-radius: var(--r-pill); font-size: 13px; font-weight: 600; }
+#photo-close { flex: none; font-size: 26px; width: 44px; height: 44px; margin-left: auto; }
 .photo-body {
   display: grid;
   grid-template-columns: minmax(0,1fr);
-  gap: 14px;
+  gap: 12px;
   padding: 4px 20px 16px;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -54,14 +55,47 @@
   color: var(--accent-strong);
   cursor: pointer;
 }
-#photo-drop:hover, #photo-dialog[data-photo-drop] #photo-drop { border-color: var(--accent); background: var(--accent-soft); }
+#photo-drop:enabled:hover, #photo-dialog[data-photo-drop] #photo-drop { border-color: var(--accent); background: var(--accent-soft); }
+#photo-drop:disabled { cursor: default; color: var(--muted); }
 #photo-drop strong { font-size: 15px; font-weight: 600; }
-#photo-formats, #photo-help { color: var(--muted); font-size: 13px; }
-#photo-preview { max-height: min(30dvh, 240px); max-width: 100%; object-fit: contain; border-radius: 5px; background: white; }
-#photo-drop:has(img:not([hidden])) svg { display: none; }
+#photo-formats, #photo-help, .photo-detail { color: var(--muted); font-size: 13px; }
+#photo-formats { max-width: 260px; }
 #photo-paste { display: block; margin: 8px auto 0; }
+#photo-dialog[data-selected] #photo-draft { display: flex; align-items: stretch; gap: 8px; }
+#photo-dialog[data-selected] #photo-drop { min-height: 58px; padding: 6px; gap: 1px; }
+#photo-dialog[data-selected] #photo-drop svg { display: none; }
+#photo-dialog[data-selected] #photo-paste { margin: 0; white-space: normal; max-width: 48%; }
+#photo-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: min(42dvh, 400px);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+.photo-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 9px;
+}
+.photo-item + .photo-item { border-top: 1px solid var(--border-soft); }
+.photo-item > div { grid-column: 2; min-width: 0; }
+.photo-thumbnail { display: block; width: 54px; height: 54px; border-radius: 6px; object-fit: contain; background: white; }
+.photo-item:only-child .photo-thumbnail { width: 80px; height: 80px; }
+.photo-item[data-state=checking] .photo-thumbnail { background: var(--surface-2); }
+.photo-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 550; line-height: 1.35; }
+.photo-detail { display: block; margin-top: 2px; line-height: 1.4; }
+.photo-item:is([data-state=sending],[data-state=saved]) .photo-detail { color: var(--accent-strong); }
+.photo-item:is([data-state=unconfirmed],[data-state=failed]) .photo-detail, #photo-errors { color: var(--danger); }
+.photo-remove { width: 44px; min-height: 44px; font-size: 23px; }
+.photo-remove:hover { color: var(--danger); }
+#photo-errors { white-space: pre-line; font-size: 13px; max-height: 8em; overflow: auto; }
+#photo-recovery { display: flex; flex-wrap: wrap; gap: 8px; }
 #photo-dialog label { display: block; font-weight: 550; }
-#photo-target, #photo-path {
+#photo-target, #photo-path, .photo-path {
   display: block;
   width: 100%;
   margin-top: 5px;
@@ -74,12 +108,13 @@
 }
 #photo-target { min-height: 44px; text-overflow: ellipsis; }
 #photo-target:focus-visible { outline: 2px solid var(--accent-line); }
-#photo-path { max-height: min(36dvh, calc(10.5em + 22px)); overflow: auto; resize: vertical; overflow-wrap: anywhere; white-space: pre-wrap; font: 14px/1.5 var(--mono); }
-#photo-saved { display: block; color: var(--accent-strong); margin-bottom: 12px; }
+#photo-path, .photo-path { max-height: min(36dvh, calc(10.5em + 22px)); overflow: auto; resize: vertical; overflow-wrap: anywhere; white-space: pre-wrap; font: 14px/1.5 var(--mono); }
+.photo-path { grid-column: 1 / -1; margin-top: 0; padding: 7px 9px; resize: none; }
+#photo-saved { color: var(--accent-strong); font-weight: 600; }
 #photo-dialog p { margin: 0; }
 #photo-dialog p:empty { display: none; }
 #photo-status[data-error] { color: var(--danger); }
-#photo-progress { width: 100%; height: 6px; }
+#photo-progress { width: 100%; height: 8px; }
 .photo-actions { border-top: 1px solid var(--border-soft); justify-content: flex-end; flex-wrap: wrap; }
 #photo-dialog .term-btn { min-height: 44px; }
 #photo-another { margin-right: auto; }
@@ -92,11 +127,18 @@
   .photo-body { padding: 4px 16px 14px; gap: 12px; }
   .photo-actions { padding: 10px 14px; gap: 6px; }
   .photo-actions .term-btn { padding-inline: 9px; }
-  #photo-path { font-size: 16px; }
+  #photo-path, .photo-path { font-size: 16px; }
 }
 @media (max-width: 365px) {
+  .photo-heading h2 { font-size: 17px; }
+  .photo-item { gap: 6px; padding: 7px; }
+  .photo-item:only-child .photo-thumbnail { width: 56px; height: 56px; }
   #photo-another { flex-basis: 100%; }
   .photo-actions .term-btn { flex-grow: 1; }
+}
+@media (max-height: 560px) {
+  #photo-list { max-height: none; }
+  .photo-heading, .photo-actions { padding-block: 4px; }
 }
 #term-photo:is([data-path],[data-sharing]) { color: var(--accent-strong); background: var(--accent-soft); }
 @media (max-width: 380px) {

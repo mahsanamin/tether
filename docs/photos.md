@@ -1,24 +1,43 @@
-# Share a screenshot with a terminal
+# Share photos with a terminal
 
 1. Choose the photo icon in the top bar or in a live terminal, including
-   one inside a room. Pick a file, paste an image or drop it on the panel.
-   You can also paste or drop directly on a live terminal. Tether captures
-   any text accompanying the image so it cannot become terminal input.
-2. Check the preview and the session and computer names. If needed, choose
-   **Open session** to attach in view only. Only running sessions on
-   updated connectors appear. Agent progress displays cannot receive files.
-3. Choose **Share photo**. Keep the tab and stream connected. You can
-   close the panel during transfer and reopen it to see the result.
-4. Choose **Copy path** to use the file on that computer. **Insert path**
-   appears only for a simple path when typing is already enabled on the
-   same stream. It types the path alone and never presses Enter. Sharing
-   does not start a turn or send anything to a shell.
+   a room tab in full screen. Pick, paste or drop up to **six photos**.
+   Choose **Add photos** or paste again to add to the selection. You can
+   also drop or paste directly on the terminal. Any accompanying text
+   stays out of the terminal.
+2. Check the thumbnails. Use **×** to remove a photo. Tether explains
+   which files it skipped and keeps the rest. Check the session and
+   computer. If needed, choose **Open session** to attach in view only.
+   Only running sessions on updated connectors appear. Agent progress
+   displays cannot receive photos.
+3. Choose **Share photo** for one photo or **Share photos** with the
+   count for a batch. Tether sends one photo at a time in selection order.
+   Keep the tab visible and connected. You can close the panel during a
+   transfer and reopen it to check progress.
+4. Choose **Copy path** for one photo. In a batch, use **Copy** beside a
+   photo or **Copy paths** for all confirmed paths in order. Sharing and
+   copying work in view only and never type or start an agent turn.
+
+To type the paths, enable typing on the same connection, reopen the panel
+and choose **Insert path** or **Insert paths**. This sends the saved paths
+separated by single spaces, without pressing Enter. If any path contains
+spaces, only copying is available.
+
+## If a photo fails
+
+**Retry failed** sends only photos that failed. **Share remaining** sends
+only those that had not started when the batch paused. Saved paths stay
+available. If delivery is **not confirmed**, Tether pauses and leaves
+that photo out of both actions. Check `~/.tether-photos` on the selected
+computer before sharing it again. It may already be there.
+
+Closing the panel before sharing discards the draft. Switching the target,
+leaving the tab or losing the connection clears the selection and paths.
+Files already saved on the computer keep their original expiry.
 
 The file belongs to the connector's operating system account. Other
 processes running as that user can read it, subject to their own sandbox
-rules. Over SSH it lives on the remote computer. A disconnect clears the
-selection and path. If confirmation was lost, check that computer's
-`~/.tether-photos` before sharing again. The file may already be there.
+rules. Over SSH the files live on the remote computer.
 
 Update the server and the connector on each computer, including the
 remote end of SSH. Terminal sharing uses the existing terminal connection

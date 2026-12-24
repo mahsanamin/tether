@@ -418,6 +418,14 @@ photo tool must still match that epoch. Both ends check the active stream,
 computer and session. The relay also checks the UI socket. Progress displays,
 changing sessions, incomplete reports and detached streams are ineligible.
 
+The browser holds up to six photos for one reviewed destination. It prepares
+one thumbnail at a time. Explicit sharing starts one fresh request per file
+in selection order. Each request waits for the previous outcome. A definite
+file failure can be retried separately. A busy relay or an unconfirmed save
+pauses the batch. Continuing sends only unstarted files. No retry includes
+a confirmed or unconfirmed save. Losing the stream, changing the target or
+hiding the page clears the batch.
+
 The UI sends one chunk at a time after explicit confirmation. Chunks are
 192 KiB before base64, except the last, to fit the 1 MiB WebSocket and
 SSH line limits. Off the event loop the server processes the image in
@@ -425,8 +433,10 @@ memory and sends new chunks with a fresh request ID and an absolute Unix
 expiry in seconds (0 keeps the file). The connector verifies the image
 and saves it privately as `~/.tether-photos/<id>.<expiry>.<png|jpg>`.
 Only the requesting UI receives the confirmed absolute path. No terminal
-input is part of this protocol. A separate explicit insertion uses the
-usual typing checks. Allow one transfer per UI and connector, two total,
+input is part of this protocol. The UI can copy one or all unexpired paths
+in view only. Explicit insertion requires typing on the same live stream
+and a safe path for every result. It joins paths with single spaces and
+sends no newline. Allow one transfer per UI and connector, two total,
 with a 90 second relay timeout. Detaching invalidates pending results.
 
 **Agent options.** The relay publishes the validated registration fields
