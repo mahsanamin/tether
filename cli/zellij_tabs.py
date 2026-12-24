@@ -8,6 +8,8 @@ import json
 import os
 import re
 import stat
+import sys
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -47,7 +49,7 @@ class Target:
 
 
 def _blocks(text: str, kind: str) -> list[dict[str, str]]:
-    """Read just the tab and pane records from 0.43.1's generated KDL."""
+    """Read just the tab and pane records from Zellij's generated KDL."""
     section = text.split(f"\n{kind}s {{\n", 1)[1].split("\n}", 1)[0]
     entries = []
     for part in section.split(f"    {kind} {{\n")[1:]:
@@ -116,6 +118,45 @@ def _targets(text: str, identity: str, names: list[str]) -> list[Target]:
     return result
 
 
+def _safe_session(name: str) -> bool:
+    return bool(
+        re.fullmatch(r"[A-Za-z0-9._][A-Za-z0-9._-]{0,127}", name)
+        and name not in (".", "..", "help", "options", "web_server_bus")
+        and not P.PROGRESS_RE.fullmatch(name)
+    )
+
+
+def _check_tree(path: Path, root: Path, *, allow_group: bool) -> bool:
+    """Require ownership from root down. Only a private directory there can
+    shield later group-writable entries, never a temporary parent above it.
+    """
+    if not path.is_absolute() or ".." in path.parts or not path.is_relative_to(root):
+        raise ValueError("Unsafe Zellij path")
+    uid = os.getuid()
+    private = False
+    for folder in (*reversed(path.parents), path):
+        info = folder.lstat()
+        # macOS provides /tmp and /var as root-owned system aliases.
+        if (
+            sys.platform == "darwin"
+            and info.st_uid == 0
+            and str(folder) in ("/tmp", "/var")
+        ):
+            info = folder.stat()
+        owned = folder.is_relative_to(root)
+        if not stat.S_ISDIR(info.st_mode) or (
+            info.st_uid != uid and (owned or info.st_uid != 0)
+        ):
+            raise ValueError("Unsafe Zellij directory")
+        if not owned and info.st_uid == 0 and info.st_mode & stat.S_ISVTX:
+            continue  # A system temp directory protects existing entries.
+        if info.st_mode & (0o002 if private else 0o022):
+            raise ValueError("Writable Zellij directory")
+        if owned and allow_group and stat.S_IMODE(info.st_mode) == 0o700:
+            private = True
+    return private
+
+
 @dataclass(frozen=True)
 class Directory:
     sockets: Path
@@ -135,76 +176,99 @@ class Directory:
             )
         return None
 
+    def _check_sockets(self) -> None:
+        root = self.sockets.parent
+        runtime = os.environ.get("XDG_RUNTIME_DIR")
+        if runtime and root == Path(runtime) / "zellij":
+            root = Path(runtime)
+        _check_tree(
+            self.sockets.parent, root, allow_group=self.sockets.name == modern.CONTRACT
+        )
+        info = self.sockets.lstat()
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.getuid()
+            or info.st_mode & 0o022
+        ):
+            raise ValueError("Unsafe socket directory")
+
+    def _read(self, socket: str, *, header: bool) -> tuple[os.stat_result, bytes]:
+        info = (self.sockets / socket).lstat()
+        if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid():
+            raise ValueError("Unverified Zellij socket")
+        folder = self.metadata / socket
+        home = Path.home()
+        root = (
+            home if self.metadata.is_relative_to(home) else self.metadata.parent.parent
+        )
+        private = _check_tree(
+            folder, root, allow_group=self.sockets.name == modern.CONTRACT
+        )
+        path = folder / "session-metadata.kdl"
+        meta = path.lstat()
+        if (
+            not stat.S_ISREG(meta.st_mode)
+            or meta.st_uid != os.getuid()
+            or meta.st_nlink != 1
+            or meta.st_mode & (0o002 if private else 0o022)
+            or meta.st_size > MAX_METADATA
+            or meta.st_mtime_ns < info.st_mtime_ns
+        ):
+            raise ValueError("Unverified Zellij metadata")
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as file:
+            if not os.path.samestat(meta, os.fstat(fd)):
+                raise ValueError("Zellij metadata changed")
+            data = file.readline(150) if header else file.read(MAX_METADATA + 1)
+        return info, data
+
     def bind(self, sessions: list[dict]) -> dict[str, Directory]:
-        """0.46 uses socket IDs. Match only names of owned live sockets."""
-        names = {s["name"] for s in sessions if not s["exited"]}
+        """Match each live session to exactly one owned socket."""
+        counts = Counter(s["name"].lower() for s in sessions)
+        names = {
+            s["name"]
+            for s in sessions
+            if s["exited"] is False
+            and counts[s["name"].lower()] == 1
+            and _safe_session(s["name"])
+        }
         if self.sockets.name == VERSION:
             return dict.fromkeys(names, self)
-        found = {}
+        found: dict[str, Directory | None] = {}
         try:
+            self._check_sockets()
             paths = list(self.sockets.iterdir())
-        except OSError:
+        except (OSError, ValueError):
             return {}
         for path in paths:
-            if not re.fullmatch("[0-9a-f]{12}", path.name):
+            if path.name not in names and not modern.SOCKET_ID.fullmatch(path.name):
                 continue
             try:
-                folder = self.metadata / path.name
-                file = folder / "session-metadata.kdl"
-                if not (
-                    stat.S_ISSOCK(path.lstat().st_mode)
-                    and stat.S_ISDIR(folder.lstat().st_mode)
-                    and stat.S_ISREG(file.lstat().st_mode)
-                    and file.lstat().st_uid == os.getuid()
-                ):
-                    continue
-                with file.open("rb") as source:
-                    first = source.readline(150)
-                match = re.fullmatch(rb'name "([A-Za-z0-9._-]+)"\n', first)
-                if match and (name := match[1].decode()) in names:
-                    if name in found:
-                        names.remove(name)
-                        del found[name]
-                    else:
-                        found[name] = Directory(self.sockets, self.metadata, path.name)
-            except OSError:
+                _, first = self._read(path.name, header=True)
+            except (OSError, ValueError):
                 continue
-        return found
+            match = re.fullmatch(rb'name "([A-Za-z0-9._-]+)"\n', first)
+            if not match or (name := match[1].decode()) not in names:
+                continue
+            # A listed name, even one that looks like an ID, must match exactly.
+            if path.name.lower() in counts and path.name != name:
+                continue
+            found[name] = (
+                None
+                if name in found
+                else Directory(self.sockets, self.metadata, path.name)
+            )
+        return {name: directory for name, directory in found.items() if directory}
 
     def targets(self, session: str, names: list[str]) -> list[Target]:
-        if (
-            not re.fullmatch(r"[A-Za-z0-9._][A-Za-z0-9._-]{0,127}", session)
-            or session in (".", "..", "help", "options", "web_server_bus")
-            or P.PROGRESS_RE.fullmatch(session)
-        ):
+        if not _safe_session(session):
             return []
         try:
             socket = self.socket_id or session
-            for folder in (self.sockets, self.metadata, self.metadata / socket):
-                info = folder.lstat()
-                if (
-                    not stat.S_ISDIR(info.st_mode)
-                    or info.st_uid != os.getuid()
-                    or info.st_mode & 0o022
-                ):
-                    return []
-            info = (self.sockets / socket).lstat()
-            if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid():
+            if socket != session and not modern.SOCKET_ID.fullmatch(socket):
                 return []
-            path = self.metadata / socket / "session-metadata.kdl"
-            meta = path.lstat()
-            if (
-                not stat.S_ISREG(meta.st_mode)
-                or meta.st_uid != os.getuid()
-                or meta.st_mode & 0o022
-                or meta.st_size > MAX_METADATA
-                or meta.st_mtime_ns < info.st_mtime_ns
-            ):
-                return []
-            with path.open("rb") as file:
-                if not os.path.samestat(meta, os.fstat(file.fileno())):
-                    return []
-                data = file.read(MAX_METADATA + 1)
+            self._check_sockets()
+            info, data = self._read(socket, header=False)
             if len(data) > MAX_METADATA or not data.startswith(
                 f'name "{session}"\n'.encode()
             ):
