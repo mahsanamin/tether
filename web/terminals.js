@@ -1,7 +1,8 @@
-import { providerNote } from "./agents.js?v=46";
-import { copyText } from "./links.js?v=46";
-import { attachCommand, createStars, matches } from "./picker.js?v=46";
-import { createPrompts } from "./prompts.js?v=46";
+import { providerNote } from "./agents.js?v=47";
+import { copyText } from "./links.js?v=47";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=47";
+import { attachCommand, createStars, matches } from "./picker.js?v=47";
+import { createPrompts } from "./prompts.js?v=47";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. View only until "Type" is switched on.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -27,7 +28,7 @@ function b64ToBytes(b64) {
   return out;
 }
 
-export function createTerminals({ send, setTitle, onPicked, navigate, openLive, place, isProgress, onRoom }) {
+export function createTerminals({ send, setTitle, onPicked, navigate, openLive, place, isProgress, inRoom, retire, onRoom }) {
   const listEls = [
     document.getElementById("term-list"),
     document.getElementById("term-pick"),
@@ -67,6 +68,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   const field = id => document.getElementById(id);
   const form = field("machine-form"), machine = field("machine"), host = field("ssh-host"), binary = field("ssh-bin");
   const project = field("with-project"), allow = field("with-create"), advanced = field("advanced");
+  const manage = field("with-manage");
   const command = field("connector-command"), instructions = field("instructions");
   const status = field("setup-status"), copy = field("copy-command"), folders = field("folders");
   const MAX_FOLDERS = 100, MAX_PROFILES = 32; // connector limits
@@ -194,6 +196,9 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     host.disabled = !ssh;
     binary.disabled = !ssh || !advanced.open;
     field("create-options").hidden = !allow.checked;
+    manage.disabled = !allow.checked;
+    if (!allow.checked) manage.checked = false;
+    field("manage-warning").hidden = !manage.checked;
     field("project-options").hidden = !project.checked;
     if (!project.checked) {
       profiles.length = 0;
@@ -234,7 +239,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   // Access chosen for one computer never carries over to another.
   function dropAccess() {
     field("access-note").hidden = !(project.checked || allow.checked);
-    project.checked = allow.checked = false;
+    project.checked = allow.checked = manage.checked = false;
     rows.length = 0;
     folders.replaceChildren();
     lastComputer = "";
@@ -269,7 +274,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
       if (autoName) machine.value = hostName(host.value);
       fail(machine, "");
     } else if (input === machine) autoName = !machine.value;
-    else if (input === allow || input === project) field("access-note").hidden = true;
+    else if (input === allow || input === project || input === manage) field("access-note").hidden = true;
     // Enter can submit a new address before the field loses focus.
     if (lastComputer && lastComputer !== computer()) dropAccess();
     if (input.id && field(input.id + "-error")) fail(input, "");
@@ -357,7 +362,8 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     for (const [label, path] of list) args.push("--project", quote(label + "=" + path));
     for (const [alias, path] of named) args.push("--claude-profile", quote(alias + "=" + path));
     if (allow.checked) args.push("--allow-new-terminals");
-    request = { name, ssh, create: allow.checked, projects: list.map(([label]) => label), profiles: named.map(([alias]) => alias) };
+    if (allow.checked && manage.checked) args.push("--allow-manage-terminals");
+    request = { name, ssh, create: allow.checked, manage: manage.checked, projects: list.map(([label]) => label), profiles: named.map(([alias]) => alias) };
     command.textContent = args.join(" ");
     field("run-title").textContent = "Connect " + name;
     field("run-where").textContent = ssh
@@ -366,6 +372,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     field("run-access").replaceChildren(...[
       "Existing terminals: view only until you enable typing",
       "New terminals: " + (allow.checked ? "allowed" : "off"),
+      "Rename and end · " + (manage.checked ? "verified new sessions only. Ending stops running commands." : "off"),
       ...(list.length ? list.map(([label, path]) => `Agent folder ${label}: ${path}`) : ["Coding agents: off"]),
       ...(named.length ? ["Claude profiles · " + request.profiles.join(", ")] : []),
     ].map(text => {
@@ -413,12 +420,13 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     const missing = projects.filter(p => !allowed.includes(p)), extra = allowed.filter(p => !projects.includes(p));
     if (missing.length) return ["issue", `${name} connected, but these folders are missing: ${missing.join(", ")}. Check that it is running this command.`];
     const offered = m.claude_profiles || [];
-    if (extra.length || (m.create && !create) || offered.some(p => !profiles.includes(p))) {
+    if (extra.length || (m.create && !create) || (m.manage && !request.manage) || offered.some(p => !profiles.includes(p))) {
       return ["issue", `${name} connected with access this command does not include. Stop its older connector, then run this command.`];
     }
     if (!m.reported) return ["waiting", `${name} connected. Checking sessions…`];
     if (m.error) return ["issue", `${name} connected. ${m.error}`];
     if (create && !m.create) return ["issue", `${name} connected, but new terminals are off. Check Zellij and the Tether version on that computer.`];
+    if (request.manage && !offersManagement(m)) return ["issue", `${name} connected, but rename and end are unavailable. Update Tether on both computers and restart the connector with both options.`];
     if (profiles.length) {
       if (m.agent_options !== true) return ["issue", `${name} connected, but cannot confirm Claude profiles. Update Tether on the server and on ${name}, then restart the connector.`];
       if (!m.providers?.includes("claude")) return ["issue", `${name} connected, but Claude Code is unavailable. ${providerNote(m, "claude")}`];
@@ -545,7 +553,10 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
           button.setAttribute("aria-label", `Open ${s.name} on ${m.name}`);
           const sub = document.createElement("span");
           sub.className = "term-item-sub";
-          if (s.exited) {
+          if (management.changing(m.name, s.name)) {
+            button.disabled = true;
+            sub.textContent = "Waiting for confirmation";
+          } else if (s.exited) {
             sub.textContent = "Exited · Open to resume";
             button.classList.add("exited");
           } else {
@@ -555,6 +566,11 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
             sub.textContent = tabs.length
               ? `${tabs.join("  ·  ")}`
               : "Running";
+            if (picking && s.manage_id && identity(m, s.name) && !isProgress(m.name, s.name)) {
+              const hint = "Rename or end in More";
+              button.setAttribute("aria-description", hint);
+              sub.textContent = tabs.length ? hint + " · " + sub.textContent : hint;
+            }
           }
           button.append(n, sub);
           li.append(button);
@@ -569,7 +585,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
             link.type = "button";
             link.className = "term-btn term-room";
             link.textContent = "Room";
-            link.disabled = !online;
+            link.disabled = !online || button.disabled;
             link.setAttribute("aria-label", `Room for ${s.name} on ${m.name}`);
             link.addEventListener("click", () => onRoom(m.name, s.name));
             li.append(link);
@@ -577,6 +593,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
           if (picking && !isProgress(m.name, s.name)) {
             const star = document.createElement("button"), on = stars.has(m.name, s.name);
             star.type = "button";
+            star.disabled = button.disabled;
             star.className = "term-btn term-star";
             star.textContent = on ? "★" : "☆";
             star.title = on ? "Starred. Shown first." : "Star to show it first";
@@ -609,10 +626,28 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   // answer the session may exist, so the user checks the list first.
   const dialog = field("create-dialog"), choice = field("create-machine");
   const createStatus = field("create-status"), createNotice = field("create-notice");
+  let createOffer = null;
   let creating = null; // {request, machine, place, current, timer}
   let outcome = ""; // why the last try in this dialog did not open a session
   let unsure = false; // that session may exist, so this dialog offers no retry
   let picked = ""; // the chosen computer, kept to notice when it leaves
+  const hostFor = name => machines.find(m => m.name === name);
+  const management = createManagement({
+    send, inRoom, host: hostFor, current: () => current, creating: () => !!creating, redraw: renderList,
+    refreshList: () => online && send("term_list", {}),
+    prepare() {
+      setFull(false);
+      if (typing) setTyping(false);
+    },
+    detach: detachForChange,
+  });
+
+  function detachForChange() {
+    line.value = "";
+    lastTarget = null;
+    if (current.roomTab) current.roomTab.detach("Choose a terminal to view it.");
+    else close();
+  }
 
   function drawCreate() {
     if (!dialog.open) return;
@@ -639,10 +674,11 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
       choice.value = picked;
     }
     choice.disabled = !!creating;
-    field("create-submit").disabled = !!creating || !online || !picked;
+    field("create-submit").disabled = !!creating || !online || !picked || management.busy();
     field("create-submit").textContent = creating ? "Creating…" : "Create terminal";
     field("create-cancel").textContent = creating || unsure ? "Close" : "Cancel";
-    createStatus.textContent = creating ? `Waiting for ${creating.machine}…` : none ? "" : outcome;
+    createStatus.textContent = creating ? `Waiting for ${creating.machine}…` : management.busy()
+      ? "Wait for the pending terminal change to finish." : none ? "" : outcome;
   }
   function showCreate() {
     if (dialog.open) return;
@@ -655,11 +691,13 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     drawCreate();
   }
   function clearNotice() {
+    createOffer = null;
     createNotice.replaceChildren();
     createNotice.hidden = true;
   }
   function notify(text, target, origin) {
     clearNotice();
+    createOffer = target;
     const label = document.createElement("span");
     label.textContent = text;
     createNotice.append(label);
@@ -682,6 +720,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     clearTimeout(creating.timer);
     const done = creating;
     creating = null;
+    management.update();
     return done;
   }
   function createFailed(text, maybe) {
@@ -705,12 +744,12 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   }
   field("create-form").addEventListener("submit", event => {
     event.preventDefault();
-    if (creating || !online || !picked) return;
+    if (creating || management.busy() || !online || !picked) return;
     outcome = "";
-    const request = Array.from(crypto.getRandomValues(new Uint8Array(16)),
-      v => v.toString(16).padStart(2, "0")).join("");
+    const request = requestId();
     // The server answers within 30 seconds. This covers a lost answer.
     creating = { request, machine: picked, place: place(), current, timer: setTimeout(lostCreate, 40000) };
+    management.update();
     if (!send("term_create", { machine: picked, request })) createFailed("Offline. Nothing was sent.", false);
     drawCreate();
   });
@@ -756,6 +795,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
 
   function refit() {
     if (!term || openEl.hidden) return;
+    fitMenu();
     try {
       fit.fit();
     } catch (_) {
@@ -811,6 +851,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   // How to reach the same session from a terminal on its own computer. The
   // computer's name here is only a label, so it is never put in a command.
   function drawMore() {
+    management.update();
     const live = !!current && !current.progress && machines.some(m => m.name === current.machine && !m.error
       && m.sessions.some(s => s.name === current.session && !s.exited));
     const command = live ? attachCommand(current.session) : "";
@@ -826,6 +867,13 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     field("copy-attach").textContent = done ? "Copied" : "Select the command to copy it";
     if (!done) window.getSelection().selectAllChildren(code);
   });
+  function fitMenu() {
+    if (!more.open) return;
+    const top = more.querySelector(".term-menu").getBoundingClientRect().top;
+    const bottom = viewport ? viewport.offsetTop + viewport.height : innerHeight;
+    more.style.setProperty("--menu-space", Math.max(80, bottom - top - 10) + "px");
+  }
+  more.addEventListener("toggle", fitMenu);
   more.addEventListener("keydown", event => {
     if (event.key !== "Escape" || !more.open) return;
     event.preventDefault();
@@ -884,22 +932,24 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     const { machine, session } = current;
     opening = current;
     lastSize = `${term.rows}x${term.cols}`;
-    if (send("term_open", { machine, session, rows: term.rows, cols: term.cols })) return;
+    if (send("term_open", { machine, session, ...current.identity, rows: term.rows, cols: term.cols })) return;
     opening = null;
     noteEl.textContent = "Offline. Reconnecting…";
   }
 
   // back is where a terminal opened from a room returns to: {title, go}.
   function open(machine, session, pane, roomTab, back, again) {
+    if (management.changing(machine, session)) return;
     // Text written for one session is never left in the box for another.
-    if (lastTarget?.machine !== machine || lastTarget.session !== session) line.value = "";
-    lastTarget = { machine, session };
+    const target = { machine, session, identity: identity(hostFor(machine), session) };
+    if (lastTarget?.machine !== machine || lastTarget.session !== session || !sameIdentity(lastTarget.identity, target.identity)) line.value = "";
+    lastTarget = target;
     const full = !!again && "full" in openEl.dataset;
     release();
     setFull(full);
     const progress = roomTab?.progress || isProgress(machine, session);
-    current = { machine, session, roomTab, progress, back, again, stream: null };
-    lastOpen = { machine, session, pane, roomTab, back };
+    current = { ...target, roomTab, progress, back, again, stream: null };
+    lastOpen = { ...target, pane, roomTab, back };
     (roomTab ? dock : view).append(openEl);
     emptyEl.hidden = !roomTab;
     openEl.hidden = false;
@@ -921,6 +971,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   function release() {
     if (current?.stream) send("term_close", { stream: current.stream });
     current = null;
+    management.update();
     if (typing) setTyping(false);
     // xterm writes asynchronously. Never paint queued output into another tab.
     if (term) {
@@ -947,15 +998,41 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   function reopen(room = false) {
     if (!online || document.hidden || current || !lastOpen) return;
     const { machine, session, pane, roomTab, back } = lastOpen;
+    if (!sameIdentity(lastOpen.identity, identity(hostFor(machine), session))) return;
     if (roomTab ? room : active) open(machine, session, pane, roomTab, back, true);
   }
 
   // ---------- frames from the server ----------
+  // Keep the previous grants across a browser outage until a fresh list
+  // distinguishes a reconnect from a different connector or session.
+  let managed = [];
+  function updateMachines(payload) {
+    machines = payload?.machines || [];
+    management.machinesChanged();
+    const changed = t => t && !sameIdentity(t.identity, identity(hostFor(t.machine), t.session));
+    for (const old of managed.filter(changed)) {
+      const { machine, session } = old;
+      retire(machine, session);
+      if (stars.has(machine, session)) stars.toggle(machine, session);
+      if (createOffer?.machine === machine && createOffer.session === session) clearNotice();
+    }
+    managed = machines.flatMap(m => m.sessions.filter(s => s.manage_id)
+      .map(s => ({ machine: m.name, session: s.name, identity: identity(m, s.name) })).filter(t => t.identity));
+    if (changed(lastTarget)) {
+      lastTarget = null;
+      line.value = "";
+    }
+    if (changed(lastOpen)) lastOpen = null;
+    if (changed(current)) close();
+    renderList();
+  }
+
   function onFrame(f) {
     const p = f.payload || {};
     if (f.type === "term_machines") {
-      machines = p.machines || [];
-      renderList();
+      updateMachines(p);
+    } else if (f.type === "term_managed" || f.type === "term_manage_failed") {
+      management.result(f.type, p);
     } else if (f.type === "term_created" || f.type === "term_create_failed") {
       // Only the answer to the request this page is waiting for counts.
       if (!creating || creating.request !== p.request || creating.machine !== p.machine) return;
@@ -974,6 +1051,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
       }
       current.stream = p.stream;
       typeBtn.disabled = current.progress;
+      management.update();
       drawSend();
       refit();
     } else if (f.type === "term_output") {
@@ -986,6 +1064,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
         lastOpen = null;
         setTyping(false);
         typeBtn.disabled = true;
+        management.update();
         noteEl.textContent = `Closed (${p.reason || "ended"})`;
       }
     } else if (f.type === "term_error") {
@@ -994,6 +1073,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
       opening = null;
       if (!wanted) return requestOpen();
       lastOpen = null;
+      management.update();
       noteEl.textContent = p.message || "Could not open that session.";
     }
   }
@@ -1020,16 +1100,20 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     keysEl.appendChild(b);
   }
 
-  // A phone that leaves the app would keep the desk view shrunk, so detach while
-  // the page is hidden and reopen the same session when it comes back.
+  // A hidden phone would keep the desk view shrunk. Restore ordinary views
+  // on return, but never reopen the target of an interrupted confirmation.
+  function suspend() {
+    if (!current) return;
+    if (management.confirming()) detachForChange();
+    else close(false);
+  }
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) {
-      if (current) close(false);
-    } else reopen();
+    if (document.hidden) suspend();
+    else reopen();
   });
 
   return {
-    open,
+    open, changing: management.changing,
     close,
     reopen,
     setup: openSetup,
@@ -1040,6 +1124,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
         setTyping(false);
         drawMore();
       }
+      management.update();
     },
     // Is the chosen session connected, or on its way?
     live: () => !!current && (!!current.stream || opening === current),
@@ -1052,8 +1137,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     onFrame,
     setMachines(payload) {
       online = true;
-      machines = (payload && payload.machines) || [];
-      renderList();
+      updateMachines(payload);
     },
     show() {
       active = true;
@@ -1074,11 +1158,10 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
       online = false;
       opening = null;
       machines = [];
+      if (current) current.stream = null;
+      suspend();
+      management.reset();
       if (creating) lostCreate();
-      if (current) {
-        current.stream = null;
-        close(false);
-      }
       renderList();
     },
   };

@@ -1,22 +1,23 @@
-import { createPrompts } from "./prompts.js?v=46";
-import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=46";
-import { button, el, node, options, uuid } from "./dom.js?v=46";
-import { createConversation } from "./conversation.js?v=46";
-import { createFileCards } from "./filecards.js?v=46";
-import { createTray } from "./filetray.js?v=46";
-import { agentTab, createDock, sharedTab } from "./dock.js?v=46";
-import { createAddress } from "./links.js?v=46";
-import { createQuotes } from "./quotes.js?v=46";
-import { createMembers } from "./members.js?v=46";
-import { createReply } from "./reply.js?v=46";
-import { createReuse } from "./reuse.js?v=46";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=46";
-import { createRoomMenu } from "./roommenu.js?v=46";
-import { createSetup, PURPOSES } from "./setup.js?v=46";
-import { countText } from "./files.js?v=46";
-import { excerpt, prose, sender } from "./turns.js?v=46";
-import { usageOf } from "./usage.js?v=46";
-import { createWork, roomActions } from "./work.js?v=46";
+import { createPrompts } from "./prompts.js?v=47";
+import { agentProblem, createChooser, machineReason, portrait, providerName, providerNote, ready as usable } from "./agents.js?v=47";
+import { button, el, node, options, uuid } from "./dom.js?v=47";
+import { createConversation } from "./conversation.js?v=47";
+import { createFileCards } from "./filecards.js?v=47";
+import { createTray } from "./filetray.js?v=47";
+import { agentTab, createDock, sharedTab } from "./dock.js?v=47";
+import { offersManagement } from "./management.js?v=47";
+import { createAddress } from "./links.js?v=47";
+import { createQuotes } from "./quotes.js?v=47";
+import { createMembers } from "./members.js?v=47";
+import { createReply } from "./reply.js?v=47";
+import { createReuse } from "./reuse.js?v=47";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=47";
+import { createRoomMenu } from "./roommenu.js?v=47";
+import { createSetup, PURPOSES } from "./setup.js?v=47";
+import { countText } from "./files.js?v=47";
+import { excerpt, prose, sender } from "./turns.js?v=47";
+import { usageOf } from "./usage.js?v=47";
+import { createWork, roomActions } from "./work.js?v=47";
 
 export function directed(agents, selected, raw) {
   const input = raw.trim();
@@ -1644,7 +1645,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
   function updateMachines(payload) {
     const next = payload?.machines || [];
     const shape = list => JSON.stringify(list.map(m => [m.name, m.transport, m.projects, m.providers, m.error, m.prompts, m.provider_status,
-      m.agent_options, m.claude_profiles, m.sessions.map(s => [s.name, s.exited])]));
+      m.agent_options, m.claude_profiles, m.generation, m.sessions.map(s => [s.name, s.exited, s.manage_id])]));
     const changed = shape(machines) !== shape(next);
     machines = next;
     if (picker.open) refreshLinks();
@@ -1656,7 +1657,8 @@ export function createRooms(send, navigate, openLive, terms, token) {
         ...providerLines(m, "div"),
         ...(m.agent_options === true && m.providers?.includes("claude") && m.claude_profiles?.length
           ? [node("div", "Claude profiles · " + m.claude_profiles.join(", "))] : []),
-        node("div", "New terminals · " + (m.create ? "Allowed" : "Off")));
+        node("div", "New terminals · " + (m.create ? "Allowed" : "Off")),
+        node("div", "Rename and end · " + (offersManagement(m) ? "Verified new sessions only" : "Off or unavailable")));
       if (m.error) card.append(node("div", m.error, "agent-error"));
       return card;
     }));
@@ -1752,6 +1754,12 @@ export function createRooms(send, navigate, openLive, terms, token) {
   return {
     current: () => selected,
     isProgress,
+    usesTerminal(machine, name) {
+      const taken = value => value?.toLowerCase() === name.toLowerCase();
+      return rooms.some(r => r.terminals?.some(t => t.machine === machine && taken(t.session))
+        || r.agents.some(a => a.machine === machine && (taken(a.terminal) || taken(a.session))));
+    },
+    retireTerminal: dock.retire,
     openTerminal: dock.open,
     // For a terminal manager: link or replace a shared session, and open or
     // create a room for one. Neither attaches or types.

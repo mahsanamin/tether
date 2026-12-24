@@ -102,6 +102,36 @@ async function check(width, theme) {
     click("show-command");
     assert(command() === base, "one name, no access flags");
     click("edit-setup");
+    assert(!shown("with-manage") && !el("with-manage").checked && el("with-manage").disabled, "management starts off");
+    click("with-create");
+    assert(shown("with-manage") && !el("with-manage").checked && !shown("manage-warning"), "creation alone grants no management");
+    click("with-manage");
+    assert(shown("manage-warning") && el("create-options").textContent.includes("16") &&
+      el("manage-warning").textContent.includes("unsaved work"), "limits and consequences before generating the command");
+    fits();
+    click("show-command");
+    const managed = base + " --allow-new-terminals --allow-manage-terminals";
+    assert(command() === managed && el("run-access").textContent.includes("verified new sessions"), "explicit second option on the chosen connector");
+    const connected = {name:"lab",transport:ssh ? "ssh" : "local",sessions:[],create:true,reported:true};
+    const enabled = {...connected,manage:true,generation:"c".repeat(32)};
+    for (const m of [connected, {...enabled,manage:false}, {...enabled,generation:"bad"}]) {
+      terms(m);
+      assert(el("setup-status").dataset.state === "issue" && status().includes("rename and end"), "no false confirmation on an older connector or server");
+    }
+    terms(enabled);
+    assert(el("setup-status").dataset.state === "ready" && el("machines").textContent.includes("Verified new sessions"), "both offers verified");
+    terms();
+    click("edit-setup");
+    click("with-create");
+    assert(!shown("with-manage") && !el("with-manage").checked && el("with-manage").disabled, "revoking creation also clears management");
+    click("with-create");
+    click("show-command");
+    assert(command() === base + " --allow-new-terminals", "management does not come back with creation");
+    terms(enabled);
+    assert(status().includes("access this command does not include"), "reports an unexpected management grant");
+    terms();
+    click("edit-setup");
+    click("with-create");
     click("with-project");
     const help = el("agent-check").textContent;
     assert(shown("agent-tools") && shown("add-profile") && !el("profiles").childElementCount &&
@@ -184,8 +214,9 @@ async function check(width, theme) {
     assert(path().value === "/work/dev's app", "same computer retains folder edits");
     add("new", privatePath);
     click("with-create");
+    click("with-manage");
     put(el(ssh ? "ssh-host" : "machine"), ssh ? "other@lab" : "other", false);
-    assert(!el("with-project").checked && !el("with-create").checked && !el("folders").childElementCount &&
+    assert(!el("with-project").checked && !el("with-create").checked && !el("with-manage").checked && !el("folders").childElementCount &&
       !el("profiles").childElementCount && !command(), "different computer or account resets access before blur");
     click("with-project");
     put(path(), "/work/demo");

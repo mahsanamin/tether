@@ -113,8 +113,58 @@ existing sessions.
 - The terminal opens view only once the connector confirms it. Choose **Enable typing** to use it. **Detach** leaves it running. Creating one from a room changes nothing in the room, and nothing you write there is typed into it.
 - If you close the dialog or move on before the answer arrives, a notice offers to open the terminal instead of replacing what you are looking at.
 - If the answer is lost, the terminal is **not confirmed** and may exist. Tether never tries again by itself. Check the session list first.
-- Each computer creates one terminal at a time and allows 16 running terminals started this way. Close them on the computer or by typing `exit`.
+- Each computer creates one terminal at a time and allows 16 running terminals started this way. Renamed sessions still count. You can close a shell on the computer or by typing `exit`.
 - Tether settings, its token, and proxy addresses that contain a login are left out of the terminal's environment. Other variables of the connector process are inherited.
+
+## Rename or end a terminal session
+
+**End session** stops all tabs and running commands in that Zellij session
+for everyone. Unsaved work can be lost. To stop viewing and leave it running,
+choose **Detach**. Closing a room tab, unpinning an agent's shortcut or
+removing a shared link also leaves it running.
+
+Under **Machines**, choose **Connect a computer**, then **Allow new terminals
+from Tether** and **Allow renaming and ending new sessions**. Both start off.
+The guide only builds a command. Run it on the computer with Zellij or, for
+SSH, on the Tether server. Anyone with access to your Tether can then request
+these changes. Keep it private.
+
+```sh
+uv run tether-term --machine studio --allow-new-terminals --allow-manage-terminals
+uv run tether-ssh user@host --machine lab --allow-new-terminals --allow-manage-terminals
+```
+
+Only live sessions created through **New terminal** during this connector
+connection qualify, and only while the connector can verify them. Existing
+sessions, agent progress and exited sessions do not qualify. **More** explains
+when the actions are unavailable. Check that the server and connector are up
+to date, including both ends of an SSH connection. The list must be complete
+and contain at most 200 sessions.
+
+Open the session in **Terminals** or in a room, including a **Shared** tab.
+Choose **More** and check both the session and the computer.
+
+- Choose **Rename session** to change the name while commands continue.
+  Check the new name before confirming. Start with a letter and use up to 32 letters
+  (A-Z, a-z), digits, hyphens or underscores. Avoid the prefixes `room-` and
+  `term-` and the names `help`, `options` and `web_server_bus`. Choose a name
+  unused on this computer, including exited sessions and offline room
+  shortcuts. Changing only the case does not count.
+- Before choosing **End session**, check with other viewers and save your
+  work. Type the current session name exactly and choose **End session**.
+  With a keyboard, tab to the button and press Space. Enter cannot end the
+  session. There is no undo.
+
+Both changes disconnect viewers and turn typing off. Shared room links and
+agent pins for this session can be cleared even if the change fails. Wait
+for confirmation. After a rename, open the new name yourself, view only,
+and share or pin it again if needed. Tether never switches to it for you.
+
+If the result is **not confirmed**, the change may have happened. Check
+Zellij on the computer and refresh the list before doing anything else.
+Tether never retries automatically. A connector disconnect ends management
+of these sessions and can clear their shortcuts. They keep running. Restart
+without `--allow-manage-terminals` to leave only creation enabled.
 
 ## Create a room
 
