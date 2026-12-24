@@ -1,12 +1,12 @@
-import { sameTab } from "./room-tabs.js?v=59";
-import { providerFix, providerNote } from "./agents.js?v=59";
-import { copyText } from "./links.js?v=59";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=59";
-import { createPairing, hostProblem } from "./pairing.js?v=59";
-import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=59";
-import { createPrompts } from "./prompts.js?v=59";
-import { createPhotos } from "./photos.js?v=59";
-import { createTerminalText } from "./terminal-text.js?v=59";
+import { sameTab } from "./room-tabs.js?v=60";
+import { providerFix, providerNote } from "./agents.js?v=60";
+import { copyText } from "./links.js?v=60";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=60";
+import { createPairing, hostProblem } from "./pairing.js?v=60";
+import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=60";
+import { createPrompts } from "./prompts.js?v=60";
+import { createPhotos } from "./photos.js?v=60";
+import { createTerminalText } from "./terminal-text.js?v=60";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
