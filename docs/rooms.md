@@ -22,7 +22,7 @@ uses the address you opened Tether at, so `127.0.0.1` only works on the
 server itself. It is fine for SSH, because that command runs on the server.
 
 Terminal access needs no project or coding CLI. Existing sessions open view
-only. **Allow new terminals from Tether** and **Enable coding agents** are
+only by default. **Allow new terminals from Tether** and **Enable coding agents** are
 separate options, both off at first. They turn off again if you switch the
 connection or the SSH host.
 
@@ -91,6 +91,50 @@ uses strict host checking, disables agent and port forwarding, and
 authenticates to Tether locally. The remote connector uses standard
 input and output. Keep shell startup messages off standard output.
 
+## Switch sessions and start typing
+
+In **Terminals**, choose a session by name and computer. **Switch session**
+leaves it running and returns to the top of **Sessions** with the search
+and **Starred only** filters cleared. Search by computer, session or Zellij
+tab. Each word must match. Choose ☆ to list a session first. The star stays
+on this browser if the session goes offline, until you choose **Forget**.
+
+**Recent** shows the last six sessions you successfully opened here, newest
+first. It hides the one on screen and skips unavailable sessions and agent
+progress. Swipe across the row on a phone. With a keyboard, use the arrows,
+Home or End, then Enter or Space. Switching this way keeps full screen.
+
+Typing starts off. **Enable typing** turns it on for this connection.
+Choose **Typing on** to turn it off. To start with typing enabled when
+you open a running session or create a new one, check **Start with typing
+on** in **Sessions** or **More**. The setting applies to future choices
+in **Terminals** on this browser. A phone waits for a tap to show its keyboard.
+Reconnecting, returning to the page, opening a room tab, inspecting a Git
+prompt and opening a session to share a photo all start view only.
+Agent progress always stays read only.
+
+## Copy text, paste and open links
+
+In a terminal or a room tab, choose **More**, then **Copy & links**. You can
+select part of the visible text or copy it all, even in view only. To select
+directly in the terminal when Zellij handles the mouse, hold Option on Mac
+or Shift elsewhere while dragging. Copy a selection with Cmd+C, Ctrl+Shift+C
+or Ctrl+C. With nothing selected, Ctrl+C still interrupts the running program
+when typing is on.
+
+Click or tap an HTTP or HTTPS link to open it in a new tab. **Copy & links**
+also lists web addresses visible on screen. Check the destination before
+opening links from unfamiliar output. If the new tab hides Tether, returning
+opens the same session view only. Enable typing again to see any unsent
+text in the phone's input box. Switching sessions clears that box.
+
+With typing on, paste into the terminal or choose **More**, then **Paste text**.
+If the browser cannot read the clipboard, paste into the preview yourself.
+Check the session and computer, edit the text and choose **Send text**.
+Line breaks and tabs become spaces, and other control characters are dropped.
+Press Enter separately in the terminal. Switching sessions or losing the
+connection discards the preview.
+
 ## Start a new terminal
 
 **New terminal** in Terminals and in a room starts a separate Zellij session
@@ -110,7 +154,7 @@ so keep the service private. Connectors without the option still open their
 existing sessions.
 
 - The connector picks a name such as `term-3f9a0c12` and runs a fixed Zellij command. The session uses that computer's own Zellij settings and default shell, and starts in the home folder. Tether sends no command, path, name or text.
-- The terminal opens view only once the connector confirms it. Choose **Enable typing** to use it. **Detach** leaves it running. Creating one from a room changes nothing in the room, and nothing you write there is typed into it.
+- The terminal opens once the connector confirms it. **Start with typing on** applies only in Terminals. Creating one from a room opens it view only. Nothing you write in the room is typed into it.
 - If you close the dialog or move on before the answer arrives, a notice offers to open the terminal instead of replacing what you are looking at.
 - If the answer is lost, the terminal is **not confirmed** and may exist. Tether never tries again by itself. Check the session list first.
 - Each computer creates one terminal at a time and allows 16 running terminals started this way. Renamed sessions still count. You can close a shell on the computer or by typing `exit`.
@@ -120,8 +164,9 @@ existing sessions.
 
 **End session** stops all tabs and running commands in that Zellij session
 for everyone. Unsaved work can be lost. To stop viewing and leave it running,
-choose **Detach**. Closing a room tab, unpinning an agent's shortcut or
-removing a shared link also leaves it running.
+choose **Switch session** in Terminals or **Detach** in a room. Closing a
+room tab, unpinning an agent's shortcut or removing a shared link also
+leaves it running.
 
 Under **Machines**, choose **Connect a computer**, then **Allow new terminals
 from Tether** and **Allow renaming and ending new sessions**. Both start off.
@@ -157,7 +202,7 @@ Choose **More** and check both the session and the computer.
 
 Both changes disconnect viewers and turn typing off. Shared room links and
 agent pins for this session can be cleared even if the change fails. Wait
-for confirmation. After a rename, open the new name yourself, view only,
+for confirmation. After a rename, open the new name yourself
 and share or pin it again if needed. Tether never switches to it for you.
 
 If the result is **not confirmed**, the change may have happened. Check
@@ -259,10 +304,7 @@ your draft. **Room** in Terminals lists every room with that session.
 **More** also shows a command such as `zellij attach -- 'build'`. Run it in a
 terminal on the computer named above it. Agent progress has no such command.
 
-In Terminals, the search box matches every word you type against computers,
-sessions and Zellij tabs. Choose ☆ to list a session first. This browser
-remembers the star by computer and session. If either is away, the entry
-stays until you choose **Forget**. It never opens another session instead.
+Use [Switch session](#switch-sessions-and-start-typing) to see the full list again.
 
 ## Choose an agent
 

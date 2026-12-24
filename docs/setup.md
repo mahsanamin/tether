@@ -85,5 +85,5 @@ use the [foreground setup](../README.md#try-it-on-one-mac).
 | --- | --- |
 | The page loads but never connects | Forward WebSocket upgrades and preserve the original Host header. |
 | A machine appears but a session is missing | Check the session name. Tether accepts letters A-Z and a-z, digits, dots, underscores and hyphens, up to 128 characters. |
-| The desktop terminal shrinks | Zellij uses the smallest attached screen. Close the terminal view on your phone to detach. |
+| The desktop terminal shrinks | Zellij uses the smallest attached screen. On your phone, choose **Switch session** in Terminals or **Detach** in a room. |
 | Chat says no routine is listening | Terminals work independently. For tasks, [choose a routine](../ROUTINE_PROTOCOL.md#what-answers-chat). |

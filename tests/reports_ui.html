@@ -10,8 +10,8 @@ iframe {flex:none;border:0;height:844px;display:block}
 <div id="result">Running…</div>
 <div id="cases"></div>
 <script type="module">
-import { collect, scan } from "/web/reports.js?v=51";
-import { quoted, quoteText, shorten } from "/web/turns.js?v=51";
+import { collect, scan } from "/web/reports.js?v=52";
+import { quoted, quoteText, shorten } from "/web/turns.js?v=52";
 const result = document.querySelector("#result");
 const source = await (await fetch("/web/index.html")).text();
 const assert = (ok, label) => { if (!ok) throw Error(label); };

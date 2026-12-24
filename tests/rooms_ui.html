@@ -1411,9 +1411,11 @@ async function check(width, theme) {
     Object.assign(reviewer,{session:"build",state:"working"});
     const count = sent.length;
     refresh();
+    assert(JSON.stringify(sent.slice(count)) === JSON.stringify([{type:"term_typing",payload:{stream:"global",on:false}}]),
+      "new progress revokes only the existing global stream grant");
     type.click();
     el("term-keys").firstChild.click();
-    assert(onlyView() && type.disabled && type.hidden && sent.length === count, "new progress revokes typing in an already open global terminal");
+    assert(onlyView() && type.disabled && type.hidden && sent.length === count + 1, "new progress blocks typing and keys in an already open global terminal");
     click("nav-rooms");
     fits();
   }

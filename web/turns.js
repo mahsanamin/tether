@@ -1,8 +1,8 @@
 // Room text as safe page content. Everything a person or an agent wrote is
 // plain data: only checked web links and links to this Tether become clickable.
 // Nothing here loads a preview from another site.
-import { anchor, button, linkProblem, node } from "./dom.js?v=51";
-import { copyText, fragment, parseFragment, roomLink, roomTarget } from "./links.js?v=51";
+import { anchor, button, linkProblem, node } from "./dom.js?v=52";
+import { copyText, fragment, parseFragment, roomLink, roomTarget } from "./links.js?v=52";
 
 const LINKS = 100; // clickable links per message, the rest stay text
 // In order: inline code, bold, [label](address), a web or room link, any other
@@ -19,7 +19,7 @@ const TOKEN = new RegExp([
 const INSIDE = /[\p{L}\p{N}\p{M}_.:@/\\%+=~#&?-]/u;
 
 // A link at the end of a sentence does not own the punctuation after it.
-function trimLink(text) {
+export function trimLink(text) {
   let end = text.length, extra = text.split(")").length - text.split("(").length;
   while (end > 0) {
     const c = text[end - 1];

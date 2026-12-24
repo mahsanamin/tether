@@ -1,8 +1,8 @@
-import { createRooms } from "./rooms.js?v=51";
+import { createRooms } from "./rooms.js?v=52";
 // tether chat client. One WebSocket, multiple sessions, images, voice notes,
 // live render, auto-reconnect. tether runs no LLM: this just sends and renders.
 
-import { createTerminals } from "./terminals.js?v=51";
+import { createTerminals } from "./terminals.js?v=52";
 
 const proto = location.protocol === "https:" ? "wss" : "ws";
 
@@ -71,7 +71,8 @@ let ws = null;
 let sessionId = null;
 let sessions = [];
 let pendingAttachments = []; // {id, kind, mime} uploaded, not yet sent
-let token = localStorage.getItem("tether_token") || "";
+let token = "";
+try { token = localStorage.getItem("tether_token") || ""; } catch {}
 let currentTaskId = null;
 let dirCurrent = null;
 let dirBase = "";
@@ -1342,8 +1343,9 @@ function place() {
 function openLive(machine, session, pane, origin, { fresh, ...back } = {}) {
   // A closed room shows no terminals, so the session opens in Terminals.
   if (view === "rooms" && rooms.current() && origin === place() && rooms.openTerminal({ machine, session }, { fresh })) return;
+  const selected = fresh && origin === "terminals" && view === "terminals";
   setView("terminals");
-  terms.open(machine, session, pane, null, back.go && back);
+  terms.open(machine, session, pane, null, { back: back.go && back, selected });
 }
 
 const views = { rooms: "Rooms", terms: "Terminals", machines: "Machines", input: "Needs input", chats: "Chats" };
@@ -1434,7 +1436,7 @@ function connect() {
     } else if (f.type === "error" && p.code === "unauthorized") {
       const t = prompt("tether access token:");
       if (t) {
-        localStorage.setItem("tether_token", t);
+        try { localStorage.setItem("tether_token", t); } catch {}
         token = t;
       }
     }

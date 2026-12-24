@@ -5,7 +5,7 @@ leave Zellij running. **End stops the session and its running commands
 for everyone attached.** It leaves Zellij's saved history alone. Rename
 changes the session name on that computer. These two operations are
 available in the [terminal protocol](../specs.md#5-websocket-protocol).
-The browser controls are separate work.
+See [the browser controls](rooms.md#rename-or-end-a-terminal-session) under **More**.
 
 ## Allow management on a computer
 
@@ -103,8 +103,9 @@ is gone and that a rename lists the exact new live name with a fresh ID.
 The UI sees the list first, then only the requester receives
 `term_managed` with its original payload minus `confirm`. The old `session`
 and `manage_id` identify the request. Read the new identity from the list.
-Discard stale local shortcuts. Open the chosen session explicitly, view
-only. A new client can include `generation` and `manage_id` in `term_open`
+Discard stale local shortcuts. Open the chosen session explicitly.
+The [browser typing preference](rooms.md#switch-sessions-and-start-typing)
+applies to this new choice. A client can include `generation` and `manage_id` in `term_open`
 to refuse a changed target. Older clients can still open a listed name.
 
 A connector refusal carries `{request, code}` in `term_manage_failed`.

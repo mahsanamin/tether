@@ -44,6 +44,12 @@ shell, start `zellij --session demo` on the computer. Choose **Pin a session**
 on an agent and select **demo**. Open that shortcut and enable typing
 to send keys. **← Room** returns to the conversation. The shell stays live.
 
+In **Terminals**, use **Recent** to jump back to a session or **Switch
+session** to search all computers. Select **Start with typing on** if you
+want to type as soon as a session you choose opens. Room tabs and
+reconnections still open view only. [Copy text, paste and open links](docs/rooms.md#copy-text-paste-and-open-links)
+from a terminal on your phone or desktop.
+
 To [share a screenshot](docs/photos.md), choose the photo icon in the top
 bar or a live terminal. Pick, paste or drop an image, check the session
 and choose **Share photo**. Copy the path on the selected computer,

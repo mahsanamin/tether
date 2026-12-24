@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=51"></script>
-    <meta name="app-version" content="51" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=51" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=51" />
-    <link rel="manifest" href="/manifest.webmanifest?v=51" />
+    <script src="/appearance.js?v=52"></script>
+    <meta name="app-version" content="52" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=52" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=52" />
+    <link rel="manifest" href="/manifest.webmanifest?v=52" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=51" />
-    <link rel="stylesheet" href="/style.css?v=51" />
-    <link rel="stylesheet" href="/rooms.css?v=51" />
-    <link rel="stylesheet" href="/workspace.css?v=51" />
-    <link rel="stylesheet" href="/conversation.css?v=51" />
-    <link rel="stylesheet" href="/terminals.css?v=51" />
-    <link rel="stylesheet" href="/members.css?v=51" />
-    <link rel="stylesheet" href="/files.css?v=51" />
-    <link rel="stylesheet" href="/reports.css?v=51" />
-    <link rel="stylesheet" href="/reply.css?v=51" />
-    <link rel="stylesheet" href="/photos.css?v=51" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=52" />
+    <link rel="stylesheet" href="/style.css?v=52" />
+    <link rel="stylesheet" href="/rooms.css?v=52" />
+    <link rel="stylesheet" href="/workspace.css?v=52" />
+    <link rel="stylesheet" href="/conversation.css?v=52" />
+    <link rel="stylesheet" href="/terminals.css?v=52" />
+    <link rel="stylesheet" href="/members.css?v=52" />
+    <link rel="stylesheet" href="/files.css?v=52" />
+    <link rel="stylesheet" href="/reports.css?v=52" />
+    <link rel="stylesheet" href="/reply.css?v=52" />
+    <link rel="stylesheet" href="/photos.css?v=52" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -369,7 +369,7 @@ uv run tether-term --help</code></li>
                 </fieldset>
                 <fieldset class="setup-step">
                   <legend>What may Tether do there?</legend>
-                  <p>You can always open its existing Zellij sessions. They open view only. The options below are extra.</p>
+                  <p>You can always open its existing Zellij sessions. Typing is off by default. The options below are extra.</p>
                   <p id="access-note" class="setup-note" role="status" hidden>These options were turned off because you changed the connection.</p>
                   <label class="setup-check"><input type="checkbox" id="with-create" /><span>Allow new terminals from Tether</span></label>
                   <div id="create-options" hidden>
@@ -554,7 +554,7 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
             <div id="create-fields">
               <label for="create-machine">Computer</label>
               <select id="create-machine" required></select>
-              <p>Starts a new Zellij session with your default shell in your home folder. It opens view only and keeps running after you detach.</p>
+              <p>Starts a new Zellij session with your default shell in your home folder. It keeps running when you leave.</p>
             </div>
             <div id="create-none" hidden>
               <strong id="create-none-title"></strong>
@@ -676,56 +676,74 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
         <section id="term-view" class="term-view" hidden>
           <div id="term-empty" class="term-empty">
             <div class="session-head">
-              <div><h2>Sessions</h2><p id="connection" role="status">Connecting to Tether…</p></div>
+              <div><h2 id="sessions-title" tabindex="-1">Sessions</h2><p id="connection" role="status">Connecting to Tether…</p></div>
               <div class="session-actions">
                 <button class="term-btn" id="new-terminal" type="button" aria-haspopup="dialog">New terminal</button>
                 <button class="term-btn" id="connect-machine">Connect a computer</button>
               </div>
             </div>
-            <input type="search" id="find-session" aria-label="Find a session, tab or computer" placeholder="Find a session, tab or computer" autocomplete="off" spellcheck="false" />
-            <button type="button" id="starred-only" class="term-btn" aria-pressed="false" hidden>★ Starred only</button>
+            <div id="term-recents" role="group" aria-label="Recent terminal sessions" hidden>
+              <span>Recent</span>
+              <div id="recent-sessions"></div>
+            </div>
+            <div id="session-filters">
+              <input type="search" id="find-session" aria-label="Find a session, tab or computer" placeholder="Find a session, tab or computer" autocomplete="off" spellcheck="false" />
+              <button type="button" id="starred-only" class="term-btn" aria-pressed="false" hidden>★ Starred only</button>
+              <label id="typing-default">
+                <input id="start-typing" type="checkbox" autocomplete="off" aria-describedby="typing-scope" />
+                <span>Start with typing on<small id="typing-scope">For the next session you choose in Terminals on this browser.</small></span>
+              </label>
+            </div>
             <ul id="term-pick" class="term-list term-pick" aria-label="Terminal sessions"></ul>
-            <p class="hint">Open a session to watch. Enable typing to reply. Detach to leave it running.</p>
+            <p class="hint">Switch session leaves the previous session running. You can turn typing on or off in each session.</p>
             <details class="prompt-help">
               <summary>Which questions appear in Needs input?</summary>
               <p id="input-coverage"></p>
               <p>Needs input collects flagged room questions and opted-in Git prompts. For other programs, open the session and answer in the terminal.</p>
             </details>
           </div>
-          <div id="term-open" class="term-open" hidden>
+          <div id="term-open" class="term-open" role="group" aria-labelledby="term-name" tabindex="-1" hidden>
             <div class="term-bar">
-              <div class="term-label">
-                <span id="term-name" class="term-name"></span>
-                <span id="term-pane" class="term-name"></span>
-                <span id="term-note" class="term-note" role="status"></span>
+              <div class="term-context">
+                <div class="term-label">
+                  <span id="term-name" class="term-name"></span>
+                  <span id="term-pane" class="term-name"></span>
+                  <span id="term-note" class="term-note" role="status"></span>
+                </div>
+                <button id="term-back" class="term-btn" type="button" hidden></button>
               </div>
-              <button id="term-back" class="term-btn" type="button" hidden></button>
               <button id="term-photo" class="term-btn" type="button" aria-label="Share a photo with this terminal" aria-haspopup="dialog" title="Share a photo with this terminal" disabled>
                 <svg width="20" height="20" aria-hidden="true"><use href="#photo-icon"/></svg>
               </button>
               <button id="term-room" class="term-btn" type="button">Room</button>
               <button id="term-type" class="term-btn" type="button" aria-pressed="false">Enable typing</button>
-              <button id="term-full" class="term-btn" type="button" aria-pressed="false">Full screen</button>
-              <button id="term-close" class="term-btn" type="button" title="Stop viewing. The session keeps running.">Detach</button>
-              <details id="term-more">
-                <summary class="term-btn">More</summary>
-                <div class="term-menu">
-                  <button id="term-share" class="term-btn" type="button" hidden></button>
-                  <button id="term-unshare" class="term-btn" type="button" hidden>Stop sharing with this room</button>
-                  <button id="term-manager" class="term-btn" type="button" hidden>Open in Terminals</button>
-                  <div id="term-manage" hidden>
-                    <button id="term-rename" class="term-btn" type="button" aria-haspopup="dialog">Rename session…</button>
-                    <button id="term-end" class="term-btn" type="button" aria-haspopup="dialog">End session…</button>
+              <div class="term-controls">
+                <button id="term-full" class="term-btn" type="button" aria-pressed="false">Full screen</button>
+                <button id="term-close" class="term-btn" type="button" title="Choose another session. This one keeps running.">Switch session</button>
+                <details id="term-more">
+                  <summary class="term-btn">More</summary>
+                  <div class="term-menu">
+                    <div class="term-text-tools">
+                      <button id="term-copy" class="term-btn" type="button" aria-haspopup="dialog" disabled>Copy &amp; links</button>
+                      <button id="term-paste" class="term-btn" type="button" aria-haspopup="dialog" disabled>Paste text</button>
+                    </div>
+                    <button id="term-share" class="term-btn" type="button" hidden></button>
+                    <button id="term-unshare" class="term-btn" type="button" hidden>Stop sharing with this room</button>
+                    <button id="term-manager" class="term-btn" type="button" hidden>Open in Terminals</button>
+                    <div id="term-manage" hidden>
+                      <button id="term-rename" class="term-btn" type="button" aria-haspopup="dialog">Rename session…</button>
+                      <button id="term-end" class="term-btn" type="button" aria-haspopup="dialog">End session…</button>
+                    </div>
+                    <small id="manage-reason" hidden></small>
+                    <div id="term-attach" hidden>
+                      <strong id="attach-title"></strong>
+                      <p>Run this in a terminal on that computer. It opens the same live session.</p>
+                      <code id="attach-command"></code>
+                      <button id="copy-attach" class="term-btn" type="button">Copy command</button>
+                    </div>
                   </div>
-                  <small id="manage-reason" hidden></small>
-                  <div id="term-attach" hidden>
-                    <strong id="attach-title"></strong>
-                    <p>Run this in a terminal on that computer. It opens the same live session.</p>
-                    <code id="attach-command"></code>
-                    <button id="copy-attach" class="term-btn" type="button">Copy command</button>
-                  </div>
-                </div>
-              </details>
+                </details>
+              </div>
             </div>
             <div id="term-screen" class="term-screen"></div>
             <form id="term-text" autocomplete="off" hidden>
@@ -857,6 +875,21 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
+    <dialog id="term-clipboard" aria-labelledby="clipboard-title" aria-describedby="clipboard-target">
+      <div class="clipboard-head">
+        <h2 id="clipboard-title"></h2>
+        <span id="clipboard-target"></span>
+      </div>
+      <div class="clipboard-body">
+        <textarea id="clipboard-text" rows="9" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="clipboard-note"></textarea>
+        <p id="clipboard-note" role="status"></p>
+        <div id="clipboard-links" hidden></div>
+      </div>
+      <div class="clipboard-actions">
+        <button type="button" class="term-btn" id="clipboard-cancel" autofocus>Close</button>
+        <button type="button" class="term-btn" id="clipboard-confirm" disabled></button>
+      </div>
+    </dialog>
     <dialog id="photo-dialog" aria-labelledby="photo-title">
       <div class="photo-heading">
         <h2 id="photo-title">Share a photo</h2>
@@ -894,8 +927,8 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
         <button type="button" class="term-btn" id="photo-share" disabled>Share photo</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=51"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=51"></script>
-    <script type="module" src="/app.js?v=51"></script>
+    <script src="/vendor/xterm/xterm.js?v=52"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=52"></script>
+    <script type="module" src="/app.js?v=52"></script>
   </body>
 </html>
