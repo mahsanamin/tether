@@ -839,9 +839,9 @@ async function photos(width, theme) {
   const blob = await new Promise(resolve => canvas.toBlob(resolve));
   const file = new w.File([blob], "screenshot; echo do-not-type.png", {type:"image/png"});
   assert(file.size > 196608, "multi-frame photo fixture");
-  function photo(target, type) {
+  function photo(target, type, files = [file]) {
     const data = new w.DataTransfer();
-    data.items.add(file);
+    for (const item of files) data.items.add(item);
     data.setData("text/plain", "do not type this\n");
     if (type === "change") {
       target.files = data.files;
@@ -926,7 +926,262 @@ async function photos(width, theme) {
       "the terminal keys scroll inside their own strip");
   }
   await close();
+  await photoBatches(a, s, file, photo, until, wait);
   a.gone();
+}
+
+// Start in the full-screen Room dock with typing on. Every reply below is
+// issued by the test, so an extra send cannot be hidden by a fast ack.
+async function photoBatches(a, s, large, photo, until, wait) {
+  const {w, doc, el, click, shown, count, last, text} = a;
+  const canvas = doc.createElement("canvas");
+  canvas.width = 12;
+  canvas.height = 8;
+  const blob = await new Promise(resolve => canvas.toBlob(resolve));
+  const file = name => new w.File([blob], name, {type:"image/png"});
+  const left = file("First screen.png"), right = file("right".repeat(40) + ".png");
+  const pick = (...files) => photo(el("photo-input"), "change", files);
+  const rows = () => [...el("photo-list").children];
+  const states = () => rows().map(r => r.dataset.state);
+  const paths = () => [...doc.querySelectorAll(".photo-path")].map(f => f.value);
+  const ready = n => until(() => rows().length === n && !el("photo-share").disabled, "ready for " + n + " photos");
+  const sent = () => count("term_photo"), before = sent(), keys = a.keys.length;
+  // The terminal key strip behind the modal is intentionally scrolled to
+  // its end above. Only the photo list and body should scroll vertically.
+  function photoFits(label) {
+    const panel = el("photo-dialog"), box = panel.getBoundingClientRect();
+    assert(box.left >= 0 && box.right <= w.innerWidth && box.top >= 0 && box.bottom <= w.innerHeight, label + " fits");
+    for (const area of [panel, panel.querySelector(".photo-body"), el("photo-list")]) {
+      assert(area.scrollWidth <= area.clientWidth + 1, label + " has no horizontal scroll");
+    }
+    for (const control of panel.querySelectorAll("button,select,canvas,textarea")) {
+      const r = control.getBoundingClientRect();
+      if (r.width) assert(r.left >= box.left && r.right <= box.right, label + " cut off " + (control.id || control.className));
+    }
+  }
+  const clip = w.navigator.clipboard;
+  const entry = data => ({types:["text/plain","image/png","image/jpeg"], getType: async type => {
+    assert(type === "image/png", "one image per clipboard item");
+    return data;
+  }});
+  let overflowRead = false;
+  clip.read = async () => [entry(blob), {types:["text/plain"]}, entry(blob),
+    {types:["image/png"], getType: () => { overflowRead = true; return blob; }}];
+
+  click("term-photo");
+  assert(el("photo-input").multiple && shown("photo-paste"), "multi picker and paste control");
+  const bad = new w.File(["not a picture"], "text.txt", {type:"text/plain"});
+  const broken = new w.File(["junk"], "broken.png", {type:"image/png"});
+  const header = [71,73,70,56,57,97,1,0,1,0,128,0,0,0,0,0,255,255,255];
+  const frame = [44,0,0,0,0,1,0,1,0,0,2,2,68,1,0];
+  const gif = frames => new w.File([new Uint8Array([...header,...frames,59])], "test.gif", {type:"image/gif"});
+  pick(left, bad, broken, gif([...frame,...frame]), right);
+  await ready(2);
+  assert(["text.txt","broken.png","test.gif"].every(name => text("photo-errors").includes(name)), "each rejection explained");
+  assert(!el("photo-input").value && rows()[0].querySelector(".photo-thumbnail").width === 12, "picker reset and thumbnail decoded");
+  pick(gif(frame));
+  await ready(3);
+  const remove = rows()[1].querySelector(".photo-remove");
+  assert(remove.getAttribute("aria-label").includes(right.name), "named remove button");
+  remove.click();
+  assert(rows().length === 2 && !text("photo-list").includes(right.name), "remove one without clearing the others");
+  photo(el("photo-dialog"), "paste", [left, right]);
+  photo(el("photo-dialog"), "paste", [left]);
+  photo(el("photo-dialog"), "drop", [right, left]);
+  await ready(6);
+  assert(text("photo-count").includes("6 of 6") && text("photo-errors").includes("skipped"), "visible cap and no silent overflow");
+  photoFits("six photo draft");
+  for (const row of rows().slice(-2)) row.querySelector(".photo-remove").click();
+  click("photo-paste");
+  await ready(6);
+  assert(rows().slice(-2).every(row => row.querySelector(".photo-name").textContent.startsWith("Photo ")), "all pasted blobs have names");
+  assert(!overflowRead && text("photo-errors").includes("1 photo skipped"), "clipboard cap applied before loading an extra blob");
+  assert(sent() === before && a.keys.length === keys && !count("room_send"), "mixed text never became input or a turn");
+
+  // A late callback from the old selection cannot add a file after closing,
+  // reopening, changing target, or removing the row under preparation.
+  click("photo-close");
+  click("term-photo");
+  assert(!rows().length, "close releases the draft even on immediate reopen");
+  let resolveRead, resolveType;
+  clip.read = () => new Promise(resolve => resolveRead = resolve);
+  click("photo-paste");
+  click("photo-close");
+  click("term-photo");
+  resolveRead([entry(blob)]);
+  await wait();
+  assert(!rows().length && !el("photo-paste").disabled, "old clipboard read discarded");
+  clip.read = async () => [{types:["image/png"], getType: () => new Promise(resolve => resolveType = resolve)}];
+  pick(left);
+  click("photo-paste");
+  await until(() => resolveType, "delayed getType");
+  el("photo-target").selectedIndex = 2;
+  el("photo-target").dispatchEvent(new w.Event("change"));
+  resolveType(blob);
+  await wait();
+  assert(!rows().length && shown("photo-connect"), "target switch discards draft and pending clipboard data");
+  click("photo-close");
+  click("term-photo");
+  const decode = w.createImageBitmap.bind(w);
+  let release, bitmap;
+  w.createImageBitmap = async data => {
+    bitmap = await decode(data);
+    await new Promise(resolve => release = resolve);
+    return bitmap;
+  };
+  pick(left);
+  await until(() => release, "preview in flight");
+  rows()[0].querySelector(".photo-remove").click();
+  w.createImageBitmap = decode;
+  release();
+  await until(() => !bitmap.width, "removed bitmap closed");
+  assert(!rows().length && el("photo-share").disabled, "late preview cannot restore a removed row");
+
+  const lab = s.host("lab"), limit = lab.photo_bytes;
+  lab.photo_bytes = 1024;
+  s.publish();
+  pick(large, left);
+  await ready(1);
+  assert(text("photo-errors").includes(large.name) && text("photo-errors").includes("1 KB"), "per-file session limit leaves valid photo");
+  click("photo-close");
+  lab.photo_bytes = limit;
+  s.publish();
+  click("term-type");
+  assert(a.viewOnly(), "batch starts in view only");
+  photo(el("term-screen"), "drop", [large, left]);
+  pick(right);
+  await ready(3);
+  assert(text("photo-share") === "Share photos (3)" && sent() === before, "review one batch before sending");
+
+  const reply = (part, letter, expires = 0, home = "/home/test") => ({
+    request:part.request, stream:part.stream, machine:part.machine, session:part.session, expires,
+    path:home + "/.tether-photos/" + letter.repeat(32) + "." + expires + ".png"
+  });
+  const confirm = info => a.receive("term_photo_ready", info);
+  const fail = (part, code) => a.receive("term_photo_failed", {request:part.request,code,message:"Failure " + code});
+  async function sendOne(action) {
+    const prior = sent();
+    action();
+    await until(() => sent() === prior + 1, "one new photo frame");
+    return last("term_photo");
+  }
+  const first = await sendOne(() => click("photo-share"));
+  assert(first.size === large.size && first.offset === 0 && el("photo-target").disabled, "first photo only");
+  confirm(reply(first, "e"));
+  click("photo-share");
+  assert(sent() === before + 1 && !shown("photo-copy"), "early result and second click ignored");
+  click("photo-close");
+  for (let offset = 196608; offset < first.size; offset += 196608) {
+    const next = {request:first.request, stream:first.stream, offset};
+    const part = await sendOne(() => {
+      a.receive("term_photo_next", {...next, offset:offset + 1});
+      a.receive("term_photo_next", next);
+      a.receive("term_photo_next", next);
+    });
+    await wait();
+    assert(part.offset === offset && part.request === first.request && sent() === before + 1 + offset / 196608,
+      "a duplicate next cannot start a second read");
+  }
+  const one = reply(first, "1");
+  const second = await sendOne(() => confirm(one));
+  click("term-photo");
+  assert(shown("photo-progress") && text("photo-count").includes("2 of 3"), "reopen in the middle of a batch");
+  confirm(one);
+  fail(first, "failed");
+  eq(states(), ["saved","sending","queued"], "stale replies leave the next job alone");
+  const third = await sendOne(() => fail(second, "failed"));
+  const three = reply(third, "3");
+  confirm(three);
+  eq(states(), ["saved","failed","saved"], "definite refusal keeps both other results");
+  eq(paths(), [one.path, three.path], "all and only confirmed paths shown");
+  assert(shown("photo-retry") && !shown("photo-insert"), "retry but no insert in view only");
+  click("photo-copy");
+  assert(a.copied === one.path + " " + three.path && a.keys.length === keys, "copy successful paths without typing");
+  photoFits("partial photo results");
+  const retry = await sendOne(() => click("photo-retry"));
+  assert(new Set([first,second,third,retry].map(job => job.request)).size === 4, "fresh ID for every photo and retry");
+  assert(retry.size === left.size && retry.stream === first.stream && retry.offset === 0, "only the failed file retried on that stream");
+  const two = reply(retry, "2"), expected = [one.path,two.path,three.path];
+  confirm(two);
+  const after = sent();
+  confirm(two);
+  await wait();
+  assert(sent() === after && !shown("photo-retry"), "nothing auto-replayed");
+  eq(paths(), expected, "retry restores selection order");
+  rows()[1].querySelector(".photo-copy").click();
+  assert(a.copied === two.path, "individual copy");
+  click("photo-copy");
+  assert(a.copied === expected.join(" ") && a.keys.length === keys, "space-separated batch copy");
+  click("photo-close");
+  click("term-type");
+  click("term-photo");
+  assert(shown("photo-insert") && text("photo-insert") === "Insert paths", "same stream can enable insertion after sharing");
+  doc.querySelector(".photo-path").value = "never type this\n";
+  click("photo-insert");
+  eq(a.keys.slice(keys), [["lab","build",expected.join(" ")]], "only original safe paths, one input without Return");
+
+  click("term-photo");
+  click("photo-another");
+  pick(left, right, left);
+  await ready(3);
+  const accepted = await sendOne(() => click("photo-share"));
+  const early = reply(accepted, "4");
+  const uncertain = await sendOne(() => confirm(early));
+  fail(uncertain, "unconfirmed");
+  confirm(reply(uncertain, "5"));
+  await wait();
+  eq(states(), ["saved","unconfirmed","unsent"], "lost confirmation pauses with no automatic retry");
+  assert(!shown("photo-retry") && shown("photo-continue") && text("photo-help").includes("~/.tether-photos"),
+    "check storage before sharing an uncertain photo again");
+  const remaining = await sendOne(() => click("photo-continue"));
+  const spaced = reply(remaining, "6", 0, "/home/Two Words");
+  confirm(spaced);
+  assert(!shown("photo-insert"), "one unsafe path blocks batch insertion");
+  click("photo-insert");
+  click("photo-copy");
+  assert(a.copied === early.path + " " + spaced.path && a.keys.length === keys + 1, "spaces are copy-only");
+
+  click("photo-another");
+  pick(left, right);
+  await ready(2);
+  const invalid = await sendOne(() => click("photo-share"));
+  confirm({...reply(invalid,"7"), path:one.path + "\n"});
+  eq(states(), ["unconfirmed","unsent"], "malformed confirmation cannot advance the queue");
+  assert(!shown("photo-insert") && !shown("photo-copy"), "invalid path never offered");
+  const expired = await sendOne(() => click("photo-continue"));
+  confirm(reply(expired, "8", 1));
+  assert(!paths().length && !shown("photo-copy"), "already expired result refused");
+
+  click("photo-another");
+  pick(left, right);
+  await ready(2);
+  const short = await sendOne(() => click("photo-share"));
+  const now = w.Date.now, deadline = Math.floor(now() / 1000) + 60;
+  const other = await sendOne(() => confirm(reply(short, "a", deadline)));
+  const kept = reply(other, "b");
+  confirm(kept);
+  w.Date.now = () => (deadline + 1) * 1000;
+  click("photo-insert");
+  w.Date.now = now;
+  assert(a.keys.length === keys + 1 && el("photo-dialog").open, "expiry checked again before insertion");
+  eq(paths(), [kept.path], "only expired path removed");
+
+  // A different registration with the same name must not inherit any
+  // pending reads, queued files, confirmed paths or insertion permission.
+  click("photo-another");
+  pick(left, right, left);
+  await ready(3);
+  const start = await sendOne(() => click("photo-share"));
+  const active = await sendOne(() => confirm(reply(start,"c")));
+  click("photo-close");
+  lab.photo_epoch = "d".repeat(32);
+  s.publish();
+  const stopped = sent();
+  confirm(reply(active, "d"));
+  await wait();
+  assert(sent() === stopped && !rows().length && !paths().length && !el("term-photo").hasAttribute("data-path"),
+    "machine replacement stops the closed panel and clears confirmed data");
+  assert(a.keys.length === keys + 1 && !count("room_send") && !count("user_message"), "no extra input or turns");
 }
 
 // Use the same relay as the dock tests, including its one-stream assertion.

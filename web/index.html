@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=53"></script>
-    <meta name="app-version" content="53" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=53" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=53" />
-    <link rel="manifest" href="/manifest.webmanifest?v=53" />
+    <script src="/appearance.js?v=54"></script>
+    <meta name="app-version" content="54" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=54" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=54" />
+    <link rel="manifest" href="/manifest.webmanifest?v=54" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=53" />
-    <link rel="stylesheet" href="/style.css?v=53" />
-    <link rel="stylesheet" href="/rooms.css?v=53" />
-    <link rel="stylesheet" href="/workspace.css?v=53" />
-    <link rel="stylesheet" href="/conversation.css?v=53" />
-    <link rel="stylesheet" href="/terminals.css?v=53" />
-    <link rel="stylesheet" href="/members.css?v=53" />
-    <link rel="stylesheet" href="/files.css?v=53" />
-    <link rel="stylesheet" href="/reports.css?v=53" />
-    <link rel="stylesheet" href="/reply.css?v=53" />
-    <link rel="stylesheet" href="/photos.css?v=53" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=54" />
+    <link rel="stylesheet" href="/style.css?v=54" />
+    <link rel="stylesheet" href="/rooms.css?v=54" />
+    <link rel="stylesheet" href="/workspace.css?v=54" />
+    <link rel="stylesheet" href="/conversation.css?v=54" />
+    <link rel="stylesheet" href="/terminals.css?v=54" />
+    <link rel="stylesheet" href="/members.css?v=54" />
+    <link rel="stylesheet" href="/files.css?v=54" />
+    <link rel="stylesheet" href="/reports.css?v=54" />
+    <link rel="stylesheet" href="/reply.css?v=54" />
+    <link rel="stylesheet" href="/photos.css?v=54" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -80,7 +80,7 @@
 
           <button id="show-rooms" type="button" hidden>&#9776; Room list</button>
           <span id="session-title" class="title">tether</span>
-          <button id="photo-open" class="icon-btn" type="button" aria-label="Share a photo with a terminal" aria-haspopup="dialog" title="Share a photo with a terminal">
+          <button id="photo-open" class="icon-btn" type="button" aria-label="Share photos with a terminal" aria-haspopup="dialog" title="Share photos with a terminal">
             <svg width="20" height="20" aria-hidden="true"><use href="#photo-icon"/></svg>
             <span>Photo</span>
           </button>
@@ -718,7 +718,7 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
                 </div>
                 <button id="term-back" class="term-btn" type="button" hidden></button>
               </div>
-              <button id="term-photo" class="term-btn" type="button" aria-label="Share a photo with this terminal" aria-haspopup="dialog" title="Share a photo with this terminal" disabled>
+              <button id="term-photo" class="term-btn" type="button" aria-label="Share photos with this terminal" aria-haspopup="dialog" title="Share photos with this terminal" disabled>
                 <svg width="20" height="20" aria-hidden="true"><use href="#photo-icon"/></svg>
               </button>
               <button id="term-room" class="term-btn" type="button">Room</button>
@@ -898,43 +898,49 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
     </dialog>
     <dialog id="photo-dialog" aria-labelledby="photo-title">
       <div class="photo-heading">
-        <h2 id="photo-title">Share a photo</h2>
+        <h2 id="photo-title">Share photos</h2>
+        <span id="photo-count" aria-live="polite"></span>
         <button id="photo-close" type="button" class="icon-btn" aria-label="Close photo tool" title="Close">×</button>
       </div>
       <div class="photo-body">
         <div id="photo-draft">
-          <input id="photo-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+          <input id="photo-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
           <button id="photo-drop" type="button" aria-describedby="photo-formats" autofocus>
             <svg width="30" height="30" aria-hidden="true"><use href="#photo-icon"/></svg>
-            <img id="photo-preview" alt="Selected photo" hidden />
-            <strong id="photo-choose">Choose a photo</strong>
-            <span id="photo-formats">Paste or drop a PNG, JPEG, WebP or still GIF</span>
+            <strong id="photo-choose">Choose photos</strong>
+            <span id="photo-formats">Paste or drop still PNG, JPEG, WebP or GIF images</span>
           </button>
           <button type="button" id="photo-paste" class="term-btn" hidden>Paste from clipboard</button>
         </div>
         <label id="photo-picker">Terminal session
           <select id="photo-target"></select>
         </label>
+        <strong id="photo-saved" hidden></strong>
+        <progress id="photo-progress" aria-label="Photo transfer" hidden></progress>
+        <p id="photo-errors" role="alert"></p>
+        <ul id="photo-list" aria-label="Photos" hidden></ul>
         <div id="photo-result" hidden>
-          <strong id="photo-saved"></strong>
-          <label>File path
+          <label><span id="photo-path-label">File path</span>
             <textarea id="photo-path" rows="2" readonly spellcheck="false" autocapitalize="none"></textarea>
           </label>
         </div>
         <p id="photo-help"></p>
-        <progress id="photo-progress" aria-label="Photo transfer" hidden></progress>
         <p id="photo-status" role="status" aria-live="polite"></p>
+        <div id="photo-recovery" hidden>
+          <button type="button" class="term-btn" id="photo-retry" hidden>Retry failed</button>
+          <button type="button" class="term-btn" id="photo-continue" hidden>Share remaining</button>
+        </div>
       </div>
       <div class="photo-actions">
         <button type="button" class="term-btn" id="photo-another" hidden>New photo</button>
         <button type="button" class="term-btn" id="photo-copy" hidden>Copy path</button>
         <button type="button" class="term-btn" id="photo-insert" hidden>Insert path</button>
         <button type="button" class="term-btn" id="photo-connect" hidden>Open session</button>
-        <button type="button" class="term-btn" id="photo-share" disabled>Share photo</button>
+        <button type="button" class="term-btn" id="photo-share" disabled>Share photos</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=53"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=53"></script>
-    <script type="module" src="/app.js?v=53"></script>
+    <script src="/vendor/xterm/xterm.js?v=54"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=54"></script>
+    <script type="module" src="/app.js?v=54"></script>
   </body>
 </html>

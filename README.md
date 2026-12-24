@@ -50,10 +50,11 @@ want to type as soon as a session you choose opens. Room tabs and
 reconnections still open view only. [Copy text, paste and open links](docs/rooms.md#copy-text-paste-and-open-links)
 from a terminal on your phone or desktop.
 
-To [share a screenshot](docs/photos.md), choose the photo icon in the top
-bar or a live terminal. Pick, paste or drop an image, check the session
-and choose **Share photo**. Copy the path on the selected computer,
-including over SSH. Sharing works in view only and sends no keystrokes.
+To [share screenshots](docs/photos.md), choose the photo icon in the top
+bar or a live terminal, including one in a room. Pick, paste or drop up to
+six photos. Review the thumbnails and the destination, then choose
+**Share photo** or **Share photos**. Copy the saved paths on the selected
+computer, including over SSH. Sharing works in view only and sends no keys.
 
 Picked the wrong project? Remove the agent and add it again with the
 right folder. Its earlier messages stay in the room. [Managing rooms](docs/rooms.md#manage-a-room)
