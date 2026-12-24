@@ -3,13 +3,13 @@
 // is extracted, summarized or sent from here. What messages report is listed
 // apart, by reports.js, and what sessions say they are doing by statements.js.
 // Neither ever fills in these details.
-import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=50";
-import { copyText, roomLink } from "./links.js?v=50";
-import { createReports } from "./reports.js?v=50";
-import { statusOf } from "./roomlist.js?v=50";
-import { createSeen } from "./seen.js?v=50";
-import { createStatements, mark } from "./statements.js?v=50";
-import { briefName, createPlace, PURPOSES } from "./setup.js?v=50";
+import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=51";
+import { copyText, roomLink } from "./links.js?v=51";
+import { createReports } from "./reports.js?v=51";
+import { statusOf } from "./roomlist.js?v=51";
+import { createSeen } from "./seen.js?v=51";
+import { createStatements, mark } from "./statements.js?v=51";
+import { briefName, createPlace, PURPOSES } from "./setup.js?v=51";
 
 const TEXT = ["title", "brief", "source_url", "intent", "context", "now", "next"];
 const LABELS = { title: "Title", brief: "Brief", source_url: "Source link", intent: "Intent", context: "Context", now: "Now",

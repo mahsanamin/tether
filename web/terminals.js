@@ -1,9 +1,9 @@
-import { providerNote } from "./agents.js?v=50";
-import { copyText } from "./links.js?v=50";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=50";
-import { attachCommand, createStars, matches } from "./picker.js?v=50";
-import { createPrompts } from "./prompts.js?v=50";
-import { createPhotos } from "./photos.js?v=50";
+import { providerNote } from "./agents.js?v=51";
+import { copyText } from "./links.js?v=51";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=51";
+import { attachCommand, createStars, matches } from "./picker.js?v=51";
+import { createPrompts } from "./prompts.js?v=51";
+import { createPhotos } from "./photos.js?v=51";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. View only until "Type" is switched on.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -968,7 +968,8 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     (roomTab ? dock : view).append(openEl);
     emptyEl.hidden = !roomTab;
     openEl.hidden = false;
-    nameEl.textContent = [session, machine, pane && "Select pane " + pane].filter(Boolean).join(" · ");
+    nameEl.textContent = `${session} · ${machine}`;
+    field("term-pane").textContent = pane ? "Select pane " + pane : "";
     typeBtn.hidden = progress;
     roomBtn.hidden = progress || !!roomTab;
     backBtn.hidden = !back;
