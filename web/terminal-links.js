@@ -1,7 +1,7 @@
 // Terminal output is untrusted. Use the same URL checks as the room client,
 // including for hyperlinks with a display label (OSC 8).
-import { anchor, linkProblem, node } from "./dom.js?v=56";
-import { trimLink } from "./turns.js?v=56";
+import { anchor, linkProblem, node } from "./dom.js?v=57";
+import { trimLink } from "./turns.js?v=57";
 
 function* urls(text) {
   for (const match of text.matchAll(/https?:\/\/[^\s<>"`]+/gi)) {

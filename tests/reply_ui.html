@@ -10,7 +10,7 @@ iframe {flex:none;border:0;height:844px;display:block}
 <div id="result">Running…</div>
 <div id="cases"></div>
 <script type="module">
-import { quoted, quoteText } from "/web/turns.js?v=56";
+import { quoted, quoteText } from "/web/turns.js?v=57";
 const result = document.querySelector("#result");
 const source = await (await fetch("/web/index.html")).text();
 const assert = (ok, label) => { if (!ok) throw Error(label); };
@@ -326,11 +326,18 @@ async function check(width, theme) {
 
   // Terminals, closed rooms, offline, an empty room.
   if (width > 720) {
+    // Two agent targets show the chooser without opening either.
+    one.agents.push({...agent,id:uid("a",2),name:"other",terminal:"old"});
+    agent.terminal = "build";
+    state();
     pick(one.messages.at(-1));
     review();
     click("show-terminals");
     assert(!shown("reply-review") && shown("room-terminals"), "a terminal takes the place");
-    click("dock-close");
+    click("return-room");
+    one.agents.pop();
+    agent.terminal = "";
+    state();
     discard();
   }
   row(closed);

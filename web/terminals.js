@@ -1,11 +1,12 @@
-import { providerFix, providerNote } from "./agents.js?v=56";
-import { copyText } from "./links.js?v=56";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=56";
-import { createPairing, hostProblem } from "./pairing.js?v=56";
-import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=56";
-import { createPrompts } from "./prompts.js?v=56";
-import { createPhotos } from "./photos.js?v=56";
-import { createTerminalText } from "./terminal-text.js?v=56";
+import { sameTab } from "./room-tabs.js?v=57";
+import { providerFix, providerNote } from "./agents.js?v=57";
+import { copyText } from "./links.js?v=57";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=57";
+import { createPairing, hostProblem } from "./pairing.js?v=57";
+import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=57";
+import { createPrompts } from "./prompts.js?v=57";
+import { createPhotos } from "./photos.js?v=57";
+import { createTerminalText } from "./terminal-text.js?v=57";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -47,7 +48,6 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   const closeBtn = document.getElementById("term-close");
   const roomBtn = document.getElementById("term-room");
   const keysEl = document.getElementById("term-keys");
-  const backBtn = document.getElementById("term-back");
   const fullBtn = document.getElementById("term-full");
   const more = document.getElementById("term-more");
   const textForm = document.getElementById("term-text");
@@ -75,7 +75,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   const command = field("connector-command"), instructions = field("instructions");
   const status = field("setup-status"), folders = field("folders"), direct = field("direct-options");
   // Update the reviewed archive for both setup methods when the connector changes.
-  const INSTALL = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/6b41c5f75cb354f76bcf9ea447c230133d0b8ab7.zip'";
+  const INSTALL = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/c86fa3a38bd56e64d9ff5223d3c8afd461ca5040.zip'";
   const TOOL_PATH = '"$(uv tool dir --bin)/tether-term"';
   const copies = [...field("setup").querySelectorAll("[data-copy]")].map(button => [button, button.textContent]);
   let copyVersion = 0;
@@ -591,7 +591,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   const desktop = matchMedia("(hover: hover) and (pointer: fine) and (min-width: 721px)");
   function choose(machine, session) {
     if (!active || document.hidden) return;
-    open(machine, session, null, null, { selected: true, back: current?.back });
+    open(machine, session, null, null, { selected: true });
     onPicked?.();
   }
   function available(machine, session) {
@@ -783,7 +783,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   let picked = ""; // the chosen computer, kept to notice when it leaves
   const hostFor = name => machines.find(m => m.name === name);
   const management = createManagement({
-    send, inRoom, host: hostFor, current: () => current, creating: () => !!creating, redraw: renderList,
+    send, inRoom, host: hostFor, current: () => current?.roomTab ? null : current, creating: () => !!creating, redraw: renderList,
     refreshList: () => online && send("term_list", {}),
     prepare() {
       setFull(false);
@@ -922,7 +922,6 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     navigate("machines");
   });
   field("new-terminal").addEventListener("click", showCreate);
-  field("room-new-terminal").addEventListener("click", showCreate);
 
   // ---------- terminal ----------
   const clipboard = createTerminalText({ current: () => current, typing: () => typing, sendInput, desktop });
@@ -1024,7 +1023,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     photos.update();
     const live = !!current && !current.progress && machines.some(m => m.name === current.machine && !m.error
       && m.sessions.some(s => s.name === current.session && !s.exited));
-    const command = live ? attachCommand(current.session) : "";
+    const command = live && !current.roomTab ? attachCommand(current.session) : "";
     field("term-attach").hidden = !command;
     if (field("attach-command").textContent === command) return;
     field("attach-command").textContent = command;
@@ -1069,6 +1068,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   function setFull(on) {
     if (on === "full" in openEl.dataset) return;
     openEl.toggleAttribute("data-full", on);
+    if (current?.roomTab) closeBtn.hidden = !on;
     fullBtn.setAttribute("aria-pressed", String(on));
     fullBtn.textContent = on ? "Exit full screen" : "Full screen";
     more.open = false;
@@ -1103,15 +1103,17 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     opening = current;
     lastSize = `${term.rows}x${term.cols}`;
     const selection = current.photoSelection ? { photo_epoch: current.photoSelection } : {};
-    if (send("term_open", { machine, session, ...current.identity, ...selection, rows: term.rows, cols: term.cols })) return;
+    const tab = current.roomTab?.tab;
+    if (send(tab ? "term_open_tab" : "term_open", { machine, session, ...current.identity, ...selection,
+      ...tab ? { tab } : {}, rows: term.rows, cols: term.cols })) return;
     opening = null;
     noteEl.textContent = "Offline. Reconnecting…";
   }
 
-  // back is where a terminal opened from a room returns to: {title, go}.
-  function open(machine, session, pane, roomTab, { back, again, photoSelection, selected } = {}) {
+  function open(machine, session, pane, roomTab, { again, photoSelection, selected } = {}) {
     if (management.changing(machine, session)) return;
     const progress = roomTab?.progress || isProgress(machine, session);
+    if (roomTab && (roomTab.progress ? !!roomTab.tab : !roomTab.tab || progress)) return;
     const target = { machine, session, identity: identity(hostFor(machine), session) };
     if (selected && current && !current.roomTab && current.machine === machine && current.session === session
       && current.progress === progress && sameIdentity(current.identity, target.identity) && (current.stream || opening)) return;
@@ -1121,21 +1123,20 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     // Keep this one choice on the pending attachment, never on lastOpen.
     const explicit = selected && active && !document.hidden && !roomTab && !again && !photoSelection
       && !progress && available(machine, session);
-    current = { ...target, roomTab, progress, back, again, stream: null,
+    current = { ...target, roomTab, progress, again, stream: null,
       explicit, startTyping: explicit && startTyping(),
       photoSelection, photoEpoch: hostFor(machine)?.photo_epoch };
-    if (!again) lastOpen = { ...target, pane, roomTab, back };
+    if (!again) lastOpen = { ...target, pane, roomTab };
     standaloneTools(!roomTab);
     (roomTab ? dock : view).append(openEl);
     emptyEl.hidden = !roomTab;
     openEl.hidden = false;
-    nameEl.textContent = `${session} · ${machine}`;
+    nameEl.textContent = [roomTab?.tab?.name, session, machine].filter(Boolean).join(" · ");
     field("term-pane").textContent = pane ? "Select pane " + pane : "";
     typeBtn.hidden = progress;
     roomBtn.hidden = progress || !!roomTab;
-    backBtn.hidden = !back;
-    backBtn.textContent = back ? "← " + back.title : "";
-    closeBtn.textContent = roomTab ? "Detach" : "Switch session";
+    closeBtn.hidden = !!roomTab && !full;
+    closeBtn.textContent = roomTab ? "Back to chat" : "Switch session";
     closeBtn.title = roomTab ? "Stop viewing. The session keeps running." : "Choose another session. This one keeps running.";
     more.open = false;
     typeBtn.disabled = true;
@@ -1182,9 +1183,9 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
 
   function reopen(room = false) {
     if (!online || document.hidden || current || !lastOpen) return;
-    const { machine, session, pane, roomTab, back } = lastOpen;
+    const { machine, session, pane, roomTab } = lastOpen;
     if (!sameIdentity(lastOpen.identity, identity(hostFor(machine), session))) return;
-    if (roomTab ? room : active) open(machine, session, pane, roomTab, { back, again: true });
+    if (roomTab ? room : active) open(machine, session, pane, roomTab, { again: true });
   }
 
   // ---------- frames from the server ----------
@@ -1233,7 +1234,16 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
         return;
       }
       const wanted = current === opening;
+      const tab = opening.roomTab?.tab;
+      const matches = tab ? sameTab(tab, p.tab) : !("tab" in p);
       opening = null;
+      if (wanted && !matches) {
+        send("term_close", { stream: p.stream });
+        lastOpen = null;
+        if (current.roomTab) return current.roomTab.detach("Could not verify the selected tab.");
+        noteEl.textContent = "Unexpected terminal response. Choose the session again.";
+        return;
+      }
       if (!wanted) {
         send("term_close", { stream: p.stream });
         return requestOpen();
@@ -1261,6 +1271,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
       if (current && current.stream === p.stream) {
         current.stream = null;
         lastOpen = null;
+        if (current.roomTab) return current.roomTab.detach(p.reason || "Terminal unavailable.");
         setTyping(false);
         typeBtn.disabled = true;
         management.update();
@@ -1274,6 +1285,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
       lastOpen = null;
       management.update();
       photos.update();
+      if (current.roomTab) return current.roomTab.detach(p.message || "Could not open the selected tab.");
       noteEl.textContent = p.message || "Could not open that session.";
     }
   }
@@ -1285,9 +1297,8 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     setFull(false);
     onRoom(current.machine, current.session, true);
   });
-  backBtn.addEventListener("click", () => current?.back?.go());
   closeBtn.addEventListener("click", () => {
-    if (current?.roomTab) return current.roomTab.detach();
+    if (current?.roomTab) return field("return-room").click();
     search.value = "";
     starredOnly.setAttribute("aria-pressed", "false");
     close();
@@ -1344,12 +1355,6 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     },
     // Is the chosen session connected, or on its way?
     live: () => !!current && (!!current.stream || opening === current),
-    // The same connection under a new name, after the room shared it.
-    label(text) {
-      if (!current?.roomTab) return;
-      current.roomTab.label = text;
-      drawNote();
-    },
     onFrame,
     pairing,
     setMachines(payload) {

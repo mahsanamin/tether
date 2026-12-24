@@ -193,7 +193,16 @@ def new_room(data: Data, term: TermRelay) -> Data:
         raise Invalid("Check the room title and starting point.", "invalid_room")
     room = with_defaults(dict(id=str(uuid4()), purpose=purpose, agents=[], messages=[]))
     _details(room, data, term)
-    if "shared_terminal" in data or purpose == "live":
+    agent = data.get("agent")
+    if isinstance(agent, dict) and agent.get("kind") == "terminal":
+        if "shared_terminal" in data:
+            raise Invalid("Choose the agent's tab only.", "invalid_room")
+        if purpose == "live":
+            room["live_source"] = dict(
+                machine=field(agent, "machine", 64),
+                session=field(agent, "terminal", 128),
+            )
+    elif "shared_terminal" in data or purpose == "live":
         pair = data.get("shared_terminal")
         if not isinstance(pair, dict) or pair.keys() != {"machine", "session"}:
             raise Invalid("Choose a live terminal.", "terminal_unavailable")

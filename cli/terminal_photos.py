@@ -70,8 +70,7 @@ class Receiver:
             self.enabled
             and c.ws is not None
             and st
-            and not st.closed
-            and st.proc.poll() is None
+            and st.live()
             and not st.progress
             and c.machine == p["machine"]
             and st.session == p["session"]

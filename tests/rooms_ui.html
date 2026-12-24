@@ -97,26 +97,33 @@ async function check(width, theme) {
     el(id).dispatchEvent(new w.Event("input"));
   };
   const fits = () => assert(doc.documentElement.scrollWidth === width, "viewport overflow");
-  const machine = {name:"studio",sessions:[{name:"code",tabs:[]},{name:"shell",tabs:[]}],providers:["codex"],projects:["demo"],prompts:[]};
+  const tab = name => ({name,id:(name === "shell" ? "a" : "b").repeat(32)});
+  const session = name => ({name,tabs:[name],room_tabs:[tab(name)],exited:false});
+  const tabChoice = (machine, name) => JSON.stringify([machine,name,tab(name).id,name]);
+  const pickTab = (select, name) => {
+    select.value = tabChoice("studio", name);
+    select.dispatchEvent(new w.Event("change", {bubbles:true}));
+  };
+  const machine = {name:"studio",room_tabs:true,sessions:[session("code"),session("shell")],providers:["codex"],projects:["demo"],prompts:[]};
   const welcome = () => receive("welcome",{legacy:false,terminals:{machines:[machine]}});
   welcome();
   assert(last().type === "rooms_list", "initial sync");
-  receive("rooms_state",{rooms:[]});
+  receive("rooms_state",{rooms:[],features:["room_tabs"]});
   fits();
   {
     // Create room: empty by default, or with one agent and an optional pin.
     const f = el("room-form").elements, note = () => el("form-error").textContent;
     const set = (name, value) => {
-      f[name].value = value;
+      f[name].value = name === "terminal" && value ? tabChoice(f.machine.value,value) : value;
       f[name].dispatchEvent(new w.Event("change",{bubbles:true}));
     };
     const start = value => [...f.start].find(r => r.value === value).click();
-    const names = input => [...input.options].map(o => o.value).join();
+    const names = input => [...input.options].map(o => o.value && input === f.terminal ? JSON.parse(o.value)[1] : o.value).join();
     const terms = (...machines) => receive("term_machines",{machines});
     const count = sent.length;
-    const studio = {...machine,transport:"local",projects:["demo","site"],sessions:[{name:"code",tabs:[]},{name:"shell",tabs:[]},
+    const studio = {...machine,transport:"local",projects:["demo","site"],sessions:[session("code"),session("shell"),
       {name:"old",tabs:[],exited:true},{name:"room-0123456789abcdef",tabs:[]}]};
-    const lab = {...studio,name:"lab",transport:"ssh",projects:["demo"],sessions:[{name:"code",tabs:[]}]};
+    const lab = {...studio,name:"lab",transport:"ssh",projects:["demo"],sessions:[session("code")]};
     // No machine: an empty room still works and the other choice says what is missing.
     terms();
     click("new-room");
@@ -144,8 +151,8 @@ async function check(width, theme) {
       el("permission-note").textContent.includes("back to Read only"), "write access is not inherited");
     // A pinned session that ends is named, and blocks saving until changed.
     set("terminal","code");
-    terms({...studio,sessions:[{name:"shell",tabs:[]}]}, lab);
-    assert(note().includes("code has ended") && el("room-submit").disabled && f.terminal.value === "code", "stale pin");
+    terms({...studio,sessions:[session("shell")]}, lab);
+    assert(note().includes("tab is unavailable") && el("room-submit").disabled && f.terminal.value === tabChoice("studio","code"), "stale pin");
     set("terminal","");
     assert(!note() && !el("room-submit").disabled && names(f.terminal) === ",shell", "stale pin cleared");
     // The selected machine leaves. Nothing else is picked in its place.
@@ -175,6 +182,7 @@ async function check(width, theme) {
     click("new-room");
     assert(f.start.value === "empty" && !f.title.value && !f.name.value && f.permission.value === "read-only", "a new setup starts clean");
     f.title.value = " Release planning ";
+    f.title.dispatchEvent(new w.Event("input"));
     start("agent");
     f.name.value = "bad name";
     click("room-submit");
@@ -185,13 +193,13 @@ async function check(width, theme) {
     click("room-submit");
     const {request_id, ...body} = last().payload;
     assert(last().type === "room_create" && JSON.stringify(body) === JSON.stringify({title:"Release planning",
-      agent:{name:"reviewer",machine:"studio",project:"demo",provider:"codex",model:"opus",permission:"read-only",terminal:"shell"}}),
+      agent:{name:"reviewer",machine:"studio",project:"demo",provider:"codex",model:"opus",permission:"read-only",terminal:"shell",tab:tab("shell")}}),
       "one request with the whole selection");
     click("room-submit");
     el("room-form").dispatchEvent(new w.Event("submit",{cancelable:true}));
     assert(sent.length === count + 1, "repeat submission ignored");
     receive("room_error",{request_id,message:"Terminal unavailable on this machine"});
-    assert(dialog.open && note().includes("Terminal unavailable") && f.name.value === "reviewer" && f.terminal.value === "shell", "refused setup keeps its choices");
+    assert(dialog.open && note().includes("Terminal unavailable") && f.name.value === "reviewer" && f.terminal.value === tabChoice("studio","shell"), "refused setup keeps its choices");
     set("terminal","");
     assert(!note() && !el("room-submit").disabled, "changing a choice clears the refusal");
     start("empty");
@@ -220,7 +228,7 @@ async function check(width, theme) {
   assert(last().type === "room_create","create");
   ack();
   const room = {id:"a",title:"Release planning",messages:[],agents:[]};
-  const state = () => receive("rooms_state",{rooms:[room,{id:"b",title:"Testing",agents:[],messages:[]}]});
+  const state = () => receive("rooms_state",{features:["room_tabs"],rooms:[room,{id:"b",title:"Testing",agents:[],messages:[]}]});
   state();
   click("rename-room");
   el("room-form").elements.title.value = "Release";
@@ -229,7 +237,10 @@ async function check(width, theme) {
   ack();
   receive("term_machines",{machines:[{...machine,projects:[]}]});
   click("add-agent");
-  assert(!el("machines-view").hidden, "setup for machines without allowed projects");
+  assert(el("room-modal").open && el("room-form").elements.agent_kind.value === "live", "terminal agents need no projects");
+  el("room-form").querySelector('[name=agent_kind][value=chat]').click();
+  click("setup-machine");
+  assert(!el("machines-view").hidden, "chat setup for machines without allowed projects");
   click("nav-rooms");
   receive("term_machines",{machines:[machine]});
   click("add-agent");
@@ -574,13 +585,14 @@ async function check(width, theme) {
   ack();
   agent.state = "idle";
   state();
-  action("Pin a session").click();
+  action("Pin a tab").click();
   assert(el("unlink").hidden && el("link-note").textContent.includes("Messages still go"), "pin notice");
-  el("link-session").value = "shell";
+  pickTab(el("link-session"), "shell");
   click("save-link");
   assert(last().type === "room_agent_terminal" && last().payload.terminal === "shell","pin");
   ack();
   agent.terminal = "shell";
+  agent.tab = tab("shell");
   agent.session = "code";
   state();
   assert(card().scrollWidth <= card().clientWidth, "pinned card overflow");
@@ -592,9 +604,9 @@ async function check(width, theme) {
   assert(!el("rooms-view").hidden,"back to room");
   assert(el("history").querySelector(".portrait svg"), "agent portrait");
   card().querySelector(".terminal-link").click();
-  assert(last().type === "term_open" && last().payload.session === "shell","pinned shortcut");
-  receive("term_opened",{stream:"shell",machine:"studio",session:"shell"});
-  click("term-close");
+  assert(last().type === "term_open_tab" && last().payload.session === "shell" && last().payload.tab.id === agent.tab.id,"pinned shortcut");
+  receive("term_opened",{stream:"shell",machine:"studio",session:"shell",tab:agent.tab});
+  click("return-room");
   agent.session = "room-0123456789abcdef";
   state();
   click("nav-machines");
@@ -618,7 +630,7 @@ async function check(width, theme) {
     };
     const terms = (...list) => receive("term_machines",{machines:[machine,...list]});
     const url = " --url 'ws://" + new URL(doc.baseURI).host + "/ws/terminal'";
-    const install = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/6b41c5f75cb354f76bcf9ea447c230133d0b8ab7.zip'";
+    const install = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/c86fa3a38bd56e64d9ff5223d3c8afd461ca5040.zip'";
     const tool = '"$(uv tool dir --bin)/tether-term"';
     const direct = install + " && " + tool + " --machine lab" + url;
     const gone = () => assert(!text() && !shown("instructions") && !say() && !el("run-where").textContent &&
@@ -899,25 +911,17 @@ async function check(width, theme) {
     receive("term_opened",{stream:"n1",machine:"far",session:"term-0123abcd"});
     assert(el("term-type").getAttribute("aria-pressed") === "false" && el("term-note").textContent === "View only" && !el("term-type").disabled, "view only");
     click("term-close");
-    // From a room, with the room untouched and a way back.
+    // New terminals remain independent. A room never creates or pins a shell.
     click("nav-rooms");
-    if (width <= 720) assert(el("toggle-agents").getBoundingClientRect().top === el("room-new-terminal").getBoundingClientRect().top, "room actions share one row");
-    click("room-new-terminal");
-    choose("studio");
-    submit.click();
-    terms({...studio,sessions:[{name:"term-1111aaaa"}]}, far);
-    reply("term_created",{session:"term-1111aaaa"});
-    assert(!el("term-open").hidden && !el("return-room").hidden, "opens from a room");
-    receive("term_opened",{stream:"n2",machine:"studio",session:"term-1111aaaa"});
-    click("return-room");
-    assert(JSON.stringify(room) === before && agent.terminal === kept, "room unchanged");
+    assert(!el("room-new-terminal") && JSON.stringify(room) === before && agent.terminal === kept, "room unchanged");
+    click("nav-terms");
     // Closed while waiting: a late answer only offers to open.
-    click("room-new-terminal");
+    click("new-terminal");
     choose("studio");
     submit.click();
     click("create-cancel");
     n = asked().length; o = opens();
-    click("room-new-terminal");
+    click("new-terminal");
     assert(submit.disabled && say().includes("Waiting for studio"), "still waiting after reopening");
     again();
     click("create-cancel");
@@ -930,20 +934,19 @@ async function check(width, theme) {
     assert(opens() === o + 1 && last().payload.session === "term-2222bbbb" && notice.hidden, "opens on request");
     receive("term_opened",{stream:"n3",machine:"studio",session:"term-2222bbbb"});
     click("term-close");
-    // Another browser deletes the room while this one waits.
-    click("nav-rooms");
-    click("room-new-terminal");
+    // Leaving Terminals while waiting cannot take over the room.
+    click("new-terminal");
     choose("studio");
     submit.click();
     o = opens();
-    receive("rooms_state",{rooms:[{id:"b",title:"Testing",agents:[],messages:[]}]});
+    click("create-cancel");
+    click("nav-rooms");
     receive("term_created",{request:asked().at(-1).payload.request,machine:"studio",session:"term-3333cccc"});
-    assert(opens() === o && notice.offsetHeight && !dialog.open, "never opens over another room");
+    assert(opens() === o && !el("rooms-view").hidden && !dialog.open, "never opens over another room");
+    click("nav-terms");
     notice.querySelectorAll("button")[1].click();
-    state();
-    [...el("room-list").querySelectorAll("[data-room]")].find(b => b.dataset.room === "a").click();
     // A hidden page does not attach.
-    click("room-new-terminal");
+    click("new-terminal");
     choose("studio");
     submit.click();
     pageHidden = true;
@@ -951,14 +954,14 @@ async function check(width, theme) {
     assert(opens() === o && notice.offsetHeight, "hidden page does not attach");
     pageHidden = false;
     // Unconfirmed and disconnected offer no retry in the same dialog.
-    click("room-new-terminal");
+    click("new-terminal");
     assert(notice.hidden, "notice cleared");
     choose("studio");
     submit.click();
     reply("term_create_failed",{code:"unconfirmed",message:"May exist"});
     assert(say() === "May exist" && !submit.offsetHeight, "unconfirmed offers no retry");
     click("create-cancel");
-    click("room-new-terminal");
+    click("new-terminal");
     choose("studio");
     submit.click();
     n = asked().length;
@@ -971,7 +974,7 @@ async function check(width, theme) {
     assert(asked().length === n && opens() === o && !submit.offsetHeight, "nothing is sent again after reconnecting");
     click("create-cancel");
     socket.dispatchEvent(new w.Event("close"));
-    click("room-new-terminal");
+    click("new-terminal");
     assert(el("create-none-title").textContent.includes("Offline") && !submit.offsetHeight && !el("create-setup").offsetHeight, "offline");
     const box = dialog.getBoundingClientRect();
     assert(box.left >= 0 && box.right <= width && dialog.scrollWidth <= dialog.clientWidth, "dialog fits");
@@ -1084,12 +1087,13 @@ async function check(width, theme) {
   state();
   assert(qbox.hidden, "no cards left");
   action("Change pin").click();
-  assert(el("link-session").value === "shell" && el("save-link").textContent === "Change pin", "current pin");
-  el("link-session").value = "code";
+  assert(el("link-session").value === tabChoice("studio","shell") && el("save-link").textContent === "Save", "current pin");
+  pickTab(el("link-session"), "code");
   click("save-link");
   assert(last().type === "room_agent_terminal" && last().payload.terminal === "code", "change pin");
   ack();
   agent.terminal = "code";
+  agent.tab = tab("code");
   state();
   action("Change pin").click();
   assert(!el("unlink").hidden && el("unlink").textContent === "Unpin", "unpin label");
@@ -1097,8 +1101,9 @@ async function check(width, theme) {
   assert(last().type === "room_agent_terminal" && last().payload.terminal === "", "unpin");
   ack();
   agent.terminal = "";
+  delete agent.tab;
   state();
-  assert(!card().querySelector(".terminal-link") && action("View progress") && action("Pin a session"), "unpin keeps progress");
+  assert(!card().querySelector(".terminal-link") && action("View progress") && action("Pin a tab"), "unpin keeps progress");
   const prompt = {session:"code",pane:"1",generation:3,question:"Proceed?",choices:["Yes","No"]};
   machine.prompts = [prompt,{...prompt,pane:"2",question:"Long question ".repeat(40)}];
   lab.prompts = [{...prompt,kind:"subject",choices:[],question:"Subject?"}];
@@ -1150,7 +1155,7 @@ async function check(width, theme) {
   fits();
 
   const other = {id:"b",title:"Testing",agents:[{...agent,id:"3"}],messages:[]};
-  const sync = (...rooms) => receive("rooms_state",{rooms});
+  const sync = (...rooms) => receive("rooms_state",{rooms,features:["room_tabs"]});
   sync(room, other);
   el("room-list").lastChild.firstChild.click();
   fill("draft","Testing only");
@@ -1326,20 +1331,25 @@ async function check(width, theme) {
     if (storageOn) assert(Object.keys(readMap()).join() === "x", "deleted rooms are removed from storage");
   }
   {
-    // One shared terminal, with shortcuts scoped to the room. No provider runs here.
+    // One visible agent. Nothing in this chooser can open an unrelated session.
     const progress = "room-1234567890abcdef";
-    const studio = {...machine,create:true,sessions:[{name:progress},{name:"build"},{name:"old",exited:true}]};
-    const lab = {...machine,name:"lab",sessions:[{name:"build"},{name:"logs"}]};
-    const reviewer = {...agent,session:progress,state:"working",terminal:"build"};
+    const studio = {...machine,create:true,sessions:[{name:progress},session("build"),{name:"old",exited:true}]};
+    const lab = {...machine,name:"lab",sessions:[session("build"),session("logs")]};
+    const reviewer = {...agent,session:progress,state:"working",terminal:"build",tab:tab("build")};
     const builder = {...reviewer,id:"2",name:"builder",machine:"lab",session:null,state:"idle"};
     const first = {...room,id:"first",title:"Checkout release and follow-up tasks for next week",agents:[reviewer,builder]};
     const second = {...room,id:"second",agents:[],messages:[]};
     const publish = (...machines) => receive("term_machines",{machines});
     const refresh = () => sync(second, first);
     const select = id => el("room-list").querySelector('[data-room="' + id + '"]').click();
-    const tabs = el("room-terminal-tabs"), picker = el("room-session"), type = el("term-type");
-    const tab = label => [...tabs.children].find(b => b.getAttribute("aria-label").includes(label));
-    const opened = (machine,session,stream) => receive("term_opened",{machine,session,stream});
+    const picker = el("room-agent-switch"), type = el("term-type");
+    const option = label => [...picker.options].find(o => o.text === label);
+    const choose = label => {
+      picker.value = option(label).value;
+      picker.dispatchEvent(new w.Event("change"));
+    };
+    const opened = (machine,session,stream) => receive("term_opened",{machine,session,stream,
+      ...session === progress || stream === "global" ? {} : {tab:tab(session)}});
     const onlyView = () => type.getAttribute("aria-pressed") === "false" && el("term-keys").hidden;
     const before = sent.length;
     publish(studio,lab);
@@ -1347,61 +1357,55 @@ async function check(width, theme) {
     el("agents").querySelectorAll(".address-agent")[1].click();
     fill("draft","Please check the release.");
     click("show-terminals");
-    assert(sent.length === before && !el("room-terminals").hidden, "showing shortcuts never attaches");
-    if (width <= 720) {
-      const back = el("return-room").getBoundingClientRect();
-      const start = el("room-new-terminal").getBoundingClientRect();
-      assert(start.top < back.bottom && back.top < start.bottom, "long titles keep both terminal controls on one row");
-    }
-    assert(tabs.children.length === 3 && !picker.textContent.includes(progress) && !picker.textContent.includes("old"), "progress, pins and live shells stay separate");
-    tab("@reviewer progress").click();
+    assert(sent.length === before && !el("room-terminals").hidden, "showing agent choices never attaches");
+    assert(picker.options.length === 4 && !picker.textContent.includes(progress) && !picker.textContent.includes("logs"), "only progress and pins");
+    choose("@reviewer progress");
     opened("studio",progress,"p1");
     const focus = doc.activeElement;
     refresh();
-    assert(doc.activeElement === focus && tabs.contains(focus), "room updates keep keyboard focus on the selected terminal");
+    assert(doc.activeElement === focus && focus === picker, "room updates keep keyboard focus on the selected terminal");
     assert(el("term-view").hidden && el("room-terminals").contains(el("term-open")) && el("return-room").offsetWidth, "in-room surface and way back");
-    assert(width <= 720 || (el("draft").offsetWidth && el("history").offsetHeight), "conversation and draft alongside the terminal");
+    assert(!el("draft").offsetWidth && !el("history").offsetHeight, "terminal alone");
     assert(type.disabled && type.hidden && onlyView() && el("term-note").textContent.includes("@reviewer"), "view-only agent identity");
     type.click();
     el("term-keys").firstChild.click();
     assert(last().type === "term_open", "progress sends no typing or keys");
-    tab("Pinned for @reviewer").click();
+    choose("@reviewer");
     assert(sent.at(-2).payload.stream === "p1" && last().payload.machine === "studio" && last().payload.session === "build", "pin replaces progress");
     opened("studio","build","s1");
     click("term-type");
     assert(last().type === "term_typing" && last().payload.on && last().payload.stream === "s1", "explicit typing for one pin");
     if (width <= 720) {
       viewport({height:414});
-      assert(el("term-screen").offsetHeight > 110 && el("return-room").offsetHeight && !tabs.offsetHeight, "keyboard leaves the terminal and way back visible");
+      assert(el("term-screen").offsetHeight > 110 && el("return-room").offsetHeight, "keyboard leaves the terminal and way back visible");
       viewport({height:w.innerHeight});
     }
-    tab("Pinned for @builder").click();
+    choose("@builder");
     assert(sent.at(-2).type === "term_close" && sent.at(-2).payload.stream === "s1" && last().payload.machine === "lab" && onlyView(), "same name on another host starts view only");
     const at = sent.length;
-    tab("Pinned for @reviewer").click();
+    choose("@reviewer");
     assert(sent.length === at && type.disabled, "wait for in-flight open");
     opened("lab","build","late");
     assert(sent.at(-2).type === "term_close" && sent.at(-2).payload.stream === "late" && last().payload.machine === "studio", "release stale open before attaching next");
     opened("studio","build","s2");
     receive("term_closed",{stream:"late"});
     assert(onlyView() && !type.disabled && el("term-name").textContent.includes("studio"), "late close ignored");
-    tab("Pinned for @builder").click();
-    tab("Pinned for @reviewer").click();
+    choose("@builder");
+    choose("@reviewer");
     receive("term_error",{message:"No longer listed"});
-    assert(last().type === "term_open" && last().payload.machine === "studio", "refusal of the old open releases the latest choice");
+    assert(last().type === "term_open_tab" && last().payload.machine === "studio", "refusal of the old open releases the latest choice");
     opened("studio","build","s-retry");
-    picker.selectedIndex = 1;
-    picker.dispatchEvent(new w.Event("change"));
-    assert(last().payload.machine === "lab" && last().payload.session === "logs" && tab("logs"), "open an independent session");
-    opened("lab","logs","l1");
+    choose("@builder");
+    assert(last().payload.machine === "lab" && last().payload.session === "build" && !option("logs"), "only agent targets");
+    opened("lab","build","l1");
     click("term-type");
     socket.dispatchEvent(new w.Event("close"));
     assert(onlyView() && !el("term-open").offsetHeight, "drop all input on disconnect");
     receive("welcome",{legacy:false,terminals:{machines:[studio,lab]}});
     assert(last().type === "rooms_list", "recheck the room before reattaching");
     refresh();
-    assert(last().type === "term_open" && last().payload.session === "logs", "reopen the selected session only");
-    opened("lab","logs","l2");
+    assert(last().type === "term_open_tab" && last().payload.machine === "lab" && last().payload.session === "build", "reopen the selected session only");
+    opened("lab","build","l2");
     assert(onlyView() && !type.disabled, "reconnect never restores typing");
     click("term-type");
     pageHidden = true;
@@ -1409,34 +1413,31 @@ async function check(width, theme) {
     assert(last().type === "term_close" && last().payload.stream === "l2" && onlyView(), "leaving the page stops typing and releases the stream");
     pageHidden = false;
     doc.dispatchEvent(new w.Event("visibilitychange"));
-    assert(last().type === "term_open" && last().payload.session === "logs", "restore only the visible room session");
-    opened("lab","logs","l-visible");
+    assert(last().type === "term_open_tab" && last().payload.machine === "lab" && last().payload.session === "build", "restore only the visible room session");
+    opened("lab","build","l-visible");
     assert(onlyView() && !type.disabled, "returning to the page never restores typing");
     select("second");
     assert(last().type === "term_close" && last().payload.stream === "l-visible" && el("room-terminals").hidden, "leaving a room detaches");
     click("show-terminals");
-    assert(!tabs.children.length && !el("draft").value && el("term-open").hidden, "no tabs, draft or screen from another room");
+    assert(!picker.options.length && !el("draft").value && el("term-open").hidden, "no agents, draft or screen from another room");
     select("first");
     click("show-terminals");
-    assert(tab("logs") && el("term-open").hidden && last().type === "term_close", "returning keeps shortcuts without attaching");
-    tab("logs").click();
-    opened("lab","logs","l3");
+    assert(option("@builder") && el("term-open").hidden && last().type === "term_close", "returning keeps shortcuts without attaching");
+    choose("@builder");
+    opened("lab","build","l3");
     publish(studio);
-    assert(last().type === "term_close" && last().payload.stream === "l3" && el("room-terminal-empty").textContent.includes("lab went offline"), "host loss never chooses a replacement");
-    tab("@reviewer progress").click();
+    assert(last().type === "term_close" && last().payload.stream === "l3" && el("room-terminal-empty").textContent.includes("offline"), "host loss never chooses a replacement");
+    choose("@reviewer progress");
     opened("studio",progress,"p2");
     Object.assign(reviewer,{session:null,state:"idle"});
     refresh();
-    assert(!tab("progress") && el("term-open").hidden && last().payload.stream === "p2" && el("room-terminal-empty").textContent.includes("ended"), "finished run releases only its display");
-    tab("Pinned for @reviewer").click();
+    assert(!option("@reviewer progress") && el("term-open").hidden && last().payload.stream === "p2" && el("room-terminal-empty").textContent.includes("ended"), "finished run releases only its display");
+    choose("@reviewer");
     opened("studio","build","s3");
-    click("term-close");
-    assert(last().type === "term_close" && last().payload.stream === "s3" && tab("Pinned for @reviewer"), "detach leaves the pin");
-    publish(studio,{...lab,reported:true,sessions:[{name:"build"},{name:"logs",exited:true}]});
-    assert(!tab("logs"), "a finished independent session leaves no dead tab");
     click("return-room");
+    assert(last().type === "term_close" && last().payload.stream === "s3" && reviewer.terminal === "build", "back leaves the pin");
     assert(doc.activeElement === el("draft") && el("draft").value === "Please check the release." && to() === "To @builder", "back to the original recipient and draft");
-    assert(sent.slice(before).every(f => ["term_open","term_close","term_resize","term_typing","rooms_list"].includes(f.type)), "inspection sends no keys, agent work or room edits");
+    assert(sent.slice(before).every(f => ["term_open","term_open_tab","term_close","term_resize","term_typing","rooms_list"].includes(f.type)), "inspection sends no keys, agent work or room edits");
     click("nav-terms");
     el("term-list").querySelector('[aria-label="Open build on studio"]').click();
     opened("studio","build","global");

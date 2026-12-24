@@ -1,6 +1,7 @@
 # Rooms and SSH
 
-A room stores a named conversation and its agents. A connector starts
+A room can have **chat agents** that answer messages, **terminal agents**
+that open an existing Zellij tab, or both. A connector starts
 a coding CLI only when you send a message. Use a separate room for each
 trust boundary. Providers can receive recent messages from other agents
 in the same room, even across machines.
@@ -225,7 +226,7 @@ connection discards the preview.
 
 ## Start a new terminal
 
-**New terminal** in Terminals and in a room starts a separate Zellij session
+**New terminal** in Terminals starts a separate Zellij session
 on a computer you pick. It needs no coding agent. It is off by default. Turn
 it on where the connector starts, for a direct connector or for the SSH bridge.
 Under **Machines**, **Allow new terminals from Tether** adds the option for you.
@@ -242,7 +243,7 @@ so keep the service private. Connectors without the option still open their
 existing sessions.
 
 - The connector picks a name such as `term-3f9a0c12` and runs a fixed Zellij command. The session uses that computer's own Zellij settings and default shell, and starts in the home folder. Tether sends no command, path, name or text.
-- The terminal opens once the connector confirms it. **Start with typing on** applies only in Terminals. Creating one from a room opens it view only. Nothing you write in the room is typed into it.
+- The terminal opens once the connector confirms it. **Start with typing on** applies only in Terminals. To use the session in a room, choose **Room** and select a tab. Nothing you write in the room is typed into it.
 - If you close the dialog or move on before the answer arrives, a notice offers to open the terminal instead of replacing what you are looking at.
 - If the answer is lost, the terminal is **not confirmed** and may exist. Tether never tries again by itself. Check the session list first.
 - Each computer creates one terminal at a time and allows 16 running terminals started this way. Renamed sessions still count. You can close a shell on the computer or by typing `exit`.
@@ -252,9 +253,8 @@ existing sessions.
 
 **End session** stops all tabs and running commands in that Zellij session
 for everyone. Unsaved work can be lost. To stop viewing and leave it running,
-choose **Switch session** in Terminals or **Detach** in a room. Closing a
-room tab, unpinning an agent's shortcut or removing a shared link also
-leaves it running.
+choose **Switch session** in Terminals or **Back to chat** in a room.
+Removing a terminal agent or shortcut also leaves the session running.
 
 Under **Machines**, choose **Connect a computer** or **Add computer**, then **Allow new terminals
 from Tether** and **Allow renaming and ending new sessions**. Both start off.
@@ -274,7 +274,7 @@ when the actions are unavailable. Check that the server and connector are up
 to date, including both ends of an SSH connection. The list must be complete
 and contain at most 200 sessions.
 
-Open the session in **Terminals** or in a room, including a **Shared** tab.
+Open the session in **Terminals**.
 Choose **More** and check both the session and the computer.
 
 - Choose **Rename session** to change the name while commands continue.
@@ -288,10 +288,10 @@ Choose **More** and check both the session and the computer.
   With a keyboard, tab to the button and press Space. Enter cannot end the
   session. There is no undo.
 
-Both changes disconnect viewers and turn typing off. Shared room links and
-agent pins for this session can be cleared even if the change fails. Wait
-for confirmation. After a rename, open the new name yourself
-and share or pin it again if needed. Tether never switches to it for you.
+Both changes disconnect viewers and turn typing off. Older links that
+store only the session name can be cleared even if the change fails.
+A saved tab stays on its agent. If it becomes unavailable, choose **Change
+tab** or **Change pin** after checking the new name.
 
 If the result is **not confirmed**, the change may have happened. Check
 Zellij on the computer and refresh the list before doing anything else.
@@ -310,20 +310,21 @@ bottom.
 - **Room with an agent** also shows the agent form below.
 - **Task** starts with what needs to be done, and can keep a source link.
 - **Research** starts with a question you want to answer.
-- **Running session** starts from a live Zellij session and shares it with the room. **Room** beside a session in **Terminals** starts here too.
+- **Running session** makes an existing live tab the first agent. **Room** beside a session in **Terminals** opens the same form with the session filter set. If that session already has rooms, choose one or create another.
 
-The last three have three steps: what it is about, where it works and who
-joins, and a review of exactly what is saved. The agent is optional. They need
-a server that saves room details. An older server offers only the first two.
+**Task** and **Research** have three steps. Enter the work, optionally add a
+chat agent, then review the choices. Other starting points use one form.
+Older servers only show the choices they support.
 
-An agent answers messages in the room. A terminal is a live Zellij session
-that you open and type in yourself. You can pin one from the selected machine
-while creating the room. The pin is only a shortcut. Creating a room never
-sends a message, starts a turn or types into a terminal.
+To bring in a running process, search by tab, session or computer. The
+session filter is optional. Check all three names before you save. If a
+preselected session has one available tab, the form fills it in. Otherwise
+pick the tab yourself. Edit the suggested room title and agent name as
+needed. This path needs no project, provider or model.
 
-The room, agent and pin are saved together. If the machine, project or
-session is no longer available, nothing is saved and the form says what to
-change. A machine that disconnects is never replaced by another one for you.
+Tether saves the room and its first agent together. If the connector no
+longer lists the selection, the form keeps your choices so you can correct
+them. Saving starts no provider turn and sends no terminal input.
 
 ### Plan first, then allow edits
 
@@ -343,60 +344,51 @@ button, add another agent and choose the permission in its form.
 
 ## View terminals in a room
 
-Choose **Terminals** in the room header. The conversation stays beside the
-terminal on wide screens. On a phone, **← Room** takes you back to the draft
-and recipient you left. Choosing a terminal never changes who gets a message.
+Choose **Add agent**, then **From running session** to add another
+terminal agent. You can mix these with **New chat agent** entries. On a
+phone, open **Agents** first. A terminal agent gives you direct access to
+the existing process. It can be a shell, a coding CLI or another program.
+Tether does not import its private history or send room messages to it.
 
-- A **Shared** tab opens the session this room shares on that computer. Every browser sees the same tab.
-- **View progress** on an agent card opens the current turn's read-only display. Its tab closes when the turn ends.
-- A **Pin** tab opens the Zellij session you picked for that agent. The shell is separate from the agent's coding CLI.
-- Use **Open a session** to choose another live session by name and computer, or **New terminal** to start one. These extra tabs belong to this room in this browser tab, also after a reload, until you close them or the session ends.
+- Choose **Open terminal** on the agent card or **Terminal** in the room header. With several targets, choose **Terminals** and select the agent. **Switch agent** changes the view.
+- Check the agent, tab, session and computer above the display. Use **Enable typing** to interact. On a phone, **Send text** sends the contents of the terminal text box. Press **Enter** separately.
+- **View progress** opens a chat agent's current turn read only. Progress ends with that turn.
+- **Full screen** covers the page. Use **Exit full screen** to return. Escape also works unless you are typing in the terminal.
+- **Back to chat** returns to the same draft and recipient. Switching agents or leaving releases the connection and typing grant. The process keeps running. Returning to a visible tab after a disconnect starts view only.
+- **Change tab** on a terminal agent saves another tab on the same computer. **Remove** removes the member from the room and leaves the process running.
 
-Check the computer and session above the display before choosing **Enable
-typing**. Switching tabs, leaving the room, minimizing or choosing **Detach**
-releases the current connection and leaves the process running. Each
-connection starts view only. Progress always stays read only.
+### When a tab is unavailable
 
-After a lost connection, or when you come back to the page, Tether opens only
-the terminal that was in view and says that typing is off. Changing rooms,
-browser history and a reload never open a terminal by themselves.
+Use a current server and connector, including both sides of an SSH bridge.
+Focused access supports Zellij **0.43.1** and **0.46.2**. Use a unique
+tab name within the session and one live, selectable terminal pane. Split,
+floating or synchronized panes, duplicate names and unverifiable layouts
+are unavailable. A renamed, replaced or closed tab needs an explicit new
+choice. A connector restart with the same live socket and tab preserves the
+selection. Check the original computer if the connector is offline.
 
-### Tabs, size and full screen
+On 0.43.1, Tether attaches its own Zellij client. Like other viewers, a
+small screen can reduce the shared terminal size until you leave. If a
+different tab is in use, Tether needs independent focus. Mirroring or a
+layout without visible pane frames can prevent that check. On 0.46.2 the
+connector subscribes to the target pane at its existing size. Use the
+separate **Terminals** page for whole sessions, including older versions.
 
-- Move between tabs with the arrow keys, Home and End. Press Enter or Space to open the focused tab, and Delete to close it.
-- **×** closes a tab in this browser tab only. The session, the shared link and the agent's pin stay. Choose the closed tab under **Open a session** to bring it back.
-- **Minimize** releases the terminal and leaves a bar in the room. **Restore** opens the same session again, view only.
-- Drag the edge between the conversation and the terminal, or focus it and use the arrow keys, Home and End. This browser remembers the size.
-- **Full screen** covers the page. **Exit full screen** brings it back, and so does Escape, except while you type in the terminal.
-- On a phone, **Enable typing** also shows a text box and a row of keys. **Send text** types only that text. Press **Enter** separately to run it. The text box is not the room's message box, and room messages are never typed into a terminal.
+### Existing session links
 
-### Share a session with the room
+Old session-only pins stay on the agent. Choose the shortcut, pick the
+actual tab, then **Save and open**. In **Details**, **Session history**
+keeps the original session and any shared links. **Add a tab as an agent**
+is available for a live shared session without an agent shortcut. Removing
+an old link requires confirmation and leaves agent pins alone.
 
-A room can share one session per computer, with or without an agent.
-
-- After **New terminal** in a room, choose **Keep in room** to share it. Otherwise it stays yours.
-- For any other open session, choose **More**, then **Share with this room**. If the room already shares one on that computer, Tether names both and asks before replacing it.
-- **More**, then **Stop sharing with this room**, removes the link for everyone after you confirm. The session keeps running.
-- If the computer is offline or the session ended, open **Details** to share another session or remove the link. Check both names before confirming a replacement, including a return to the original session.
-- If someone else changes the link first, your change is refused. Check the room and choose again.
-
-Sharing gives nobody typing access. Each browser turns typing on for its own connection.
-Older servers do not offer sharing.
-
-### Move between Rooms and Terminals
-
-**More**, then **Open in Terminals**, continues with the same session on its
-own page. The button with the room's name goes back to that room, its tab and
-your draft. **Room** in Terminals lists every room with that session.
-
-**More** also shows a command such as `zellij attach -- 'build'`. Run it in a
-terminal on the computer named above it. Agent progress has no such command.
-
-Use [Switch session](#switch-sessions-and-start-typing) to see the full list again.
+In **Terminals**, **Room** lists a room once even when several agents use
+that session. **More** on an ordinary session also shows a command such as
+`zellij attach -- 'build'` to run on the computer named above it.
 
 ## Choose an agent
 
-New room, **Add agent** and **Duplicate** share one form. Saving it starts
+For chat agents, New room, **Add agent** and **Duplicate** share one form. Saving it starts
 nothing. Codex or Claude Code runs only after your first message, with the
 sign-in that CLI already has on that machine.
 
@@ -407,7 +399,7 @@ sign-in that CLI already has on that machine.
 - **Color** starts on **Auto**. Codex uses blue and Claude Code uses burnt orange. The name determines the shade, so the same name and provider look consistent across rooms, reloads and changes to the roster. Pick a swatch to keep a particular color even if you change providers. Choose **Auto** to clear it. The preview, agent cards, replies, mentions and questions follow the same colors in both themes.
 - **Trait** fills in an editable role and icon. Try **Analyst**, **Coder**, **Reviewer**, **Debugger**, **Tester**, **Architect** or **Writer**. Choose **Custom** to return to your own role and icon. Your name, provider, model, project and permission stay as you set them.
 - **Role** and **Icon** are optional. You can type your own role and choose an icon independently. Only the role text goes to the provider, as one line of background when you send a message or answer a question. It grants no access. Choose **Edit** on a ready agent's card to change its role, icon or color.
-- **More options** has the model, how much room history the agent reads, and a terminal to pin. Leave the model empty for the CLI's default, or type any name it accepts. History can start with recent messages, after the agent joins, or at a message you pick. At most 12 messages are sent.
+- **More options** has the model, how much room history the agent reads, and an optional [live tab to pin](#pin-a-live-tab). Leave the model empty for the CLI's default, or type any name it accepts. History can start with recent messages, after the agent joins, or at a message you pick. At most 12 messages are sent.
 
 **Copy an agent from another room.** In **Add agent**, open this line and
 pick an agent. Each one is listed under its room, with the room ID when two
@@ -629,8 +621,8 @@ room keeps its downloads, but you cannot add or remove files there.
 
 A Codex or Claude Code session you already use can join a room. It can then
 read the room, post in it and suggest agents. It cannot message an agent,
-approve anything or change permissions. A pinned or shared terminal is only a
-view of a shell and has not joined.
+approve anything or change permissions. Adding a terminal agent or pin does
+not give the process access to this invitation protocol.
 
 Invitations need a private `server.auth_token` in `config.yaml`, or
 `TETHER_AUTH_TOKEN`. Without a token, anyone who can open Tether is the owner,
@@ -722,16 +714,21 @@ nothing to approve.
 The reason text is not kept. Decisions made before the server recorded them
 are not listed, and deleting the room deletes the list.
 
-**Pause all agents** holds the agents one after another. Current turns finish.
+**Pause all agents** holds chat agents one after another. Current turns finish.
 It stops at the first refusal and says how far it got. Resume each agent
 yourself.
 
-## Pin a terminal session
+## Pin a live tab
 
-For an interactive shell, choose **Pin a session** on the agent card.
-On a phone, open **Agents** first. Pick a Zellij session on that machine.
-The shortcut appears across browsers. Choose **Change pin** to replace or
-unpin it.
+A chat agent can have a terminal shortcut on its own computer. In **More
+options**, under **Pin a live terminal**, search all live tabs there or
+filter by session. Pick a tab or keep **No terminal**. The pin is saved
+with the agent and appears across browsers. Messages still go to the same
+chat provider and project.
+
+On an existing chat agent, choose **Pin a tab**, **Change pin** or **Edit**.
+**Unpin** or **No terminal** removes only the shortcut. A terminal agent
+always needs a tab.
 
 ## Manage a room
 
@@ -773,9 +770,9 @@ process may still be running.
 
 ## What a turn does
 
-- Type @ in the message box and pick an agent from the list, or tap the **To @name** label next to Send. On a phone, the agent chips above the box do the same. Only an @name at the start of the message chooses the recipient. Otherwise the message goes to the agent you last addressed in that room. Each agent has its own provider session. Tether sends up to 12 recent messages, each limited to 2,000 characters. The room retains the latest 100 messages in SQLite. Provider transcripts can last longer.
+- Type @ in the message box and pick an agent from the list, or tap the **To @name** label next to Send. On a phone, the agent chips above the box do the same. Only an @name at the start of the message chooses the recipient. Otherwise the message goes to the agent you last addressed in that room. Each chat agent has its own provider session. To interact with a terminal agent, open its terminal instead. Tether sends up to 12 recent messages, each limited to 2,000 characters. The room retains the latest 100 messages in SQLite. Provider transcripts can last longer.
 - Read only is the default. Codex uses its sandbox without interactive approvals. Claude uses restricted file tools and adds Edit and Write for workspace write. Use separate OS accounts for stronger isolation. Keep credentials out of messages.
-- An agent can flag a question by starting its final reply with `[NEEDS_INPUT]`. The question appears in a card above the message box in its room, with a reply box and **See in chat**. **Needs input** on the agent card takes you to it. Answer it there, or under **Needs input**, which lists questions across all rooms. Both boxes share one draft, and either sends the same follow-up. **Dismiss** asks first, then stops the agent without an answer. It takes no new messages until you choose **Start**. If the agent has a pinned session or a progress view, a button on the card opens it. Ordinary questions remain in the conversation. This does not approve CLI permissions or detect arbitrary shell prompts.
+- An agent can flag a question by starting its final reply with `[NEEDS_INPUT]`. The question appears in a card above the message box in its room, with a reply box and **See in chat**. **Needs input** on the agent card takes you to it. Answer it there, or under **Needs input**, which lists questions across all rooms. Both boxes share one draft, and either sends the same follow-up. **Dismiss** asks first, then stops the agent without an answer. It takes no new messages until you choose **Start**. If the agent has an available pinned tab or a progress view, a button on the card opens it. Ordinary questions remain in the conversation. This does not approve CLI permissions or detect arbitrary shell prompts.
 - **Stop** requests cancellation and disables new messages until **Start**. Changes already made can remain on disk. A dropped browser connection leaves a run alone. An interrupted connector run is never automatically replayed. Check the project before retrying.
 
 If a turn shows **Delivery unconfirmed**, the agent may already be working.

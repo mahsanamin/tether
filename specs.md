@@ -8,7 +8,8 @@ opens on Rooms. The legacy routine path requires explicit opt-in.
 
 - **[Rooms](docs/rooms.md)** stores conversations, notes and posts from
   [invited sessions](docs/room-members.md). The server forwards each turn
-  to one agent chosen by the owner. Only the connector launches the coding CLI.
+  to one chat agent chosen by the owner. Only the connector launches the coding CLI.
+  A terminal agent opens an existing Zellij tab for direct interaction.
 - **Terminals** opens existing Zellij sessions through a connector on each
   machine. A connector started with `--allow-new-terminals` can also create
   one. A second opt-in, `--allow-manage-terminals`, permits confirmed
@@ -154,11 +155,12 @@ Send `{"features":true}` in the list payload to include the supported
 lists and broadcasts retain the `{rooms}` payload.
 
 - `room_create` takes a `title` and optional purpose, work details,
-  `shared_terminal`, `member` invitation and `agent`. A live room requires
-  an existing session and remembers its original machine and session. The agent uses the
-  `room_agent_add` fields (`name`, `machine`, `project`, `provider`, and
-  optional `model`, `permission`, `claude_profile`, `role`, `icon`, `color` and
-  `start_from`) plus an optional `terminal` to pin.
+  `member` invitation and `agent`. A live room starts with a terminal agent
+  and remembers its original machine and session. The compatibility form
+  accepts `shared_terminal` in place of a terminal agent.
+  Chat agents take `name`, `machine`, `project`, `provider`, optional `model`,
+  `permission`, `claude_profile`, `role`, `icon`, `color`, `start_from` and an
+  optional `terminal` with `tab` on that same machine.
   The server checks machine choices against live connectors and saves
   setup and receipt together. If any check fails it saves no room. The ack
   carries `room_id`, plus `agent_id` and `member_id` when applicable.
@@ -171,15 +173,25 @@ lists and broadcasts retain the `{rooms}` payload.
   Closed and archived rooms preserve history and reject edits and turns.
   `room_restore` returns an archive to closed. `room_reopen` opens a closed
   room. Neither starts an agent or attaches a terminal.
-- `room_agent_add` selects a named agent on a connector and project.
+- With the `room_tabs` feature, `room_create.agent` and `room_agent_add`
+  accept a [terminal agent](docs/room-records.md#room-tabs) with exactly
+  `{kind:"terminal", name, machine, terminal, tab}`. The name identifies
+  the member. The machine, session name in `terminal` and exact `tab` identify
+  its process. No project, provider or permission is implied. Only removal
+  and `room_agent_terminal` retargeting are permitted. It cannot receive
+  chat, provider controls or external member requests.
+- For a chat agent, `room_agent_add` selects a connector and project.
   Duplicating an agent copies its choices into a new add request. Each
   addition gets a fresh agent ID, history boundary and provider session.
   `room_agent_update` accepts `room_id`, `agent_id` and at least one of
-  `role`, `icon` and `color` while the agent is idle. Empty strings clear them.
+  `role`, `icon`, `color` and a tab pin while the agent is idle. Empty strings
+  clear those fields. Use `terminal: ""` without a tab to unpin.
   The owner feature `room_agent_identity` enables named colors and the
   additional icons. Trait presets fill in the editable role and icon locally.
   See [Agent options](docs/agent-options.md) for field limits and errors.
-  `room_agent_terminal` pins or clears a Zellij shortcut.
+  `room_agent_terminal` pins or clears a chat agent's Zellij shortcut.
+  Legacy session-only links survive loading. A name alone cannot replace a
+  verified tab. A terminal agent always requires a verified tab.
   `room_agent_stop` and `room_agent_start` control availability.
   `room_agent_pause` blocks new turns without interrupting a run or losing a
   question. `room_agent_resume` releases that block. `room_agent_permission`
@@ -189,7 +201,7 @@ lists and broadcasts retain the `{rooms}` payload.
   `room_delete` takes `room_id` and removes the room with its message history.
   Both reject active turns, pending questions and unconfirmed delivery.
   Replaying a request ID returns its saved receipt even after deletion.
-- `room_send` targets one agent. `room_answer` also checks the question ID.
+- `room_send` targets one chat agent. `room_answer` also checks the question ID.
   A mutation carries a request UUID and receives `room_ack` or `room_error`.
 - The server sends `room_run` or `room_cancel` to the chosen connector.
   A run includes a nonempty `role` or `claude_profile` only on a connector
@@ -386,9 +398,9 @@ is a separate action on the target.
 
 The Terminals view shows zellij sessions from every connected machine. The work is
 done by `tether-term`, a connector process that runs on each machine as the user,
-connects directly or through an SSH bridge to `/ws/terminal`, lists its zellij sessions, and attaches to one inside
-a pty when asked. The server never starts, attaches or kills anything: it keeps
-the list each connector reports and relays bytes between a browser and the
+connects directly or through an SSH bridge to `/ws/terminal`, and lists its
+Zellij sessions. It uses a PTY for whole sessions and the local Zellij socket
+for scoped tabs. The server keeps the list and relays bytes between a browser and the
 connector that owns the session. A connector whose owner passed
 `--allow-new-terminals` also starts a new session on request. Management
 requires separate permission. Output is base64 text. Every stream starts
@@ -396,19 +408,22 @@ with typing off. Only a `term_typing` request can enable input for that stream.
 
 | direction | type | payload | meaning |
 |---|---|---|---|
-| connector to server | `term_register` | `{ token, machine, backend?, create?, manage?, photos?, transport?, projects?, providers?, provider_status?, agent_options?, claude_profiles?, pair_id?, pair_ticket? }` | the connector uses the routine token rule. `create`, `manage` and `photos` are separate offers |
-| connector to server | `term_sessions` | `{ sessions[], error?, managed_request? }` | each session has `{ name, tabs[], exited, created, manage_id? }`. A management result follows its tagged list |
+| connector to server | `term_register` | `{ token, machine, backend?, create?, manage?, photos?, room_tabs?, transport?, projects?, providers?, provider_status?, agent_options?, claude_profiles?, pair_id?, pair_ticket? }` | the connector uses the routine token rule. `create`, `manage`, `photos` and `room_tabs` are separate offers |
+| connector to server | `term_sessions` | `{ sessions[], error?, managed_request? }` | each session has `{ name, tabs[], exited, created, manage_id?, room_tabs? }`. A management result follows its tagged list |
 | connector to server | `term_output` | `{ stream, data }` | bytes from an attached session |
 | connector to server | `term_closed` | `{ stream, reason? }` | the attachment ended |
 | connector to server | `term_created` | `{ request, session }` | a new session is running and listed |
 | connector to server | `term_create_failed` | `{ request, code }` | no new session is confirmed |
 | server to connector | `term_create` | `{ request }` | start one new session; `request` is chosen by the server |
-| server to connector | `term_registered` | `{ ok, generation?, photos? }` | registration accepted. Only management registrations get a generation |
+| server to connector | `term_registered` | `{ ok, generation?, photos?, room_tabs? }` | registration accepted. Only management registrations get a generation |
 | server to connector | `term_attach` / `term_detach` | `{ stream, session, cols, rows, manage_id? }` / `{ stream }` | open or close an attachment |
+| server to connector | `term_attach_tab` | `{ stream, session, tab, cols, rows, manage_id? }` | verify a scoped tab before use |
+| connector to server | `term_tab_ready` | `{ stream, session, tab }` | exact checked target, required before output |
 | server to connector | `term_input` / `term_resize` / `term_typing` | `{ stream, data }` / `{ stream, cols, rows }` / `{ stream, on }` | keys, size, and whether keys are allowed |
 | UI to server | `term_list` | `{}` | ask for the machine list again |
 | UI to server | `term_create` | `{ machine, request }` | ask one machine for a new session; `request` is 32 random hex digits |
 | UI to server | `term_open` / `term_close` | `{ machine, session, cols, rows, generation?, manage_id?, photo_epoch? }` / `{ stream }` | open a reported session or detach a stream |
+| UI to server | `term_open_tab` | `{ machine, session, tab, cols, rows, generation?, manage_id? }` | open only a verified tab |
 | UI to server to connector | `term_photo` | `{ request, machine, session, stream, offset, size, data }` | one base64 chunk. The relay adds `extension` and `expires` on the connector hop |
 | server to UI | `term_photo_next` | `{ request, stream, offset }` | send the next chunk at this byte offset |
 | connector to server to UI | `term_photo_ready` | `{ request, machine, session, stream, path }` | the relay adds `expires` to the private acknowledgement |
@@ -422,7 +437,7 @@ with typing off. Only a `term_typing` request can enable input for that stream.
 | connector to server | `term_prompts` | `{ prompts[] }` | [Git editor](docs/needs-input.md) snapshot for live panes |
 | UI to server to connector | `term_answer` | `{ machine, session, pane, generation, answer }` | one answer for a current prompt |
 | server to UI | `term_machines` | `{ machines[] }` | machines and their sessions changed (also in `welcome.terminals`) |
-| server to UI | `term_opened` / `term_output` / `term_closed` | `{ stream, machine, session }` / `{ stream, data }` / `{ stream, reason }` | stream lifecycle and bytes |
+| server to UI | `term_opened` / `term_output` / `term_closed` | `{ stream, machine, session, tab? }` / `{ stream, data }` / `{ stream, reason }` | stream lifecycle and bytes |
 | server to UI | `term_created` | `{ request, machine, session }` | the session this browser asked for can be opened |
 | server to UI | `term_create_failed` | `{ request, machine, code, message }` | the request was refused or is not confirmed |
 | server to UI | `term_error` | `{ message }` | an open was refused (unknown session, too many open) |
@@ -502,17 +517,51 @@ existing lists with unknown status and no profile or role support.
 The SSH bridge checks the requested machine, projects and profile aliases
 before registration. See [Agent options](docs/agent-options.md).
 
-**Room terminals.** Rooms and Terminals share one browser display and one
-attached stream. The browser waits for an outstanding `term_open` reply and
-closes any superseded stream before opening the latest choice. Switching
-rooms detaches. Returning to a room restores its shortcuts without attaching.
-Opened and closed independent shortcuts are kept by room ID in
-`sessionStorage` for this browser tab. Stars and dock size use
-`localStorage`. Progress, pins and shared shortcuts come from the
-server's room snapshot. `room_terminal_link`,
-`room_terminal_replace` and `room_terminal_unlink` manage one shared
-shortcut per machine. Each target includes both machine and session.
-Changing a shortcut leaves the stream and typing controls alone.
+**Room terminals.** The browser renders one agent's target at a time. It
+waits for the previous open reply and closes a superseded stream before
+requesting the latest choice. A room never offers independent sessions.
+Leaving the room or changing a pin releases the affected stream and its
+typing grant. Browser history and reloads never open it automatically.
+An explicit new terminal agent opens only after the matching receipt and
+saved room state. Older shared links remain in Details. Their link, replace
+and unlink protocol remains available to older clients.
+
+A Zellij connector offers `room_tabs: true` and requires that exact
+acknowledgement. SSH passes through the capability. The current machine
+and session must both advertise it. Session `tabs` is a display list.
+Session `room_tabs` contains only verifiable `{id, name}` entries. Each
+ID is 32 lowercase hex digits. Each name is an exact, unique printable
+label of 1 to 80 characters. The connector binds the ID to the Unix socket
+identity, session, pane, name and native tab ID when available. A fresh
+connector can resolve the same live selection without storing secrets.
+Only single selectable terminal panes in unambiguous, unsynchronized tabs
+qualify. Renames, missing tabs, disconnected machines, stale or incomplete
+reports, replacement sockets and unsupported versions never fall back to
+a whole session.
+
+The relay validates the current listing and the connector validates the
+live socket again. `term_open_tab` and `term_attach_tab` are distinct from
+the session messages so older peers cannot silently ignore a target.
+The connector has eight seconds for verification. The server waits up to
+ten seconds for the matching stream, session and tab from that connector.
+A premature output frame fails the open. Input and photos are blocked
+until the server sends `term_opened` with the same target. The browser
+checks the reply before accepting the stream. Whole-session actions,
+including rename, end and new session creation, stay in Terminals.
+
+- Zellij [0.43.1](https://github.com/zellij-org/zellij/blob/v0.43.1/zellij-utils/src/ipc.rs)
+  uses a dedicated local client attached to the selected pane. The connector
+  checks the client map and live tab names against owner-only writable
+  metadata. Before a switch it verifies independent focus with existing
+  viewers or a temporary no-focus client and native pane frame. Uncertain
+  or mirrored switches fail closed. It rechecks focus before input and
+  before releasing output, filtering Zellij's bar rows from renders.
+- Zellij [0.46.2](https://github.com/zellij-org/zellij/tree/v0.46.2/zellij-utils/src/client_server_contract)
+  uses the version 1 local contract to list tabs and panes, subscribe to the
+  selected pane and write by pane ID without an interactive client. The
+  connector refreshes quiet subscriptions and discards unrelated notices.
+  Neither version puts typed text in command arguments or simulates
+  navigation keystrokes.
 
 Every room attachment starts view only. The relay rejects typing and input for
 progress, even if a client requests typing directly or the display is
@@ -553,7 +602,7 @@ original Unix socket before dispatch. A rename issues a fresh ID. A
 disconnect ends the grant and clears the affected name-only shortcuts.
 Older peers keep the listing, view and creation protocol without management.
 
-The relay reserves the affected names, clears matching pins and shares,
+The relay reserves the affected names, clears matching name-only pins and shares,
 retires the streams and forwards one validated request with a fresh request
 ID. Only the selected connector can confirm it after a matching
 `term_sessions` update. The server never builds a command. After 30 seconds
@@ -586,7 +635,9 @@ is stored.
 `room_records(kind, id, body)` stores JSON snapshots by room ID and
 request receipts by UUID. The composite key is `(kind, id)`. Each room
 retains up to 100 messages. Snapshots also store the purpose, work details,
-shared terminals, original live source, status, revision and read cursor.
+legacy shared terminals, original live source, status, revision and read cursor.
+The agent JSON stores the exact terminal tab for a pin or a terminal agent.
+A terminal agent stores no provider credentials, resume ID or transcript.
 Older snapshots receive defaults on load. Agents keep their pause flag,
 optional profile alias, role, icon, color name and history choice in the
 existing JSON. Without a color, the browser derives a shade from the agent's

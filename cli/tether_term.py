@@ -2,10 +2,10 @@
 sessions you want to see in tether.
 
 It dials out to tether (so the machine needs no open port and tether holds no SSH
-keys), reports the machine's zellij sessions every few seconds, and when you open
-a session in the browser it runs `zellij attach <session>` in a pseudo-terminal
-and passes the bytes back and forth. tether itself only relays; this process is
-the one that runs commands, as you, on this machine.
+keys) and reports the machine's Zellij sessions every few seconds. A whole
+session uses `zellij attach <session>` in a pseudo-terminal. A focused room
+tab uses the local Zellij socket and verifies the selected terminal pane.
+Tether itself only relays. This connector runs commands on this machine.
 
     uv run tether-term                       # this machine, local tether
     uv run tether-term --url ws://HOST:4444/ws/terminal --machine laptop
@@ -18,8 +18,8 @@ and end requests for those new sessions while their identity can be proved.
 Sessions open view only. Keystrokes reach the session only after you turn on
 "Type" in the browser, and this connector checks that too.
 
-While a session is open in the browser, zellij draws it at the smaller of the
-attached screens, so a phone shrinks your desk view until you close it there.
+Zellij uses the smallest attached screen, so a phone can shrink the desktop
+view. A 0.46.2 pane subscription leaves the existing size alone.
 """
 
 from __future__ import annotations
@@ -54,6 +54,7 @@ from cli.prompt_socket import PromptSocket, check_directory
 from cli.terminal_identity import Instance, count_created, socket_directory, socket_root
 from cli.terminal_photos import Receiver
 from cli.tether_connect import TOKEN
+from cli.zellij_tabs import UNAVAILABLE, Directory, TabAttachment, TabUnavailable
 from server import protocol as P
 from server.agent_options import MAX_PROFILES, PROFILE_RE, ROOM_PROVIDERS
 
@@ -66,6 +67,16 @@ MAX_STREAMS = 8
 MAX_CREATED = 16  # live sessions started from the browser, per machine
 MANAGE_SECONDS = 18.0
 MAX_PENDING_OUTPUT = 32  # output chunks queued per stream before reading pauses
+MAX_LIST_BYTES = 1024 * 1024 - 1024  # leave room for the SSH frame and request id
+
+
+def _valid_size(rows: object, cols: object) -> bool:
+    return (
+        type(rows) is int
+        and 5 <= rows <= 300
+        and type(cols) is int
+        and 10 <= cols <= 500
+    )
 
 
 def default_machine_name() -> str:
@@ -146,6 +157,9 @@ class Attachment:
         self.instance: Instance | None = None
         self.closed = False
 
+    def live(self) -> bool:
+        return not self.closed and self.proc.poll() is None
+
     @staticmethod
     def _set_size(fd: int, rows: int, cols: int) -> None:
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
@@ -220,6 +234,9 @@ class Zellij:
     def __init__(self, binary: str | None = None):
         self.binary = binary or shutil.which("zellij")
         self.owned: dict[str, Instance] = {}
+        self.directory: Directory | None = None
+        self.tab_dirs: dict[str, Directory] = {}
+        self.detected = False
 
     async def _run(self, *args: str, timeout: float = 5.0) -> str:
         proc = await asyncio.create_subprocess_exec(
@@ -234,7 +251,7 @@ class Zellij:
             out, _ = await _finish(proc, timeout)
         except TimeoutError:
             return ""
-        return out.decode(errors="replace")
+        return "" if proc.returncode else out.decode(errors="replace")
 
     async def sessions(self) -> tuple[list[dict], str | None]:
         if not self.binary:
@@ -243,12 +260,39 @@ class Zellij:
             sessions = await self._listed()
         except (OSError, TimeoutError):
             return [], "Could not list Zellij sessions on this computer."
-        for s in sessions[:30]:
+        if not self.detected:
+            with contextlib.suppress(OSError):
+                self.directory = Directory.detect(
+                    await self._run("--version"), await self._run("setup", "--check")
+                )
+            self.detected = True
+        self.tab_dirs = (
+            await asyncio.to_thread(self.directory.bind, sessions)
+            if self.directory
+            else {}
+        )
+        workers = asyncio.Semaphore(4)
+
+        async def list_tabs(s: dict) -> None:
+            s["tabs"] = []
             if s["exited"]:
-                s["tabs"] = []
-                continue
-            tabs = await self._run("-s", s["name"], "action", "query-tab-names")
-            s["tabs"] = [t.strip() for t in tabs.splitlines() if t.strip()][:50]
+                return
+            async with workers:
+                try:
+                    tabs = await self._run("-s", s["name"], "action", "query-tab-names")
+                except OSError:
+                    return
+                names = tabs.splitlines()
+                s["tabs"] = [t.strip()[:80] for t in names if t.strip()][:50]
+                directory = self.tab_dirs.get(s["name"])
+                if directory and names == s["tabs"]:
+                    targets = await asyncio.to_thread(
+                        directory.targets, s["name"], names
+                    )
+                    if targets:
+                        s["room_tabs"] = [t.tab for t in targets]
+
+        await asyncio.gather(*(list_tabs(s) for s in sessions[:200]))
         return sessions, None
 
     async def _listed(self, instance: Instance | None = None) -> list[dict]:
@@ -460,7 +504,8 @@ class Connector:
         self.machine = machine
         self.backend = backend
         self.photos = Receiver(self)
-        self.streams: dict[str, Attachment] = {}
+        self.streams: dict[str, Attachment | TabAttachment] = {}
+        self.room_tabs = False
         self.senders: dict[str, asyncio.Future] = {}
         self.known: set[str] = set()
         self.ws = None
@@ -519,6 +564,8 @@ class Connector:
     ) -> None:
         for item in sessions:
             item.pop("manage_id", None)
+            if not self.room_tabs or err:
+                item.pop("room_tabs", None)
             name = item["name"]
             instance = self.backend.owned.get(name)
             if self.generation and instance and not err:
@@ -531,12 +578,26 @@ class Connector:
         for name in list(self.backend.owned):
             if not err and not any(s["name"] == name for s in sessions):
                 del self.backend.owned[name]
+        # A large number of long tab names can exceed the SSH line limit.
+        # Omit whole sets of tabs, never part of a potentially ambiguous list.
+        encoded = json.dumps(sessions, sort_keys=True)
+        if len(encoded) > MAX_LIST_BYTES:
+            excess = len(encoded) - MAX_LIST_BYTES
+            for item in reversed(sessions):
+                if excess <= 0:
+                    break
+                if item.get("tabs"):
+                    size = len(json.dumps(item))
+                    item.pop("room_tabs", None)
+                    item["tabs"] = []
+                    excess -= size - len(json.dumps(item))
+            encoded = json.dumps(sessions, sort_keys=True)
         self.sessions = sessions
         self.known = {s["name"] for s in sessions}
         if self.prompts:
             live = {s["name"] for s in sessions if not s.get("exited")}
             self.prompts.retire_missing(live)
-        snapshot = (json.dumps(sessions, sort_keys=True), err)
+        snapshot = (encoded, err)
         if request or snapshot != self.published:
             self.published = snapshot
             payload = {"sessions": sessions, "error": err}
@@ -594,6 +655,10 @@ class Connector:
             sid
             for sid, att in self.streams.items()
             if att.session in self.changing
+            or (
+                isinstance(att, TabAttachment)
+                and not self._listed_tab(att.session, att.tab)
+            )
             or (
                 att.instance and self.backend.owned.get(att.session) is not att.instance
             )
@@ -730,12 +795,65 @@ class Connector:
         task = self.senders.pop(sid, None)
         if task:
             task.cancel()
+        if isinstance(att, TabAttachment):
+            att.close()
+            if task:
+                await asyncio.gather(task, return_exceptions=True)
+            return
         if att:
             try:
                 asyncio.get_running_loop().remove_reader(att.master)
             except (ValueError, OSError):
                 pass
             await asyncio.to_thread(att.close)
+
+    def _listed_tab(self, session: str, tab: object) -> bool:
+        return bool(
+            self.room_tabs
+            and P.valid_tab(tab)
+            and session not in self.changing
+            and not P.PROGRESS_RE.fullmatch(session)
+            and not P.target_error({"session": session}, self.sessions)
+            and any(
+                s["name"] == session and tab in P.listed_tabs(s) for s in self.sessions
+            )
+        )
+
+    async def _watch_tab(self, sid: str, att: TabAttachment, names: list[str]) -> None:
+        reason = UNAVAILABLE
+        try:
+            async with asyncio.timeout(8) as timer:
+                await att.check_target(names)
+                async with att.client:
+                    await att.start()
+                    if not self._listed_tab(att.session, att.tab):
+                        return
+                    att.client.query_timeout = 2
+                    timer.reschedule(None)
+                    await self.send(
+                        P.TERM_TAB_READY,
+                        dict(stream=sid, session=att.session, tab=att.tab),
+                    )
+                    while att.live():
+                        data = await att.output()
+                        for pos in range(0, len(data), READ_CHUNK):
+                            chunk = base64.b64encode(
+                                data[pos : pos + READ_CHUNK]
+                            ).decode()
+                            await self.send(P.TERM_OUTPUT, dict(stream=sid, data=chunk))
+        except TabUnavailable as exc:
+            reason = str(exc)
+        except TimeoutError:
+            reason = "Timed out verifying the selected tab. Check Zellij and try again."
+        except (ValueError, OSError, EOFError, KeyError, TypeError, RecursionError):
+            pass
+        finally:
+            att.close()
+            if self.streams.get(sid) is att:
+                self.photos.clear(sid)
+                self.streams.pop(sid)
+                self.senders.pop(sid)
+                await self.send(P.TERM_CLOSED, dict(stream=sid, reason=reason))
 
     async def handle(self, frame: dict) -> None:
         t = frame.get("type")
@@ -771,8 +889,9 @@ class Connector:
             and p.get("session") not in self.changing
         ):
             self.prompts.answer(p)
-        elif t == "term_attach":
+        elif t in (P.TERM_ATTACH, P.TERM_ATTACH_TAB):
             session = p.get("session")
+            rows, cols = p.get("rows", 30), p.get("cols", 100)
             instance = (
                 self.backend.owned.get(session) if isinstance(session, str) else None
             )
@@ -786,14 +905,32 @@ class Connector:
                 or (instance and not instance.check(session))
                 or sid in self.streams
                 or len(self.streams) >= MAX_STREAMS
+                or not _valid_size(rows, cols)
+                or (t == P.TERM_ATTACH and "tab" in p)
             ):
                 await self.send(
                     "term_closed", {"stream": sid, "reason": "could not attach"}
                 )
                 return
-            att = self.backend.attach(
-                session, int(p.get("rows", 30)), int(p.get("cols", 100))
-            )
+            if t == P.TERM_ATTACH_TAB:
+                directory = self.backend.tab_dirs.get(session)
+                if not (
+                    directory
+                    and self._listed_tab(session, p.get("tab"))
+                    and P.opaque_id(p.get("stream"))
+                ):
+                    await self.send(P.TERM_CLOSED, dict(stream=sid, reason=UNAVAILABLE))
+                    return
+                names = next(s["tabs"] for s in self.sessions if s["name"] == session)
+                att = TabAttachment(
+                    directory, session, p["tab"].copy(), rows, cols, instance
+                )
+                self.streams[sid] = att
+                self.senders[sid] = asyncio.create_task(
+                    self._watch_tab(sid, att, names)
+                )
+                return
+            att = self.backend.attach(session, rows, cols)
             att.progress = bool(P.PROGRESS_RE.fullmatch(session))
             att.session, att.instance = session, instance
             self.streams[sid] = att
@@ -802,13 +939,31 @@ class Connector:
             await self._detach(sid)
         elif t == "term_typing" and sid in self.streams:
             att = self.streams[sid]
-            att.typing = not att.progress and p.get("on") is True
+            att.typing = not att.progress and att.live() and p.get("on") is True
         elif t == "term_input" and sid in self.streams:
             data = p.get("data")
-            if isinstance(data, str):
-                self.streams[sid].write(data)
+            if isinstance(data, str) and isinstance(att, TabAttachment):
+                try:
+                    await att.send_input(data)
+                except (
+                    ValueError,
+                    OSError,
+                    EOFError,
+                    KeyError,
+                    TypeError,
+                    RecursionError,
+                ):
+                    if self.streams.get(sid) is att:
+                        await self._detach(sid)
+                        await self.send(
+                            P.TERM_CLOSED, dict(stream=sid, reason=UNAVAILABLE)
+                        )
+            elif isinstance(data, str):
+                att.write(data)
         elif t == "term_resize" and sid in self.streams:
-            self.streams[sid].resize(int(p.get("rows", 30)), int(p.get("cols", 100)))
+            rows, cols = p.get("rows", 30), p.get("cols", 100)
+            if _valid_size(rows, cols):
+                self.streams[sid].resize(rows, cols)
 
     async def run_once(self) -> None:
         headers = {"Authorization": self.proxy_auth} if self.proxy_auth else None
@@ -826,6 +981,7 @@ class Connector:
                         "machine": self.machine,
                         "backend": self.backend.name,
                         "photos": bool(self.backend.binary),
+                        "room_tabs": bool(self.backend.binary),
                         "token": "" if stdio else TOKEN,
                         "projects": list(self.projects),
                         "providers": self.runner.providers if self.runner else [],
@@ -859,6 +1015,9 @@ class Connector:
         self.photos.enabled = bool(self.backend.binary) and (
             reply.get("ok") is True and reply.get("photos") is True
         )
+        self.room_tabs = bool(self.backend.binary) and (
+            reply.get("ok") is True and reply.get("room_tabs") is True
+        )
         generation = reply.get("generation")
         if self.allow_manage and reply.get("ok") is True and P.opaque_id(generation):
             self.generation = generation
@@ -872,6 +1031,7 @@ class Connector:
         finally:
             self.ws = None
             self.photos.enabled = False
+            self.room_tabs = False
             self.photos.clear()
             tasks = [t for t in (poller, self.creating, self.managing) if t]
             for task in tasks:

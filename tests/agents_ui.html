@@ -72,9 +72,11 @@ async function check(width, theme) {
       assert(!r.width || (r.left >= box.left - 1 && r.right <= box.right + 1), label + " cut off: " + (n.id || n.textContent));
     }
   };
-  const session = name => ({name,tabs:[]});
+  const tab = name => ({name,id:(name === "shell" ? "a" : "b").repeat(32)});
+  const session = name => ({name,tabs:[name],room_tabs:[tab(name)],exited:false});
+  const choice = (machine, name) => JSON.stringify([machine,name,tab(name).id,name]);
   const status = (codex, claude) => ({codex:codex.code ? codex : {code:codex}, claude:claude.code ? claude : {code:claude}});
-  const base = {prompts:[],sessions:[],transport:"local",reported:true,projects:["api"],agent_options:true,claude_profiles:[]};
+  const base = {room_tabs:true,prompts:[],sessions:[],transport:"local",reported:true,projects:["api"],agent_options:true,claude_profiles:[]};
   const codexOnly = {...base,name:"studio",providers:["codex"],provider_status:status({code:"available",version:"0.98.0"},"disabled")};
   const claudeOnly = {...base,name:"lab",transport:"ssh",projects:["api","site"],providers:["claude"],claude_profiles:["work","home"],
     provider_status:status("missing_cli",{code:"available",version:"2.1.23"}),sessions:[session("build")]};
@@ -290,15 +292,18 @@ async function check(width, theme) {
     terms(both, claudeOnly, codexOnly);
     assert(!blocked() && !say() && f.claude_profile.value === "work", "profile returns");
     const count = sent.length;
-    set("terminal","logs");
+    receive("rooms_state",{rooms:[room],features:["room_tabs"]});
+    set("terminal",choice("mini","logs"));
     click("room-submit");
     assert(sent.length === count + 1 && last().type === "room_agent_add" && body() === JSON.stringify({name:"helper",machine:"mini",project:"api",provider:"claude",
-      model:"opus[1m]",permission:"read-only",role:"Checks releases",claude_profile:"work",icon:"shield",room_id:"a"}), "one add with every choice: " + body());
+      model:"opus[1m]",permission:"read-only",role:"Checks releases",claude_profile:"work",icon:"shield",terminal:"logs",tab:tab("logs"),room_id:"a"}), "one add with every choice: " + body());
+    receive("room_error",{request_id:last().payload.request_id,message:"Tab unavailable on this machine"});
+    assert(dialog.open && say().includes("Tab unavailable") && f.terminal.value === choice("mini","logs"), "a refused tab keeps the entire draft");
+    set("terminal","");
+    click("room-submit");
+    assert(last().type === "room_agent_add" && !("terminal" in last().payload) && !("tab" in last().payload), "retry with No terminal");
     ack({agent_id:"3"});
-    assert(!dialog.open && sent.length === count + 2 && last().type === "room_agent_terminal" && last().payload.agent_id === "3" && last().payload.terminal === "logs", "the pin follows");
-    receive("room_error",{request_id:last().payload.request_id,message:"Terminal unavailable on this machine"});
-    assert(el("room-feedback").textContent.includes("@helper was added, but the terminal was not pinned"), "a refused pin does not hide the agent");
-    el("room-feedback").querySelector("button").click();
+    assert(!dialog.open && sent.length === count + 2, "adding never needs a second pin request");
   }
   {
     // History start, cards, edit, duplicate.
@@ -369,7 +374,7 @@ async function check(width, theme) {
     // Edit only while idle.
     const count = sent.length;
     button(helper(), "Edit").click();
-    assert(!shown("agent-fields") && !shown("extra-fields") && shown("identity-fields") && f.role.value === "Checks releases" && f.icon.value === "shield" && doc.activeElement === f.role, "edit form");
+    assert(!shown("agent-fields") && shown("pin-field") && !shown("model-field") && shown("identity-fields") && f.role.value === "Checks releases" && f.icon.value === "shield" && doc.activeElement === f.role, "edit form");
     fits("edit");
     click("room-submit");
     assert(!dialog.open && sent.length === count, "nothing changed, nothing sent");
@@ -579,6 +584,7 @@ async function check(width, theme) {
     ack({agent_id:"9"});
     assert(last().type === "room_agent_add", "no pin, no second request");
     // New room uses the same chooser, and closing the connection keeps nothing selected.
+    receive("rooms_state",{rooms:[room],features:["room_tabs"]});
     terms(both);
     click("new-room");
     radio("start","agent").click();
@@ -587,10 +593,10 @@ async function check(width, theme) {
     type("role","Plans the launch");
     radio("icon","spark").click();
     assert(!shown("history-field"), "a new room has no history");
-    set("terminal","shell");
+    set("terminal",choice("mini","shell"));
     click("room-submit");
     assert(last().type === "room_create" && body() === JSON.stringify({title:"Launch",agent:{name:"first",machine:"mini",project:"api",provider:"codex",model:"",
-      permission:"read-only",role:"Plans the launch",icon:"spark",terminal:"shell"}}), "one step with every option");
+      permission:"read-only",role:"Plans the launch",icon:"spark",terminal:"shell",tab:tab("shell")}}), "one step with every option");
     receive("room_error",{request_id:last().payload.request_id,message:"No"});
     socket.dispatchEvent(new w.Event("close"));
     assert(dialog.open && blocked() && say().includes("Offline") && f.title.value === "Launch" && f.name.value === "first", "offline keeps what was typed");

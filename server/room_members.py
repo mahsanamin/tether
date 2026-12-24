@@ -46,6 +46,7 @@ OPTIONAL_AGENT = {
     "claude_profile",
     "start_from",
     "terminal",
+    "tab",
 }
 RESERVED = ("you", "owner", "human", "user", "system")
 MAX_MEMBERS = 32

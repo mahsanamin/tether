@@ -1,0 +1,165 @@
+"""Pane subscriptions using Zellij 0.46.2's local contract version 1.
+
+These are the native list-tabs, list-panes, subscribe and pane-targeted
+write-chars messages. One socket pins all four to the same session and
+keeps typed text out of process arguments. No interactive client or focus
+change is necessary. Only the fields used here are accepted.
+"""
+
+import asyncio
+import json
+from collections.abc import Iterator
+from io import BytesIO
+
+from cli.zellij_ipc import LIMIT, Connection
+
+VERSION = "0.46.2"
+CONTRACT = "contract_version_1"
+
+
+def _varint(n: int) -> bytes:
+    if not 0 <= n < 2**32:
+        raise ValueError("Out of range")
+    if n < 128:
+        return bytes([n])
+    return bytes([128 | (n & 127)]) + _varint(n >> 7)
+
+
+def _field(number: int, data: bytes) -> bytes:
+    return _varint(number * 8 + 2) + _varint(len(data)) + data
+
+
+def _message(number: int, data: bytes) -> bytes:
+    body = _field(number, data)
+    return len(body).to_bytes(4, "little") + body
+
+
+def _action(number: int, data: bytes) -> bytes:
+    return _message(9, _field(1, _field(number, data)) + b"\x20\x01")  # CLI client
+
+
+def _number(stream: BytesIO) -> int:
+    value = 0
+    for shift in range(0, 35, 7):
+        (byte,) = stream.read(1)
+        value |= (byte & 127) << shift
+        if byte < 128:
+            return value
+    raise ValueError("Invalid integer")
+
+
+def _fields(data: bytes) -> Iterator[tuple[int, bytes | int]]:
+    stream = BytesIO(data)
+    while stream.tell() < len(data):
+        number, wire = divmod(_number(stream), 8)
+        value = _number(stream)
+        if wire == 0:
+            yield number, value
+        elif wire == 2 and value <= len(data) - stream.tell():
+            yield number, stream.read(value)
+        else:
+            raise ValueError("Invalid Zellij field")
+
+
+class PaneClient(Connection):
+    goodbye = _message(11, b"")
+    pane: bytes | None = None
+    last: bytes | None = None
+
+    async def receive(self, reader: asyncio.StreamReader) -> bytes | list[str] | None:
+        size = int.from_bytes(await reader.readexactly(4), "little")
+        if size > LIMIT:
+            raise ValueError("Oversize Zellij message")
+        [(event, payload)] = _fields(await reader.readexactly(size))
+        if not isinstance(payload, bytes):
+            raise ValueError("Invalid message")
+        # SessionAttention is asynchronous session-wide metadata. It can
+        # arrive between an input and its echo. Never forward it as output.
+        if event in (2, 23):  # UnblockInputThread, SessionAttention
+            return None
+        if event == 5:  # Log, the JSON result of a list request
+            [(number, text)] = _fields(payload)
+            if number == 1 and isinstance(text, bytes):
+                return [text.decode()]
+        if event != 14 or self.pane is None:
+            raise ValueError("Subscription changed")
+        viewport = []
+        seen = False
+        for key, field in _fields(payload):
+            if key == 1 and not seen and field == self.pane:
+                seen = True
+            elif key == 2 and isinstance(field, bytes) and len(viewport) < 4096:
+                viewport.append(field)
+            elif key not in (4, 5) or field != 1:  # has scrollback, initial
+                raise ValueError("Unexpected pane render")
+        if not seen:
+            raise ValueError("Unidentified pane")
+        # Each update is the complete viewport. Discard superseded snapshots.
+        self.output.clear()
+        return b"\x1b[?25l\x1b[H\x1b[2J\x1b[3J" + b"\r\n".join(viewport)
+
+    async def _list(self, action: int) -> list[dict]:
+        [text] = await self._query(_action(action, b"\x30\x01"))  # JSON
+        data = json.loads(text)
+        if not isinstance(data, list) or not all(isinstance(d, dict) for d in data):
+            raise ValueError("Unknown listing")
+        return data
+
+    async def names(self) -> list[str]:
+        self.tabs = await self._list(104)
+        return [t["name"] for t in self.tabs]
+
+    async def verify(self, name: str, tab_id: int, pane: int) -> None:
+        [tab] = [t for t in self.tabs if t.get("name") == name]
+        [row] = [
+            p
+            for p in await self._list(98)
+            if p["tab_id"] == tab_id and p["is_plugin"] is False
+        ]
+        if (
+            tab["tab_id"] != tab_id
+            or tab["is_sync_panes_active"] is not False
+            or tab["are_floating_panes_visible"] is not False
+            or row["tab_name"] != name
+            or row["id"] != pane
+            or row["is_selectable"] is not True
+            or any(
+                row[k] is not False
+                for k in (
+                    "exited",
+                    "is_held",
+                    "is_suppressed",
+                    "is_floating",
+                    "is_collapsed",
+                )
+            )
+        ):
+            raise ValueError("Pane changed")
+
+    def subscribe(self, pane: int) -> None:
+        self.pane = b"\x08" + _varint(pane)  # PaneId.terminal
+        self._refresh()
+
+    def _refresh(self) -> None:
+        self.writer.write(_message(17, _field(1, self.pane) + b"\x18\x01"))  # ANSI
+
+    async def render(self) -> bytes:
+        # A tab with no interactive client can stop getting render events.
+        # Renew this same pane subscription to obtain a fresh viewport.
+        if not self.changed.is_set():
+            try:
+                async with asyncio.timeout(0.5):
+                    await self.changed.wait()
+            except TimeoutError:
+                self._refresh()
+        async with asyncio.timeout(2):
+            data = await super().render()
+        if data == self.last:
+            return b""
+        self.last = data
+        return data
+
+    def write(self, data: str) -> None:
+        if self.pane is None:
+            raise ValueError("Missing subscription")
+        self.writer.write(_action(99, _field(1, self.pane) + _field(2, data.encode())))

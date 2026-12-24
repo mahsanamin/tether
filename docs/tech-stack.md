@@ -23,7 +23,7 @@ launch opted-in coding CLIs. Legacy routines are optional.
 | [External room tools](mcp.md) | Local `tether-mcp` stdio adapter and `tether-room` CLI (Python stdlib and `websockets`) | Create rooms and read explicitly selected rooms through the UI socket without a new listener |
 | Remote connector | OpenSSH with verified host keys, including `ssh-keygen` for optional pairing | A separate connector can create a dedicated Ed25519 identity per computer. The web server never handles SSH private keys. |
 | Terminal view | `xterm.js` 5.5 + fit addon, vendored as plain files in `web/vendor/xterm/` | Draws a real terminal in the browser for the Terminals view; vendored so there is still no npm and no build step |
-| Terminal connector | `tether-term` CLI (stdlib `pty` + `websockets` client), talks to `zellij` | A separate process on each machine that lists and attaches zellij sessions; tether only relays its bytes |
+| Terminal connector | `tether-term` CLI (stdlib `pty`, `asyncio` Unix sockets and `websockets`) | Lists Zellij sessions, attaches whole sessions and verifies focused tab access over local, version-specific Zellij IPC. The server only relays bytes |
 | Voice capture | Browser `MediaRecorder` API | Record voice notes client-side, no server dependency |
 | Voice transcription | Web Speech API (default, client-side) or `faster-whisper` native (optional extra: `uv sync --extra whisper`) | A media transform (audio to text), never intent. Default keeps tether model-free and the default install small |
 | Config | YAML (`pyyaml`) + environment variables | One `config.yaml`; optional shared token; `TETHER_HOST`/`TETHER_PORT` overrides |
