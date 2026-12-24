@@ -21,14 +21,14 @@
 #room-list .unread {flex:none;min-width:20px;padding:1px 6px;border-radius:10px;background:var(--accent-strong);color:var(--surface);font-size:12px;font-weight:650;line-height:18px;text-align:center}
 #new-room {font-weight:600;margin-bottom:10px;background:var(--surface-2);justify-content:center}
 #workspace,#rooms-view,#room-detail,.conversation {display:flex;flex:1;min-height:0;min-width:0;flex-direction:column}
-#workspace,#room-modal {overflow-wrap:anywhere}
-:is(#workspace,#room-modal) :is(button:not(.term-btn),input,select),#room-modal {
+#workspace,#room-modal,#terminal-picker {overflow-wrap:anywhere}
+:is(#workspace,#room-modal,#terminal-picker) :is(button:not(.term-btn),input,select),#room-modal {
   border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:10px;padding:8px 12px;font-size:14px;min-width:0;max-width:100%
 }
-:is(#workspace,#room-modal) button {cursor:pointer;font-weight:550}
-:is(#workspace,#room-modal) button.primary {background:#14764f;color:white;border-color:transparent;padding-inline:18px}
-:is(#workspace,#room-modal) button:disabled {opacity:.55;cursor:default}
-:is(#workspace,#room-modal) button:enabled:hover,.nav-btn:hover,#room-list [data-room]:hover,#new-room:hover {background:var(--surface-3);color:var(--text)}
+:is(#workspace,#room-modal,#terminal-picker) button {cursor:pointer;font-weight:550}
+:is(#workspace,#room-modal,#terminal-picker) button.primary {background:#14764f;color:white;border-color:transparent;padding-inline:18px}
+:is(#workspace,#room-modal,#terminal-picker) button:disabled {opacity:.55;cursor:default}
+:is(#workspace,#room-modal,#terminal-picker) button:enabled:hover,.nav-btn:hover,#room-list [data-room]:hover,#new-room:hover {background:var(--surface-3);color:var(--text)}
 #workspace h2,#room-modal h2 {margin:0;font-size:22px;line-height:1.3;letter-spacing:-.6px}
 .room-row,.room-head,.room-actions,.actions,#room-feedback,.byline {display:flex;align-items:center;gap:10px}
 .room-row {justify-content:space-between}
@@ -81,13 +81,20 @@
 #room-modal :is(input,select) {width:100%;background:var(--surface-2);font-size:16px}
 #room-modal .room-row {margin-top:20px}
 #room-modal[data-wide] {width:min(580px,94vw)}
-#start-field {display:grid;grid-template-columns:1fr 1fr;gap:10px}
-#start-field[hidden] {display:none}
-#room-modal #start-field label {display:flex;align-items:flex-start;gap:10px;margin:0;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);cursor:pointer}
-#room-modal #start-field label:has(:checked) {border-color:var(--accent-line);background:var(--accent-soft)}
-#room-modal #start-field label:has(:focus-visible) {outline:2px solid var(--accent-line);outline-offset:2px}
-#room-modal #start-field input {width:auto;flex:none;margin:3px 0 0;outline:none;box-shadow:none}
-#start-field strong {font-size:14px;line-height:1.4}
+:is(#start-field,#agent-kind) {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+:is(#start-field,#agent-kind)[hidden] {display:none}
+#room-modal :is(#start-field,#agent-kind) label {display:flex;align-items:flex-start;gap:10px;margin:0;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);cursor:pointer}
+#room-modal :is(#start-field,#agent-kind) label:has(:checked) {border-color:var(--accent-line);background:var(--accent-soft)}
+#room-modal :is(#start-field,#agent-kind) label:has(:focus-visible) {outline:2px solid var(--accent-line);outline-offset:2px}
+#room-modal :is(#start-field,#agent-kind) input {width:auto;flex:none;margin:3px 0 0;outline:none;box-shadow:none}
+:is(#start-field,#agent-kind) strong {font-size:14px;line-height:1.4}
+#room-modal #agent-kind {margin:14px 0}
+.tab-filters {display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:6px;margin:0 0 6px}
+.tab-filters > * {min-width:0;width:100%}
+/* WebKit ignores min-height on native dropdowns. Search results expand below. */
+.tab-filters > *, .tab-filters + select {height:42px}
+#room-modal .tab-filters [type=search] {margin:0}
+@media(max-width:540px) {.tab-filters {grid-template-columns:1fr}}
 #no-machine {margin:8px 0;padding:14px;border:1px solid var(--border);border-radius:12px}
 #no-machine p {margin:8px 0 12px;font-size:14px;line-height:1.5;color:var(--muted)}
 #no-machine-reasons {list-style:none;margin:8px 0 0;padding:0;font-size:14px;line-height:1.45}
@@ -106,9 +113,9 @@
 #room-modal .field small {line-height:1.45}
 #room-modal .field [type=search] {margin-bottom:6px;background:var(--surface)}
 #room-modal .field [type=search][hidden] {display:none}
-#room-modal select[size]:not([size="0"]) {padding:4px;height:auto}
-#room-modal select[size]:not([size="0"]) option {padding:6px 8px;border-radius:6px}
-#room-modal :is(.pick-count,.field-note) {display:block;margin-top:4px;font-size:13px;color:var(--muted)}
+:is(#room-modal,#terminal-picker) select[size]:not([size="0"]) {padding:4px;height:auto}
+:is(#room-modal,#terminal-picker) select[size]:not([size="0"]) option {padding:6px 8px;border-radius:6px}
+:is(#room-modal,#terminal-picker) :is(.pick-count,.field-note) {display:block;margin-top:4px;font-size:13px;color:var(--muted)}
 #room-modal .field-note {color:var(--danger)}
 #room-modal :is(.pick-count,.field-note):empty {display:none}
 .with-button {display:flex;gap:8px}
@@ -284,12 +291,14 @@ summary {cursor:pointer}
 #draft-note:empty {display:none}
 .setup-guide {padding:16px 0;border-top:1px solid var(--border)}
 .setup-guide summary {font-weight:600}
-#terminal-picker {width:min(92vw,390px);padding:22px;border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-modal)}
+#terminal-picker {width:min(94vw,580px);max-height:92dvh;padding:20px;border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-modal)}
 #terminal-picker::backdrop {background:#060b1380}
 #terminal-picker h2 {font-size:18px;margin:0 0 16px}
-#terminal-picker select {width:100%;margin-top:8px}
+#terminal-picker :is(input,select) {width:100%;font-size:16px}
+#link-machine {display:block;margin-bottom:6px;font-size:14px;font-weight:550}
+#link-note {color:var(--muted);font-size:14px;line-height:1.45}
 #terminal-picker #unlink {margin-right:auto;color:var(--danger)}
-#terminal-picker .actions {justify-content:flex-end}
+#terminal-picker .actions {justify-content:flex-end;flex-wrap:wrap}
 @media(max-width:720px){
   .turn {grid-template-columns:28px minmax(0,1fr);column-gap:9px}
   .turn .portrait {width:28px;height:28px;border-radius:9px}
@@ -425,22 +434,21 @@ summary {cursor:pointer}
 #create-notice {display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 18px;background:var(--surface-2);border-bottom:1px solid var(--border);font-size:14px;overflow-wrap:anywhere}
 #create-notice[hidden] {display:none}
 #create-notice span {flex:1 1 140px;min-width:0}
-#workspace :is(#room-new-terminal,#show-terminals,#return-room) {font-size:13px;padding:6px 10px;color:var(--accent-strong);white-space:nowrap}
+#workspace :is(#show-terminals,#return-room) {font-size:13px;padding:6px 10px;color:var(--accent-strong);white-space:nowrap}
 #workspace :is(#show-terminals,#return-room) {background:var(--accent-soft);border-color:transparent}
-#show-terminals::before,.terminal-tools strong::before {content:"›_";font:600 15px var(--mono);margin-right:7px;color:var(--accent-strong)}
+#show-terminals::before {content:"›_";font:600 15px var(--mono);margin-right:7px;color:var(--accent-strong)}
 /* Four room actions stay on one row on a phone. */
 @media(max-width:720px) {
   .room-actions {column-gap:4px;flex-wrap:wrap}
-  #workspace :is(#room-new-terminal,#rename-room,#delete-room,#toggle-agents) {padding-inline:6px}
+  #workspace :is(#rename-room,#delete-room,#toggle-agents) {padding-inline:6px}
 }
 
 /* One xterm surface, shared with the full Terminals view. */
-#room-terminals {display:flex;flex-direction:column;min-width:0;min-height:0;flex:0 0 var(--dock-size,55%);background:var(--surface);border-left:1px solid var(--border)}
-.terminal-tools {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px}
-#workspace #room-session {width:min(60%,240px);background:var(--surface-2);padding:7px 10px}
-#workspace #room-terminal-tabs button {border:0;border-radius:8px 8px 0 0;font-size:13px;text-align:left;padding:8px 12px;outline-offset:-2px}
-#room-terminal-tabs :is(span,small) {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#room-terminal-tabs small {color:var(--muted);font-size:12px;font-weight:450}
+#room-terminals {display:flex;position:relative;flex-direction:column;min-width:0;min-height:0;flex:1;background:var(--surface)}
+#room-terminals[hidden],.terminal-tools[hidden],.room-body:has(#room-terminals:not([hidden])) .conversation {display:none}
+.terminal-tools {display:flex;align-items:center;gap:12px;padding:8px 16px;font-size:14px;color:var(--muted)}
+#workspace #room-agent-switch {flex:1;min-width:0;max-width:360px;background:var(--surface-2);padding:7px 10px}
+#workspace #show-terminals {max-width:32%;overflow:hidden;text-overflow:ellipsis}
 #room-terminal-empty {margin:auto;max-width:42ch;padding:20px;text-align:center;color:var(--muted);font-size:14px}
 #room-terminals:has(#term-open:not([hidden])) #room-terminal-empty {display:none}
 #room-terminals .term-name {font-size:13px}
@@ -448,21 +456,15 @@ summary {cursor:pointer}
 #room-terminals .term-label {flex-basis:210px}
 #room-terminals .term-screen {overflow:hidden;overflow-wrap:normal}
 #workspace #room-terminals .term-btn.on {background:#116e4b;border-color:transparent;color:white}
-@media(min-width:721px) and (max-width:1100px) {
-  .room-body:has(#room-terminals:not([hidden])) {flex-direction:column-reverse}
-  #room-terminals {flex-basis:var(--dock-size,49%);border:0;border-bottom:1px solid var(--border)}
-}
 @media(max-width:720px) {
-  .room-body:has(#room-terminals:not([hidden],[data-min])) .conversation {display:none}
-  #room-terminals {flex:1;border:0}
   .terminal-tools {padding:8px 12px}
-  #workspace #room-session {font-size:16px;min-height:42px}
+  #workspace #room-agent-switch {font-size:16px;min-height:42px}
   #room-terminals .term-label {flex-basis:150px}
   #room-terminals .term-keys {gap:4px;padding-inline:6px}
   #room-terminals .term-keys button {padding:6px 7px;min-width:32px}
-  #room-detail:has(#room-terminals:not([hidden],[data-min])) .room-head {flex-wrap:nowrap}
-  #room-detail:has(#room-terminals:not([hidden],[data-min])) .room-actions {display:contents}
-  #room-detail:has(#room-terminals:not([hidden],[data-min])) :is(#rename-room,#delete-room,#toggle-agents,#roster) {display:none}
+  #room-detail:has(#room-terminals:not([hidden])) .room-head {flex-wrap:nowrap}
+  #room-detail:has(#room-terminals:not([hidden])) .room-actions {display:contents}
+  #room-detail:has(#room-terminals:not([hidden])) :is(#rename-room,#delete-room,#toggle-agents,#roster) {display:none}
   #workspace #return-room {order:-1}
   html[data-keyboard] #room-terminals .terminal-tools {display:none}
 }

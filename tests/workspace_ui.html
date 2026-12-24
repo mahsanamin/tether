@@ -13,7 +13,7 @@ iframe {flex:none;border:0;height:844px;display:block}
 const result = document.querySelector("#result");
 const source = await (await fetch("/web/index.html")).text();
 const assert = (ok, label) => { if (!ok) throw Error(label); };
-const FEATURES = ["room_update","room_agent_identity","room_terminal_link","room_terminal_replace","room_terminal_unlink","room_close","room_reopen",
+const FEATURES = ["room_tabs","room_update","room_agent_identity","room_terminal_link","room_terminal_replace","room_terminal_unlink","room_close","room_reopen",
   "room_archive","room_restore","room_mark_read","room_agent_pause","room_agent_resume","room_agent_permission","room_agent_add_terminal"];
 const copy = value => JSON.parse(JSON.stringify(value));
 
@@ -63,8 +63,8 @@ async function check(width, theme) {
       const {request_id, agent, shared_terminal, ...rest} = p, id = "n" + ++serial;
       const made = make(id, rest.title, rest);
       if (shared_terminal) made.terminals = [shared_terminal];
-      if (rest.purpose === "live") made.live_source = {...shared_terminal};
-      if (agent) made.agents.push({...worker(id + "a"), ...agent});
+      if (rest.purpose === "live") made.live_source = shared_terminal || {machine:agent.machine,session:agent.terminal};
+      if (agent) made.agents.push(agent.kind === "terminal" ? {...agent,id:id + "a",state:"idle",session:null} : {...worker(id + "a"), ...agent});
       return {room_id:id, ...(agent ? {agent_id:id + "a"} : {})};
     }
     if (!r) fail("not_found", "Room not found");
@@ -79,8 +79,8 @@ async function check(width, theme) {
       const {request_id, room_id, expected_revision, ...patch} = p;
       Object.assign(r, patch);
       r.revision++;
-    } else if (type === "room_terminal_replace" || type === "room_terminal_link") {
-      r.terminals = [...r.terminals.filter(t => t.machine !== p.machine), {machine:p.machine, session:p.session}];
+    } else if (type === "room_terminal_unlink") {
+      r.terminals = r.terminals.filter(t => t.machine !== p.machine || t.session !== p.session);
       r.revision++;
     } else if (type === "room_delete") db.rooms = db.rooms.filter(item => item !== r);
     else if (type === "room_agent_pause") a.paused = true;
@@ -164,8 +164,9 @@ async function check(width, theme) {
       assert(!r.width || (r.left >= outer.left - 1 && r.right <= outer.right + 1), label + " cut off: " + (n.id || n.textContent.slice(0, 40)));
     }
   };
-  const live = (...names) => names.map(name => ({name, tabs:[]}));
-  const studio = {name:"studio",transport:"local",reported:true,projects:["api","site"],providers:["codex"],prompts:[],agent_options:true,claude_profiles:[],
+  const tab = name => ({id:(name === "build" ? "a" : "b").repeat(32),name:name === "build" ? "Designer" : "Shell"});
+  const live = (...names) => names.map(name => ({name,tabs:[tab(name).name],room_tabs:[tab(name)],exited:false}));
+  const studio = {name:"studio",room_tabs:true,transport:"local",reported:true,projects:["api","site"],providers:["codex"],prompts:[],agent_options:true,claude_profiles:[],
     sessions:[...live("build","shell","room-0123456789abcdef"),{name:"old",tabs:[],exited:true}]};
   const lab = {...studio,name:"lab",transport:"ssh",projects:["api"],sessions:live("build")};
   const publish = (...machines) => receive("term_machines", {machines});
@@ -243,7 +244,7 @@ async function check(width, theme) {
     click("new-room");
     // The short path with an agent stays one step.
     const caption = el("room-submit").firstChild;
-    f.title.value = "Quick";
+    type(f.title,"Quick");
     f.title.dispatchEvent(new w.Event("change", {bubbles:true}));
     assert(caption && caption.isConnected, "editing the title keeps the pending submit click");
     start("agent");
@@ -326,7 +327,7 @@ async function check(width, theme) {
     assert(f.project.value === "api" && f.machine.value === "lab", "still the user's choice");
     choose(f.machine, "studio");
     f.name.value = "fixer";
-    choose(f.terminal, "shell");
+    choose(f.terminal, [...f.terminal.options].find(o => o.text === "Shell · shell · studio").value);
     click("room-submit");
     assert(last().type === "room_agent_add" && last().payload.terminal === "shell", "agent and pin in one request");
     eq(sent.filter(m => m.type === "room_agent_terminal").length, 0, "no second pin request");
@@ -409,66 +410,59 @@ async function check(width, theme) {
     click("room-cancel");
   }
   {
-    // A running session, from the global Terminals list. Same name on two hosts.
+    // A running agent from global Terminals. Two machines have the same names.
     click("nav-terms");
     const links = [...el("term-pick").querySelectorAll(".term-room")];
-    eq(links.map(b => b.getAttribute("aria-label")), ["Room for build on studio","Room for shell on studio","Room for build on lab"], "only sessions that can be shared");
+    eq(links.map(b => b.getAttribute("aria-label")), ["Room for build on studio","Room for shell on studio","Room for build on lab"], "no progress or ended sessions");
     const count = sent.length;
     links[2].click();
-    assert(dialog.open && f.start.value === "live" && f.title.value === "build on lab" && f.room_machine.value === "lab", "exact session preselected");
-    eq([...f.session.options].map(o => o.text), ["Choose a session","build on studio","shell on studio","build on lab · SSH"], "session list");
-    fits("live 1");
+    assert(dialog.open && f.start.value === "live" && f.title.value === "Designer" && f.terminal_name.value === "Designer", "sole available tab preselected");
+    eq([...f.session.options].map(o => o.text), ["Choose a tab","Designer · build · lab"], "limited to exact machine and session");
+    eq(JSON.parse(el("room-live-filter").value), ["lab","build"], "session preselected");
+    assert(!shown("place-field") && !shown("agent-fields") && !shown("setup-step"), "no provider, project or review");
+    fits("live tab");
     publish(studio, {...lab,sessions:live("other")});
-    assert(el("room-submit").disabled && say().includes("build on lab is not available") && f.session.value.includes("lab"), "a session that ends is not swapped");
+    assert(el("room-submit").disabled && say().includes("unavailable") && f.session.value.includes("lab"), "a lost tab is never swapped");
     publish(studio, lab);
     click("room-submit");
-    click("room-submit");
-    assert(text("setup-review").includes("build on lab"), "session in the review");
-    click("room-submit");
-    eq(JSON.parse(body()), {title:"build on lab",purpose:"live",machine:"lab",shared_terminal:{machine:"lab",session:"build"}}, "live request");
-    assert(sent.slice(count).every(m => ["room_create","term_list","term_close"].includes(m.type)), "creation attaches nothing");
-    assert(!el("rooms-view").hidden && text("room-name") === "build on lab", "opens the room");
-    // The session offers its room now.
+    const mine = () => db.rooms.at(-1);
+    const create = sent.slice(count).filter(m => m.type === "room_create");
+    assert(create.length === 1, "one click creates the room");
+    const {request_id,...made} = create[0].payload;
+    eq(made, {title:"Designer",purpose:"live",agent:{kind:"terminal",name:"Designer",machine:"lab",terminal:"build",tab:tab("build")}}, "first agent is the actual tab");
+    assert(!mine().terminals.length && mine().agents.length === 1 && !mine().agents[0].provider, "no second pin or chat agent");
+    assert(!el("rooms-view").hidden && text("room-name") === "Designer", "opens the room");
+    assert(last().type === "term_open_tab" && last().payload.machine === "lab" && last().payload.session === "build" &&
+      last().payload.tab.id === tab("build").id, "opens only the exact tab");
+    receive("term_opened", {stream:"s1",machine:"lab",session:"build",tab:tab("build")});
+    assert(shown("return-room") && !shown("term-close") && !shown("room-agent-switch") && el("term-type").getAttribute("aria-pressed") === "false", "one view-only agent with one way back");
+    click("return-room");
+    assert(last().type === "term_close" && last().payload.stream === "s1", "back detaches");
     click("nav-terms");
     [...el("term-pick").querySelectorAll(".term-room")][2].click();
-    assert(el("session-rooms").open && text("session-rooms-list").includes("Shares this session"), "existing room offered");
+    assert(el("session-rooms").open && text("session-rooms-list").includes("@Designer") &&
+      el("session-rooms-list").childElementCount === 1, "the session offers the room once");
     fits("rooms for a session", el("session-rooms"));
     el("session-rooms-list").querySelector("button").click();
-    assert(!el("session-rooms").open && text("room-name") === "build on lab", "back to the room");
-    // The dock opens it view only, on one explicit click.
-    details();
-    const opens = () => sent.filter(m => m.type === "term_open").length, before = opens();
-    el("work-live").querySelector(".open-shared").click();
-    assert(opens() === before + 1 && last().payload.machine === "lab" && last().payload.session === "build", "opens the exact session");
-    receive("term_opened", {stream:"s1",machine:"lab",session:"build"});
-    const tabs = [...el("room-terminal-tabs").children];
-    assert(tabs.length === 1 && tabs[0].getAttribute("aria-label").includes("Shared with this room") && el("term-type").getAttribute("aria-pressed") === "false", "one shared tab, view only");
-    click("term-close");
-    assert(el("room-terminal-tabs").children.length === 1, "detach keeps the shared session");
-    click("return-room");
-    // Offline, ended, replaced, returned. The origin never changes.
-    const mine = () => db.rooms.at(-1);
+    assert(!el("session-rooms").open && text("room-name") === "Designer", "back to the room");
+    // Existing rooms can have a shared link and pin. Only one opens, by tab.
+    mine().terminals = [{machine:"lab",session:"build"}];
+    broadcast();
     publish(studio);
     details();
-    assert(text("work-live").includes("Machine offline") && text("work-live").includes("build on lab"), "offline host is named");
+    assert(text("work-live").includes("Machine offline") && text("work-live").split("build on lab").length === 2, "offline host is named once");
     publish(studio, {...lab,sessions:live("next")});
     assert(text("work-live").includes("Ended"), "ended is not offline");
-    const pick = el("replace-session");
-    choose(pick, [...pick.options].find(o => o.text === "next on lab").value);
-    click("replace-save");
-    assert(el("share-dialog").open && text("share-text").includes("build on lab") && text("share-text").includes("next on lab"), "recovering an ended session names both targets");
-    eq(mine().terminals, [{machine:"lab",session:"build"}], "the old link stays until confirmation");
-    click("share-confirm");
-    eq(JSON.parse(body(["room_id"])), {machine:"lab",session:"next",expected_revision:0}, "replace request");
-    assert(last().type === "room_terminal_replace" && mine().live_source.session === "build" && text("work-live").includes("Started from build on lab"), "origin kept");
-    publish(studio, {...lab,sessions:live("next","build")});
-    el("work-live").querySelector(".return-session").click();
-    assert(el("share-dialog").open && text("share-text").includes("next on lab"), "returning would change the shared link for everyone");
+    assert(!el("work-live").querySelector(".open-shared"), "no duplicate action for the pin");
+    el("work-live").querySelector(".unlink-shared").click();
+    assert(el("share-dialog").open && text("share-text").includes("build on lab"), "explicit removal confirms target");
     click("share-cancel");
-    eq(mine().terminals, [{machine:"lab",session:"next"}], "cancel keeps the replacement");
-    el("work-live").querySelector(".return-session").click();
+    eq(mine().terminals, [{machine:"lab",session:"build"}], "cancel keeps link");
+    el("work-live").querySelector(".unlink-shared").click();
     click("share-confirm");
-    eq(mine().terminals, [{machine:"lab",session:"build"}], "return to the origin");
+    eq(JSON.parse(body(["room_id"])), {machine:"lab",session:"build",expected_revision:0}, "unlink request");
+    assert(last().type === "room_terminal_unlink" && !mine().terminals.length && mine().agents[0].terminal === "build" &&
+      text("work-live").includes("Started from build on lab"), "origin and agent are kept");
     fits("live details", el("room-work"));
     click("close-work");
     publish(studio, lab);
@@ -617,7 +611,7 @@ async function check(width, theme) {
     click("room-submit");
     assert(last().type === "room_close" && last().payload.expected_revision === r.revision - 1 && r.status === "closed", "closed");
     const readOnly = label => {
-      for (const id of ["room-compose","room-questions","add-agent","show-terminals","room-new-terminal","work-form","work-edit","work-brief"]) assert(!shown(id), label + " shows " + id);
+      for (const id of ["room-compose","room-questions","add-agent","show-terminals","work-form","work-edit","work-brief"]) assert(!shown(id), label + " shows " + id);
       assert(!el("agents").querySelector("button:not(.address-agent)") && shown("room-closed") && shown("work-kept"), label + " controls");
     };
     readOnly("closed");
@@ -672,18 +666,19 @@ async function check(width, theme) {
     r.revision++;
     broadcast();
     // A terminal open in the room is detached when another browser closes it.
-    r.terminals = [{machine:"studio",session:"shell"}];
+    Object.assign(r.agents[0], {terminal:"shell",tab:tab("shell")});
     broadcast();
-    details();
-    el("work-live").querySelector(".open-shared").click();
-    receive("term_opened", {stream:"s9",machine:"studio",session:"shell"});
+    click("show-terminals");
+    assert(last().type === "term_open_tab", "scoped open");
+    receive("term_opened", {stream:"s9",machine:"studio",session:"shell",tab:tab("shell")});
     assert(!el("room-terminals").hidden, "dock open");
     r.status = "closed";
     r.revision++;
     broadcast();
     assert(el("room-terminals").hidden && sent.some(m => m.type === "term_close" && m.payload.stream === "s9"), "closing detaches");
     r.status = "open";
-    r.terminals = [];
+    r.agents[0].terminal = "";
+    delete r.agents[0].tab;
     r.revision++;
     broadcast();
     // Rename follows a title changed elsewhere, and says so.

@@ -188,6 +188,8 @@ class Bridge(Connector):
                 "transport": "ssh",
                 "token": TOKEN,
                 "photos": payload.get("photos") is True,
+                "room_tabs": payload.get("room_tabs") is True
+                and payload.get("backend") == "zellij",
                 "create": self.allow_create and payload.get("create") is True,
                 "manage": self.allow_manage
                 and payload.get("create") is True
@@ -242,6 +244,8 @@ class Bridge(Connector):
                             if kind == P.TERM_MANAGE and not offered["manage"]:
                                 continue
                             if kind == P.TERM_PHOTO and not offered["photos"]:
+                                continue
+                            if kind == P.TERM_ATTACH_TAB and not offered["room_tabs"]:
                                 continue
                         await dest.send(msg)
 

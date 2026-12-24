@@ -124,5 +124,5 @@ the app token is blank. Keep both out of shared folders and logs.
 | --- | --- |
 | The page loads but never connects | Forward WebSocket upgrades and preserve the original Host header. |
 | A machine appears but a session is missing | Check the session name. Tether accepts letters A-Z and a-z, digits, dots, underscores and hyphens, up to 128 characters. |
-| The desktop terminal shrinks | Zellij uses the smallest attached screen. On your phone, choose **Switch session** in Terminals or **Detach** in a room. |
+| The desktop terminal shrinks | Zellij uses the smallest attached screen. On your phone, choose **Switch session** in Terminals or **Back to chat** in a room. |
 | Chat says no routine is listening | Terminals work independently. For tasks, [choose a routine](../ROUTINE_PROTOCOL.md#what-answers-chat). |

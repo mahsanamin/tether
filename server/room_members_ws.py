@@ -38,7 +38,9 @@ def _error(rid: str, exc: Invalid) -> Data:
 
 
 def _agents(room: Data) -> list[Data]:
-    return [members.select(a, members.AGENT_FIELDS) for a in room["agents"][:64]]
+    # Only managed chat agents participate in the external member protocol.
+    managed = [a for a in room["agents"] if a.get("kind") != "terminal"]
+    return [members.select(a, members.AGENT_FIELDS) for a in managed[:64]]
 
 
 def _authorized(room: Data, mid: str) -> Data:

@@ -15,8 +15,8 @@ still contain only `rooms`. If the requested array is absent, use the
 
 The new actions below advertise their exact names. Check `room_update` for
 work fields on create and `room_terminal_link` for shared terminals on create.
-Two names advertise capabilities only. `room_agent_add_terminal` allows an
-optional pin on `room_agent_add`. `room_agent_identity` allows the named
+Check `room_tabs` for terminal agents and tab pins. Older servers may offer
+only `room_agent_add_terminal` for a session-only pin on `room_agent_add`. `room_agent_identity` allows the named
 [agent colors and extra icons](agent-options.md) on creation, addition,
 owner approval and idle edits.
 
@@ -56,9 +56,10 @@ Earlier rooms load with the same defaults.
 ```
 
 `room_create` requires a title. Its optional `purpose` is fixed at creation.
-Choose `general`, `task`, `research` or `live`. Only `live` requires a
-`shared_terminal`. Any purpose can include an `agent` using the
-[agent options](agent-options.md) and optional `terminal` pin. The server
+Choose `general`, `task`, `research` or `live`. A new live room uses a terminal
+agent as its first agent. Older clients can still send a `shared_terminal`.
+A chat agent uses the [agent options](agent-options.md) and can have a tab
+pin. The server
 checks each choice and saves the room, agent, shortcuts and receipt in one
 SQLite statement. Invalid setup leaves only a refusal receipt.
 
@@ -86,6 +87,39 @@ refresh and review the proposed change before submitting with a fresh UUID.
 Legacy `room_rename` still works without the expected revision and increments
 the same counter. Agent actions, messages and read markers leave it alone.
 
+## Room tabs
+
+For `room_create.agent` or the settings in `room_agent_add`, a terminal
+agent takes exactly these fields.
+
+```json
+{
+  "kind": "terminal",
+  "name": "Designer",
+  "machine": "lab",
+  "terminal": "games",
+  "tab": {"id": "0123456789abcdef0123456789abcdef", "name": "Designer"}
+}
+```
+
+Copy both tab fields from the matching session's `room_tabs` in the current
+machine list. The agent name can differ from the tab name. The stored
+`terminal` is the Zellij session. The agent's `session` field is reserved for
+read-only progress. A live room keeps the original pair as `live_source`.
+Do not include a shared link with a terminal agent.
+
+Use `room_agent_terminal` with `terminal` and `tab` to change the saved
+target on the same machine. A terminal agent can be removed. Chat, answers,
+provider controls and identity edits are refused with `terminal_only`.
+Only chat agents appear in provider lists for external members and MCP.
+
+A chat agent can include the same two pin fields on create, add, owner
+approval or idle `room_agent_update`. Clear a chat pin with `terminal: ""`
+and no `tab`. Existing session-only pins remain readable. A session name
+alone cannot overwrite a scoped pin. For `invalid_tab` or `tab_unavailable`,
+refresh the machine list and ask for a new selection. Never use a whole
+session as a fallback.
+
 ## Shared terminals
 
 A `shared_terminal` is a pair such as `{"machine":"lab","session":"demo"}`.
@@ -105,8 +139,7 @@ exited sessions and progress displays are unavailable. Check
 `term_machines` for current availability. Handle `terminal_unavailable` or
 `terminal_conflict` by reviewing the machine and session together.
 
-Agent pins use a session name on the agent's own machine and remain separate
-from shared shortcuts. Only the [terminal relay](../specs.md#5-websocket-protocol)
+Legacy shared links stay separate from agent pins. Only the [terminal relay](../specs.md#5-websocket-protocol)
 opens a stream, initially with typing disabled. Saving a shortcut never
 attaches, sends keys or changes a process.
 
@@ -135,7 +168,7 @@ messages never mark them read.
 
 ## Agent availability and permission
 
-Each agent has a separate `paused` flag, initially false. Send
+Each chat agent has a separate `paused` flag, initially false. Send
 `room_agent_pause` or `room_agent_resume` with just the IDs. A pause blocks
 new sends, answers and Start immediately with `agent_paused`. A running
 turn can finish and a question stays pending. Resume clears the flag and
@@ -149,4 +182,4 @@ and `workspace-write`. The server checks the current project, provider and
 connector options. It preserves history and the provider session.
 Handle `agent_not_idle`, `invalid_permission` and `stale_permission` by
 reviewing the current agent before trying again. `room_agent_update`
-accepts only role, icon and color.
+accepts role, icon, color and optional tab pin changes for idle chat agents.

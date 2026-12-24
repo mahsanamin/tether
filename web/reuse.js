@@ -1,9 +1,9 @@
 // Add agent, starting from an agent of another room. Only the settings below
 // are copied into the form for review. Nothing links the two agents, and the
 // source room is never changed.
-import { providerName, searchable } from "./agents.js?v=56";
-import { el, same } from "./dom.js?v=56";
-import { roomTag, statusOf } from "./roomlist.js?v=56";
+import { providerName, searchable } from "./agents.js?v=57";
+import { el, same } from "./dom.js?v=57";
+import { roomTag, statusOf } from "./roomlist.js?v=57";
 
 const SETTINGS = ["name", "machine", "project", "provider", "model", "claude_profile", "role", "icon", "color"];
 const settings = a => Object.fromEntries(SETTINGS.map(k => [k, a[k] || ""]));
@@ -15,7 +15,7 @@ export function createReuse(form, ctx) {
   // The chosen agent by id, with the settings as they were copied.
   let from = null;
 
-  const sources = () => ctx.supported() ? ctx.rooms().filter(r => r.id !== ctx.room()?.id && r.agents.length) : [];
+  const sources = () => ctx.supported() ? ctx.rooms().filter(r => r.id !== ctx.room()?.id && r.agents.some(a => a.kind !== "terminal")) : [];
   const find = () => {
     const r = ctx.rooms().find(item => item.id === from.room), a = r?.agents.find(item => item.id === from.agent);
     return a ? [r, a] : null;
@@ -27,7 +27,7 @@ export function createReuse(form, ctx) {
     const items = sources().sort((a, b) => order.indexOf(statusOf(a)) - order.indexOf(statusOf(b))).flatMap(r => {
       const status = { closed: "Closed", archived: "Archived" }[statusOf(r)];
       const group = [r.title, roomTag(r, ctx.rooms()), status].filter(Boolean).join(" · ");
-      return r.agents.map(a => {
+      return r.agents.filter(a => a.kind !== "terminal").map(a => {
         const label = "@" + a.name + " · " + providerName(a.provider) + " · " + a.project + " on " + a.machine;
         return { value: JSON.stringify([r.id, a.id]), label, group, find: label + " " + group };
       });

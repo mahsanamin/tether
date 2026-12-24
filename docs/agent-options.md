@@ -59,7 +59,9 @@ when native Claude and named profiles are available.
 
 ## Choose an agent
 
-These fields are optional on `room_create.agent` and `room_agent_add`.
+For chat agents these fields are optional on `room_create.agent` and
+`room_agent_add`. For terminal agents and optional pins, see
+[Room tabs](room-records.md#room-tabs).
 They also apply to the owner's `room_agent_request_approve.agent`, where
 the owner must explicitly supply `permission`.
 They persist in the room snapshot. Omitted fields on older agents use
@@ -95,7 +97,8 @@ The server rechecks the selection before sending or resuming. Only
 stdin as untrusted reference text. Neither changes permissions.
 
 Send `room_agent_update` with a fresh `request_id`, `room_id`, `agent_id`
-and at least one of `role`, `icon` and `color`. Omitted fields stay unchanged.
+and a change to `role`, `icon`, `color` or the optional tab pin. A pin change
+can accompany the other edits. Omitted fields stay unchanged.
 Empty strings clear those fields.
 The agent must be idle or the server returns `agent_not_idle`. Invalid
 choices give `invalid_role`, `invalid_icon`, `invalid_color`, `invalid_profile`,

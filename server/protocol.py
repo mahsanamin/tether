@@ -61,6 +61,7 @@ PAIR_ERROR = "pair_error"
 # connector -> server
 TERM_REGISTER = "term_register"
 TERM_SESSIONS = "term_sessions"
+TERM_TAB_READY = "term_tab_ready"
 TERM_OUTPUT = "term_output"  # also server -> UI
 TERM_CLOSED = "term_closed"  # also server -> UI
 TERM_CREATED = "term_created"  # also server -> UI
@@ -70,12 +71,14 @@ TERM_MANAGE_FAILED = "term_manage_failed"  # also server -> UI
 # server -> connector
 TERM_REGISTERED = "term_registered"
 TERM_ATTACH = "term_attach"
+TERM_ATTACH_TAB = "term_attach_tab"
 TERM_DETACH = "term_detach"
 # UI -> server (input, resize and typing are also passed on to the connector)
 TERM_LIST = "term_list"
 TERM_CREATE = "term_create"  # also server -> connector
 TERM_MANAGE = "term_manage"  # also server -> connector
 TERM_OPEN = "term_open"
+TERM_OPEN_TAB = "term_open_tab"
 TERM_CLOSE = "term_close"
 TERM_INPUT = "term_input"
 TERM_RESIZE = "term_resize"
@@ -110,6 +113,35 @@ MANAGE_FIELDS = {"request", "machine", "generation", "action", "session", "manag
 
 def opaque_id(value: object) -> bool:
     return isinstance(value, str) and REQUEST_RE.fullmatch(value) is not None
+
+
+def valid_tab(value: object) -> bool:
+    """An exact display name and the connector's identity for this live tab."""
+    return (
+        isinstance(value, dict)
+        and value.keys() == {"name", "id"}
+        and opaque_id(value["id"])
+        and isinstance(name := value["name"], str)
+        and 0 < len(name) <= 80
+        and name == name.strip()
+        and name.isprintable()
+    )
+
+
+def listed_tabs(item: dict) -> list[dict]:
+    """Never turn a truncated, duplicate or malformed label into an address."""
+    names, tabs = item.get("tabs"), item.get("room_tabs")
+    if (
+        item.get("exited") is not False
+        or not isinstance(names, list)
+        or not isinstance(tabs, list)
+        or not 0 < len(tabs) <= len(names) <= 50
+        or not all(isinstance(n, str) for n in names)
+        or not all(valid_tab(t) and names.count(t["name"]) == 1 for t in tabs)
+        or any(len({t[key] for t in tabs}) != len(tabs) for key in ("id", "name"))
+    ):
+        return []
+    return [t.copy() for t in tabs]
 
 
 def managed_name(name: object, *, destination: bool = False) -> bool:

@@ -6,7 +6,7 @@ Ask `@Reviewer` to find a bug. Ask `@Tester` for a regression test.
 Answer their questions from your phone and open the project's terminal
 to run the test yourself.
 
-Tether is a self-hosted workspace for one person. Each agent runs on a
+Tether is a self-hosted workspace for one person. Each chat agent runs on a
 computer you choose, in a folder you allow. Bring your own signed-in CLI.
 You can also use terminals alone without an AI account.
 
@@ -18,7 +18,7 @@ You can also use terminals alone without an AI account.
 ## Try it on one Mac
 
 Install [uv](https://docs.astral.sh/uv/) and [Zellij](https://zellij.dev/).
-For Rooms, install and sign in to a current Codex CLI or Claude Code
+For chat agents, install and sign in to a current Codex CLI or Claude Code
 on the same computer. From this checkout, start the server.
 
 ```sh
@@ -39,10 +39,15 @@ uv run tether-term --machine studio --project app="$PWD"
 4. Add a second agent or continue the conversation. Each message goes to one agent. Recent room history goes with it.
 
 Use **Needs input** to answer flagged agent questions and [Git editor prompts](docs/needs-input.md).
-Use **View progress** during a run to watch the agent. For an interactive
-shell, start `zellij --session demo` on the computer. Choose **Pin a session**
-on an agent and select **demo**. Open that shortcut and enable typing
-to send keys. **← Room** returns to the conversation. The shell stays live.
+Use **View progress** during a run to watch the agent.
+
+Already have a process running in Zellij? Choose **New room**, then
+**Running session**, or **Add agent**, then **From running session**.
+Search for the [live tab](docs/rooms.md#view-terminals-in-a-room) and check
+the computer and session. The tab becomes a named terminal agent. It opens
+view only. Choose **Enable typing** to interact with the process and **Back
+to chat** to leave it running. Room messages never go to a terminal.
+A chat agent can also have an optional **Pin a tab** shortcut.
 
 In **Terminals**, use **Recent** to jump back to a session or **Switch
 session** to search all computers. Select **Start with typing on** if you
@@ -84,7 +89,7 @@ other computer. It installs `tether-term` from
 GitHub for your account and starts only the connector. Leave it running.
 Choose **Reconnect** if `tether-term` is already on PATH.
 
-Terminals need no project. For agents, select **Enable coding agents** and
+Terminal agents need no project. For chat agents, select **Enable coding agents** and
 list the folders you trust. See [SSH setup](docs/rooms.md#reach-a-computer-over-ssh)
 and [private phone access](docs/setup.md).
 

@@ -87,15 +87,17 @@ ignored. Each registration remembers up to 4,096 management requests,
 then refuses more until reconnect.
 
 The relay blocks new attachments and shortcuts for the affected names
-while the change is pending. It clears the source's shares and agent pins
-on that computer before dispatch so a lost reply cannot redirect a room.
-A changed room gets a new revision. The original `live_source` remains
-historical. Affected streams close and lose typing. Other sessions keep
-their pins and streams. A refused or uncertain change can still require
-reopening or pinning the session again. Losing an identity externally
-also clears its shortcuts. When a connector disconnects, all its managed
-identities expire, so the relay clears those shortcuts before accepting
-another connector with the same name. Unmanaged pins stay in place.
+while the change is pending. It clears name-only shares and legacy agent
+pins on that computer before dispatch so a lost reply cannot redirect a
+room. A changed room gets a new revision. The original `live_source` stays
+historical. Pins with a tab ID and terminal agents stay stored and become
+unavailable if their target changes. Affected streams close and lose
+typing. Other sessions keep their pins and streams.
+
+A refused or uncertain change can still require reopening or pinning the
+session again. Losing an identity externally or disconnecting a managed
+connector also clears affected name-only shortcuts. Unmanaged pins stay in
+place.
 
 The connector sends `term_sessions` with `managed_request` set to the
 relay request ID before confirming. The relay checks that the old identity

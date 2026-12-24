@@ -356,7 +356,9 @@ async def list_agents(args: Data, scope: Scope) -> Data:
     room_id = _room_id(args, scope, {"room_id"})
 
     def project(rooms: list[Data]) -> Data:
-        agents = _find(rooms, room_id)["agents"]
+        agents = [
+            a for a in _find(rooms, room_id)["agents"] if a.get("kind") != "terminal"
+        ]
         return {
             "room_id": room_id,
             "link": room_link(room_id),

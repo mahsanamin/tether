@@ -54,6 +54,7 @@ FEATURES = (
     *AGENT_CONTROLS,
     "room_agent_add_terminal",
     "room_agent_identity",
+    "room_tabs",
 )
 ACTIONS = (
     *RECORD_ACTIONS,
@@ -170,16 +171,34 @@ def presentation(data: Data) -> Data:
 def new_agent(data: Data, messages: list[Data]) -> Data:
     name = field(data, "name", 32)
     machine = field(data, "machine", 64)
+    if name.lower() == "you" or not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
+        raise Invalid("Invalid agent name")
+    if not MACHINE_RE.fullmatch(machine):
+        raise Invalid("Invalid machine")
+    if "kind" in data:
+        if data["kind"] != "terminal" or data.keys() != {
+            "kind",
+            "name",
+            "machine",
+            "terminal",
+            "tab",
+        }:
+            raise Invalid("Choose a name and a running tab.", "invalid_tab")
+        return dict(
+            id=str(uuid4()),
+            kind="terminal",
+            name=name,
+            machine=machine,
+            state="idle",
+            paused=False,
+            session=None,
+        )
     provider = field(data, "provider", 32)
     project = field(data, "project", 128)
     permission = field(data, "permission", 32, "read-only")
     model = data.get("model", "")
     profile = data.get("claude_profile", "")
     start = data.get("start_from", "recent")
-    if name.lower() == "you" or not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
-        raise Invalid("Invalid agent name")
-    if not MACHINE_RE.fullmatch(machine):
-        raise Invalid("Invalid machine")
     if provider not in ROOM_PROVIDERS:
         raise Invalid("Invalid provider")
     if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", project):
@@ -435,6 +454,10 @@ class Rooms:
                 raise
 
     def _socket(self, agent: Data) -> WebSocket:
+        if agent.get("kind") == "terminal":
+            raise Invalid(
+                "Use Enable typing in this agent's terminal.", "terminal_only"
+            )
         machine = self.hub.term.machines.get(agent["machine"])
         if not machine:
             raise Invalid("Machine offline")
@@ -489,7 +512,9 @@ class Rooms:
                 ]
                 agents = [
                     dict(agent, terminal=None)
-                    if agent["machine"] == machine and agent.get("terminal") in names
+                    if agent["machine"] == machine
+                    and agent.get("terminal") in names
+                    and not agent.get("tab")
                     else agent
                     for agent in room["agents"]
                 ]
@@ -513,12 +538,34 @@ class Rooms:
             raise Invalid("Invalid agent")
         agent = new_agent(data, room["messages"])
         members.check_name(room, agent["name"])
-        self._socket(agent)
-        session = field(data, "terminal", 128, "")
-        if session:
-            agent["terminal"] = live_session(self.hub.term, agent["machine"], session)
+        if agent.get("kind") != "terminal":
+            self._socket(agent)
+        if "terminal" in data or "tab" in data:
+            self._pin(agent, data)
         room["agents"].append(agent)
         return agent["id"]
+
+    def _pin(self, agent: Data, data: Data) -> None:
+        session = field(data, "terminal", 128, "")
+        machine = agent["machine"]
+        if "tab" in data or agent.get("kind") == "terminal":
+            if not session or not self.hub.term.has_tab(
+                machine, session, data.get("tab")
+            ):
+                raise Invalid(
+                    "The selected tab is unavailable. Check the connector and tab.",
+                    "tab_unavailable",
+                )
+            agent.update(terminal=session, tab=data["tab"].copy())
+        else:
+            # Older clients can still keep session-only shortcuts. Never
+            # downgrade a saved tab when such a client edits the pin.
+            if session and agent.get("tab"):
+                raise Invalid("Select a specific tab.", "invalid_tab")
+            if session:
+                live_session(self.hub.term, machine, session)
+            agent.pop("tab", None)
+            agent["terminal"] = session or None
 
     def _inactive(self, agent: Data) -> bool:
         return (
@@ -533,6 +580,8 @@ class Rooms:
             raise Invalid(f"Stop {agent['name']} first", "room_active")
 
     def _agent_control(self, kind: str, agent: Data, data: Data) -> None:
+        if agent.get("kind") == "terminal":
+            raise Invalid("This agent uses terminal input only.", "invalid_pause")
         extra = data.keys() - {"request_id", "room_id", "agent_id"}
         if kind == "room_agent_permission":
             if agent["state"] != "idle" or agent["paused"] or not self._inactive(agent):
@@ -609,10 +658,20 @@ class Rooms:
                 members.approve(room, ack["agent_request_id"], ack["agent_id"])
             return room, None
         if kind == "room_agent_add":
-            ack["agent_id"] = self._add_agent(room, data)
+            settings = {
+                k: v for k, v in data.items() if k not in ("request_id", "room_id")
+            }
+            ack["agent_id"] = self._add_agent(room, settings)
             return room, None
         agent = find(agents, data.get("agent_id"), "agent")
         aid = ack["agent_id"] = agent["id"]
+        if agent.get("kind") == "terminal" and kind not in (
+            "room_agent_remove",
+            "room_agent_terminal",
+        ):
+            raise Invalid(
+                "Use Enable typing in this agent's terminal.", "terminal_only"
+            )
         if kind in AGENT_CONTROLS:
             self._agent_control(kind, agent, data)
             return room, None
@@ -622,13 +681,17 @@ class Rooms:
                     "Wait until the agent is idle to edit it.", "agent_not_idle"
                 )
             changes = presentation(data)
-            if not changes or data.keys() - {
+            pin = "terminal" in data and ("tab" in data or data["terminal"] == "")
+            if not (changes or pin) or data.keys() - {
                 "request_id",
                 "room_id",
                 "agent_id",
                 *changes,
+                *(("terminal", "tab") if pin else ()),
             }:
-                raise Invalid("Only the agent role, icon and color can be edited.")
+                raise Invalid("Edit only the role, icon, color or terminal tab.")
+            if pin:
+                self._pin(agent, data)
             agent.update(changes)
             if changes.get("role"):
                 self._socket(agent)
@@ -638,12 +701,15 @@ class Rooms:
             agents.remove(agent)
             return room, None
         if kind == "room_agent_terminal":
-            session = field(data, "terminal", 128, "")
-            if "terminal" not in data:
+            if "terminal" not in data or data.keys() - {
+                "room_id",
+                "request_id",
+                "agent_id",
+                "terminal",
+                "tab",
+            }:
                 raise Invalid("Choose a terminal")
-            if session:
-                live_session(self.hub.term, agent["machine"], session)
-            agent["terminal"] = session or None
+            self._pin(agent, data)
             return room, None
         run = self.runs.get(aid)
         if kind == "room_agent_stop":

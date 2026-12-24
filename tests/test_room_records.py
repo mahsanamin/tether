@@ -77,6 +77,7 @@ def test_two_websockets_discover_features_and_share_ssh_session(
             "room_mark_read",
             "room_agent_add_terminal",
             "room_agent_identity",
+            "room_tabs",
             "room_agent_pause",
             "room_agent_resume",
             "room_agent_permission",

@@ -239,6 +239,26 @@ def test_ssh_offers_new_terminals_only_when_both_sides_do(
     assert sockets[0].sent[0]["payload"]["create"] is expected
 
 
+@pytest.mark.parametrize(
+    ("offer", "supported"),
+    [
+        ({"backend": "zellij", "room_tabs": True}, True),
+        ({"backend": "zellij"}, False),
+        ({"backend": "zellij", "room_tabs": 1}, False),
+        ({"backend": "other", "room_tabs": True}, False),
+    ],
+)
+def test_ssh_scoped_tabs_require_an_explicit_zellij_offer(
+    monkeypatch, offer, supported
+):
+    reply = dict(
+        type="term_registered", payload=dict(machine="studio", room_tabs=supported)
+    )
+    _, processes, sockets, _ = run_bridge(monkeypatch, [reply], extra=offer)
+    assert sockets[0].sent[0]["payload"]["room_tabs"] is supported
+    assert [json.loads(line) for line in processes[0].stdin.lines] == [reply]
+
+
 def test_ssh_passes_the_opt_in_as_a_fixed_flag():
     plain = command("studio", "studio", [], "tether-term")
     allowed = command("studio", "studio", [], "tether-term", True)

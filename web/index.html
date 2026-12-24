@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=56"></script>
-    <meta name="app-version" content="56" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=56" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=56" />
-    <link rel="manifest" href="/manifest.webmanifest?v=56" />
+    <script src="/appearance.js?v=57"></script>
+    <meta name="app-version" content="57" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=57" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=57" />
+    <link rel="manifest" href="/manifest.webmanifest?v=57" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=56" />
-    <link rel="stylesheet" href="/style.css?v=56" />
-    <link rel="stylesheet" href="/rooms.css?v=56" />
-    <link rel="stylesheet" href="/workspace.css?v=56" />
-    <link rel="stylesheet" href="/conversation.css?v=56" />
-    <link rel="stylesheet" href="/terminals.css?v=56" />
-    <link rel="stylesheet" href="/members.css?v=56" />
-    <link rel="stylesheet" href="/files.css?v=56" />
-    <link rel="stylesheet" href="/reports.css?v=56" />
-    <link rel="stylesheet" href="/reply.css?v=56" />
-    <link rel="stylesheet" href="/photos.css?v=56" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=57" />
+    <link rel="stylesheet" href="/style.css?v=57" />
+    <link rel="stylesheet" href="/rooms.css?v=57" />
+    <link rel="stylesheet" href="/workspace.css?v=57" />
+    <link rel="stylesheet" href="/conversation.css?v=57" />
+    <link rel="stylesheet" href="/terminals.css?v=57" />
+    <link rel="stylesheet" href="/members.css?v=57" />
+    <link rel="stylesheet" href="/files.css?v=57" />
+    <link rel="stylesheet" href="/reports.css?v=57" />
+    <link rel="stylesheet" href="/reply.css?v=57" />
+    <link rel="stylesheet" href="/photos.css?v=57" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -110,10 +110,9 @@
                 <h2 id="room-name"></h2>
                 <span id="room-state" hidden></span>
                 <button id="show-work" type="button" aria-expanded="false" aria-controls="room-work">Details</button>
-                <button id="show-terminals" aria-label="Terminals" aria-controls="room-terminals">Terminals</button>
-                <button id="return-room" aria-controls="room-terminals" hidden>← Room</button>
+                <button id="show-terminals" hidden aria-controls="room-terminals">Terminals</button>
+                <button id="return-room" aria-controls="room-terminals" hidden>← Back to chat</button>
                 <div class="room-actions">
-                  <button id="room-new-terminal" type="button" aria-haspopup="dialog">New terminal</button>
                   <button id="rename-room">Rename</button>
                   <button id="delete-room" class="danger">Delete room</button>
                   <button id="toggle-agents" aria-expanded="false" aria-controls="roster">Agents</button>
@@ -160,19 +159,7 @@
                   <div id="room-closed" hidden><span id="room-closed-text"></span><button type="button" id="room-reopen">Reopen</button></div>
                 </div>
                 <section id="room-terminals" aria-label="Room terminals" hidden>
-                  <div id="dock-resize" role="separator" tabindex="0" aria-label="Resize terminals" aria-controls="room-terminals" title="Drag to resize, or use the arrow keys. Home and End go to the limits."></div>
-                  <div class="terminal-tools">
-                    <strong id="dock-title">Terminals</strong>
-                    <select id="room-session" aria-label="Open a live session"></select>
-                    <button type="button" id="dock-minimize">Minimize</button>
-                    <button type="button" id="dock-restore">Restore</button>
-                    <button type="button" id="dock-close">Close</button>
-                  </div>
-                  <div id="dock-tabs">
-                    <div id="room-terminal-tabs" role="tablist" aria-label="Room terminals"></div>
-                    <div id="room-terminal-closes"></div>
-                  </div>
-                  <div id="dock-offer" role="status" hidden><span id="offer-text"></span><button type="button" id="offer-keep"></button><button type="button" id="offer-dismiss">Not now</button></div>
+                  <label class="terminal-tools" hidden>Switch agent<select id="room-agent-switch"></select></label>
                   <div id="room-terminal-empty" role="status"></div>
                 </section>
                 <aside id="roster">
@@ -502,7 +489,7 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
             <div class="actions">
               <button type="button" id="unlink">Unpin</button>
               <button type="button" id="cancel-link">Cancel</button>
-              <button class="primary" id="save-link">Pin a session</button>
+              <button class="primary" id="save-link">Pin a tab</button>
             </div>
           </form>
         </dialog>
@@ -609,7 +596,7 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
           <h2 id="manage-title"></h2>
           <p id="manage-target"><strong id="manage-session"></strong> on <strong id="manage-machine"></strong></p>
           <p id="manage-effect"></p>
-          <p id="manage-impact">All viewers lose their Tether streams and typing access. Shared room links and agent pins for this session may be removed even if the change fails.</p>
+          <p id="manage-impact">All viewers lose their Tether streams and typing access. Older session links and agent pins without a tab may be removed even if the change fails. Saved tabs stay on the agent.</p>
           <label id="manage-label" for="manage-name"></label>
           <input id="manage-name" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="manage-help manage-error" />
           <small id="manage-help"></small>
@@ -627,13 +614,21 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
               <label><input type="radio" name="start" value="agent" /><span><strong>Room with an agent</strong><small>Choose its machine now.</small></span></label>
               <label><input type="radio" name="start" value="task" /><span><strong>Task</strong><small>Write down what needs doing.</small></span></label>
               <label><input type="radio" name="start" value="research" /><span><strong>Research</strong><small>Keep a question and its findings.</small></span></label>
-              <label><input type="radio" name="start" value="live" /><span><strong>Running session</strong><small>Talk around a terminal that is already open.</small></span></label>
+              <label><input type="radio" name="start" value="live" /><span><strong>Running session</strong><small>Use a live Zellij tab as the first agent.</small></span></label>
+            </fieldset>
+            <fieldset id="agent-kind" aria-label="Add agent from" hidden>
+              <label><input type="radio" name="agent_kind" value="chat" checked /><span><strong>New chat agent</strong></span></label>
+              <label><input type="radio" name="agent_kind" value="live" /><span><strong>From running session</strong></span></label>
             </fieldset>
             <p id="setup-step" tabindex="-1" hidden></p>
             <small id="setup-old" hidden>Rooms for tasks, research and running sessions need a newer Tether server.</small>
             <div id="setup-kept" role="status" hidden><span>Your unsaved draft is back.</span><button type="button" id="setup-restart">Start over</button></div>
             <fieldset id="brief-field" hidden><label for="room-brief" id="brief-label">What needs to be done?</label><textarea name="brief" id="room-brief" rows="4" maxlength="4096" required></textarea></fieldset>
-            <fieldset id="session-field" hidden><div class="field"><label for="room-live">Running session</label><select name="session" id="room-live" required aria-describedby="session-note"></select><small id="session-note"></small></div></fieldset>
+            <fieldset id="session-field" hidden>
+              <div class="field"><label for="room-live">Live Zellij tab</label><select name="session" id="room-live" required aria-describedby="session-note"></select>
+                <small id="session-note">Opens view only. Use Enable typing in the terminal to interact with the running process. Room messages stay in chat.</small></div>
+              <div class="field"><label for="terminal-agent-name">Agent name</label><input id="terminal-agent-name" name="terminal_name" required maxlength="32" pattern="[a-zA-Z0-9_\-]+" title="Letters, numbers, - and _" autocomplete="off" autocapitalize="none" spellcheck="false" /></div>
+            </fieldset>
             <label id="title-field">Room title<input name="title" required maxlength="160" placeholder="Release planning" /></label>
             <fieldset id="source-field" hidden><label>Source link (optional)<input name="source_url" type="text" inputmode="url" maxlength="2048" placeholder="https://" autocapitalize="none" spellcheck="false" /></label></fieldset>
             <fieldset id="place-field" hidden>
@@ -695,9 +690,9 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
             <fieldset id="extra-fields">
               <details id="more-fields">
                 <summary>More options <span id="more-summary"></span></summary>
-                <div class="field"><label for="agent-model">Model</label><input name="model" id="agent-model" list="model-list" maxlength="128" autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="model-note" /><datalist id="model-list"></datalist><div id="model-choices" role="group" aria-label="Models used before"></div><small id="model-note">Leave it empty for the default, or type any model name that CLI accepts.</small></div>
+                <div class="field" id="model-field"><label for="agent-model">Model</label><input name="model" id="agent-model" list="model-list" maxlength="128" autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="model-note" /><datalist id="model-list"></datalist><div id="model-choices" role="group" aria-label="Models used before"></div><small id="model-note">Leave it empty for the default, or type any model name that CLI accepts.</small></div>
                 <div class="field" id="history-field"><label for="agent-history">Room history it reads</label><select name="start_from" id="agent-history" aria-describedby="history-note"></select><small id="history-note"></small></div>
-                <div class="field" id="pin-field"><label for="agent-terminal">Pin a live terminal</label><select name="terminal" id="agent-terminal" aria-describedby="pin-note"></select><small id="pin-note">A shortcut to a session you open and type in yourself. Messages still go to the agent, and nothing is typed into the terminal.</small></div>
+                <div class="field" id="pin-field"><label for="agent-terminal">Pin a live terminal</label><select name="terminal" id="agent-terminal" aria-describedby="pin-note"></select><small id="pin-note">Opens this tab view only. Messages still go to the chat agent.</small></div>
               </details>
               <small id="start-note">Nothing starts now. The agent runs when you send it a message, and the CLI’s own sign-in is used then. Room messages go to that provider. Use trusted projects only.</small>
             </fieldset>
@@ -748,7 +743,6 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
                   <span id="term-pane" class="term-name"></span>
                   <span id="term-note" class="term-note" role="status"></span>
                 </div>
-                <button id="term-back" class="term-btn" type="button" hidden></button>
               </div>
               <button id="term-photo" class="term-btn" type="button" aria-label="Share photos with this terminal" aria-haspopup="dialog" title="Share photos with this terminal" disabled>
                 <svg width="20" height="20" aria-hidden="true"><use href="#photo-icon"/></svg>
@@ -765,9 +759,6 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
                       <button id="term-copy" class="term-btn" type="button" aria-haspopup="dialog" disabled>Copy &amp; links</button>
                       <button id="term-paste" class="term-btn" type="button" aria-haspopup="dialog" disabled>Paste text</button>
                     </div>
-                    <button id="term-share" class="term-btn" type="button" hidden></button>
-                    <button id="term-unshare" class="term-btn" type="button" hidden>Stop sharing with this room</button>
-                    <button id="term-manager" class="term-btn" type="button" hidden>Open in Terminals</button>
                     <div id="term-manage" hidden>
                       <button id="term-rename" class="term-btn" type="button" aria-haspopup="dialog">Rename session…</button>
                       <button id="term-end" class="term-btn" type="button" aria-haspopup="dialog">End session…</button>
@@ -971,8 +962,8 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
         <button type="button" class="term-btn" id="photo-share" disabled>Share photos</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=56"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=56"></script>
-    <script type="module" src="/app.js?v=56"></script>
+    <script src="/vendor/xterm/xterm.js?v=57"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=57"></script>
+    <script type="module" src="/app.js?v=57"></script>
   </body>
 </html>

@@ -86,6 +86,7 @@ class Machine:
     retired: set[str] = field(default_factory=set)
     prompts: list[dict] | None = None
     photo_epoch: str | None = None
+    room_tabs: bool = False
 
     def visible(self) -> list[dict]:
         live = {s["name"] for s in self.sessions if not s["exited"]}
@@ -104,6 +105,8 @@ class Stream:
         default_factory=lambda: asyncio.Queue(maxsize=MAX_PENDING_OUTPUT)
     )
     sender: asyncio.Task | None = None
+    tab: dict | None = None
+    opening: asyncio.TimerHandle | None = None
 
 
 @dataclass
@@ -180,6 +183,22 @@ class TermRelay:
             m, session
         )
 
+    def has_tab(self, machine: str, session: str, tab: object) -> bool:
+        m = self.machines.get(machine)
+        return bool(
+            m
+            and m.room_tabs
+            and m.complete
+            and P.valid_tab(tab)
+            and not self.is_progress(machine, session)
+            and not self.changing(m, session)
+            and not P.target_error({"session": session}, m.sessions)
+            and any(
+                s["name"] == session and tab in s.get("room_tabs", ())
+                for s in m.sessions
+            )
+        )
+
     async def close_sessions(self, m: Machine, names: set[str]) -> None:
         streams = [
             s
@@ -205,6 +224,21 @@ class TermRelay:
             and len(m.sessions) == len(raw)
             and all(type(item.get("exited")) is bool for item in raw)
         )
+        if m.room_tabs and m.complete:
+            for source, item in zip(raw, m.sessions, strict=True):
+                if (
+                    not self.is_progress(m.name, item["name"])
+                    and not P.target_error({"session": item["name"]}, m.sessions)
+                    and (tabs := P.listed_tabs(source))
+                ):
+                    item["room_tabs"] = tabs
+        for st in list(self.streams.values()):
+            if (
+                st.connector is m.ws
+                and st.tab
+                and not self.has_tab(m.name, st.session, st.tab)
+            ):
+                await self._close_stream(st.id, "Tab unavailable", tell_connector=True)
         if m.generation and m.complete:
             names = Counter(s["name"].lower() for s in m.sessions)
             ids = Counter(
@@ -259,6 +293,7 @@ class TermRelay:
                     "agent_options": m.agent_options,
                     "claude_profiles": m.claude_profiles,
                     "transport": m.transport,
+                    **({"room_tabs": True} if m.room_tabs else {}),
                     **({"pair_id": m.pair_id} if m.pair_id else {}),
                     "create": m.create,
                     "manage": bool(m.generation),
@@ -289,6 +324,8 @@ class TermRelay:
         st = self.streams.pop(sid, None)
         if not st:
             return
+        if st.opening:
+            st.opening.cancel()
         await self.photos.closed(st)
         if st.sender and st.sender is not asyncio.current_task():
             st.sender.cancel()
@@ -296,6 +333,9 @@ class TermRelay:
                 await st.sender
         if tell_connector:
             await self._send(st.connector, P.frame(P.TERM_DETACH, {"stream": sid}))
+        if st.opening:
+            await self._send(st.ui, P.frame(P.TERM_ERROR, {"message": reason}))
+            return
         await self._send(
             st.ui, P.frame(P.TERM_CLOSED, {"stream": sid, "reason": reason})
         )
@@ -415,6 +455,9 @@ class TermRelay:
                 return
             projects = p.get("projects")
             registration = {"ok": True}
+            room_tabs = p.get("room_tabs") is True and p.get("backend") == "zellij"
+            if room_tabs:
+                registration["room_tabs"] = True
             photo_epoch = None
             if p.get("photos") is True and p.get("backend", "zellij") == "zellij":
                 registration["photos"] = True
@@ -444,6 +487,7 @@ class TermRelay:
                 pair_id=p.get("pair_id"),
                 create=p.get("create") is True,
                 generation=generation,
+                room_tabs=room_tabs,
                 photo_epoch=photo_epoch,
             )
             self.by_ws[ws] = name
@@ -493,6 +537,30 @@ class TermRelay:
         st = self.streams.get(str(p.get("stream", "")))
         if not st or st.connector is not ws:
             return  # only the machine a stream belongs to may write to it
+
+        if st.tab and not self.has_tab(m.name, st.session, st.tab):
+            await self._close_stream(st.id, "Tab unavailable", tell_connector=True)
+            return
+        if st.opening and type_ != P.TERM_CLOSED:
+            if (
+                type_ != P.TERM_TAB_READY
+                or p.get("session") != st.session
+                or p.get("tab") != st.tab
+            ):
+                await self._close_stream(
+                    st.id, "Could not verify the selected tab.", tell_connector=True
+                )
+                return
+            st.opening.cancel()
+            st.opening = None
+            await self._send(
+                st.ui,
+                P.frame(
+                    P.TERM_OPENED,
+                    dict(stream=st.id, machine=m.name, session=st.session, tab=st.tab),
+                ),
+            )
+            return
 
         if type_ == P.TERM_OUTPUT:
             chunk = p.get("data")
@@ -579,11 +647,29 @@ class TermRelay:
             await self.management.request(ws, p)
             return
 
-        if type_ == P.TERM_OPEN:
+        if type_ in (P.TERM_OPEN, P.TERM_OPEN_TAB):
             machine = p.get("machine")
             session = p.get("session")
             m = self.machines.get(machine) if isinstance(machine, str) else None
             known = [s for s in m.sessions if s["name"] == session] if m else []
+            focused = type_ == P.TERM_OPEN_TAB
+            if (focused or "tab" in p) and not (
+                focused
+                and m
+                and isinstance(session, str)
+                and self.has_tab(m.name, session, p.get("tab"))
+            ):
+                await self._send(
+                    ws,
+                    P.frame(
+                        P.TERM_ERROR,
+                        {
+                            "message": "This tab is unavailable. "
+                            "Check the machine, session and tab."
+                        },
+                    ),
+                )
+                return
             if (
                 not m
                 or len(known) != 1
@@ -621,14 +707,23 @@ class TermRelay:
                 )
                 return
             sid = uuid.uuid4().hex
-            self.streams[sid] = Stream(sid, ws, m.name, session, m.ws)
-            await self._send(
-                ws,
-                P.frame(
-                    P.TERM_OPENED,
-                    {"stream": sid, "machine": m.name, "session": session},
-                ),
-            )
+            st = self.streams[sid] = Stream(sid, ws, m.name, session, m.ws)
+            if focused:
+                st.tab = p["tab"].copy()
+                st.opening = asyncio.get_running_loop().call_later(
+                    10,
+                    lambda: asyncio.create_task(
+                        self._close_stream(sid, "Tab verification timed out.", True)
+                    ),
+                )
+            else:
+                await self._send(
+                    ws,
+                    P.frame(
+                        P.TERM_OPENED,
+                        {"stream": sid, "machine": m.name, "session": session},
+                    ),
+                )
             if (
                 sid not in self.streams
                 or self.changing(m, session)
@@ -639,10 +734,11 @@ class TermRelay:
             await self._send(
                 m.ws,
                 P.frame(
-                    P.TERM_ATTACH,
+                    P.TERM_ATTACH_TAB if focused else P.TERM_ATTACH,
                     {
                         "stream": sid,
                         "session": session,
+                        **({"tab": st.tab} if focused else {}),
                         **({"manage_id": identity} if identity else {}),
                         "rows": _clamp(p.get("rows"), 5, 300, 30),
                         "cols": _clamp(p.get("cols"), 10, 500, 100),
@@ -659,7 +755,15 @@ class TermRelay:
         if type_ == P.TERM_CLOSE:
             await self._close_stream(st.id, "closed", tell_connector=True)
             return
-        if not m or m.ws is not st.connector or self.changing(m, st.session):
+        if (
+            st.opening
+            or not m
+            or m.ws is not st.connector
+            or self.changing(m, st.session)
+        ):
+            return
+        if st.tab and not self.has_tab(st.machine, st.session, st.tab):
+            await self._close_stream(st.id, "Tab unavailable", tell_connector=True)
             return
         # An already open global session can be identified as progress later.
         if type_ in (P.TERM_TYPING, P.TERM_INPUT) and self.is_progress(

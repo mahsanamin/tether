@@ -1,15 +1,15 @@
-// The room details panel: what the room is for, its plan and links, the shared
+// The room details panel: what the room is for, its plan and links, the
 // session it started from, and its life cycle. People write all of it. Nothing
 // is extracted, summarized or sent from here. What messages report is listed
 // apart, by reports.js, and what sessions say they are doing by statements.js.
 // Neither ever fills in these details.
-import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=56";
-import { copyText, roomLink } from "./links.js?v=56";
-import { createReports } from "./reports.js?v=56";
-import { statusOf } from "./roomlist.js?v=56";
-import { createSeen } from "./seen.js?v=56";
-import { createStatements, mark } from "./statements.js?v=56";
-import { briefName, createPlace, PURPOSES } from "./setup.js?v=56";
+import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=57";
+import { copyText, roomLink } from "./links.js?v=57";
+import { createReports } from "./reports.js?v=57";
+import { statusOf } from "./roomlist.js?v=57";
+import { createSeen } from "./seen.js?v=57";
+import { createStatements, mark } from "./statements.js?v=57";
+import { briefName, createPlace, PURPOSES } from "./setup.js?v=57";
 
 const TEXT = ["title", "brief", "source_url", "intent", "context", "now", "next"];
 const LABELS = { title: "Title", brief: "Brief", source_url: "Source link", intent: "Intent", context: "Context", now: "Now",
@@ -38,8 +38,7 @@ const DELETE = ["room_delete", "Delete room"];
 export const roomActions = (r, supports) => [...ACTIONS[statusOf(r)].filter(([type]) => type === "room_rename" || supports(type)), DELETE];
 
 // ctx: room(), rooms(), supports(name), online(), locked(), request(type, data, extra),
-// edit(type) for a named confirmation, live(pair), sessions(), openShared(pair),
-// keep(pair) and unshare(pair) confirm replacement or removal,
+// edit(type) for a named confirmation, live(pair), chooseTab(pair),
 // addressed(agentId, text), closed() after the panel hides, open(target) to
 // show a message.
 export function createWork(ctx) {
@@ -357,101 +356,83 @@ export function createWork(ctx) {
     };
   };
 
-  // The session a live room started from stays named after it ends, goes
-  // offline or is replaced. Every change is one explicit choice.
+  // Keep historical session links in Details. Opening one requires a named
+  // agent and an explicit tab choice. Never attach this session by name.
+  const unshare = el("share-dialog");
+  let removing;
+  function confirmLink() {
+    if (!unshare.open) return;
+    const r = ctx.room();
+    if (r?.id !== removing.room_id || statusOf(r) !== "open"
+      || !r.terminals?.some(t => equal(t, removing))) return unshare.close();
+    el("share-confirm").disabled = ctx.locked();
+  }
+  el("share-cancel").onclick = () => unshare.close();
+  el("share-confirm").onclick = () => {
+    confirmLink();
+    if (!unshare.open || ctx.locked()) return;
+    unshare.close();
+    ctx.request("room_terminal_unlink", removing);
+  };
   function live(r) {
     const box = el("work-live"), source = r.live_source, links = r.terminals || [], open = statusOf(r) === "open";
-    const first = !source && !links.length;
-    box.hidden = first && (!open || !ctx.supports("room_terminal_link"));
+    box.hidden = !source && !links.length;
     if (box.hidden) return;
-    const all = [...(source ? [source] : []), ...links];
-    const states = all.map(p => ctx.live(p));
-    const sessions = ctx.sessions(), can = !ctx.locked() && ctx.supports("room_terminal_replace") && ctx.supports("room_terminal_link");
-    const key = JSON.stringify([r.id, source, links, states, open, can, ctx.online(), sessions]);
+    const name = t => t.session + " on " + t.machine;
+    const key = JSON.stringify([r.id, source, links, open, ctx.locked(), links.map(ctx.live),
+      ctx.supports("room_tabs"), ctx.supports("room_terminal_unlink"), r.agents.map(a => [a.machine, a.terminal])]);
     if (key === liveKey) return;
     liveKey = key;
-    const chosen = el("replace-session")?.selectedOptions[0]?.textContent, active = document.activeElement?.id;
-    const name = p => p.session + " on " + p.machine;
-    const parts = [node("h4", "Shared session")];
-    const words = { live: "Running", ended: "Ended", offline: "Machine offline" };
-    const line = (label, p) => {
-      const row = node("p", null, "session-line");
-      row.append(label + " ", node("strong", name(p)), node("span", words[ctx.live(p)], "session-state " + ctx.live(p)));
-      return row;
-    };
-    const using = links.some(p => equal(p, source));
-    if (source) parts.push(line("Started from", source));
-    for (const p of links) if (!equal(p, source)) parts.push(line("Now sharing", p));
-    if (open) {
-      const actions = node("div", null, "actions");
-      for (const p of links) {
-        const b = button(links.length > 1 ? "Open " + name(p) : "Open session", () => ctx.openShared(p), "open-shared");
-        b.disabled = !ctx.online() || ctx.live(p) !== "live";
-        b.setAttribute("aria-label", "Open " + name(p));
-        const stop = button(links.length > 1 ? "Stop sharing " + name(p) : "Stop sharing", () => ctx.unshare(p), "unlink-shared");
+    const parts = [node("h4", "Session history")];
+    if (source && !links.some(p => equal(p, source))) parts.push(node("p", "Started from " + name(source)));
+    for (const p of links) {
+      const state = ctx.live(p);
+      const label = { live: "Running", ended: "Ended", offline: "Machine offline" }[state];
+      const prefix = equal(p, source) ? "Started from " : "";
+      parts.push(node("p", prefix + name(p) + " · " + label, "session-line"));
+      if (!open) continue;
+      const row = node("div", null, "actions");
+      if (ctx.supports("room_tabs") && !r.agents.some(a => a.machine === p.machine && a.terminal === p.session)) {
+        const add = button("Add a tab as an agent", () => ctx.chooseTab(p), "open-shared");
+        add.disabled = ctx.locked() || state !== "live";
+        row.append(add);
+      }
+      if (ctx.supports("room_terminal_unlink")) {
+        const stop = button("Remove session link", () => {
+          removing = { room_id: r.id, machine: p.machine, session: p.session };
+          el("share-title").textContent = "Remove session link?";
+          el("share-text").textContent = "Remove " + name(p) + " from this room? The session keeps running and agent pins stay.";
+          el("share-confirm").textContent = "Remove link";
+          unshare.showModal();
+          confirmLink();
+          el("share-cancel").focus();
+        }, "unlink-shared");
         stop.disabled = ctx.locked();
-        stop.hidden = !ctx.supports("room_terminal_unlink");
-        stop.setAttribute("aria-label", "Stop sharing " + name(p));
-        actions.append(b, stop);
+        row.append(stop);
       }
-      if (source && !using) {
-        const back = button("Return to " + name(source), () => ctx.keep(source), "return-session");
-        back.disabled = !can || ctx.live(source) !== "live";
-        actions.append(back);
-      }
-      if (actions.childElementCount) parts.push(actions);
-      // Offered for a first session, and to recover from one that is not running.
-      if (first || !links.length || links.some(p => ctx.live(p) !== "live")) {
-        const spare = sessions.filter(s => !links.some(p => p.machine === s.machine && p.session === s.session));
-        if (!spare.length) parts.push(node("p", first ? "No running session to share. Start one with New terminal." : "No other running session to share. Your room keeps its history."));
-        else {
-          const label = node("label", first ? "Share a running session" : "Share another running session"), select = node("select"), row = node("div", null, "with-button");
-          select.id = "replace-session";
-          options(select, [["", "Choose a session"], ...spare.map((s, i) => [String(i), name(s)])]);
-          const use = button("Share", () => {
-            const s = spare[Number(select.value)];
-            if (!select.value || !s) return;
-            ctx.keep(s);
-          });
-          use.id = "replace-save";
-          use.disabled = true;
-          const takes = node("small", "", "replaces");
-          select.onchange = () => {
-            const old = links.find(p => p.machine === spare[Number(select.value)]?.machine);
-            use.disabled = !can || !select.value;
-            use.textContent = select.value && old ? "Replace" : "Share";
-            takes.textContent = select.value && old ? "Replaces " + name(old) + " for everyone in this room." : "";
-          };
-          select.value = String(Math.max(-1, spare.findIndex(s => name(s) === chosen))).replace("-1", "");
-          select.onchange();
-          label.htmlFor = select.id;
-          row.append(select, use);
-          parts.push(label, row, takes);
-        }
-      }
-      if (links.length) parts.push(node("small", "Everyone in this room sees this session. An agent's pin is separate and belongs to that agent."));
+      if (row.childElementCount) parts.push(row);
     }
     box.replaceChildren(...parts);
-    if (active === "replace-session") el(active)?.focus();
   }
 
   // Move the brief into the message box for one chosen agent. Never sends.
   let agentsKey;
   function brief(r) {
-    const usable = statusOf(r) === "open" && !!r.brief && r.agents.length > 0;
+    const agents = r.agents.filter(a => a.kind !== "terminal");
+    const usable = statusOf(r) === "open" && !!r.brief && agents.length > 0;
     el("work-brief").hidden = !usable;
     if (!usable) return;
-    const key = JSON.stringify([r.id, r.agents.map(a => [a.id, a.name])]);
+    const key = JSON.stringify([r.id, agents.map(a => [a.id, a.name])]);
     if (key === agentsKey) return;
     const select = el("brief-agent"), before = agentsKey?.includes(r.id) ? select.value : "";
     agentsKey = key;
-    options(select, [...(r.agents.length > 1 ? [["", "Choose an agent"]] : []), ...r.agents.map(a => [a.id, "@" + a.name])], before);
+    options(select, [...(agents.length > 1 ? [["", "Choose an agent"]] : []), ...agents.map(a => [a.id, "@" + a.name])], before);
     el("brief-draft").disabled = !select.value;
   }
   el("brief-agent").onchange = () => { el("brief-draft").disabled = !el("brief-agent").value; };
   el("brief-draft").onclick = () => {
     const r = ctx.room(), id = el("brief-agent").value;
-    if (!r.agents.some(a => a.id === id)) return;
+    if (!r.agents.some(a => a.id === id && a.kind !== "terminal")) return;
     const text = briefText(r);
     close(false);
     ctx.addressed(id, text);
@@ -477,6 +458,7 @@ export function createWork(ctx) {
   }
 
   function render() {
+    confirmLink();
     const r = ctx.room();
     el("show-work").setAttribute("aria-expanded", String(!panel.hidden));
     if (!r) panel.hidden = true;

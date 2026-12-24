@@ -14,7 +14,7 @@ const result = document.querySelector("#result");
 const source = await (await fetch("/web/index.html")).text();
 const assert = (ok, label) => { if (!ok) throw Error(label); };
 const eq = (a, b, label) => assert(JSON.stringify(a) === JSON.stringify(b), label + ": " + JSON.stringify(a) + " is not " + JSON.stringify(b));
-const FEATURES = ["room_update","room_agent_identity","room_terminal_link","room_terminal_replace","room_terminal_unlink","room_close","room_reopen",
+const FEATURES = ["room_tabs","room_update","room_agent_identity","room_terminal_link","room_terminal_replace","room_terminal_unlink","room_close","room_reopen",
   "room_archive","room_restore","room_mark_read","room_agent_pause","room_agent_resume","room_agent_permission","room_agent_add_terminal"];
 const copy = value => JSON.parse(JSON.stringify(value));
 const uid = (kind, n) => kind.repeat(8) + "-0000-4000-8000-" + String(n).padStart(12, "0");
@@ -78,7 +78,8 @@ async function check(width, theme, modern) {
     }
   };
   const progress = "room-1234567890abcdef";
-  const studio = {name:"studio",transport:"local",sessions:[{name:"build"},{name:progress}],prompts:[],reported:true,agent_options:true,claude_profiles:[],
+  const tab = {id:"c".repeat(32),name:"build"};
+  const studio = {name:"studio",transport:"local",room_tabs:true,sessions:[{name:"build",tabs:["build"],room_tabs:[tab],exited:false},{name:progress}],prompts:[],reported:true,agent_options:true,claude_profiles:[],
     projects:["api"],providers:["codex","claude"],create:true};
   const worker = (n, name, extra = {}) => ({id:uid("a", n), name, machine:"studio", project:"api", provider:"codex", model:"", permission:"read-only",
     state:"idle", session:null, terminal:"", paused:false, start_from:"recent", ...extra});
@@ -115,7 +116,7 @@ async function check(width, theme, modern) {
   const ack = extra => receive("room_ack", {request_id:last().payload.request_id, room_id:last().payload.room_id, ...extra});
 
   const long = Array.from({length:60}, (_, i) => "Line " + (i + 1) + " of a long answer").join("\n");
-  const main = make(1, "Release", {agents:[worker(1, "builder", {terminal:"build"}), worker(2, "reviewer")]});
+  const main = make(1, "Release", {agents:[worker(1, "builder", {terminal:"build",tab}), worker(2, "reviewer")]});
   main.messages = [say(1, "You", 1, "Please check the build.", at(3, 0)), say(2, "builder", 1, long, at(3, 1)), say(3, "builder", 1, "Second part.", at(3, 2)),
     say(4, "reviewer", 2, "Looks right to me.", at(1, 0)),
     ...Array.from({length:30}, (_, i) => say(10 + i, i % 2 ? "builder" : "reviewer", i % 2 ? 1 : 2, "Update number " + i, at(0, i * 7)))];
@@ -608,7 +609,7 @@ async function check(width, theme, modern) {
   state();
   assert(ink(cardsNow()[0]) === ink(turn(400)) && ink(card(1)) === ink(turn(400)) &&
     style(cardsNow()[0]).borderLeftColor === ink(turn(400)), "the open question follows the saved color");
-  assert(cardsNow()[0].querySelector(".open-session").textContent === "Open build" && !cardsNow()[1].querySelector(".open-session"), "the exact session");
+  assert((modern ? cardsNow()[0].querySelector(".open-session")?.textContent === "Open build" : !cardsNow()[0].querySelector(".open-session")) && !cardsNow()[1].querySelector(".open-session"), "the exact session");
   fits("questions");
   const count = writes();
   cardsNow()[1].querySelector(".dismiss-question").click();
@@ -639,7 +640,7 @@ async function check(width, theme, modern) {
   await wait(10);
   assert(ink(waiting()) !== previous, "Needs input reflects a recolor");
   assert(doc.activeElement === waiting().querySelector("textarea"), "Needs input keeps focus");
-  assert(waiting().querySelector(".open-session") && waiting().querySelector(".dismiss-question"), "same choices");
+  assert(!!waiting().querySelector(".open-session") === modern && waiting().querySelector(".dismiss-question"), "same choices");
   waiting().querySelector(".see-in-chat").click();
   await wait(60);
   assert(shown("rooms-view") && hist.dataset.room === main.id && turn(400).classList.contains("linked") && writes() === count + 1, "see in chat from elsewhere");

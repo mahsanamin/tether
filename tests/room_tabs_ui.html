@@ -1,0 +1,264 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Room tab checks</title>
+<!-- Serve the repository locally and open /tests/room_tabs_ui.html. No live connector, server, credential or provider is used. -->
+<style>
+body {font:16px system-ui;margin:8px}
+iframe {flex:none;border:0;height:844px;display:block}
+#cases {display:flex;gap:10px}
+</style>
+<div id="result">Running…</div>
+<div id="cases"></div>
+<script type="module">
+const result = document.querySelector("#result");
+const source = await (await fetch("/web/index.html")).text();
+const assert = (ok, label) => { if (!ok) throw Error(label); };
+async function check(width, theme) {
+  const frame = document.createElement("iframe");
+  frame.width = width;
+  document.querySelector("#cases").append(frame);
+  const loaded = new Promise(resolve => frame.onload = resolve);
+  frame.srcdoc = source.replaceAll('="/', '="/web/').replace(/<script type="module"[^>]*><\/script>/, "");
+  await loaded;
+  const w = frame.contentWindow, doc = frame.contentDocument;
+  doc.documentElement.dataset.theme = theme;
+  const store = new Map();
+  Object.defineProperty(w, "localStorage", {configurable:true, value:{
+    getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k)}});
+  let socket;
+  const sent = [];
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      super();
+      socket = this;
+      queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
+    }
+    send(data) { sent.push(JSON.parse(data)); }
+  };
+  const script = doc.createElement("script");
+  script.type = "module";
+  script.src = "/web/app.js";
+  const started = new Promise(resolve => script.onload = resolve);
+  doc.body.append(script);
+  await started;
+  const receive = (type, payload) => socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload})}));
+  const el = id => doc.getElementById(id), last = () => sent.at(-1);
+  const click = id => el(id).click(), shown = id => el(id).offsetHeight > 0;
+  const f = el("room-form").elements, dialog = el("room-modal");
+  const text = id => el(id).textContent, problem = () => text("form-error");
+  const type = (input, value) => {
+    input.value = value;
+    input.dispatchEvent(new w.Event("input", {bubbles:true}));
+  };
+  const choose = (input, label) => {
+    const target = [...input.options].find(o => o.text === label);
+    assert(target && !target.disabled, "selectable " + label + " in " + input.id);
+    input.value = target.value;
+    input.dispatchEvent(new w.Event("change", {bubbles:true}));
+  };
+  const radio = (name, value) => [...f[name]].find(r => r.value === value).click();
+  const labels = input => [...input.options].map(o => o.text);
+  const tapSize = id => {
+    for (const suffix of ["-filter",""]) {
+      const select = el(id + suffix);
+      const height = select.getBoundingClientRect().height;
+      assert(height >= 42, select.id + " tap target is " + height + "px");
+    }
+  };
+  const fits = (node, label) => {
+    assert(doc.documentElement.scrollWidth <= width && node.scrollWidth <= node.clientWidth, label + " fits");
+    const r = node.getBoundingClientRect();
+    assert(r.left >= -1 && r.right <= width + 1 && r.bottom <= w.innerHeight + 1, label + " inside viewport");
+    for (const field of node.querySelectorAll("input,button,select")) {
+      if (field.closest("details:not([open])")) continue;
+      const box = field.getBoundingClientRect();
+      assert(!box.width || box.left >= r.left - 1 && box.right <= r.right + 1, label + " " + field.id + " fits");
+    }
+  };
+  const make = (id,name) => ({id:id.repeat(32),name});
+  const artist = make("a","Designer"), build = make("b","Build"), other = make("c","Designer"), test = make("d","Tests");
+  const row = (name,...tabs) => ({name,tabs:tabs.map(t => t.name),room_tabs:tabs,exited:false});
+  const games = row("Games",artist,build);
+  const studio = {name:"studio",transport:"local",reported:true,projects:["api"],providers:["codex"],
+    room_tabs:true,agent_options:true,claude_profiles:[],prompts:[],sessions:[games,row("Tools",test),
+      row("room-1234567890abcdef",make("1","Progress")),{...row("Gone",make("2","Gone")),exited:true}]};
+  const lab = {...studio,name:"lab",transport:"ssh",projects:[],providers:[],sessions:[row("Games",other)]};
+  const features = ["room_update","room_tabs","room_agent_identity","room_note","room_agent_add_terminal","room_terminal_unlink"];
+  const rooms = [];
+  const state = () => receive("rooms_state",{rooms,features});
+  const publish = (...machines) => receive("term_machines",{machines});
+  const ack = (p, id) => receive("room_ack",{request_id:p.request_id,room_id:"r",agent_id:id});
+  const opens = () => sent.filter(f => f.type === "term_open_tab");
+  const confirm = (stream, req = opens().at(-1).payload) => receive("term_opened",
+    {stream,machine:req.machine,session:req.session,tab:req.tab});
+  const idle = (a,id) => ({...a,id,state:"idle",session:null,paused:false});
+  const cards = () => el("agents").children;
+  const select = f.session, filter = el("room-live-filter"), search = el("room-live-search");
+  receive("welcome",{legacy:false,terminals:{machines:[studio,lab]}});
+  state();
+  click("new-room");
+  radio("start","live");
+  tapSize("room-live");
+  assert(filter.value === "" && shown("room-live-search") && labels(select).length === 5 && !select.value, "all four tabs, no forced session");
+  assert(!shown("agent-fields") && !shown("place-field") && !shown("setup-step") && el("room-submit").disabled, "no intermediate steps or implicit agent");
+  type(search,"desig");
+  assert(labels(select).join() === "Choose a tab,Designer · Games · studio,Designer · Games · lab", "same named tabs distinguished");
+  assert(select.nextElementSibling.textContent === "2 of 4 match", "count excludes placeholder");
+  fits(dialog,"tab search");
+  type(search,"games lab");
+  assert(labels(select).join() === "Choose a tab,Designer · Games · lab", "search includes session and machine");
+  choose(filter,"Games · studio");
+  assert(!search.value && labels(select).join() === "Choose a tab,Designer · Games · studio,Build · Games · studio", "session is a filter");
+  choose(select,"Designer · Games · studio");
+  assert(f.title.value === "Designer" && f.terminal_name.value === "Designer", "names suggested from tab");
+  type(f.title,"Game room");
+  choose(select,"Build · Games · studio");
+  assert(f.title.value === "Game room" && f.terminal_name.value === "Build", "only the automatic name changes");
+  choose(select,"Designer · Games · studio");
+  publish({...studio,sessions:[row("Games",make("f","Designer"),build)]},lab);
+  assert(problem().includes("unavailable") && el("room-submit").disabled, "same label, replaced tab");
+  publish(studio,lab);
+  click("room-submit");
+  const create = last().payload;
+  assert(last().type === "room_create" && create.title === "Game room" && create.purpose === "live" && !create.shared_terminal, "one save, no shared copy");
+  assert(Object.keys(create.agent).sort().join() === "kind,machine,name,tab,terminal" &&
+    create.agent.kind === "terminal" && create.agent.machine === "studio" && create.agent.terminal === "Games" &&
+    create.agent.tab.id === artist.id, "real agent identity only");
+  ack(create,"a");
+  assert(!opens().length, "no attach on an acknowledgement alone");
+  const room = {id:"r",title:create.title,purpose:"live",status:"open",revision:0,agents:[idle(create.agent,"a")],messages:[],terminals:[]};
+  rooms.push(room);
+  state();
+  assert(opens().length === 1 && opens()[0].payload.tab.id === artist.id && el("term-type").disabled, "wait for exact stream");
+  confirm("unexpected",{...opens()[0].payload,tab:build});
+  assert(last().type === "term_close" && last().payload.stream === "unexpected" && !shown("term-open") && text("room-terminal-empty").includes("verify"), "wrong tab released");
+  click("return-room");
+  assert(!shown("room-send") && !shown("hold-agents") && text("history").includes("Enable typing"), "terminal-only room has no chat recipient");
+  assert(cards().length === 1 && !cards()[0].querySelector(".edit-agent,.duplicate-agent,.permission-agent"), "one real terminal agent");
+  click("show-terminals");
+  confirm("first");
+  assert(shown("return-room") && !shown("term-close") && !shown("room-agent-switch") &&
+    text("term-name") === "Designer · Games · studio" && text("term-note") === "@Designer · View only", "one clear view");
+  fits(el("room-terminals"),"first terminal");
+  click("return-room");
+  assert(last().type === "term_close", "back releases the view");
+  if (width <= 1100) click("toggle-agents");
+  click("add-agent");
+  const geometry = () => [dialog,el("modal-heading"),el("agent-kind")].map(node => node.getBoundingClientRect().top).join();
+  const initial = geometry();
+  radio("agent_kind","live");
+  tapSize("room-live");
+  assert(geometry() === initial && !select.value && !filter.value && !search.value, "new member keeps the modal top and starts fresh");
+  choose(select,"Designer · Games · lab");
+  assert(f.terminal_name.value === "Designer-2", "avoids duplicate names across computers");
+  fits(dialog,"Add agent");
+  click("room-submit");
+  const add = last().payload;
+  assert(last().type === "room_agent_add" && add.kind === "terminal" && add.machine === "lab" && add.tab.id === other.id && !add.provider, "existing process on a terminal-only machine");
+  room.agents.push(idle({kind:add.kind,name:add.name,machine:add.machine,terminal:add.terminal,tab:add.tab},"b"));
+  state();
+  assert(opens().length === 2, "state alone never opens a terminal");
+  ack(add,"b");
+  assert(opens().length === 3 && opens()[2].payload.tab.id === other.id, "state before acknowledgement");
+  confirm("second");
+  assert(shown("room-agent-switch") && text("term-note").includes("@Designer-2"), "active agent named");
+  choose(el("room-agent-switch"),"@Designer");
+  assert(last().type === "term_open_tab" && last().payload.tab.id === artist.id, "switch to the other identically named session and tab");
+  confirm("again");
+  click("return-room");
+
+  // The regular chat agent, then both ways to edit its optional pin.
+  click("add-agent");
+  el("more-fields").open = true;
+  tapSize("agent-terminal");
+  assert(labels(f.terminal).join() === "No terminal,Designer · Games · studio,Build · Games · studio,Tests · Tools · studio" &&
+    !f.terminal.value && !el("agent-terminal-filter").value, "agent machine's tabs, No terminal by default");
+  type(f.name,"helper");
+  type(el("agent-terminal-search"),"Games");
+  assert(labels(f.terminal).length === 3, "chat pin searches sessions too");
+  choose(f.terminal,"Build · Games · studio");
+  click("room-submit");
+  const chat = last().payload;
+  assert(last().type === "room_agent_add" && chat.permission === "read-only" && chat.provider === "codex" && chat.terminal === "Games" && chat.tab.id === build.id, "atomic chat pin");
+  const helper = idle({name:"helper",machine:"studio",provider:"codex",project:"api",model:"",permission:"read-only",terminal:"Games",tab:build},"c");
+  room.agents.push(helper);
+  ack(chat,"c");
+  state();
+  assert(opens().length === 4, "a chat pin is only a shortcut");
+  const edit = () => cards()[2].querySelector(".edit-agent").click();
+  edit();
+  assert(f.terminal.selectedOptions[0].text === "Build · Games · studio" && !shown("model-field"), "edit shows the actual pin");
+  choose(el("agent-terminal-filter"),"Tools · studio");
+  assert(f.terminal.selectedOptions[0].text === "Build · Games · studio (current selection)", "filtering keeps a live pin");
+  type(el("agent-terminal-search"),"studio");
+  assert(f.terminal.nextElementSibling.textContent === "1 of 1 match", "retained pin and No terminal do not count as matches");
+  choose(f.terminal,"Tests · Tools · studio");
+  type(f.role,"Review releases");
+  click("room-submit");
+  const change = last().payload;
+  assert(last().type === "room_agent_update" && change.role === "Review releases" && change.terminal === "Tools" && change.tab.id === test.id && !change.provider, "edit identity and pin together");
+  Object.assign(helper,{role:change.role,terminal:change.terminal,tab:change.tab});
+  ack(change,"c");
+  state();
+  edit();
+  choose(f.terminal,"No terminal");
+  click("room-submit");
+  assert(last().type === "room_agent_update" && last().payload.terminal === "" && !("tab" in last().payload), "explicit removal");
+  helper.terminal = "";
+  delete helper.tab;
+  ack(last().payload,"c");
+  state();
+  type(el("draft"),"@Designer do not send this");
+  assert(el("room-send").disabled && text("draft-note").includes("Enable typing"), "no fake chat recipient");
+  click("room-send");
+  type(el("draft"),"@helper keep me");
+  assert(!el("room-send").disabled && text("send-to") === "To @helper", "chat routing stays independent");
+  helper.terminal = "Games";
+  room.terminals = [{machine:"studio",session:"Games"}];
+  state();
+  const before = opens().length;
+  cards()[2].querySelector(".terminal-link").click();
+  assert(el("terminal-picker").open && el("link-session-filter").selectedOptions[0].text === "Games · studio" &&
+    el("save-link").disabled && opens().length === before, "legacy link requires a tab, never chooses a sibling");
+  fits(el("terminal-picker"),"legacy picker");
+  tapSize("link-session");
+  choose(el("link-session"),"Build · Games · studio");
+  click("save-link");
+  const link = last().payload;
+  assert(last().type === "room_agent_terminal" && link.terminal === "Games" && link.tab.id === build.id, "persist before opening");
+  ack(link,"c");
+  helper.tab = build;
+  state();
+  assert(opens().length === before + 1 && last().payload.tab.id === build.id, "opens only the new pin");
+  confirm("legacy");
+  assert(labels(el("room-agent-switch")).join() === "Choose an agent,@Designer,@Designer-2,@helper", "no shared duplicate");
+  click("return-room");
+  assert(el("draft").value === "@helper keep me" && text("send-to") === "To @helper", "chat draft and recipient intact");
+  cards()[0].querySelector(".attach").click();
+  assert(el("unlink").hidden && el("link-session").required, "a terminal agent needs a tab");
+  choose(el("link-session"),"Tests · Tools · studio");
+  click("save-link");
+  const move = last().payload;
+  ack(move,"a");
+  room.agents[0].tab = build;
+  state();
+  room.agents[0].terminal = "Tools";
+  room.agents[0].tab = test;
+  state();
+  assert(opens().length === before + 1, "a mismatch cannot reopen on a later unrelated state");
+  publish({...studio,room_tabs:false}, {...lab,sessions:[{...row("Games",other),tabs:["Designer","Designer"]}]});
+  assert([...cards()].every(c => c.querySelector(".terminal-link").disabled), "incompatible and ambiguous pins cannot open");
+  click("add-agent");
+  radio("agent_kind","live");
+  assert(el("room-submit").disabled && problem().includes("No verified tabs") && labels(select).some(t => t.includes("Update connector")), "unsupported controls explain why");
+  assert(!sent.some(m => ["room_send","room_answer","room_agent_start","term_open","term_input","term_typing","term_create"].includes(m.type)), "linking cannot dispatch, create a shell or grant typing");
+}
+try {
+  const theme = location.search === "?dark" ? "dark" : "light";
+  await Promise.all([390,1440].map(width => check(width,theme)));
+  result.textContent = "PASS · 390, 1440 · " + theme;
+} catch (e) { result.textContent = e + " " + e.stack; }
+document.title = result.textContent.slice(0, 120);
+</script>

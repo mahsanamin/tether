@@ -1,8 +1,8 @@
 // The agent chooser: which machine, coding agent and project, and how the agent
 // looks. It reads what connectors report and builds one request. It never starts
 // anything, and it never moves a choice the user made to something else.
-import { el, node } from "./dom.js?v=56";
-import { createIdentity, needsIdentity, providerMark } from "./identity.js?v=56";
+import { el, node } from "./dom.js?v=57";
+import { createIdentity, needsIdentity, providerMark } from "./identity.js?v=57";
 
 // Keep a command flag such as --project on one line.
 const phrase = text => text.split(/(--[a-z-]+)/).map((part, i) => i % 2 ? node("span", part, "flag") : part);
@@ -184,9 +184,10 @@ function modelProblem(model, provider) {
 // only narrows what is listed. The current choice always stays in the list.
 // An item can carry more text to search in find.
 const LONG = 8;
-export function searchable(select, what) {
+export function searchable(select, what, always = false) {
   const box = node("input"), count = node("span", null, "pick-count");
   box.type = "search";
+  if (always) box.id = select.id + "-search";
   box.placeholder = "Search " + what;
   box.setAttribute("aria-label", "Search " + what);
   box.autocomplete = "off";
@@ -195,13 +196,14 @@ export function searchable(select, what) {
   select.before(box);
   select.after(count);
   let items = [];
+  const candidate = i => !always || (i.value && !i.retained);
   const matches = () => {
     const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
-    return items.filter(i => words.every(w => (i.find || i.label).toLowerCase().includes(w)));
+    return items.filter(i => candidate(i) && words.every(w => (i.find || i.label).toLowerCase().includes(w)));
   };
   function draw(value) {
     const hits = matches(), filtering = !!box.value.trim();
-    const shown = items.filter(i => hits.includes(i) || i.value === value);
+    const shown = items.filter(i => !filtering || hits.includes(i) || i.value === value || (always && !i.value));
     const groups = new Map();
     for (const i of shown) groups.set(i.group || "", [...(groups.get(i.group || "") || []), i]);
     const list = [];
@@ -223,7 +225,8 @@ export function searchable(select, what) {
     select.selectedIndex = [...select.options].findIndex(o => o.value === value && !o.disabled);
     // While searching, show the matches in place instead of behind a click.
     select.size = filtering ? Math.min(6, Math.max(2, shown.length)) : 0;
-    count.textContent = !filtering ? "" : hits.length ? hits.length + " of " + items.length + " match" : "No match. Clear the search to see all.";
+    const total = items.filter(candidate).length;
+    count.textContent = !filtering ? "" : hits.length ? hits.length + " of " + total + " match" : "No match. Clear the search to see all.";
   }
   function clear() {
     if (!box.value) return;
@@ -269,7 +272,8 @@ export function searchable(select, what) {
     if (!select.parentElement.contains(e.relatedTarget)) clear();
   });
   return {
-    clear() { box.value = ""; },
+    box,
+    clear,
     set(next, value) {
       const key = JSON.stringify(next);
       if (key !== select.dataset.key || value !== select.value) {
@@ -278,22 +282,22 @@ export function searchable(select, what) {
         // An empty value is a choice of its own when it is listed.
         draw(value);
       }
-      box.hidden = items.length <= LONG;
+      box.hidden = !always && items.length <= LONG;
       if (box.hidden && box.value) clear();
     },
   };
 }
 
 // ---------- the form ----------
-// ctx: rooms() and room() for names, models and history, sessions(machine) for
-// live sessions to pin, setup() to open Machines, changed() after any change.
+// ctx: rooms() and room() for names, models and history, tabs(select) for
+// live tab pins, setup() to open Machines, changed() after any change.
 export function createChooser(form, ctx) {
   const fields = form.elements;
   const pick = {
     machine: searchable(fields.machine, "machines"),
     project: searchable(fields.project, "projects"),
-    terminal: searchable(fields.terminal, "sessions"),
   };
+  const pin = ctx.tabs(fields.terminal);
   let machines = [], mode = "", target = null, notice = "", profile = "";
   // Only deliberate choices are kept here. A default may change with the machine.
   let want = {}, last = "", memory = {}, pinnedOn = "", suggested = "", touched = false;
@@ -401,16 +405,18 @@ export function createChooser(form, ctx) {
   const unavailable = (missing, where = "") => missing.join(", ") + (missing.length > 1 ? " are" : " is")
     + " not available" + where + ". Choose one to continue.";
 
-  // Sessions to pin on the selected machine. A choice never moves to another
-  // machine. One that ends stays listed as ended, so losing it is visible.
+  // Chat pins stay on the agent's machine. A machine change clears them.
   function pins() {
-    const name = fields.machine.value;
-    const live = name ? ctx.sessions(name).map(s => ({ value: s, label: s })) : [];
-    const chosen = pinnedOn === name ? fields.terminal.value : "";
-    pinnedOn = name;
-    if (chosen && !live.some(s => s.value === chosen)) live.push({ value: chosen, label: chosen + " (ended)" });
-    pick.terminal.set([{ value: "", label: live.length ? "No terminal" : name ? "No live sessions on " + name : "Choose a machine first" }, ...live], chosen);
-    fields.terminal.disabled = !live.length;
+    const host = mode === "edit" ? target.machine : fields.machine.value;
+    if (pinnedOn !== host) {
+      pinnedOn = host;
+      const saved = mode === "edit" && target.terminal;
+      pin.open({ host, allowNone: true, target: saved ? { machine: host, session: saved, tab: target.tab } : null });
+    } else pin.refresh();
+    fields.terminal.disabled = !host;
+  }
+  function pinProblem() {
+    return mode === "edit" && !pin.changed() ? "" : pin.problem();
   }
   function profiles() {
     const m = machine(), list = m?.agent_options === true ? m.claude_profiles || [] : [];
@@ -545,10 +551,11 @@ export function createChooser(form, ctx) {
   }
   function summary() {
     const set = [fields.model.value.trim(), !fields.start_from.disabled && fields.start_from.value !== "recent" && "history",
-      fields.terminal.value].filter(Boolean);
+      pin.value()?.tab.name].filter(Boolean);
     el("more-summary").textContent = set.length ? set.join(" · ") : fields.start_from.disabled ? "Model, terminal" : "Model, history, terminal";
   }
   function draw() {
+    pins();
     if (mode !== "edit") {
       const m = machine();
       el("agent-machine-note").hidden = !m || ready(m);
@@ -558,7 +565,6 @@ export function createChooser(form, ctx) {
       models();
       names();
       startFrom();
-      pins();
       summary();
     }
     identity();
@@ -645,7 +651,8 @@ export function createChooser(form, ctx) {
       mode = next;
       borrowed = away;
       target = agent || null;
-      notice = profile = last = pinnedOn = suggested = "";
+      notice = profile = last = suggested = "";
+      pinnedOn = null;
       want = {};
       memory = {};
       touched = !!agent;
@@ -730,11 +737,11 @@ export function createChooser(form, ctx) {
       const text = role();
       if (mode === "edit") {
         const m = machines.find(item => item.name === target.machine);
-        if (!text || text === (target.role || "")) return "";
+        if (!text || text === (target.role || "")) return pinProblem();
         return !m ? target.machine + " is offline. Connect it before you change the role."
-          : m.agent_options !== true ? "Update Tether on " + m.name + " to give agents a role." : "";
+          : m.agent_options !== true ? "Update Tether on " + m.name + " to give agents a role." : pinProblem();
       }
-      const m = machine(), model = fields.model.value.trim(), session = fields.terminal.value;
+      const m = machine(), model = fields.model.value.trim();
       if (!m) return "";
       if (!ready(m)) return m.name + " is not ready for agents. Set it up or choose another machine.";
       if (text && m.agent_options !== true) return "Update Tether on " + m.name + " to use a role, or clear it.";
@@ -750,10 +757,7 @@ export function createChooser(form, ctx) {
       if (!["recent", "latest"].includes(start) && !ctx.room()?.messages.some(item => item.id === start)) {
         return "The starting message is no longer in this room. Choose another.";
       }
-      if (session && !ctx.sessions(m.name).includes(session)) {
-        return "Session " + session + " has ended. Choose another or No terminal.";
-      }
-      return "";
+      return pinProblem();
     },
     nameProblem() {
       const name = fields.name.value.trim().toLowerCase();
@@ -779,11 +783,12 @@ export function createChooser(form, ctx) {
       }
       return data;
     },
-    terminal: () => fields.terminal.disabled ? "" : fields.terminal.value,
+    terminal: () => !fields.terminal.disabled && pin.value() ? pin.pin() : null,
     // Only what was edited, or null.
     changes() {
       const text = role(), data = appearanceChanges();
       if (text !== (target.role || "")) data.role = text;
+      if (pin.changed()) Object.assign(data, pin.pin());
       return Object.keys(data).length ? data : null;
     },
     supported,
