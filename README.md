@@ -69,8 +69,16 @@ On a phone, open the navigation menu first.
 
 ## Add another computer
 
-Install uv and Zellij on the other computer. In **Machines** or **Terminals**,
-choose **Connect a computer → Directly**. Enter a name, choose **Show command**
+For automatic reconnection, [enable the SSH manager](docs/setup.md#enable-the-ssh-manager)
+once on the Tether host. In **Machines** or **Terminals**, choose
+**Add computer → Keep connected**. Enter an address the host can reach.
+Run the copied command on the other Mac or Linux computer with OpenSSH,
+uv and Zellij. Copy its `tether1` line before closing that terminal, paste
+it back into Tether and choose **Connect**. See [pairing and removal](docs/rooms.md#keep-a-computer-connected).
+
+For a temporary connection, install uv and Zellij on the other computer.
+Choose **Connect a computer → Directly** (or **Add computer → Direct**
+with the manager enabled). Enter a name, choose **Show command**
 and copy the **Install and connect** command. Run it in any folder on the
 other computer. It installs `tether-term` from
 GitHub for your account and starts only the connector. Leave it running.

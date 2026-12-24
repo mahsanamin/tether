@@ -27,6 +27,7 @@ from starlette.formparsers import MultiPartException
 
 from server import config as config_mod
 from server import photos, room_files, room_members_ws, uploads
+from server import protocol as P
 from server.chat_photos import ChatPhotos
 from server.db import Database
 from server.hosts import TrustedHostGuard
@@ -481,7 +482,19 @@ async def ws_terminal(ws: WebSocket) -> None:
         # The first frame must be a register, and soon: an idle or unknown
         # socket is closed rather than left open.
         data = await asyncio.wait_for(ws.receive_json(), timeout=10)
-        if not isinstance(data, dict) or data.get("type") != "term_register":
+        if isinstance(data, dict) and data.get("type") == P.PAIR_MANAGER:
+            await hub.pairs.serve(ws, data)
+            return
+        if not isinstance(data, dict) or data.get("type") != P.TERM_REGISTER:
+            await ws.close(code=1008)
+            return
+        payload = data.get("payload")
+        if not isinstance(payload, dict):
+            await ws.close(code=1008)
+            return
+        if {"pair_id", "pair_ticket"} & payload.keys() and not hub.pairs.bridge(
+            ws, payload
+        ):
             await ws.close(code=1008)
             return
         while True:

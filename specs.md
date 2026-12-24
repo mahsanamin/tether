@@ -295,7 +295,7 @@ Every frame is JSON:
 
 | type | payload | meaning |
 |---|---|---|
-| `welcome` | `{ legacy, terminals }` plus `session_id, sessions[], voice, widgets[], routines` in legacy mode | accepted, here is your context (`routines` is `{ count, names[] }`, `terminals` is the `term_machines` list) |
+| `welcome` | `{ legacy, terminals, pairing? }` plus `session_id, sessions[], voice, widgets[], routines` in legacy mode | accepted, here is your context (`routines` is `{ count, names[] }`, `terminals` is the `term_machines` list) |
 | `routines` | `{ count, names[] }` | the routines listening right now changed (one registered or left) |
 | `message_appended` | `{ message_id, role, content, attachments[], ts }` | a user or routine message landed in the session |
 | `task_status` | `{ task_id, state, claimed_by? }` | lifecycle update for a task |
@@ -329,11 +329,64 @@ host-native routine can open the file directly, with no HTTP fetch and no
 container path translation. Images are read natively by a multimodal routine;
 voice notes carry both the audio and the text `transcript`.
 
+### Optional SSH pairing
+
+One local manager runs outside the server. It connects directly over
+loopback to `/ws/terminal`. It must present the usual connector token and
+a separate random capability, even when a private proxy handles user
+authentication. The manager creates the capability beside the database
+as `<TETHER_DB>.pair-token` with mode 0600. The relay accepts only a regular,
+single-link file owned by its user. It rejects browser origins on manager
+and managed bridge registrations.
+
+| Direction | Type | Payload |
+| --- | --- | --- |
+| Manager to relay, first frame | `pair_manager` | `{ token, capability, machines[] }` |
+| Relay to manager | `pair_registered` | `{ ticket }` |
+| Manager to relay | `pair_state` | `{ machines[] }` |
+| Relay to owner UI, also in `welcome.pairing` | `pair_state` | `{ enabled, machines[] }` |
+| Owner UI through relay to manager | `pair_prepare` | `{ request, machine, host, port, projects[], claude_profiles[], create, manage }` |
+| Manager through relay to requester | `pair_ready` | `{ request, id, key }` |
+| Owner UI through relay to manager | `pair_connect` | `{ request, id, result }` |
+| Owner UI through relay to manager | `pair_forget` | `{ request, id, machine }` |
+| Manager through relay to requester | `pair_ack` | `{ request, id }` |
+| Relay or manager to requester | `pair_error` | `{ request, code }` |
+
+Requests and pairing IDs are 32 lowercase hex digits. Only admitted owner
+sockets can request changes. The relay replaces request IDs in transit and
+routes each reply to its requester. It allows one outstanding change per UI,
+32 in total, for 20 seconds. A timeout or manager disconnect leaves the
+change unconfirmed. Nothing replays it. Both ends validate exact payload
+fields, names, DNS or IP destinations, ports from 1 to 65535, aliases and
+boolean permissions. Management requires creation.
+
+Preparing generates one dedicated Ed25519 key pair. Only the public key
+returns to the browser. The browser builds a pinned, isolated installation
+command for the target account. Paths appear only in this command and on
+that computer. The target's [restricted authorized key](https://man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT)
+forces a fixed connector entry point which accepts only the literal
+`tether-connect-v1` request. The operator copies `tether1 ID USER ssh-ed25519 BASE64`
+from the target. Connect pins that host key before the first SSH attempt.
+The manager uses an isolated identity and known hosts file, with strict
+host checking and no personal SSH config, agent, forwarding or password.
+The remote connector speaks the terminal protocol over standard I/O.
+
+The manager saves up to 32 setups in a private directory. It resumes each
+confirmed setup independently, retrying with delays of 1 to 30 seconds.
+The relay keeps only public rows `{ id, machine, host, port, status }` in
+memory. It marks them offline on manager disconnect. A managed bridge adds
+`pair_id` and the current manager's private `pair_ticket` to its local
+`term_register`. The ticket expires on manager disconnect. Only `pair_id`
+appears in `term_machines`. The UI checks the live SSH registration and
+session report before showing **Online**. Forget stops one bridge and
+removes its local identity. [Remote revocation](docs/rooms.md#keep-a-computer-connected)
+is a separate action on the target.
+
 ### Terminal relay (`/ws/terminal` and `term_*` frames)
 
 The Terminals view shows zellij sessions from every connected machine. The work is
 done by `tether-term`, a connector process that runs on each machine as the user,
-dials out to `/ws/terminal`, lists its zellij sessions, and attaches to one inside
+connects directly or through an SSH bridge to `/ws/terminal`, lists its zellij sessions, and attaches to one inside
 a pty when asked. The server never starts, attaches or kills anything: it keeps
 the list each connector reports and relays bytes between a browser and the
 connector that owns the session. A connector whose owner passed
@@ -343,7 +396,7 @@ with typing off. Only a `term_typing` request can enable input for that stream.
 
 | direction | type | payload | meaning |
 |---|---|---|---|
-| connector to server | `term_register` | `{ token, machine, backend?, create?, manage?, photos?, transport?, projects?, providers?, provider_status?, agent_options?, claude_profiles? }` | the connector uses the routine token rule. `create`, `manage` and `photos` are separate offers |
+| connector to server | `term_register` | `{ token, machine, backend?, create?, manage?, photos?, transport?, projects?, providers?, provider_status?, agent_options?, claude_profiles?, pair_id?, pair_ticket? }` | the connector uses the routine token rule. `create`, `manage` and `photos` are separate offers |
 | connector to server | `term_sessions` | `{ sessions[], error?, managed_request? }` | each session has `{ name, tabs[], exited, created, manage_id? }`. A management result follows its tagged list |
 | connector to server | `term_output` | `{ stream, data }` | bytes from an attached session |
 | connector to server | `term_closed` | `{ stream, reason? }` | the attachment ended |
@@ -377,7 +430,8 @@ with typing off. Only a `term_typing` request can enable input for that stream.
 Limits: four open streams per browser, 16K characters per input frame, 256K per
 output frame. A browser can only open a session its machine reported, and only
 the owning connector can write to a stream. One socket registers one machine, and the first frame on
-`/ws/terminal` must be `term_register` within 10 seconds. If a browser falls more
+`/ws/terminal` must be `term_register` or the separate `pair_manager`
+registration within 10 seconds. If a browser falls more
 than 64 output frames behind, its stream is closed so other streams keep moving;
 the connector stops reading a session while its own send queue is full.
 
@@ -472,8 +526,9 @@ in the temporary progress configuration so the display needs no keystrokes.
 
 **New sessions.** `term_machines` marks a machine with `create: true` only when
 its connector offered it at registration. Older connectors never do. For SSH,
-the flag must be given to `tether-ssh`, which passes it to the remote connector
-and drops an offer it did not ask for. The connector checks its own flag again.
+the manual bridge passes the flag to the remote connector and drops an
+offer it did not ask for. A managed bridge checks the remote grant against
+the saved permissions. The connector checks its own flag again.
 
 The server passes on a request ID and nothing else. The connector picks a
 `term-` name that Zellij does not list, live or exited, and runs
@@ -656,14 +711,16 @@ Copy [config.example.yaml](config.example.yaml) to `config.yaml` and restart
 the server after changes. Environment overrides are defined in
 [server/config.py](server/config.py). The [installation guide](README.md)
 covers foreground processes, private access and the macOS installer.
-The installer renders path placeholders in the launchd templates and enables
-a command runner. Do not load the templates directly.
+The installer renders path placeholders in the launchd templates. The shell
+routine needs `--with-shell`. The separate `--ssh-only` mode installs or reloads
+only the SSH manager. Do not load the templates directly.
 
 ## 9. Security
 
 - The default bind address is `127.0.0.1`. Restrict the entire service to a
   trusted private network. The server has no per-user authorization.
-- A blank token or `change-me` disables authentication. A configured token
+- A blank token or `change-me` disables app token checks. The SSH manager
+  always needs its local capability. A configured token
   gates browser and connector registration and routine messages. Selected
   HTTP routes check `X-Tether-Token`. Room file requests always require that
   header, a real owner token and a matching browser origin. Legacy session
@@ -698,7 +755,7 @@ a command runner. Do not load the templates directly.
 
 - `server/` contains the FastAPI entry point, hub, protocol, database, config,
   upload handling, host checks and terminal relay.
-- `cli/` contains the routine client and the Zellij connector.
+- `cli/` contains the routine client, Zellij connector, SSH bridges and pairing helpers.
 - `routines/` contains separate executable clients.
 - `web/` contains the browser application and vendored terminal assets.
 - `deploy/`, `scripts/` and `tests/` cover installation, operation and verification.

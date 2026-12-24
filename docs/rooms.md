@@ -7,14 +7,18 @@ in the same room, even across machines.
 
 ## Connect a computer
 
-Choose **Connect a computer** in **Machines** or **Terminals**. The browser
-builds commands locally. It never checks a host, runs a command or sends
-what you type in the form.
+Choose **Connect a computer** in **Machines** or **Terminals**. With the
+[SSH manager](setup.md#enable-the-ssh-manager) enabled, the button says
+**Add computer** and **Keep connected** is selected. All commands are built
+in the browser. The direct and manual forms stay local. Pairing sends the
+name, address, port, project and profile names, permission choices and
+public pairing result. Full folder and profile paths stay in the command.
 
 | | Start the connection on | Choose it when |
 | --- | --- | --- |
-| **Directly** | The computer with your Zellij sessions | You can open a terminal there |
-| **Connect over SSH** | The Tether server | The server can log in to it with an SSH key |
+| [Keep connected](#keep-a-computer-connected) | The computer with your Zellij sessions | You want Tether to reconnect automatically over SSH |
+| **Directly** or **Direct** | The computer with your Zellij sessions | You can leave a connector running there |
+| **Connect over SSH** or **Manual SSH** | The Tether server | You have a verified SSH login and can leave a bridge running |
 
 Install uv and Zellij on the computer with the sessions. For **Directly**,
 choose **Show command → Install and connect → Copy command**. Paste it in
@@ -39,7 +43,50 @@ For agents, list each folder by its full path. Tether suggests a label from
 the folder name, and you can change it. The label is the project name you pick
 when you add an agent. The path only sets the agent’s working folder.
 It does not limit terminals or isolate the agent.
-To change folders or profiles later, stop the connector and run a new command.
+To change folders or profiles later, restart a temporary connector with a
+new command, or forget a paired computer and pair it again.
+
+## Keep a computer connected
+
+Enable the [SSH manager](setup.md#enable-the-ssh-manager) once on the Tether
+host. On the other Mac or Linux computer, enable Remote Login or start
+`sshd` with public key login and an Ed25519 host key. Install uv and Zellij.
+You need access to GitHub for setup. The computer needs no Tether token,
+proxy login or checkout.
+
+1. In **Machines** or **Terminals**, choose **Add computer → Keep connected**.
+   Enter a host name or IP reachable from the Tether host, such as a VPN
+   name. Omit the login and port. Check the suggested name. Use **Advanced**
+   for an SSH port other than 22. Select only the permissions you need.
+2. Choose **Show command → Copy command**. Run it once on the other computer
+   as the user who owns the sessions, without sudo. Copy the line starting
+   with `tether1` before closing that terminal. If the SSH server keeps its
+   public host key elsewhere, append `--host-key-file /absolute/path/to/host_ed25519.pub`
+   to the command. Use the server's public key file, never a private key.
+3. Paste the line directly from that computer and choose **Connect**. This
+   trusts the account and SSH host key in the line. Check the source before
+   trusting it. **Online** requires a matching connector and session report.
+
+The command installs a pinned copy of Tether under `~/.tether-pair-ID`.
+It saves the Zellij executable, PATH, provider choices and any private
+paths on that computer. A dedicated public key in `~/.ssh/authorized_keys`
+can start only this connector. The connector can still let someone type
+into existing terminals as that user. Keep access to Tether private.
+
+**Machines** keeps up to 32 saved computers, including unfinished setups.
+Choose **Finish setup** to paste a result later. To see the command again,
+enter the same settings in **Add computer**. A repeated grant must match.
+Offline computers retry independently. Check the VPN, SSH port and account
+if one stays offline. If the host key changes, Tether blocks the connection.
+Verify the change on that computer before pairing again.
+
+**Forget** stops automatic connections and deletes the dedicated key on
+the Tether host. It may interrupt a running agent and will detach terminals.
+Copy the removal command in the dialog and run it as the same user on the
+other computer to remove its grant and private setup file. If the tool is
+gone, remove only the line ending in the exact `tether-pair-ID` marker
+shown in the dialog from `~/.ssh/authorized_keys`. Revoking a key alone
+does not close an existing SSH connection.
 
 ## Connect a project
 
@@ -62,8 +109,9 @@ to offer only that provider. Codex runs without user config and custom
 exec policy rules to avoid inheriting local integrations and grants.
 
 With **Enable coding agents** on, follow the sign-in steps as the user who
-runs `tether-term`. For SSH this is the remote account. Its non-interactive
-PATH and `TETHER_PROVIDERS` control discovery. If the owner wants both tools,
+runs `tether-term`. For SSH this is the remote account. Manual SSH uses the
+non-interactive PATH. Pairing saves the setup PATH and honors provider
+restrictions both at setup and at login. If the owner wants both tools,
 they can add the missing name to the list (`codex,claude`) and restart the
 connector. The guide leaves that setting alone.
 
@@ -73,7 +121,7 @@ Use native Claude Code and an existing directory for each sign-in. Inside
 it, run `CLAUDE_CONFIG_DIR="$PWD" claude auth login`, then check with
 `CLAUDE_CONFIG_DIR="$PWD" claude auth status`. The connector rejects symbolic
 links. The guide adds one `--claude-profile 'NAME=/absolute/path'` per profile
-to `tether-term` or `tether-ssh`. Keep the command private. The connector
+to `tether-term`, `tether-ssh` or `tether-pair grant`. Keep the command private. The connector
 reports only the names. Omit the flags for the default sign-in.
 
 ## Reach a computer over SSH
@@ -169,8 +217,8 @@ tether-term --machine studio --allow-new-terminals
 uv run tether-ssh user@host --machine lab --allow-new-terminals
 ```
 
-Both sides of an SSH connection need a version with this option. The browser
-cannot turn it on or off. Restart the connector without it to turn it off.
+Both sides of an SSH connection need a version with this option. To turn it
+off, restart a temporary connector without it, or forget and pair again.
 Anyone who can open your Tether can then start a shell as the connector user,
 so keep the service private. Connectors without the option still open their
 existing sessions.
@@ -190,10 +238,10 @@ choose **Switch session** in Terminals or **Detach** in a room. Closing a
 room tab, unpinning an agent's shortcut or removing a shared link also
 leaves it running.
 
-Under **Machines**, choose **Connect a computer**, then **Allow new terminals
+Under **Machines**, choose **Connect a computer** or **Add computer**, then **Allow new terminals
 from Tether** and **Allow renaming and ending new sessions**. Both start off.
-The guide only builds a command. Run it on the computer with Zellij or, for
-SSH, on the Tether server. Anyone with access to your Tether can then request
+Run the command on the computer with Zellij or, for manual SSH, on the
+Tether server. Anyone with access to your Tether can then request
 these changes. Keep it private.
 
 ```sh

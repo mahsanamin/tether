@@ -19,6 +19,7 @@ from fastapi import WebSocket
 from server import protocol as P
 from server.chat_photos import ChatPhotos
 from server.db import Database
+from server.pair_relay import PairRelay
 from server.rooms import Rooms
 from server.terminals import TermRelay
 
@@ -49,6 +50,7 @@ class Hub:
         self.voice_provider = "browser"  # set by main from config
         # Terminal relay: shares the UI sockets and the send helper.
         self.rooms = Rooms(self)
+        self.pairs = PairRelay(self)
         self.term = TermRelay(
             self._send,
             lambda: list(self.ui.keys()),
@@ -204,7 +206,11 @@ class Hub:
                 ws,
                 P.frame(
                     P.WELCOME,
-                    {"legacy": False, "terminals": self.term.machines_payload()},
+                    {
+                        "legacy": False,
+                        "terminals": self.term.machines_payload(),
+                        **self.pairs.welcome(),
+                    },
                 ),
             )
             return
@@ -224,6 +230,7 @@ class Hub:
                     "widgets": widgets,
                     "routines": self._routines_payload(),
                     "terminals": self.term.machines_payload(),
+                    **self.pairs.welcome(),
                 },
                 session["id"],
             ),
@@ -266,6 +273,10 @@ class Hub:
         if self._auth_required() and ws not in self.ui:
             return  # ignore everything until admitted
         if type_ == P.PING:
+            return
+        if isinstance(type_, str) and type_.startswith("pair_"):
+            if ws in self.ui:
+                await self.pairs.ui_message(ws, data)
             return
         if isinstance(type_, str) and type_.startswith(("room_", "rooms_")):
             await self.rooms.ui_message(ws, type_, payload)
@@ -337,6 +348,7 @@ class Hub:
 
     async def ui_disconnect(self, ws: WebSocket) -> None:
         self.ui.pop(ws, None)
+        self.pairs.disconnect(ws)
         await self.term.ui_disconnect(ws)
 
     # ---- terminal connector side ----
