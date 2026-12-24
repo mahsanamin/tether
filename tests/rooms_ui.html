@@ -630,7 +630,7 @@ async function check(width, theme) {
     };
     const terms = (...list) => receive("term_machines",{machines:[machine,...list]});
     const url = " --url 'ws://" + new URL(doc.baseURI).host + "/ws/terminal'";
-    const install = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/6b41c5f75cb354f76bcf9ea447c230133d0b8ab7.zip'";
+    const install = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/c86fa3a38bd56e64d9ff5223d3c8afd461ca5040.zip'";
     const tool = '"$(uv tool dir --bin)/tether-term"';
     const direct = install + " && " + tool + " --machine lab" + url;
     const gone = () => assert(!text() && !shown("instructions") && !say() && !el("run-where").textContent &&

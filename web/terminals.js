@@ -75,7 +75,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   const command = field("connector-command"), instructions = field("instructions");
   const status = field("setup-status"), folders = field("folders"), direct = field("direct-options");
   // Update the reviewed archive for both setup methods when the connector changes.
-  const INSTALL = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/6b41c5f75cb354f76bcf9ea447c230133d0b8ab7.zip'";
+  const INSTALL = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/c86fa3a38bd56e64d9ff5223d3c8afd461ca5040.zip'";
   const TOOL_PATH = '"$(uv tool dir --bin)/tether-term"';
   const copies = [...field("setup").querySelectorAll("[data-copy]")].map(button => [button, button.textContent]);
   let copyVersion = 0;
