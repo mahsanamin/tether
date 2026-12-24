@@ -438,11 +438,20 @@ async function check(width, theme) {
       cleared("Needs input");
       click("nav-rooms");
       assert(root.hasAttribute("data-room-view") && root.hasAttribute("data-keyboard"), "sizing returns with the room");
-      frame.width = 900;
-      await tick();
+      // A frame can run before the iframe reports its new media query.
+      // Wait for the breakpoint change that the room uses to update sizing.
+      const resize = async next => {
+        const phone = w.matchMedia("(max-width: 720px)");
+        await new Promise((resolve, reject) => {
+          const stuck = setTimeout(() => reject(Error("no breakpoint change at " + next)), 10000);
+          phone.addEventListener("change", () => { clearTimeout(stuck); resolve(); }, {once: true});
+          frame.width = next;
+        });
+        await tick();
+      };
+      await resize(900);
       cleared("Wider than 720");
-      frame.width = width;
-      await tick();
+      await resize(width);
       assert(root.hasAttribute("data-room-view"), "sizing returns on a phone width");
       viewport({height:w.innerHeight});
     }

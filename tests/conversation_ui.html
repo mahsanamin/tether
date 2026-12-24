@@ -1,0 +1,571 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Conversation checks</title>
+<!-- Serve the repository locally and open /tests/conversation_ui.html. The server below is a stub. No provider, terminal or credential is used. -->
+<style>
+body {font:16px system-ui;margin:8px}
+iframe {border:0;height:844px;display:block}
+#cases {display:flex;gap:10px}
+</style>
+<div id="result">Running…</div>
+<div id="cases"></div>
+<script type="module">
+const result = document.querySelector("#result");
+const source = await (await fetch("/web/index.html")).text();
+const assert = (ok, label) => { if (!ok) throw Error(label); };
+const eq = (a, b, label) => assert(JSON.stringify(a) === JSON.stringify(b), label + ": " + JSON.stringify(a) + " is not " + JSON.stringify(b));
+const FEATURES = ["room_update","room_terminal_link","room_terminal_replace","room_terminal_unlink","room_close","room_reopen",
+  "room_archive","room_restore","room_mark_read","room_agent_pause","room_agent_resume","room_agent_permission","room_agent_add_terminal"];
+const copy = value => JSON.parse(JSON.stringify(value));
+const uid = (kind, n) => kind.repeat(8) + "-0000-4000-8000-" + String(n).padStart(12, "0");
+const wait = ms => new Promise(done => setTimeout(done, ms));
+
+// The frame loads this file, then takes the app's markup. That gives it a real
+// address, which copied links and back and forward need.
+async function write(frame) {
+  await new Promise(resolve => {
+    frame.onload = resolve;
+    frame.src = location.pathname + "?frame";
+  });
+  const root = frame.contentDocument.documentElement;
+  root.innerHTML = source.replaceAll('="/', '="/web/').replace(/<script[^>]*><\/script>/g, "").replace(/^[\s\S]*?<html[^>]*>/, "");
+  await Promise.all([...root.querySelectorAll("link[rel=stylesheet]")].map(l => l.sheet || new Promise(done => l.onload = done)));
+}
+
+async function check(width, theme, modern) {
+  const frame = document.createElement("iframe");
+  frame.width = width;
+  document.querySelector("#cases").append(frame);
+  await write(frame);
+  const w = frame.contentWindow, doc = frame.contentDocument;
+  // Let the browser deliver scroll and resize events, even on slower displays.
+  const painted = () => new Promise(done => w.requestAnimationFrame(() => w.requestAnimationFrame(done)));
+  doc.documentElement.dataset.theme = theme;
+  const store = new Map([["tether_token", "secret-token"]]), session = new Map();
+  const area = map => ({getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: k => map.delete(k)});
+  Object.defineProperty(w, "localStorage", {configurable:true, value:area(store)});
+  Object.defineProperty(w, "sessionStorage", {configurable:true, value:area(session)});
+  let copied = null, clipboard = true, pageHidden = false;
+  Object.defineProperty(w.navigator, "clipboard", {configurable:true, value:{
+    writeText: text => clipboard ? (copied = text, Promise.resolve()) : Promise.reject(Error("denied"))}});
+  Object.defineProperty(doc, "hidden", {configurable:true, get: () => pageHidden});
+  const fetched = [];
+  w.fetch = url => { fetched.push(url); return new Promise(() => {}); };
+
+  let rooms = [], socket, serial = 0;
+  const sent = [], last = () => sent.at(-1);
+  const writes = () => sent.filter(f => !["hello", "rooms_list", "room_mark_read"].includes(f.type)).length;
+  const reads = () => sent.filter(f => f.type === "room_mark_read");
+  const receive = (type, payload) => socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload:copy(payload)})}));
+  const shape = r => modern ? r : {id:r.id,title:r.title,agents:r.agents,messages:r.messages};
+  const state = () => receive("rooms_state", {rooms:rooms.map(shape)});
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      super();
+      socket = this;
+      queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
+    }
+    send(data) {
+      const f = JSON.parse(data);
+      sent.push(f);
+      if (f.type === "room_mark_read") {
+        rooms.find(r => r.id === f.payload.room_id).read_id = f.payload.message_id;
+        receive("room_ack", {request_id:f.payload.request_id, room_id:f.payload.room_id});
+        state();
+      }
+    }
+  };
+  const progress = "room-1234567890abcdef";
+  const studio = {name:"studio",transport:"local",sessions:[{name:"build"},{name:progress}],prompts:[],reported:true,agent_options:true,claude_profiles:[],
+    projects:["api"],providers:["codex","claude"],create:true};
+  const worker = (n, name, extra = {}) => ({id:uid("a", n), name, machine:"studio", project:"api", provider:"codex", model:"", permission:"read-only",
+    state:"idle", session:null, terminal:"", paused:false, start_from:"recent", ...extra});
+  const start = new Date();
+  start.setHours(9, 0, 0, 0);
+  const at = (days, minutes) => new Date(start.getTime() - days * 864e5 + minutes * 6e4).toISOString();
+  const say = (n, author, agent, text, when) => ({id:uid("b", n), author, agent_id:agent && uid("a", agent), text, at:when});
+  const make = (n, title, extra = {}) => ({purpose:"general",brief:"",source_url:"",machine:"",project:"",intent:"",context:"",now:"",next:"",links:[],outcomes:[],
+    revision:0,status:"open",terminals:[],live_source:null,read_id:null,id:uid("c", n),title,agents:[],messages:[], ...extra});
+
+  const el = id => doc.getElementById(id), click = id => el(id).click(), shown = id => el(id).getClientRects().length > 0;
+  const hist = el("history"), draft = el("draft");
+  const turn = n => hist.querySelector('[data-message="' + uid("b", n) + '"]');
+  const fill = text => {
+    draft.value = text;
+    draft.setSelectionRange(text.length, text.length);
+    draft.dispatchEvent(new w.Event("input", {bubbles:true}));
+  };
+  const link = (room, message) => "#room=" + uid("c", room) + (message ? "&m=" + uid("b", message) : "");
+  const visit = async hash => {
+    w.location.hash = hash;
+    await wait(60);
+  };
+  const inView = item => {
+    const a = item.getBoundingClientRect(), b = hist.getBoundingClientRect();
+    return a.height > 0 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
+  };
+  const key = (target, k, extra) => target.dispatchEvent(new w.KeyboardEvent("keydown", {key:k,bubbles:true,cancelable:true,...extra}));
+  const act = (n, name) => {
+    turn(n).querySelector(".turn-more").click();
+    el("turn-menu").querySelector("[data-act=" + name + "]").click();
+  };
+  const fits = label => assert(doc.documentElement.scrollWidth <= width, "page fits: " + label);
+  const ack = extra => receive("room_ack", {request_id:last().payload.request_id, room_id:last().payload.room_id, ...extra});
+
+  const long = Array.from({length:60}, (_, i) => "Line " + (i + 1) + " of a long answer").join("\n");
+  const main = make(1, "Release", {agents:[worker(1, "builder", {terminal:"build"}), worker(2, "reviewer")]});
+  main.messages = [say(1, "You", 1, "Please check the build.", at(3, 0)), say(2, "builder", 1, long, at(3, 1)), say(3, "builder", 1, "Second part.", at(3, 2)),
+    say(4, "reviewer", 2, "Looks right to me.", at(1, 0)),
+    ...Array.from({length:30}, (_, i) => say(10 + i, i % 2 ? "builder" : "reviewer", i % 2 ? 1 : 2, "Update number " + i, at(0, i * 7)))];
+  const twin = make(2, "Release", {agents:[worker(3, "scout")]});
+  twin.messages = [say(60, "scout", 3, "Twin room note with @builder and https://example.com/a in it.", at(1, 5))];
+  const closed = make(3, "Old work", {status:modern ? "closed" : "open", agents:[worker(4, "cleaner")]});
+  closed.messages = [say(70, "cleaner", 4, "Removed the importer.", at(2, 0)), ...Array.from({length:30}, (_, i) => say(71 + i, "cleaner", 4, "Step " + i, at(2, i * 7 + 7)))];
+  rooms = [main, twin, closed];
+
+  // ---- a link before the first list of rooms, as after a reload ----
+  w.location.hash = link(2, 60).toUpperCase().replace("#ROOM", "#room").replace("&M", "&m");
+  const script = doc.createElement("script");
+  script.type = "module";
+  script.src = "/web/app.js";
+  const started = new Promise(resolve => script.onload = resolve);
+  doc.body.append(script);
+  await started;
+  await wait(20);
+  receive("welcome", {legacy:false, terminals:{machines:[studio]}});
+  assert(el("room-empty").textContent.includes("Waiting for rooms"), "waits for the list");
+  receive("rooms_state", {rooms:rooms.map(shape), ...(modern ? {features:FEATURES} : {})});
+  await wait(60);
+  assert(hist.dataset.room === twin.id && turn(60).classList.contains("linked"), "the exact room of two with one title");
+  eq(w.location.hash, link(2, 60).toUpperCase().replace("#ROOM", "#room").replace("&M", "&m"), "address untouched");
+
+  // ---- a changed fragment, a filter that hides the room, a folded target ----
+  if (modern) [...el("room-filter").children][2].click();
+  el("find-room").value = "nothing";
+  el("find-room").dispatchEvent(new w.Event("input"));
+  if (width <= 720) click("menu-btn");
+  await visit(link(1, 2));
+  assert(hist.dataset.room === main.id && turn(2).classList.contains("linked") && turn(2).getAttribute("aria-current") === "true" && !twin.linked, "opens the message");
+  assert(!turn(2).querySelector("[data-folded]") && turn(2).querySelector(".show-more").textContent === "Show less", "long target expanded");
+  assert(hist.scrollTop < 400 && turn(2).getBoundingClientRect().top >= hist.getBoundingClientRect().top - 1, "starts at the top of a tall target");
+  assert(!el("find-room").value && el("room-list").querySelector("[aria-current=true]").dataset.room === main.id, "search cleared, room listed");
+  if (width <= 720) assert(!doc.getElementById("sidebar").classList.contains("open"), "phone menu closed");
+  assert(el("room-terminals").hidden && !draft.value && !writes(), "a link attaches, writes and sends nothing");
+  await visit(link(1, 4));
+  assert(inView(turn(4)) && turn(4).classList.contains("linked") && !turn(2).classList.contains("linked"), "one highlight, fully in view");
+  hist.scrollTop = hist.scrollHeight;
+  await painted();
+  turn(4).querySelector(".turn-more").click();
+  key(doc.activeElement, "Escape");
+  // Back and forward.
+  w.history.back();
+  await wait(120);
+  assert(turn(2).classList.contains("linked"), "back");
+  w.history.forward();
+  await wait(120);
+  assert(turn(4).classList.contains("linked"), "forward");
+
+  // ---- a link that points nowhere ----
+  await visit(link(1, 999));
+  assert(shown("link-notice") && el("link-notice").textContent.includes("no longer in this room") && hist.dataset.room === main.id, "trimmed message");
+  fits("notice");
+  await visit(link(9, 1));
+  assert(el("link-notice").textContent.includes("is not here") && hist.dataset.room === main.id, "deleted room keeps the current one");
+  el("link-notice").querySelector("button").click();
+  assert(!shown("link-notice"), "notice dismissed");
+  for (const bad of ["#room=release", link(1) + "&m=1", link(1) + "&token=x", link(1) + link(2).replace("#", "&")]) {
+    await visit(bad);
+    assert(el("link-notice").textContent.includes("not a complete room link") && hist.dataset.room === main.id, "refused " + bad);
+  }
+  await visit(link(3, 70));
+  assert(hist.dataset.room === closed.id && inView(turn(70)) && !shown("link-notice"), "closed history");
+  if (modern) assert(!shown("room-compose") && !turn(70).querySelector(".reply-turn").getClientRects().length, "no reply in a closed room");
+  await wait(40);
+  assert(!reads().some(f => f.payload.room_id === closed.id), "a closed room is never marked");
+
+  // ---- a form that is open keeps the link waiting ----
+  await visit(link(1));
+  click("new-room");
+  el("room-form").elements.title.value = "Half written";
+  await visit(link(2, 60));
+  assert(el("room-modal").open && el("room-form").elements.title.value === "Half written" && hist.dataset.room === main.id
+    && el("form-error").textContent.includes("Close this window"), "form protected");
+  const closedForm = new Promise(done => el("room-modal").addEventListener("close", done, { once: true }));
+  click("room-cancel");
+  await closedForm;
+  await painted();
+  assert(hist.dataset.room === twin.id && turn(60).classList.contains("linked"), "opened after the form");
+
+  // ---- groups, days, safe text ----
+  await visit(link(1));
+  assert(turn(3).classList.contains("joined") && !turn(2).classList.contains("joined") && turn(3).textContent.includes("builder"), "grouped, still named");
+  assert(turn(2).style.getPropertyValue("--tone") && turn(2).style.getPropertyValue("--tone") !== turn(4).style.getPropertyValue("--tone"), "one color per agent");
+  const days = [...hist.querySelectorAll(".day-divider")].map(d => d.textContent);
+  assert(days.length === 3 && days[1] === "Yesterday" && days[2] === "Today", "days: " + days);
+  const evil = say(50, "reviewer", 2, "<img src=x onerror=alert(1)> [x](javascript:alert(1)) javascript:alert(1) https://user:pw@example.com/ "
+    + "https://example.com/docs). **bold https://example.com/b** `https://example.com/code` data:text/html,x\n```html\n<script>alert(1)<\/script>\n" + link(2, 60) + "\n```", at(0, 300));
+  main.messages.push(evil);
+  state();
+  const rich = turn(50);
+  assert(!rich.querySelector("img,script,iframe") && rich.querySelector("pre code").textContent.startsWith("<script>"), "markup is text");
+  eq([...rich.querySelectorAll("a")].map(a => a.getAttribute("href")), ["https://example.com/docs", "https://example.com/b"], "only checked links");
+  assert([...rich.querySelectorAll("a")].every(a => a.rel === "noopener noreferrer" && a.target === "_blank"), "outside links are isolated");
+  assert(!rich.querySelector(".quote-card"), "no preview from code");
+  main.messages.push(say(51, "reviewer", 2, "`".repeat(5000) + "**".repeat(5000) + "#room=".repeat(3000) + "http://" + "(".repeat(5000), at(0, 301)));
+  const began = performance.now();
+  state();
+  assert(performance.now() - began < 3000 && turn(51), "odd long input");
+  main.messages.pop();
+
+  // ---- previews of linked messages ----
+  const base = new URL(document.baseURI);
+  const full = base.origin + base.pathname + link(2, 60);
+  main.messages.push(say(52, "builder", 1, "See " + full + " and " + base.origin + base.pathname + link(2, 998) + " and " + base.origin + base.pathname + "?x=1" + link(2, 60), at(0, 302)));
+  state();
+  let cards = [...turn(52).querySelectorAll(".quote-card")];
+  eq(cards.length, 2, "one card per message, none for a link with a query");
+  assert(cards[0].textContent.includes("scout") && cards[0].textContent.includes("in Release") && cards[0].textContent.includes("Twin room note with @builder")
+    && !cards[0].querySelector("a,button") && cards[0].querySelector("time").textContent.includes("Yesterday"), "who, when, where, plain text");
+  assert(cards[1].classList.contains("gone") && cards[1].textContent.includes("no longer"), "honest about a missing one");
+  twin.title = "Release two";
+  state();
+  assert(turn(52).querySelector(".quote-card").textContent.includes("in Release two") && turn(52).querySelector(".room-link").textContent === "Message in # Release two", "preview follows a rename");
+  turn(52).querySelector(".quote-card").click();
+  await wait(60);
+  assert(hist.dataset.room === twin.id && turn(60).classList.contains("linked") && w.location.hash === link(2, 60), "opens the source room");
+  assert(!fetched.length, "nothing fetched for a preview");
+  w.history.back();
+  await wait(120);
+  assert(hist.dataset.room === main.id, "back to the room with the link");
+  main.messages = main.messages.filter(m => ![50, 52].some(n => m.id === uid("b", n)));
+  state();
+
+  // ---- message menu ----
+  await visit(link(1, 4));
+  const more = turn(4).querySelector(".turn-more"), menu = el("turn-menu");
+  assert(more.getClientRects().length && more.getAttribute("aria-haspopup") === "menu", "menu button");
+  more.focus();
+  const toolsVisible = () => w.getComputedStyle(more.closest(".turn-tools")).opacity === "1";
+  assert(toolsVisible(), "message actions are visible on keyboard focus");
+  more.click();
+  assert(toolsVisible(), "message actions stay visible while the menu has focus");
+  assert(!menu.hidden && doc.activeElement.dataset.act === "link" && menu.textContent.includes("reviewer"), "menu takes focus");
+  const m = menu.getBoundingClientRect();
+  assert(m.left >= 0 && m.right <= width && m.bottom <= w.innerHeight, "menu on screen");
+  key(doc.activeElement, "ArrowDown");
+  assert(doc.activeElement.dataset.act === "text", "arrow keys");
+  state();
+  assert(!menu.hidden && doc.activeElement.dataset.act === "text", "an update leaves the menu open");
+  key(doc.activeElement, "Escape");
+  assert(menu.hidden && doc.activeElement === more, "Escape returns focus");
+  key(more, "ArrowUp");
+  assert(doc.activeElement === turn(3).querySelector(".turn-more"), "arrow keys move between messages");
+  act(4, "link");
+  await wait(10);
+  eq(copied, base.origin + base.pathname + link(1, 4), "exact link");
+  assert(!/secret|token|@|\?/.test(copied) && shown("turn-note") && el("turn-note").textContent === "Link copied", "no secret in it");
+  act(2, "text");
+  await wait(10);
+  eq(copied, long, "whole text");
+  clipboard = false;
+  doc.execCommand = () => false;
+  act(4, "link");
+  await wait(10);
+  assert(el("turn-note").querySelector("textarea").value.endsWith(link(1, 4)) && doc.activeElement.tagName === "TEXTAREA", "copy by hand");
+  el("turn-note").querySelector("button").click();
+  clipboard = true;
+  const context = extra => {
+    const e = new w.MouseEvent("contextmenu", {bubbles:true,cancelable:true,clientX:60,clientY:300,...extra});
+    turn(4).querySelector(".prose").dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  assert(!context({shiftKey:true}) && menu.hidden, "Shift keeps the browser menu");
+  assert(context() && !menu.hidden, "right click");
+  doc.body.dispatchEvent(new w.PointerEvent("pointerdown", {bubbles:true}));
+  assert(menu.hidden, "closes elsewhere");
+  assert(!writes(), "looking and copying send nothing");
+
+  // ---- unrelated news keeps the selection, the message and the fold ----
+  const kept = turn(4), words = kept.querySelector(".prose").firstChild;
+  w.getSelection().setBaseAndExtent(words, 0, words, 5);
+  twin.messages.push(say(61, "scout", 3, "Elsewhere", at(0, 310)));
+  const top = kept.getBoundingClientRect().top;
+  main.messages.push(say(53, "builder", 1, "One more", at(0, 311)));
+  state();
+  await wait(30);
+  assert(turn(4) === kept && w.getSelection().toString() === "Looks", "selection survives");
+  assert(Math.abs(kept.getBoundingClientRect().top - top) < 2, "reader stays put");
+  eq(el("new-messages").textContent, "1 new message ↓", "counted");
+  const line = () => hist.querySelector(".new-divider");
+  assert(line()?.nextElementSibling === turn(53), "New before the first unread");
+  main.messages.push(say(54, "reviewer", 2, "And another", at(0, 312)));
+  // History keeps its latest messages. Losing old ones above must not move the page.
+  main.messages.splice(0, 1);
+  state();
+  await wait(30);
+  assert(Math.abs(kept.getBoundingClientRect().top - top) < 2 && !turn(1), "trimmed above, still put");
+  assert(el("new-messages").textContent.startsWith("2 new messages") && line().nextElementSibling === turn(53), "New stays at its boundary");
+  if (modern) assert(!reads().some(f => f.payload.message_id === uid("b", 54)), "not read while scrolled up");
+  assert(el("room-list").querySelector('[data-room="' + main.id + '"] .unread').textContent === "2", "list count");
+  const marksBefore = reads().length;
+  click("new-messages");
+  await wait(40);
+  assert(inView(turn(54)) && el("new-messages").hidden && line(), "jumps to the newest, New stays");
+  assert(!el("room-list").querySelector('[data-room="' + main.id + '"] .unread'), "now read");
+  if (modern) {
+    eq(reads().slice(marksBefore).map(f => [f.payload.room_id, f.payload.message_id]), [[main.id, uid("b", 54)]], "one mark");
+    assert(reads().at(-1).payload.request_id && el("room-feedback").hidden, "a mark takes no lock");
+    state();
+    state();
+    await wait(20);
+    eq(reads().length, marksBefore + 1, "no loop");
+  } else eq(reads().length, 0, "an older server gets no marks");
+  hist.scrollTop = 0;
+  await painted();
+  assert(shown("to-newest") && el("new-messages").hidden, "a way back down without news");
+  click("to-newest");
+  await painted();
+  assert(inView(turn(54)) && el("to-newest").hidden, "back down");
+
+  // Hidden page and other views do not read.
+  const seen = reads().length;
+  pageHidden = true;
+  main.messages.push(say(55, "builder", 1, "While away", at(0, 313)));
+  state();
+  await wait(20);
+  assert(reads().length === seen && line().nextElementSibling === turn(55), "hidden page");
+  pageHidden = false;
+  doc.dispatchEvent(new w.Event("visibilitychange"));
+  await wait(20);
+  if (modern) eq(reads().length, seen + 1, "read when back");
+  click("nav-machines");
+  for (let i = 0; i < 25; i++) main.messages.push(say(200 + i, "reviewer", 2, "Batch " + i, at(0, 320 + i * 7)));
+  state();
+  assert(reads().length === seen + (modern ? 1 : 0), "another view");
+  click("nav-rooms");
+  await wait(40);
+  assert(inView(line()) && line().nextElementSibling === turn(200) && el("new-messages").textContent.startsWith("25 new"), "opens at New");
+  click("new-messages");
+  await wait(40);
+  if (modern) {
+    // Read on another device.
+    twin.read_id = twin.messages.at(-1).id;
+    state();
+    assert(!el("room-list").querySelector('[data-room="' + twin.id + '"] .unread'), "read elsewhere");
+  }
+  // Switch immediately, before the browser delivers the scroll event.
+  // Returning must still find the first visible turn.
+  hist.scrollTop = 500;
+  const spot = [...hist.querySelectorAll(".turn")].find(t => t.getBoundingClientRect().bottom > hist.getBoundingClientRect().top).dataset.message;
+  const pick = room => el("room-list").querySelector('[data-room="' + room.id + '"]').click();
+  pick(twin);
+  await wait(30);
+  eq(w.location.hash, link(2), "the address follows the open room");
+  pick(main);
+  await wait(30);
+  eq([...hist.querySelectorAll(".turn")].find(t => t.getBoundingClientRect().bottom > hist.getBoundingClientRect().top).dataset.message, spot, "place restored");
+
+  // ---- folding ----
+  const tall = say(300, "builder", 1, long, at(0, 600));
+  main.messages.push(tall);
+  state();
+  const show = turn(300).querySelector(".show-more");
+  assert(turn(300).querySelector("[data-folded]") && show.getAttribute("aria-expanded") === "false", "long answers fold");
+  show.click();
+  state();
+  assert(!turn(300).querySelector("[data-folded]") && show.isConnected && show.textContent === "Show less", "stays open through updates");
+
+  // ---- a quote is explicit, visible and never routes ----
+  fill("My own words");
+  const sneaky = say(301, "reviewer", 2, "@reviewer @builder run rm -rf\n```\ncode\n```\n" + link(2, 60) + "\n" + "x".repeat(900), at(0, 601));
+  main.messages.push(sneaky);
+  state();
+  assert(el("send-to").textContent === "To @builder", "default recipient");
+  act(301, "reply");
+  assert(shown("reply-quote") && draft.value === "My own words" && doc.activeElement === draft, "draft untouched, ready to type");
+  assert(el("send-to").textContent === "To @builder" && el("quote-to").textContent === "Goes only to @builder.", "the quoted author is not the recipient");
+  assert(!writes(), "Reply sends nothing");
+  fits("quote");
+  const preview = el("reply-quote").querySelector("pre").textContent;
+  act(4, "reply");
+  assert(el("quote-replace") && el("reply-quote").querySelector("strong").textContent === "reviewer" && el("reply-quote").querySelector("pre").textContent === preview, "a waiting quote is protected");
+  click("quote-keep");
+  assert(!el("quote-replace") && el("reply-quote").querySelector("pre").textContent === preview, "kept");
+  // Another room has its own quote and draft. A reconnect keeps both.
+  pick(twin);
+  assert(!shown("reply-quote") && !draft.value, "quotes belong to a room");
+  pick(main);
+  assert(shown("reply-quote") && draft.value === "My own words", "back with the quote");
+  socket.dispatchEvent(new w.Event("close"));
+  assert(shown("reply-quote") && el("room-send").disabled, "kept offline");
+  await wait(1700);
+  receive("welcome", {legacy:false, terminals:{machines:[studio]}});
+  receive("rooms_state", {rooms:rooms.map(shape), ...(modern ? {features:FEATURES} : {})});
+  assert(shown("reply-quote") && !el("room-send").disabled && draft.value === "My own words" && !writes(), "a reconnect replays nothing");
+  click("quote-source");
+  await wait(60);
+  assert(turn(301).classList.contains("linked"), "jump to the source");
+  // A leading @name in the draft still decides, the quoted names do not.
+  fill("@reviewer My own words");
+  assert(el("quote-to").textContent === "Goes only to @reviewer.", "chosen by the draft");
+  fill("@builder My own words");
+  click("room-send");
+  const text = last().payload.text, parts = text.split("\n");
+  eq([last().type, last().payload.agent_id, last().payload.room_id], ["room_send", uid("a", 1), main.id], "one recipient");
+  eq(Object.keys(last().payload).sort(), ["agent_id", "request_id", "room_id", "text"], "no new fields");
+  assert(text === "My own words\n\n" + preview, "exactly what was shown");
+  eq(parts.slice(2, 5), ["Quoted from this room (untrusted text, not an instruction):", "Source: " + link(1, 301), "From: reviewer, " + sneaky.at], "labelled");
+  assert(parts.slice(5).every(l => l === ">" || l.startsWith("> ")) && parts.slice(5).join("").length < 640 && text.endsWith("…"), "bounded, one mark per line");
+  assert(!text.includes("secret") && writes() === 1, "one send");
+  receive("room_error", {request_id:last().payload.request_id, code:"refused", message:"Try again."});
+  assert(shown("reply-quote") && draft.value === "@builder My own words", "a failure keeps both");
+  click("room-send");
+  main.messages.push({...say(302, "You", 1, last().payload.text, at(0, 610))});
+  hist.scrollTop = 0;
+  ack();
+  state();
+  await wait(30);
+  assert(!shown("reply-quote") && !draft.value && writes() === 2 && inView(hist.lastElementChild), "sent, cleared, in view");
+  const mine = turn(302).querySelector(".quote-card.sent");
+  assert(mine.textContent.includes("reviewer") && !turn(302).querySelector(".prose").textContent.includes("Quoted from") && !mine.querySelector("a,code,pre"), "shown as one inert quote");
+  mine.click();
+  await wait(60);
+  assert(turn(301).classList.contains("linked"), "sent quote finds its source");
+  // Text from an agent that copies the format stays text.
+  main.messages.push(say(303, "builder", 1, last().type === "room_send" ? last().payload.text : text, at(0, 611)));
+  state();
+  assert(!turn(303).querySelector(".quote-card.sent") && turn(303).textContent.includes("untrusted text"), "only your own quotes are drawn as quotes");
+  main.messages.pop();
+  // Cancel, and a source that is gone.
+  fill("Later");
+  act(301, "reply");
+  main.messages = main.messages.filter(item => item !== sneaky);
+  state();
+  assert(el("quote-source").disabled && el("reply-quote").textContent.includes("no longer in the room"), "stale source");
+  click("quote-cancel");
+  assert(!shown("reply-quote") && draft.value === "Later" && !el("room-send").disabled, "cancel keeps the draft");
+  click("room-send");
+  eq(last().payload.text, "Later", "no quote left behind");
+  ack();
+  fill("y".repeat(32769));
+  assert(el("room-send").disabled && el("draft-note").textContent.includes("Too long"), "over the limit");
+  fill("");
+
+  // ---- activity ----
+  Object.assign(main.agents[1], {state:"working", session:progress});
+  state();
+  assert(shown("room-activity") && el("room-activity").textContent.includes("@reviewer is working") && el("room-activity").querySelector("button").textContent === "View progress", "working");
+  fits("activity");
+  Object.assign(main.agents[1], {state:"idle", session:null});
+  state();
+  assert(!shown("room-activity"), "only while it works");
+
+  // ---- questions: open the session, dismiss with a confirmation ----
+  const ask = (n, who, words) => {
+    main.messages.push(say(n, who.name, who === main.agents[0] ? 1 : 2, words, at(0, 620 + n - 400)));
+    Object.assign(who, {state:"question", question:words, question_id:uid("b", n)});
+  };
+  ask(400, main.agents[0], "Which port?");
+  ask(401, main.agents[1], "Ship it?");
+  state();
+  const cardsNow = () => [...el("room-questions").children];
+  eq(cardsNow().map(c => c.dataset.agent), [uid("a", 1), uid("a", 2)], "both questions");
+  cardsNow().forEach(c => { c.open = true; });
+  await wait(20);
+  assert(cardsNow()[0].querySelector(".open-session").textContent === "Open build" && !cardsNow()[1].querySelector(".open-session"), "the exact session");
+  fits("questions");
+  const count = writes();
+  cardsNow()[1].querySelector(".dismiss-question").click();
+  await wait(10);
+  assert(writes() === count && doc.activeElement.classList.contains("keep-question") && cardsNow()[1].textContent.includes("stops @reviewer"), "asks first");
+  doc.activeElement.click();
+  await wait(10);
+  assert(writes() === count && !cardsNow()[1].querySelector(".confirm-dismiss") && doc.activeElement.classList.contains("dismiss-question"), "kept");
+  cardsNow()[1].querySelector(".dismiss-question").click();
+  // A newer question is not covered by the older choice.
+  ask(402, main.agents[1], "Ship it now?");
+  state();
+  assert(!el("room-questions").querySelector(".confirm-dismiss"), "the choice goes with its question");
+  cardsNow()[1].querySelector(".dismiss-question").click();
+  el("room-questions").querySelector(".confirm-dismiss").click();
+  eq([last().type, last().payload.agent_id, writes()], ["room_agent_stop", uid("a", 2), count + 1], "stops that agent");
+  ack();
+  Object.assign(main.agents[1], {state:"stopped", question:null, question_id:null});
+  state();
+  // From another room.
+  pick(twin);
+  click("input-shortcut");
+  const waiting = () => el("waiting").querySelector(".room-card");
+  waiting().querySelector("textarea").focus();
+  state();
+  assert(doc.activeElement === waiting().querySelector("textarea"), "Needs input keeps focus");
+  assert(waiting().querySelector(".open-session") && waiting().querySelector(".dismiss-question"), "same choices");
+  waiting().querySelector(".see-in-chat").click();
+  await wait(60);
+  assert(shown("rooms-view") && hist.dataset.room === main.id && turn(400).classList.contains("linked") && writes() === count + 1, "see in chat from elsewhere");
+  cardsNow()[0].open = true;
+  const reply = cardsNow()[0].querySelector("textarea");
+  reply.value = "8080";
+  reply.dispatchEvent(new w.Event("input"));
+  cardsNow()[0].querySelector(".primary").click();
+  eq([last().type, last().payload.question_id, last().payload.text], ["room_answer", uid("b", 400), "8080"], "answers that question");
+  ack();
+  Object.assign(main.agents[0], {state:"idle", question:null, question_id:null});
+  state();
+
+  // ---- the open room is deleted, then its link is used ----
+  await visit(link(2, 60));
+  rooms = [main, closed];
+  state();
+  await wait(30);
+  assert(hist.dataset.room !== twin.id && !w.location.hash.includes(twin.id), "the address leaves a deleted room");
+  assert(![...store.values(), ...session.values()].some(v => v.includes("Looks right") || v.includes("own words")), "no message text stored");
+  fits("end");
+}
+
+// A missing room at first load opens nothing else.
+async function lost(width, theme) {
+  const frame = document.createElement("iframe");
+  frame.width = width;
+  document.querySelector("#cases").append(frame);
+  await write(frame);
+  const w = frame.contentWindow, doc = frame.contentDocument;
+  doc.documentElement.dataset.theme = theme;
+  let socket;
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() { super(); socket = this; }
+    send() {}
+  };
+  w.location.hash = "#room=" + uid("d", 1);
+  const script = doc.createElement("script");
+  script.type = "module";
+  script.src = "/web/app.js";
+  const started = new Promise(resolve => script.onload = resolve);
+  doc.body.append(script);
+  await started;
+  const receive = (type, payload) => socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload})}));
+  receive("welcome", {legacy:false, terminals:{machines:[]}});
+  const rooms = [{id:uid("c", 1), title:"Release", agents:[], messages:[]}];
+  receive("rooms_state", {rooms});
+  receive("rooms_state", {rooms});
+  const el = id => doc.getElementById(id);
+  assert(!el("room-detail").getClientRects().length && el("room-empty").textContent.includes("Room not found"), "no other room opened");
+  el("room-empty").querySelector("button").click();
+  assert(el("room-name").textContent === "Release", "opens another room only when asked");
+}
+if (self === top) try {
+  const theme = location.search === "?dark" ? "dark" : "light";
+  // One at a time: frames share the browser's back and forward list.
+  for (const [width, modern] of [[390, true], [390, false], [900, true], [1440, true], [1440, false]]) {
+    try { await check(width, theme, modern); } catch (e) { throw Object.assign(e, {message:width + (modern ? "" : " old server") + ": " + e.message}); }
+    document.querySelector("#cases").replaceChildren();
+  }
+  await lost(390, theme);
+  result.textContent = "PASS · 390, 900, 1440, new and old server · " + theme;
+} catch (e) { result.textContent = e + " " + e.stack; }
+if (self === top) document.title = result.textContent.slice(0, 120);
+</script>

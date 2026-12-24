@@ -1,0 +1,514 @@
+// The conversation of the open room: grouped messages, day and New dividers,
+// folding, previews of linked messages, the message menu, and where the reader
+// is. A message already on screen is never rebuilt for unrelated news, so a
+// selection, focus or an open fold survives. It shows messages. It never sends.
+import { COLORS, portrait } from "./agents.js?v=35";
+import { button, el, node } from "./dom.js?v=35";
+import { copyText, roomLink } from "./links.js?v=35";
+import { body, excerpt, messageLinks, roomAnchor, splitQuote } from "./turns.js?v=35";
+
+const LONG_CHARS = 1600, LONG_LINES = 20, GAP = 5 * 60000, NEAR = 64;
+
+const date = m => new Date(m.at);
+const valid = d => !Number.isNaN(d.getTime());
+const clock = m => valid(date(m)) ? date(m).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+const stamp = m => valid(date(m)) ? date(m).toLocaleString() : "";
+function dayLabel(m) {
+  const d = date(m), now = new Date(), before = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (!valid(d)) return "";
+  if (d.toDateString() === now.toDateString()) return "Today";
+  if (d.toDateString() === before.toDateString()) return "Yesterday";
+  return d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "long",
+    ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+}
+export const authorOf = m => m.author === "You" ? "You" : m.author;
+function byline(m, agents) {
+  const agent = agents.find(a => a.id === m.agent_id), self = m.author === "You";
+  return { agent, self, label: self && agent ? "You → @" + agent.name : self && m.agent_id ? "You → removed agent"
+    : !self && !agent ? m.author + " (removed)" : m.author };
+}
+
+// ctx: rooms(), fresh(room) for unread messages from others, watching(room)
+// when the page and view are on screen, canReply(room), reply(message),
+// open(target) to follow a link, caught() once the newest message is in view.
+export function createConversation(ctx) {
+  const history = el("history"), newer = el("new-messages"), newest = el("to-newest");
+  const menu = el("turn-menu"), note = el("turn-note");
+  const open = new Set(); // long messages shown in full
+  const places = new Map(); // room id to where the reader was
+  let rows = new Map(), room = null, fresh = [], divider = null, linked = null, wanted = null;
+  let stick = true, away = true, emptyKey, active = null, height = 0;
+
+  const atBottom = () => history.scrollHeight - history.scrollTop - history.clientHeight < NEAR;
+  const turns = () => [...history.querySelectorAll(".turn")];
+  const find = id => id ? turns().find(t => t.dataset.message === id) : null;
+  const offset = item => item.getBoundingClientRect().top - history.getBoundingClientRect().top;
+
+  // The first message still in view, to hold its place while others change.
+  function anchor() {
+    const item = turns().find(t => offset(t) + t.offsetHeight > 0);
+    return item && { item, id: item.dataset.message, top: offset(item) };
+  }
+  function remember() {
+    if (!room || !history.clientHeight) return;
+    const at = stick ? null : anchor();
+    places.set(room.id, at ? { id: at.id, top: at.top } : "end");
+  }
+
+  // ---------- one message ----------
+  // Previews are looked up again on every update, so they follow a rename and
+  // say so when a message is gone.
+  function preview(to) {
+    const r = ctx.rooms().find(item => item.id === to.room), m = r?.messages.find(item => item.id === to.message);
+    return m ? { key: JSON.stringify([to, r.title, r.messages.length && m.at, m.author]), to, r, m } : { key: JSON.stringify([to, r?.title]), to, r };
+  }
+  function card({ to, r, m }, here) {
+    const a = roomAnchor(to, "", "quote-card", ctx.open), head = node("span", null, "quote-head");
+    const from = r && r.id !== here ? " in " + r.title : "";
+    if (!m) {
+      a.classList.add("gone");
+      a.append(node("span", r ? "Linked message" + from + " is no longer in that room's history." : "This link points to a room that is not here."));
+      return a;
+    }
+    const time = node("time", [dayLabel(m), clock(m)].filter(Boolean).join(", "));
+    time.dateTime = m.at;
+    head.append(node("strong", authorOf(m)), time);
+    if (from) head.append(node("span", from.trim(), "quote-room"));
+    a.append(head, node("span", excerpt(m.text) || "No text.", "quote-text"));
+    a.setAttribute("aria-label", "Message from " + authorOf(m) + from + ". Open the original.");
+    return a;
+  }
+  // A quote sent with a message, exactly as it went out.
+  function sentQuote(q) {
+    const to = { room: q.room, message: q.message }, a = roomAnchor(to, "", "quote-card sent", ctx.open), head = node("span", null, "quote-head");
+    const time = node("time", clock(q));
+    time.dateTime = q.at;
+    head.append(node("strong", q.author), time);
+    a.append(head, node("span", q.text, "quote-text"));
+    a.setAttribute("aria-label", "Quoted message from " + q.author + ". Open the original.");
+    return a;
+  }
+  const naming = {
+    name(to) {
+      const r = ctx.rooms().find(item => item.id === to.room);
+      return r && (to.message ? "Message in " : "") + "# " + r.title;
+    },
+    open: to => ctx.open(to),
+  };
+
+  function fold(item, id) {
+    const content = item.querySelector(".turn-body"), more = item.querySelector(".show-more");
+    if (!more) return;
+    const full = open.has(id);
+    content.toggleAttribute("data-folded", !full);
+    more.textContent = full ? "Show less" : "Show more";
+    more.setAttribute("aria-expanded", String(full));
+  }
+  function build(m, key, agents, joined, links) {
+    const item = node("article", null, "turn"), { agent, self, label } = byline(m, agents);
+    if (m.id) item.dataset.message = m.id;
+    item.tabIndex = -1;
+    item.classList.toggle("joined", joined);
+    item.classList.toggle("mine", self);
+    if (agent && !self) item.style.setProperty("--tone", COLORS[agents.indexOf(agent) % COLORS.length]);
+    const by = node("div", null, "byline"), time = node("time", clock(m));
+    time.dateTime = m.at;
+    time.title = stamp(m);
+    by.append(node("strong", label), time);
+    const tools = node("div", null, "turn-tools");
+    if (m.id) {
+      const reply = button("Reply", () => ctx.reply(m), "reply-turn");
+      reply.setAttribute("aria-label", "Reply to this message from " + authorOf(m));
+      reply.tabIndex = -1;
+      const more = button("⋯", () => menu.hidden || active !== m.id ? openMenu(m, more) : closeMenu(true), "turn-more");
+      more.setAttribute("aria-label", "Actions for the message from " + authorOf(m));
+      more.setAttribute("aria-haspopup", "menu");
+      more.title = "Copy link, copy text or reply";
+      more.tabIndex = -1;
+      tools.append(reply, more);
+    }
+    const split = self ? splitQuote(m.text) : null, quote = split?.quote.room === room.id ? split.quote : null;
+    const text = quote ? split.text : m.text;
+    const content = node("div", null, "turn-body");
+    if (quote) content.append(sentQuote(quote));
+    content.append(...body(text, naming));
+    item.append(self || agent ? portrait(self ? null : agent, agents) : node("span", "?", "portrait"), by, tools, content);
+    if (text.length > LONG_CHARS || text.split("\n", LONG_LINES + 1).length > LONG_LINES) {
+      item.append(button("Show more", () => {
+        const full = !open.has(key), top = offset(item);
+        if (full) open.add(key);
+        else open.delete(key);
+        fold(item, key);
+        // After folding, stay on the message instead of far below it.
+        if (!full && top < 0) history.scrollTop += offset(item);
+        settle();
+      }, "show-more"));
+      fold(item, key);
+      // Tabbing to something hidden by the fold opens it.
+      content.addEventListener("focusin", () => {
+        if (open.has(key)) return;
+        open.add(key);
+        fold(item, key);
+      });
+    }
+    for (const p of links) item.append(card(p, room.id));
+    item.oncontextmenu = e => {
+      // Keep the browser's own menu for Shift, touch, links and selected text.
+      if (!m.id || e.shiftKey || press.touch || press.selected || e.target.closest("a")) return;
+      e.preventDefault();
+      if (!press.selected) getSelection()?.removeAllRanges();
+      openMenu(m, tools.querySelector(".turn-more"), e);
+    };
+    return item;
+  }
+  // What was true before the right button went down. Some systems select the
+  // word under the pointer on the way to the menu.
+  const press = { touch: false, selected: false };
+  history.addEventListener("pointerdown", e => {
+    const s = getSelection();
+    press.touch = e.pointerType === "touch";
+    press.selected = !!s && !s.isCollapsed && history.contains(s.anchorNode);
+  });
+
+  // ---------- the list ----------
+  function plan(r) {
+    const list = [];
+    let last, day;
+    r.messages.forEach((m, i) => {
+      const today = date(m).toDateString(), label = dayLabel(m);
+      if (today !== day && label) list.push({ key: "day " + today, sig: label, make: () => {
+        const line = node("div", null, "day-divider");
+        line.setAttribute("role", "separator");
+        line.setAttribute("aria-label", label);
+        line.append(node("span", label));
+        return line;
+      } });
+      const starts = m.id && m.id === divider;
+      if (starts) list.push({ key: "new", sig: "new", make: () => {
+        const line = node("div", null, "new-divider");
+        line.setAttribute("role", "separator");
+        line.setAttribute("aria-label", "New messages");
+        line.append(node("span", "New"));
+        return line;
+      } });
+      const joined = !!last && !starts && today === day && last.author === m.author && last.agent_id === m.agent_id
+        && Math.abs(date(m) - date(last)) < GAP;
+      const key = m.id || "at " + i, old = rows.get(key);
+      const targets = old?.text === m.text ? old.targets : messageLinks((m.author === "You" && splitQuote(m.text)?.text) || m.text);
+      const links = targets.map(preview), named = old?.text === m.text ? old.named : /#room=/i.test(m.text);
+      const { label: by, agent } = byline(m, r.agents);
+      list.push({ key, text: m.text, targets, named,
+        sig: JSON.stringify([by, agent && [agent.icon, r.agents.indexOf(agent)], m.at, joined, links.map(p => p.key), named && titles(m.text)]),
+        make: () => build(m, key, r.agents, joined, links) });
+      last = m;
+      day = today;
+    });
+    return list;
+  }
+  // Titles shown by links in the text, so a rename redraws only those messages.
+  function titles(text) {
+    return (text.match(/#room=[0-9a-f-]{36}/gi) || []).slice(0, 100)
+      .map(hit => ctx.rooms().find(r => r.id === hit.slice(6).toLowerCase())?.title || "").join("\n");
+  }
+  function reconcile(r) {
+    const next = new Map(), focus = document.activeElement;
+    let at = history.firstChild;
+    for (const row of plan(r)) {
+      const old = rows.get(row.key);
+      if (old && old.sig === row.sig && old.text === row.text) row.item = old.item;
+      else {
+        row.item = row.make();
+        if (old?.item.contains(focus)) row.refocus = [...old.item.querySelectorAll("a,button")].indexOf(focus);
+        if (old) {
+          if (at === old.item) at = at.nextSibling;
+          old.item.remove();
+        }
+      }
+      if (row.item === at) at = at.nextSibling;
+      else history.insertBefore(row.item, at);
+      if (row.refocus !== undefined) (row.item.querySelectorAll("a,button")[row.refocus] || row.item).focus({ preventScroll: true });
+      delete row.make;
+      next.set(row.key, row);
+    }
+    while (at) {
+      const gone = at;
+      at = at.nextSibling;
+      gone.remove();
+    }
+    rows = next;
+    for (const id of open) if (!rows.has(id)) open.delete(id);
+    if (active && !rows.has(active)) closeMenu();
+    mark();
+    rove();
+  }
+  function mark() {
+    for (const t of turns()) {
+      const on = !!linked && t.dataset.message === linked;
+      t.classList.toggle("linked", on);
+      if (on) t.setAttribute("aria-current", "true");
+      else t.removeAttribute("aria-current");
+    }
+  }
+
+  function toBottom() {
+    history.scrollTop = history.scrollHeight;
+    stick = true;
+    settle();
+  }
+  // Bring a message fully into view, or its start when it is taller.
+  function reach(item) {
+    const space = history.clientHeight - item.offsetHeight;
+    history.scrollTop += offset(item) - (space > 0 ? Math.min(space / 2, 160) : 0);
+  }
+  // Counts and jump buttons for where the reader is now.
+  function settle() {
+    if (history.clientHeight && history.firstChild) stick = atBottom();
+    height = history.clientHeight;
+    pills();
+    remember();
+  }
+  function pills() {
+    const n = stick ? 0 : fresh.length;
+    newer.hidden = !n;
+    if (n) newer.textContent = (n > 99 ? "99+" : n) + (n === 1 ? " new message ↓" : " new messages ↓");
+    newest.hidden = stick || !!n || !room?.messages.length
+      || history.scrollHeight - history.scrollTop - history.clientHeight < history.clientHeight;
+  }
+
+  function show(id) {
+    const item = find(id);
+    if (!item || !history.clientHeight) return false;
+    open.add(id);
+    fold(item, id);
+    linked = id;
+    mark();
+    reach(item);
+    item.classList.remove("flash");
+    void item.offsetWidth;
+    item.classList.add("flash");
+    item.focus({ preventScroll: true });
+    stick = atBottom();
+    settle();
+    return true;
+  }
+
+  // blank(): draws the introduction of a room without messages.
+  function draw(r, blank, blankKey) {
+    const changed = room?.id !== r.id, opening = changed || away;
+    if (changed) {
+      closeMenu();
+      divider = linked = null;
+      rows = new Map();
+      emptyKey = undefined;
+      history.replaceChildren();
+      history.dataset.room = r.id;
+      stick = true;
+    } else if (away) divider = null;
+    room = r;
+    away = false;
+    fresh = ctx.fresh(r);
+    // New starts at the first unread message. It stays there once it is read.
+    if (fresh.length && (opening || !stick || !ctx.watching(r))) divider = fresh[0].id;
+    if (!r.messages.length) {
+      if (emptyKey !== blankKey || rows.size) {
+        rows = new Map();
+        emptyKey = blankKey;
+        blank(history);
+      }
+      stick = true;
+      pills();
+      return;
+    }
+    if (emptyKey !== undefined) {
+      history.replaceChildren();
+      emptyKey = undefined;
+    }
+    const hold = !opening && !stick && history.clientHeight ? anchor() : null, held = [...turns()].map(t => [t, t.dataset.message]);
+    const top = hold?.top;
+    reconcile(r);
+    const place = places.get(r.id);
+    if (opening) {
+      const item = place && place !== "end" ? find(place.id) : null;
+      if (item) history.scrollTop += offset(item) - place.top;
+      else if (divider) land();
+      else history.scrollTop = history.scrollHeight;
+    } else if (stick) history.scrollTop = history.scrollHeight;
+    else if (hold) {
+      // When the held message was trimmed, the next one that is left keeps its place.
+      const same = hold.item.isConnected ? hold.item : find(hold.id)
+        || held.slice(held.findIndex(([t]) => t === hold.item)).map(([, id]) => find(id)).find(Boolean);
+      if (same) history.scrollTop += offset(same) - top;
+    }
+    const jump = wanted?.room === r.id ? wanted.message : null;
+    wanted = null;
+    if (!jump || !show(jump)) settle();
+  }
+  // Start reading at New. When the rest fits, this ends at the newest message.
+  function land() {
+    const line = history.querySelector(".new-divider");
+    if (line) history.scrollTop += offset(line) - 8;
+  }
+
+  history.addEventListener("scroll", () => {
+    if (!history.clientHeight || !room) return;
+    // A scroll event can arrive before the resize that caused it is handled.
+    if (stick && history.clientHeight !== height) return follow();
+    const before = stick;
+    stick = atBottom();
+    pills();
+    remember();
+    if (stick && (!before || fresh.length)) ctx.caught();
+  }, { passive: true });
+  newer.onclick = newest.onclick = () => {
+    toBottom();
+    ctx.caught();
+    history.focus({ preventScroll: true });
+  };
+  // A resize (phone keyboard, growing message box) must not leave the newest behind.
+  function follow() {
+    height = history.clientHeight;
+    if (stick && height) history.scrollTop = history.scrollHeight;
+    pills();
+  }
+  if (window.ResizeObserver) new ResizeObserver(follow).observe(history);
+
+  // ---------- message menu ----------
+  // One tab stop for all messages. The arrow keys move between them.
+  let stop;
+  function rove(item) {
+    const list = [...history.querySelectorAll(".turn-more")];
+    if (item) stop = item;
+    if (!list.includes(stop)) stop = list.at(-1);
+    for (const b of list) b.tabIndex = b === stop ? 0 : -1;
+  }
+  history.addEventListener("focusin", e => {
+    const more = e.target.closest(".turn")?.querySelector(".turn-more");
+    if (more) rove(more);
+  });
+  history.addEventListener("keydown", e => {
+    if (e.isComposing || !e.target.matches(".turn,.turn-more,.reply-turn")) return;
+    const list = turns(), i = list.indexOf(e.target.closest(".turn"));
+    const next = { ArrowUp: list[i - 1], ArrowDown: list[i + 1], Home: list[0], End: list.at(-1) }[e.key];
+    if (next) {
+      e.preventDefault();
+      next.querySelector(".turn-more")?.focus();
+    } else if (["ArrowLeft", "ArrowRight"].includes(e.key) && e.target.matches("button")) {
+      const other = e.target.parentElement.querySelector(e.key === "ArrowLeft" ? ".reply-turn" : ".turn-more");
+      if (!other.offsetWidth) return;
+      e.preventDefault();
+      other.focus();
+    }
+  });
+  let opener;
+  function openMenu(m, from, point) {
+    closeMenu();
+    active = m.id;
+    opener = from;
+    from.setAttribute("aria-expanded", "true");
+    const act = (id, label, run) => {
+      const b = button(label, () => {
+        closeMenu(id !== "reply");
+        run();
+      });
+      b.dataset.act = id;
+      b.setAttribute("role", "menuitem");
+      b.tabIndex = -1;
+      return b;
+    };
+    const items = [act("link", "Copy link", () => copy(roomLink(room.id, m.id), "Link copied")),
+      act("text", "Copy text", () => copy(m.text, "Text copied"))];
+    if (ctx.canReply(room)) items.push(act("reply", "Reply", () => ctx.reply(m)));
+    const head = node("div", [authorOf(m), stamp(m)].filter(Boolean).join(" · "), "menu-head");
+    head.setAttribute("aria-hidden", "true");
+    menu.replaceChildren(head, ...items);
+    menu.hidden = false;
+    const box = from.getBoundingClientRect(), x = point ? point.clientX : box.right - menu.offsetWidth, y = point ? point.clientY : box.bottom + 4;
+    menu.style.left = Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8)) + "px";
+    menu.style.top = Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8)) + "px";
+    items[0].focus({ preventScroll: true });
+  }
+  function closeMenu(restore) {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    menu.replaceChildren();
+    active = null;
+    opener?.removeAttribute("aria-expanded");
+    if (restore && opener?.isConnected) opener.focus({ preventScroll: true });
+  }
+  menu.addEventListener("keydown", e => {
+    const items = [...menu.querySelectorAll("button")], i = items.indexOf(document.activeElement);
+    if (e.key === "Escape" || e.key === "Tab") {
+      e.preventDefault();
+      e.stopPropagation();
+      return closeMenu(true);
+    }
+    const next = { ArrowDown: items[(i + 1) % items.length], ArrowUp: items.at(i - 1), Home: items[0], End: items.at(-1) }[e.key];
+    if (!next) return;
+    e.preventDefault();
+    next.focus();
+  });
+  menu.addEventListener("contextmenu", e => e.preventDefault());
+  document.addEventListener("pointerdown", e => {
+    if (!menu.contains(e.target) && !opener?.contains(e.target)) closeMenu();
+  });
+  addEventListener("resize", () => closeMenu());
+  history.addEventListener("wheel", () => closeMenu(), { passive: true });
+
+  let timer;
+  async function copy(text, done) {
+    const ok = await copyText(text);
+    clearTimeout(timer);
+    note.replaceChildren(node("span", ok ? done : "This browser did not allow copying. Copy it here:"));
+    note.hidden = false;
+    if (ok) {
+      timer = setTimeout(() => { note.hidden = true; }, 2200);
+      return;
+    }
+    const field = node("textarea");
+    field.readOnly = true;
+    field.rows = 1;
+    field.value = text;
+    field.setAttribute("aria-label", "Text to copy");
+    note.append(field, button("Close", () => {
+      note.hidden = true;
+      opener?.focus?.({ preventScroll: true });
+    }));
+    field.focus();
+    field.select();
+  }
+
+  return {
+    draw, show, toBottom,
+    atNewest: () => stick,
+    // Show this message once its room is drawn.
+    want(target) { wanted = target; },
+    // After reading: the counts follow at once.
+    read() {
+      fresh = [];
+      pills();
+    },
+    leave() {
+      // Read the old position before a new draft resizes the phone composer.
+      // A quick switch can beat the browser's last scroll event.
+      if (!away && room && history.clientHeight) {
+        stick = atBottom();
+        remember();
+      }
+      away = true;
+      closeMenu();
+    },
+    clear() {
+      closeMenu();
+      history.replaceChildren();
+      rows = new Map();
+      room = null;
+      emptyKey = undefined;
+      newer.hidden = newest.hidden = true;
+    },
+    forget(ids) { for (const id of places.keys()) if (!ids.has(id)) places.delete(id); },
+    own() {
+      divider = null;
+      stick = true;
+    },
+  };
+}
