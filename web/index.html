@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=58"></script>
-    <meta name="app-version" content="58" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=58" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=58" />
-    <link rel="manifest" href="/manifest.webmanifest?v=58" />
+    <script src="/appearance.js?v=59"></script>
+    <meta name="app-version" content="59" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=59" />
+    <link rel="apple-touch-icon" href="/icon.svg?v=59" />
+    <link rel="manifest" href="/manifest.webmanifest?v=59" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=58" />
-    <link rel="stylesheet" href="/style.css?v=58" />
-    <link rel="stylesheet" href="/rooms.css?v=58" />
-    <link rel="stylesheet" href="/workspace.css?v=58" />
-    <link rel="stylesheet" href="/conversation.css?v=58" />
-    <link rel="stylesheet" href="/terminals.css?v=58" />
-    <link rel="stylesheet" href="/members.css?v=58" />
-    <link rel="stylesheet" href="/files.css?v=58" />
-    <link rel="stylesheet" href="/reports.css?v=58" />
-    <link rel="stylesheet" href="/reply.css?v=58" />
-    <link rel="stylesheet" href="/photos.css?v=58" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=59" />
+    <link rel="stylesheet" href="/style.css?v=59" />
+    <link rel="stylesheet" href="/rooms.css?v=59" />
+    <link rel="stylesheet" href="/workspace.css?v=59" />
+    <link rel="stylesheet" href="/conversation.css?v=59" />
+    <link rel="stylesheet" href="/terminals.css?v=59" />
+    <link rel="stylesheet" href="/members.css?v=59" />
+    <link rel="stylesheet" href="/files.css?v=59" />
+    <link rel="stylesheet" href="/reports.css?v=59" />
+    <link rel="stylesheet" href="/reply.css?v=59" />
+    <link rel="stylesheet" href="/photos.css?v=59" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -379,7 +379,7 @@
                   <label class="setup-check"><input type="checkbox" id="with-project" /><span>Enable coding agents <small>Optional. Give agents one or more project folders.</small></span></label>
                   <div id="project-options" hidden>
                     <h4 id="agent-where"></h4>
-                    <p>Use the account that runs <code>tether-term</code>. Install one or both tools and sign in there. Keep passwords and keys out of Tether.</p>
+                    <p>Use the account that runs <code>tether-term</code><span data-method="ssh pair" hidden> (the remote SSH account)</span>. Keep passwords and keys out of Tether.</p>
                     <div class="setup-fields" id="agent-tools">
                       <div>
                         <a href="https://developers.openai.com/codex/cli/" target="_blank" rel="noopener noreferrer">Install Codex CLI</a>
@@ -387,7 +387,12 @@
                       </div>
                       <div>
                         <a href="https://code.claude.com/docs/en/quickstart" target="_blank" rel="noopener noreferrer">Install Claude Code</a>
-                        <p>Run <code>claude</code> to sign in.<br />Check with <code>claude auth status</code>.</p>
+                        <p>Check the default login in the restricted mode Tether uses. A regular check may pick up a shell token.</p>
+                        <div class="claude-auth">
+                          <code><span>claude --restricted</span> auth status</code>
+                          If signed out, run
+                          <code><span>claude --restricted</span> auth login</code>
+                        </div>
                       </div>
                     </div>
                     <details id="provider-tips">
@@ -409,9 +414,12 @@
                     <h4>Claude profiles <span>Optional</span></h4>
                     <p>A profile names a Claude configuration directory on that computer. Leave this empty for the default sign-in. Tether receives only the name. Keep the command private.</p>
                     <div id="profile-help" hidden>
-                      <p>Use native Claude Code. Choose an existing directory separate from your project. Avoid symbolic links, executables and shell wrappers. Run these inside each configuration directory.</p>
-                      <code class="setup-code">CLAUDE_CONFIG_DIR="$PWD" claude auth login
-CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
+                      <p>Use native Claude Code. Choose an existing directory separate from your project. Avoid symbolic links, executables and shell wrappers. Check each profile from inside its configuration directory.</p>
+                      <div class="claude-auth">
+                        <code>CLAUDE_CONFIG_DIR="$PWD" <span>claude --restricted</span> auth status</code>
+                        If signed out, run
+                        <code>CLAUDE_CONFIG_DIR="$PWD" <span>claude --restricted</span> auth login</code>
+                      </div>
                       <p>Use up to 32 unique, case-sensitive names. The connector checks each directory at startup.</p>
                     </div>
                     <div id="profiles"></div>
@@ -962,8 +970,8 @@ CLAUDE_CONFIG_DIR="$PWD" claude auth status</code>
         <button type="button" class="term-btn" id="photo-share" disabled>Share photos</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=58"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=58"></script>
-    <script type="module" src="/app.js?v=58"></script>
+    <script src="/vendor/xterm/xterm.js?v=59"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=59"></script>
+    <script type="module" src="/app.js?v=59"></script>
   </body>
 </html>

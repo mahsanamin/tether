@@ -237,6 +237,51 @@ async function check(width, theme) {
     cancel();
   }
   {
+    // Installed connectors report this exact error. Ordinary replies stay verbatim.
+    const error = "Sign in to Claude Code on the agent machine and retry.";
+    const failed = {id:"1",name:"writer",machine:"attic",project:"api",provider:"claude",state:"error",error};
+    terms({...legacy,providers:["claude"]}, claudeOnly, codexOnly);
+    const count = sent.length;
+    room.messages = [{id:"reply",author:"writer",agent_id:"1",text:error,at:at(0)}];
+    const show = changes => {
+      room.agents = [{...failed,...changes}];
+      state();
+      return el("agents").querySelector(".agent-card");
+    };
+    if (width <= 1100) click("toggle-agents");
+    const checkLogin = (item, where, prefix = "") => {
+      const help = item.querySelector(".agent-reason"), commands = help.querySelectorAll("code");
+      assert(help.innerText.includes(where) && help.innerText.includes("send your message again") &&
+        commands.length === 2, "check and sign in on " + where + " before retrying");
+      for (const [i, command] of commands.entries()) {
+        const expected = prefix + "claude --restricted auth " + (i ? "login" : "status");
+        const flag = command.querySelector("span");
+        assert(command.innerText === expected && command.textContent === expected, "literal command on " + where);
+        assert(flag?.textContent.includes("--restricted") && flag.getClientRects().length === 1,
+          "the flag stays on one line on " + where);
+      }
+      assert(!item.textContent.includes(error) && !item.textContent.includes("Run failed.") &&
+        item.scrollWidth <= item.clientWidth, "one sign-in remedy fits the card");
+    };
+    checkLogin(show({}), "attic");
+    assert(el("agents").innerText.includes("tether-term") && el("history").querySelector(".prose").textContent === error,
+      "default login uses the connector account and leaves agent text alone");
+    checkLogin(show({machine:"lab",claude_profile:"work"}), "lab", 'CLAUDE_CONFIG_DIR="$PWD" ');
+    assert(el("agents").innerText.includes("remote SSH account") && el("agents").innerText.includes("work") &&
+      el("agents").innerText.includes("directory"), "named login uses the remote profile directory");
+    const offline = show({machine:"away"});
+    assert(offline.innerText.includes("Machine offline.") && !offline.innerText.includes("send your message again"),
+      "a saved sign-in error keeps the offline reason and does not suggest an immediate retry");
+    for (const changes of [{provider:"codex",machine:"studio"}, {state:"idle"}, {error:error + " More."}, {error:"Provider failed"}]) {
+      const item = show(changes);
+      assert(item.querySelector(".agent-error").textContent === (changes.error || error) &&
+        !item.textContent.includes("--restricted"), "other errors and states are unchanged");
+    }
+    assert(sent.length === count, "displaying sign-in steps sends nothing");
+    if (width <= 1100) click("toggle-agents");
+    room.messages = [];
+  }
+  {
     // Model, profile, role and icon.
     terms(both, claudeOnly, codexOnly);
     room.agents = [{id:"1",name:"reviewer",machine:"mini",project:"api",provider:"codex",model:"gpt-x",permission:"read-only",state:"idle",session:null},
