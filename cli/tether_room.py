@@ -5,15 +5,16 @@ import asyncio
 import json
 import os
 import re
+import signal
 import sys
 from collections.abc import Awaitable, Callable
 from uuid import uuid4
 
 from cli import room_client
 from cli.room_client import Data, RoomError, Scope
-from cli.room_member import Member
+from cli.room_member import MAX_HISTORY, Member
 from cli.room_member_config import MEMBER_FILE, invitation
-from cli.room_member_data import DEFAULT_LIMIT, KINDS
+from cli.room_member_data import DEFAULT_LIMIT, FIELDS, KINDS
 
 # Room text must not drive the terminal, reorder it or fake a line of output.
 UNSAFE = re.compile(
@@ -105,15 +106,52 @@ def show_agents(result: Data) -> None:
 
 
 async def participate(args: argparse.Namespace) -> Data:
-    member = Member(invitation())
-    query = {
-        key: value
-        for key, value in vars(args).items()
-        if key not in {"command", "run", "show", "json", "seconds", "mentions"}
-    }
+    member = args.member
+    if args.command == "read" and args.all:
+        return await member.read_all(args.limit)
+    name = "read" if args.command == "wait" else args.command
+    action = "room_" + name.replace("-", "_")
+    query = {k: v for k, v in vars(args).items() if k in FIELDS[action]}
     if args.command == "wait":
-        return await member.wait(query, args.seconds, args.mentions)
-    return await member.call("room_" + args.command.replace("-", "_"), query)
+        loop = asyncio.get_running_loop()
+        loop.add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
+        try:
+            return await member.wait(
+                query, args.seconds, args.mentions, follow=args.follow
+            )
+        finally:
+            loop.remove_signal_handler(signal.SIGTERM)
+    return await member.call(action, query)
+
+
+async def leave(args: argparse.Namespace) -> Data:
+    invite = args.member.invitation
+    if args.confirm is None:
+        return {
+            "room_id": invite.room_id,
+            "member_id": invite.member_id,
+            "left": False,
+            "effect": (
+                "Leaving permanently revokes this invitation, closes its connections "
+                "and removes its pending agent requests and any lead permission. "
+                "Past messages and other members stay. Rejoining requires a new "
+                "invitation. The local file stays unchanged."
+            ),
+        }
+    if len(args.confirm) != 1:
+        raise RoomError("Confirm the room and member IDs exactly once.")
+    return await args.member.leave(*args.confirm[0])
+
+
+def show_leave(result: Data) -> None:
+    room, member = result["room_id"], result["member_id"]
+    if result["left"]:
+        print(f"Member {member} left room {room}. This invitation cannot rejoin.")
+        print(f"Request: {result['request_id']}")
+    else:
+        print(f"Local preview only.\nRoom {room}\nMember {member}")
+        print(result["effect"])
+        print(f"To confirm, run tether-room leave --confirm {room} {member}")
 
 
 def show_member(result: Data) -> None:
@@ -151,10 +189,10 @@ def show_member(result: Data) -> None:
             print("Wait expired without a matching message.")
         elif not result["messages"]:
             print("No messages.")
-        if result["cursor"]:
-            print(f"Cursor: --after {result['cursor']}")
         if result["has_more"]:
-            print("More messages available.")
+            print(f"More messages available. Use read --after {result['cursor']}")
+        elif result["cursor"]:
+            print(f"Cursor: --after {result['cursor']}")
     if "request_id" in result:
         if "message_id" in result:
             print(f"Posted message {result['message_id']}")
@@ -194,12 +232,26 @@ def parser() -> argparse.ArgumentParser:
         return command
 
     if MEMBER_FILE in os.environ:
+        root.set_defaults(member=Member(invitation()))
         add("list", participate, show_member, "Confirm the invited room.")
         add("agents", participate, show_member, "List managed agents and pause status.")
+        command = add(
+            "leave",
+            leave,
+            show_leave,
+            "Preview giving up this invitation permanently. Confirm to leave.",
+        )
+        command.add_argument(
+            "--confirm",
+            nargs=2,
+            action="append",
+            metavar=("ROOM_ID", "MEMBER_ID"),
+            help="permanently leave using both IDs from the local preview",
+        )
         for name, summary in (
             ("join", "Join and read one page from saved progress."),
             ("read", "Read a page forward from saved progress or a chosen start."),
-            ("wait", "Wait for messages once. Press Ctrl-C to stop."),
+            ("wait", "Wait for one matching page. Press Ctrl-C to stop."),
         ):
             command = add(name, participate, show_member, summary)
             command.add_argument(
@@ -223,17 +275,28 @@ def parser() -> argparse.ArgumentParser:
                     default=argparse.SUPPRESS,
                     help="reread from the earliest allowed message",
                 )
+                if name == "read":
+                    start.add_argument(
+                        "--all",
+                        action="store_true",
+                        help=f"read allowed history, up to {MAX_HISTORY} messages",
+                    )
             if name == "wait":
                 command.add_argument(
                     "--seconds",
                     type=int,
                     default=30,
-                    help="1 to 300 seconds (default 30)",
+                    help="1 to 300 seconds (default 30), per poll with --follow",
                 )
                 command.add_argument(
                     "--mentions",
                     action="store_true",
                     help="show only @mentions, advancing past others",
+                )
+                command.add_argument(
+                    "--follow",
+                    action="store_true",
+                    help="keep polling while idle, stop on connection loss or Ctrl-C",
                 )
         for name, summary in (
             ("post", "Post plain text without starting a turn."),
@@ -275,13 +338,15 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main() -> None:
-    args = parser().parse_args()
     try:
+        args = parser().parse_args()
         result = asyncio.run(args.run(args))
     except RoomError as exc:
         sys.exit(f"tether-room: {exc}")
     except KeyboardInterrupt:
         sys.exit(130)
+    except asyncio.CancelledError:
+        sys.exit(143)
     try:
         if args.json:
             print(json.dumps(result))
