@@ -45,8 +45,10 @@ class Hub:
         self.auth_token = ""  # set by main; default/empty means open access
         self.voice_provider = "browser"  # set by main from config
         # Terminal relay: shares the UI sockets and the send helper.
-        self.term = TermRelay(self._send, lambda: list(self.ui.keys()))
         self.rooms = Rooms(self)
+        self.term = TermRelay(
+            self._send, lambda: list(self.ui.keys()), self.rooms.has_progress
+        )
 
     # ---- send helpers ----
     async def _send(self, ws: WebSocket, frame: dict[str, Any]) -> None:

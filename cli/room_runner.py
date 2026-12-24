@@ -166,6 +166,7 @@ async def _view(binary: str, session: str, directory: Path) -> None:
     config = directory / "config.kdl"
     config.write_text(
         f"default_layout {quote(layout)}\nshow_release_notes false\n"
+        "show_startup_tips false\n"
         "session_serialization false\n"
     )
     proc = await asyncio.create_subprocess_exec(

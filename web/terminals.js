@@ -1,4 +1,4 @@
-import { createPrompts } from "./prompts.js?v=16";
+import { createPrompts } from "./prompts.js?v=31";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. View only until "Type" is switched on.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -22,7 +22,7 @@ function b64ToBytes(b64) {
   return out;
 }
 
-export function createTerminals({ send, setTitle, onPicked, navigate, openLive, place }) {
+export function createTerminals({ send, setTitle, onPicked, navigate, openLive, place, isProgress }) {
   const listEls = [
     document.getElementById("term-list"),
     document.getElementById("term-pick"),
@@ -30,6 +30,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   const view = document.getElementById("term-view");
   const emptyEl = document.getElementById("term-empty");
   const openEl = document.getElementById("term-open");
+  const dock = document.getElementById("room-terminals");
   const nameEl = document.getElementById("term-name");
   const noteEl = document.getElementById("term-note");
   const screenEl = document.getElementById("term-screen");
@@ -39,7 +40,8 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
 
   let machines = [];
   let active = false; // is the Terminals view showing
-  let current = null; // {machine, session, stream|null}
+  let current = null; // one attachment, shared by Rooms and Terminals
+  let opening = null; // a term_open waiting for its stream id or error
   let lastOpen = null; // reopened when the page comes back to the front
   let typing = false;
   let term = null;
@@ -243,7 +245,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   // answer the session may exist, so the user checks the list first.
   const dialog = field("create-dialog"), choice = field("create-machine");
   const createStatus = field("create-status"), createNotice = field("create-notice");
-  let creating = null; // {request, machine, place, timer}
+  let creating = null; // {request, machine, place, current, timer}
   let outcome = ""; // why the last try in this dialog did not open a session
   let unsure = false; // that session may exist, so this dialog offers no retry
   let picked = ""; // the chosen computer, kept to notice when it leaves
@@ -292,7 +294,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     createNotice.replaceChildren();
     createNotice.hidden = true;
   }
-  function notify(text, target) {
+  function notify(text, target, origin) {
     clearNotice();
     const label = document.createElement("span");
     label.textContent = text;
@@ -308,7 +310,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
       });
       createNotice.append(b);
     };
-    if (target) action("Open", () => openLive(target.machine, target.session));
+    if (target) action("Open", () => openLive(target.machine, target.session, null, origin));
     action("Dismiss");
     createNotice.hidden = false;
   }
@@ -332,10 +334,10 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   function created(p) {
     const done = endCreate();
     // Open only if the user is still waiting in the same place.
-    const here = dialog.open && !document.hidden && !current && done.place === place();
+    const here = dialog.open && !document.hidden && done.current === current && done.place === place();
     if (dialog.open) dialog.close();
-    if (here) openLive(p.machine, p.session);
-    else notify(`${p.session} is ready on ${p.machine}.`, p);
+    if (here) openLive(p.machine, p.session, null, done.place);
+    else notify(`${p.session} is ready on ${p.machine}.`, p, done.place);
   }
   field("create-form").addEventListener("submit", event => {
     event.preventDefault();
@@ -344,7 +346,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     const request = Array.from(crypto.getRandomValues(new Uint8Array(16)),
       v => v.toString(16).padStart(2, "0")).join("");
     // The server answers within 30 seconds. This covers a lost answer.
-    creating = { request, machine: picked, place: place(), timer: setTimeout(lostCreate, 40000) };
+    creating = { request, machine: picked, place: place(), current, timer: setTimeout(lostCreate, 40000) };
     if (!send("term_create", { machine: picked, request })) createFailed("Offline. Nothing was sent.", false);
     drawCreate();
   });
@@ -362,8 +364,13 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   field("room-new-terminal").addEventListener("click", showCreate);
 
   // ---------- terminal ----------
-  function ensureTerm() {
-    if (term) return;
+  function sendInput(data) {
+    if (typing && current?.stream && !current.progress) {
+      send("term_input", { stream: current.stream, data });
+    }
+  }
+
+  function startTerm(owner) {
     const phone = window.matchMedia("(max-width: 720px)").matches;
     term = new window.Terminal({
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
@@ -376,19 +383,15 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     fit = new window.FitAddon.FitAddon();
     term.loadAddon(fit);
     term.open(screenEl);
-    term.onData((data) => {
-      if (typing && current && current.stream) {
-        send("term_input", { stream: current.stream, data });
-      }
-    });
-    new ResizeObserver(() => {
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(refit, 120);
-    }).observe(screenEl);
+    term.onData(data => { if (current === owner) sendInput(data); });
   }
+  new ResizeObserver(() => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(refit, 120);
+  }).observe(screenEl);
 
   function refit() {
-    if (!term || !active || openEl.hidden) return;
+    if (!term || openEl.hidden) return;
     try {
       fit.fit();
     } catch (_) {
@@ -397,57 +400,87 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     const size = `${term.rows}x${term.cols}`;
     if (size !== lastSize && current && current.stream) {
       send("term_resize", { stream: current.stream, rows: term.rows, cols: term.cols });
+      lastSize = size;
     }
-    lastSize = size;
   }
 
   function setTyping(on) {
+    if (on && (!current?.stream || current.progress)) return;
     typing = on;
     typeBtn.setAttribute("aria-pressed", String(on));
     typeBtn.textContent = on ? "Typing on" : "Enable typing";
     typeBtn.classList.toggle("on", on);
     keysEl.hidden = !on;
     if (current) {
-      noteEl.textContent = on ? "Keys go to this session" : "View only";
+      const label = current.roomTab?.label || (current.progress ? "Agent progress" : "");
+      noteEl.textContent = [label, on ? "Keys go to this session" : "View only"].filter(Boolean).join(" · ");
     }
     if (term) term.options.disableStdin = !on;
-    if (current && current.stream) {
+    if (current?.stream && !current.progress) {
       send("term_typing", { stream: current.stream, on });
     }
     if (on && term) term.focus();
     setTimeout(refit, 0);
   }
 
-  function showOpen(isOpen) {
-    emptyEl.hidden = isOpen;
-    openEl.hidden = !isOpen;
+  // term_error carries no target. Wait for the previous reply before opening
+  // the latest choice, even if the user switched back to the same name.
+  function requestOpen() {
+    if (opening || !current || current.stream) return;
+    const { machine, session } = current;
+    if (send("term_open", { machine, session, rows: term.rows, cols: term.cols })) {
+      opening = current;
+      lastSize = `${term.rows}x${term.cols}`;
+    } else noteEl.textContent = "Offline. Reconnecting…";
   }
 
-  function open(machine, session, pane) {
-    if (current && current.stream) send("term_close", { stream: current.stream });
-    current = { machine, session, stream: null };
-    lastOpen = { machine, session, pane };
-    showOpen(true);
-    ensureTerm();
-    term.reset();
-    setTyping(false);
-    nameEl.textContent = `${session} · ${machine}` + (pane ? " · Select pane " + pane : "");
+  function open(machine, session, pane, roomTab) {
+    release();
+    const progress = roomTab?.progress || isProgress(machine, session);
+    current = { machine, session, roomTab, progress, stream: null };
+    lastOpen = { machine, session, pane, roomTab };
+    (roomTab ? dock : view).append(openEl);
+    emptyEl.hidden = !roomTab;
+    openEl.hidden = false;
+    nameEl.textContent = [session, machine, pane && "Select pane " + pane].filter(Boolean).join(" · ");
+    typeBtn.hidden = progress;
     typeBtn.disabled = true;
+    startTerm(current);
+    setTyping(false);
     setTitle(`${session} on ${machine}`);
     fit.fit();
-    lastSize = `${term.rows}x${term.cols}`;
-    send("term_open", { machine, session, rows: term.rows, cols: term.cols });
+    requestOpen();
     renderList();
   }
 
-  function close(forget) {
-    if (current && current.stream) send("term_close", { stream: current.stream });
+  function release() {
+    if (current?.stream) send("term_close", { stream: current.stream });
     current = null;
-    if (forget) lastOpen = null;
     if (typing) setTyping(false);
-    showOpen(false);
+    // xterm writes asynchronously. Never paint queued output into another tab.
+    if (term) {
+      const old = term;
+      old.element.remove();
+      // xterm schedules its first viewport measurement when it opens.
+      setTimeout(() => old.dispose(), 0);
+    }
+    term = fit = null;
+  }
+
+  function close(forget = true) {
+    release();
+    if (forget) lastOpen = null;
+    openEl.hidden = true;
+    emptyEl.hidden = false;
+    view.append(openEl);
     if (active) setTitle("Terminals");
     renderList();
+  }
+
+  function reopen(room = false) {
+    if (!online || document.hidden || current || !lastOpen) return;
+    const { machine, session, pane, roomTab } = lastOpen;
+    if (roomTab ? room : active) open(machine, session, pane, roomTab);
   }
 
   // ---------- frames from the server ----------
@@ -462,14 +495,19 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
       if (f.type === "term_created") created(p);
       else createFailed(p.message || "Could not create a terminal.", p.code === "unconfirmed");
     } else if (f.type === "term_opened") {
-      if (current && !current.stream && current.machine === p.machine && current.session === p.session) {
-        current.stream = p.stream;
-        const monitor = /^room-[a-f0-9]{16}$/.test(current.session);
-        typeBtn.disabled = monitor;
-        if (monitor) noteEl.textContent = "Agent progress · view only";
-      } else {
-        send("term_close", { stream: p.stream }); // a stale open: let it go
+      if (!opening || opening.machine !== p.machine || opening.session !== p.session) {
+        send("term_close", { stream: p.stream });
+        return;
       }
+      const wanted = current === opening;
+      opening = null;
+      if (!wanted) {
+        send("term_close", { stream: p.stream });
+        return requestOpen();
+      }
+      current.stream = p.stream;
+      typeBtn.disabled = current.progress;
+      refit();
     } else if (f.type === "term_output") {
       if (term && current && current.stream === p.stream) {
         term.write(b64ToBytes(p.data));
@@ -477,26 +515,30 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     } else if (f.type === "term_closed") {
       if (current && current.stream === p.stream) {
         current.stream = null;
+        lastOpen = null;
         setTyping(false);
         typeBtn.disabled = true;
         noteEl.textContent = `Closed (${p.reason || "ended"})`;
       }
     } else if (f.type === "term_error") {
+      if (!opening) return;
+      const wanted = opening === current;
+      opening = null;
+      if (!wanted) return requestOpen();
+      lastOpen = null;
       noteEl.textContent = p.message || "Could not open that session.";
     }
   }
 
   // ---------- controls ----------
   typeBtn.addEventListener("click", () => setTyping(!typing));
-  closeBtn.addEventListener("click", () => close(true));
+  closeBtn.addEventListener("click", () => current?.roomTab ? current.roomTab.detach() : close());
   for (const [label, seq] of KEYS) {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = label;
     b.addEventListener("click", () => {
-      if (typing && current && current.stream) {
-        send("term_input", { stream: current.stream, data: seq });
-      }
+      sendInput(seq);
       if (term) term.focus();
     });
     keysEl.appendChild(b);
@@ -505,16 +547,22 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   // A phone that leaves the app would keep the desk view shrunk, so detach while
   // the page is hidden and reopen the same session when it comes back.
   document.addEventListener("visibilitychange", () => {
-    if (!active) return;
     if (document.hidden) {
       if (current) close(false);
-    } else if (lastOpen && !current) {
-      open(lastOpen.machine, lastOpen.session, lastOpen.pane);
-    }
+    } else reopen();
   });
 
   return {
     open,
+    close,
+    reopen,
+    checkProgress() {
+      if (current && !current.progress && isProgress(current.machine, current.session)) {
+        current.progress = true;
+        typeBtn.disabled = typeBtn.hidden = true;
+        setTyping(false);
+      }
+    },
     onFrame,
     setMachines(payload) {
       online = true;
@@ -529,14 +577,16 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
       setTimeout(refit, 0);
     },
     hide() {
+      if (!active) return;
       active = false;
       // Leaving the view detaches, so other screens get their full size back.
-      if (current) close(true);
+      close();
       view.hidden = true;
     },
     // The socket dropped: every stream is gone on the server side.
     reset() {
       online = false;
+      opening = null;
       machines = [];
       if (creating) lostCreate();
       if (current) {
@@ -544,9 +594,6 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
         close(false);
       }
       renderList();
-    },
-    reopen() {
-      if (active && !document.hidden && lastOpen) open(lastOpen.machine, lastOpen.session, lastOpen.pane);
     },
   };
 }

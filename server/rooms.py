@@ -210,12 +210,19 @@ class Rooms:
             raise Invalid("Project or provider unavailable")
         return machine.ws
 
+    def has_progress(self, machine: str, session: str) -> bool:
+        return bool(self.runs) and any(
+            a["machine"] == machine and a.get("session") == session
+            for room in self.rooms
+            for a in room["agents"]
+        )
+
     def _live_session(self, agent: Data, session: str) -> str:
         # Progress displays close with their turn, so they are never pinned.
         machine = self.hub.term.machines.get(agent["machine"])
         if (
             not machine
-            or re.fullmatch(r"room-[a-f0-9]{16}", session)
+            or self.hub.term.is_progress(agent["machine"], session)
             or not any(
                 s["name"] == session and not s["exited"] for s in machine.sessions
             )

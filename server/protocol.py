@@ -70,6 +70,9 @@ TERM_MACHINES = "term_machines"
 TERM_OPENED = "term_opened"
 TERM_ERROR = "term_error"
 
+# The connector reserves these names for read-only agent displays.
+PROGRESS_RE = re.compile(r"room-[a-f0-9]{16}")
+
 # One creation request: chosen by the browser on /ws/ui, and by the server for
 # the connector.
 REQUEST_RE = re.compile(r"[0-9a-f]{32}")

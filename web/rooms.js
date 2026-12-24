@@ -1,4 +1,4 @@
-import { createPrompts } from "./prompts.js?v=16";
+import { createPrompts } from "./prompts.js?v=31";
 
 const el = id => document.getElementById(id);
 function node(tag, text, cls) {
@@ -138,7 +138,7 @@ function message(m, agents) {
   return item;
 }
 
-export function createRooms(send, navigate, openLive) {
+export function createRooms(send, navigate, openLive, terms) {
   const draft = el("draft"), history = el("history");
   const sendTo = el("send-to"), list = el("mention-list"), chips = el("recipient-chips");
   const modal = el("room-modal"), form = el("room-form"), fields = form.elements;
@@ -211,7 +211,8 @@ export function createRooms(send, navigate, openLive) {
     try { if (localStorage.getItem(READ) !== text) localStorage.setItem(READ, text); } catch {}
   }
   // The open room is read while the Rooms view is on screen.
-  const reading = r => !!r && r === room() && view === "rooms" && !document.hidden;
+  const reading = r => !!r && r === room() && view === "rooms" && !document.hidden
+    && (dock.hidden || !narrow.matches);
   function markRead(r) {
     if (!reading(r)) return;
     const id = r.messages.at(-1)?.id || "";
@@ -742,14 +743,16 @@ export function createRooms(send, navigate, openLive) {
     if (a.error) card.append(node("div", a.error, "agent-error"));
     const actions = node("div", null, "actions");
     if (a.session) {
-      const live = button("View progress", () => openLive(a.machine, a.session));
-      live.disabled = !online() || state === "offline";
+      const tab = agentTab(a, true);
+      const live = button("View progress", () => openTerminal(tab));
+      live.disabled = !online() || !listed(tab);
+      live.title = live.disabled ? "Waiting for progress on " + a.machine : tab.label + " on " + a.machine;
       actions.append(live);
     }
     if (a.terminal) {
       const exists = terminals(a).some(s => s.name === a.terminal);
       const shortcut = button("›_ " + a.terminal + (exists ? "" : " · Offline"),
-        () => openLive(a.machine, a.terminal), "terminal-link");
+        () => openTerminal(agentTab(a, false)), "terminal-link");
       shortcut.disabled = !exists || !online();
       shortcut.title = a.machine + " / " + a.terminal;
       actions.append(shortcut);
@@ -824,9 +827,14 @@ export function createRooms(send, navigate, openLive) {
   }).observe(history);
   const picker = el("terminal-picker"), linkSelect = el("link-session");
   let linking;
+  function isProgress(machine, session) {
+    return /^room-[a-f0-9]{16}$/.test(session)
+      || rooms.some(r => r.agents.some(a => a.machine === machine && a.session === session));
+  }
   function terminals(a) {
     const machine = machines.find(m => m.name === a.machine);
-    return (machine?.sessions || []).filter(s => !s.exited && !/^room-[a-f0-9]{16}$/.test(s.name));
+    return machine && !machine.error
+      ? machine.sessions.filter(s => !s.exited && !isProgress(machine.name, s.name)) : [];
   }
   function refreshLinks() {
     if (!linking) return;
@@ -866,9 +874,156 @@ export function createRooms(send, navigate, openLive) {
   el("cancel-link").onclick = () => picker.close();
   picker.onclose = () => { linking = null; };
 
+  // Pins and progress follow the room snapshot. Only independent shortcuts
+  // live in this browser tab. Switching rooms never attaches a session.
+  const dock = el("room-terminals"), tabs = el("room-terminal-tabs"), sessionPicker = el("room-session");
+  const independent = new Map();
+  let terminalRoom, attached, terminalKey, terminalNotice = "";
+  function agentTab(a, progress) {
+    return {
+      agent: a.id, name: a.name, machine: a.machine, session: progress ? a.session : a.terminal, progress,
+      label: progress ? "@" + a.name + " progress" : "Pinned for @" + a.name,
+    };
+  }
+  function listed(tab) {
+    const host = machines.find(m => m.name === tab.machine);
+    return host && !host.error && (tab.progress || !isProgress(tab.machine, tab.session))
+      && host.sessions.some(s => s.name === tab.session && !s.exited);
+  }
+  function sameTab(a, b) {
+    return !!b && a.machine === b.machine && a.session === b.session
+      && a.agent === b.agent && a.progress === b.progress;
+  }
+  function detach(message = "") {
+    if (attached) terms.close();
+    attached = null;
+    terminalNotice = message;
+  }
+  function leaveTerminals() {
+    detach();
+    terminalRoom = null;
+    terminalKey = null;
+    el("toggle-agents").setAttribute("aria-expanded", "false");
+    dock.hidden = el("return-room").hidden = true;
+    el("show-terminals").hidden = false;
+    tabs.replaceChildren();
+    sessionPicker.replaceChildren();
+  }
+  function detachTerminal() {
+    if (!attached.agent) {
+      const extra = independent.get(selected);
+      independent.set(selected, extra.filter(t => !sameTab(t, attached)));
+    }
+    detach("Detached. Choose a terminal to view it again.");
+    drawTerminals(room());
+    el("return-room").focus({ preventScroll: true });
+  }
+  function openTerminal(tab) {
+    if (!room() || view !== "rooms") return;
+    terminalRoom = selected;
+    el("toggle-agents").setAttribute("aria-expanded", "false");
+    el("show-terminals").hidden = true;
+    dock.hidden = el("return-room").hidden = false;
+    terminalNotice = "";
+    if (tab && !tab.agent) {
+      const extra = independent.get(selected) || [];
+      if (!extra.some(t => sameTab(t, tab))) independent.set(selected, [...extra, tab]);
+    }
+    attached = tab;
+    drawTerminals(room());
+    if (attached) {
+      terms.open(tab.machine, tab.session, null, {
+        label: tab.agent && !tab.progress ? "@" + tab.name + " pin" : tab.label || "Independent",
+        progress: tab.progress, detach: detachTerminal,
+      });
+    }
+    const focus = tabs.querySelector("[aria-pressed=true]") || tabs.querySelector(":enabled")
+      || (sessionPicker.disabled ? el("return-room") : sessionPicker);
+    focus.focus({ preventScroll: true });
+    focus.scrollIntoView({ block: "nearest" });
+  }
+  el("show-terminals").onclick = () => openTerminal();
+  el("return-room").onclick = () => {
+    leaveTerminals();
+    render();
+    (el("room-compose").hidden ? el("show-terminals") : draft).focus({ preventScroll: true });
+  };
+
+  function drawTerminals(r) {
+    if (dock.hidden) return;
+    if (view !== "rooms" || terminalRoom !== r?.id) return leaveTerminals();
+    const items = [];
+    for (const a of r.agents) {
+      if (a.session) items.push(agentTab(a, true));
+      if (a.terminal) items.push(agentTab(a, false));
+    }
+    const sessions = new Map();
+    for (const m of machines) {
+      for (const s of terminals({ machine: m.name })) {
+        if (!items.some(t => t.machine === m.name && t.session === s.name)) {
+          sessions.set(s.name + " on " + m.name, { machine: m.name, session: s.name });
+        }
+      }
+    }
+    const extra = independent.get(selected);
+    if (extra) {
+      // Keep shortcuts through an outage. Only a fresh list can confirm an exit.
+      const kept = extra.filter(t => {
+        const host = machines.find(m => m.name === t.machine);
+        return !host?.reported || host.error || listed(t);
+      });
+      independent.set(selected, kept);
+      items.push(...kept);
+    }
+    if (online() && attached) {
+      const host = machines.find(m => m.name === attached.machine);
+      const agent = r.agents.find(a => a.id === attached.agent);
+      if (!host || (attached.progress && agent?.state === "offline")) {
+        detach(attached.machine + " went offline. Reconnect it or choose another terminal.");
+      } else if (attached.progress && (agent?.session !== attached.session || !listed(attached))) {
+        detach("Progress ended. Check the conversation for the result.");
+      } else if (attached.agent && !items.some(t => sameTab(t, attached))) {
+        detach("The pin changed. Choose a terminal.");
+      } else if (!listed(attached)) {
+        detach(attached.session + " became unavailable on " + attached.machine + ".");
+      }
+    }
+    // An unrelated room message must not reset keyboard focus or a native picker.
+    const available = items.map(t => online() && listed(t));
+    const key = JSON.stringify([items, available, attached, [...sessions.keys()], online(), !!machines.length, terminalNotice]);
+    if (key === terminalKey) return;
+    terminalKey = key;
+    options(sessionPicker, [["", sessions.size ? "Open a session" : "No other sessions"],
+      ...Array.from(sessions.keys(), label => [label, label])], "");
+    sessionPicker.disabled = !online() || !sessions.size;
+    sessionPicker.onchange = () => {
+      const picked = sessions.get(sessionPicker.value);
+      sessionPicker.value = "";
+      if (picked) openTerminal(picked);
+    };
+    tabs.replaceChildren(...items.map((t, i) => {
+      const b = button("", () => openTerminal(t));
+      b.disabled = !available[i];
+      b.setAttribute("aria-pressed", String(sameTab(t, attached)));
+      const title = t.agent ? "@" + t.name + (t.progress ? "" : " · Pin") : t.session;
+      const detail = b.disabled ? "Offline" : t.progress ? "Progress" : t.agent ? t.session : "";
+      b.append(node("span", title), node("small", [detail, t.machine].filter(Boolean).join(" · ")));
+      b.title = [t.label, t.session, t.machine].filter(Boolean).join(" · ");
+      b.setAttribute("aria-label", b.title);
+      return b;
+    }));
+    el("room-terminal-empty").textContent = !online() ? "Waiting for Tether. Your draft stays in this tab."
+      : terminalNotice || (!machines.length ? "No computers connected. Connect one under Machines."
+      : available.some(Boolean) || sessions.size ? "Choose a terminal to view it here. Typing starts off."
+      : "No live sessions. Choose New terminal or start Zellij on a connected computer.");
+  }
+
   function render() {
     feedback();
     const r = room();
+    drawTerminals(r);
+    // On reconnect, wait for fresh room and session snapshots before reopening.
+    if (attached && online()) terms.reopen(true);
     attention();
     for (const id of ["new-room", "rename-room", "delete-room", "add-agent"]) el(id).disabled = locked();
     markRead(r);
@@ -1103,6 +1258,8 @@ export function createRooms(send, navigate, openLive) {
   }
   return {
     current: () => selected,
+    isProgress,
+    openTerminal,
     show(next) {
       view = next;
       el("workspace").hidden = ["chats", "terminals"].includes(next);
@@ -1124,9 +1281,11 @@ export function createRooms(send, navigate, openLive) {
       if (type === "rooms_state") {
         rooms = p.rooms;
         ready = true;
+        terms.checkProgress();
         keep(true);
         const ids = new Set(rooms.map(r => r.id));
         for (const id of drafts.keys()) if (!ids.has(id)) drafts.delete(id);
+        for (const id of independent.keys()) if (!ids.has(id)) independent.delete(id);
         // Only text written before its recipient was removed stays blocked.
         // An empty draft forgets the removed agent and uses the default.
         for (const r of rooms) {

@@ -63,6 +63,56 @@ def fixture_cli(path: Path, code: str) -> None:
     path.chmod(0o700)
 
 
+def test_progress_is_listed_before_the_working_event(harness: tuple) -> None:
+    from cli.tether_term import Connector, Zellij
+
+    runner, _ = harness
+    connector = Connector("ws://unused", "desk", Zellij("zellij"), runner.projects)
+    fixture_cli(
+        runner.projects["demo"] / "codex",
+        f'print(json.dumps({{"type":"thread.started","thread_id":"{SESSION}"}}))\n'
+        'print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":"ok"}}))\n'
+        'print(json.dumps({"type":"turn.completed"}))',
+    )
+    frames = []
+
+    class Socket:
+        async def send(self, raw: str) -> None:
+            frames.append(json.loads(raw))
+
+    async def run() -> None:
+        connector.ws = Socket()
+        # A short turn can finish before the first session poll.
+        await connector.handle({"type": "room_run", "payload": REQUEST})
+        await connector.runner.active["agent"][1]
+
+    asyncio.run(run())
+    assert frames[-1]["payload"]["state"] == "idle"
+    listed, working, _ = frames
+    assert listed["type"] == "term_sessions"
+    assert working["type"] == "room_event" and working["payload"]["state"] == "working"
+    name = working["payload"]["session"]
+    assert name in connector.known
+    assert [s["name"] for s in listed["payload"]["sessions"]] == [name]
+    assert not connector.streams
+
+
+def test_progress_view_disables_first_run_overlays(tmp_path: Path) -> None:
+    binary = tmp_path / "zellij"
+    session = "room-0123456789abcdef"
+    fixture_cli(
+        binary,
+        f"assert sys.argv[1:] == ['-c', {str(tmp_path / 'config.kdl')!r}, "
+        f"'attach', '-b', {session!r}]\n"
+        "open('ready', 'w').close()",
+    )
+    asyncio.run(rooms._view(str(binary), session, tmp_path))
+    config = (tmp_path / "config.kdl").read_text().splitlines()
+    assert "show_release_notes false" in config
+    assert "show_startup_tips false" in config
+    assert "session_serialization false" in config
+
+
 @pytest.mark.parametrize("provider", ["codex", "claude"])
 def test_final_and_replay(harness: tuple, tmp_path: Path, provider: str) -> None:
     runner, events = harness

@@ -1,11 +1,12 @@
 """The terminal connector: session list parsing, view-only input, and the pty
 plumbing (tested with `cat` instead of zellij)."""
 
+import asyncio
 import os
 import select
 import time
 
-from cli.tether_term import Attachment, parse_list_sessions
+from cli.tether_term import Attachment, Connector, Zellij, parse_list_sessions
 
 
 def test_parse_list_sessions():
@@ -30,6 +31,28 @@ def _read(fd, want, seconds=3.0):
         if r:
             out += os.read(fd, 4096)
     return out
+
+
+def test_connector_refuses_typing_on_progress_with_an_older_relay() -> None:
+    class Echo(Zellij):
+        def attach(self, session: str, rows: int, cols: int) -> Attachment:
+            return Attachment(["cat"], rows, cols, None)
+
+    async def exercise() -> None:
+        conn = Connector("ws://unused", "desk", Echo("unused"))
+        name = "room-0123456789abcdef"
+        conn.known.add(name)
+        stream = {"stream": "s"}
+        await conn.handle(
+            {"type": "term_attach", "payload": dict(stream, session=name)}
+        )
+        try:
+            await conn.handle({"type": "term_typing", "payload": dict(stream, on=True)})
+            assert not conn.streams["s"].typing
+        finally:
+            await conn.handle({"type": "term_detach", "payload": stream})
+
+    asyncio.run(exercise())
 
 
 def test_attachment_is_view_only_until_typing_is_on():

@@ -30,10 +30,10 @@
 :is(#workspace,#room-modal) button:disabled {opacity:.55;cursor:default}
 :is(#workspace,#room-modal) button:enabled:hover,.nav-btn:hover,#room-list button:hover,#new-room:hover {background:var(--surface-3);color:var(--text)}
 #workspace h2,#room-modal h2 {margin:0;font-size:22px;line-height:1.3;letter-spacing:-.6px}
-.room-row,.room-head,.actions,#room-feedback,.byline {display:flex;align-items:center;gap:10px}
+.room-row,.room-head,.room-actions,.actions,#room-feedback,.byline {display:flex;align-items:center;gap:10px}
 .room-row {justify-content:space-between}
 .room-head {padding:16px max(24px,env(safe-area-inset-right)) 16px max(24px,env(safe-area-inset-left));background:var(--surface);border-bottom:1px solid var(--border)}
-#room-name {margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#workspace #room-name {margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #toggle-agents {display:none}
 .room-body {display:flex;flex:1;min-height:0;position:relative}
 #roster {width:295px;padding:18px;overflow:auto;background:var(--surface);border-left:1px solid var(--border)}
@@ -44,7 +44,7 @@
 .idle,.working,.state.waiting {color:var(--accent-strong)}
 .agent-error,.state.error,#form-error {color:var(--danger)}
 .actions {margin-top:12px;flex-wrap:wrap}
-#workspace .actions button,#workspace #rename-room,#workspace #delete-room {font-size:13px;padding:6px 10px}
+#workspace .actions button,#workspace .room-actions button {font-size:13px;padding:6px 10px}
 #room-empty,#history {display:flex;flex-direction:column;overflow:auto;flex:1;padding:24px max(22px,calc((100% - 720px)/2))}
 .room-intro {margin:auto;text-align:center;max-width:400px;padding:24px 0}
 .room-mark {background:var(--accent-soft);color:var(--accent-strong);width:56px;border-radius:17px;font:600 30px/56px var(--mono);margin:0 auto 20px;transform:rotate(-6deg)}
@@ -102,17 +102,25 @@
 @media(max-width:420px) {#room-modal #start-field {grid-template-columns:1fr;gap:0}}
 #permission-note {display:block;margin:-4px 0 10px;font-size:13px;font-weight:650;color:var(--warn)}
 #permission-note[hidden] {display:none}
+/* Keep the roster accessible as a drawer when the terminal takes its place. */
+#room-detail:has(#room-terminals:not([hidden])) #toggle-agents {display:block}
+#room-detail:has(#room-terminals:not([hidden])) #roster {display:none}
 @media(max-width:1100px) {
   #toggle-agents {display:block}
-  #roster {display:none;position:absolute;inset:0 0 0 auto;width:min(340px,100%);box-shadow:var(--shadow-menu)}
-  #room-detail:has(#toggle-agents[aria-expanded=true]) #roster {display:block}
+  #roster {display:none}
+}
+#room-detail:has(#toggle-agents[aria-expanded=true]) #roster {
+  display:block;position:absolute;inset:0 0 0 auto;width:min(340px,100%);box-shadow:var(--shadow-menu);z-index:6
+}
+@media(max-width:980px) {
+  .room-head {flex-wrap:wrap}
+  .room-actions {flex-basis:100%}
+  #workspace #toggle-agents {margin-left:auto}
 }
 @media(max-width:720px) {
   #sidebar {padding-top:max(18px,env(safe-area-inset-top))}
   .room-head {padding:10px max(12px,env(safe-area-inset-right)) 10px max(12px,env(safe-area-inset-left));gap:6px}
-  .room-head {flex-wrap:wrap}
-  #workspace #room-name {font-size:18px;flex-basis:100%}
-  #workspace #toggle-agents {margin-left:auto}
+  #workspace #room-name {font-size:18px}
   #workspace #toggle-agents {font-size:13px;padding:6px 9px;white-space:nowrap}
   #room-compose {margin:6px max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));padding:10px}
   #history,.room-page {padding:16px}
@@ -163,11 +171,9 @@ summary {cursor:pointer}
 #terminal-picker select {width:100%;margin-top:8px}
 #terminal-picker #unlink {margin-right:auto;color:var(--danger)}
 #terminal-picker .actions {justify-content:flex-end}
-#return-room {white-space:nowrap}
 @media(max-width:720px){
   .turn {grid-template-columns:28px minmax(0,1fr);column-gap:9px}
   .turn .portrait {width:28px;height:28px;border-radius:9px}
-  #return-room:not([hidden]) ~ #status-pill {display:none}
   #terminal-picker button {min-height:42px}
 }
 #workspace .agent-card button.address-agent {font:650 15px var(--font);padding:0;border:0;text-align:left;overflow-wrap:anywhere;background:none}
@@ -241,9 +247,51 @@ summary {cursor:pointer}
 #create-notice {display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 18px;background:var(--surface-2);border-bottom:1px solid var(--border);font-size:14px;overflow-wrap:anywhere}
 #create-notice[hidden] {display:none}
 #create-notice span {flex:1 1 140px;min-width:0}
-#workspace #room-new-terminal {font-size:13px;padding:6px 10px;color:var(--accent-strong);white-space:nowrap}
+#workspace :is(#room-new-terminal,#show-terminals,#return-room) {font-size:13px;padding:6px 10px;color:var(--accent-strong);white-space:nowrap}
+#workspace :is(#show-terminals,#return-room) {background:var(--accent-soft);border-color:transparent}
+#show-terminals::before,.terminal-tools strong::before {content:"›_";font:600 15px var(--mono);margin-right:7px;color:var(--accent-strong)}
 /* Four room actions stay on one row on a phone. */
 @media(max-width:720px) {
-  .room-head {column-gap:4px}
+  .room-actions {column-gap:4px;flex-wrap:wrap}
   #workspace :is(#room-new-terminal,#rename-room,#delete-room,#toggle-agents) {padding-inline:6px}
+}
+
+/* One xterm surface, shared with the full Terminals view. */
+#room-terminals {display:flex;flex-direction:column;min-width:0;min-height:0;flex:0 0 55%;background:var(--surface);border-left:1px solid var(--border)}
+.terminal-tools {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px}
+#workspace #room-session {width:min(60%,240px);background:var(--surface-2);padding:7px 10px}
+#room-terminal-tabs {display:flex;gap:4px;flex-wrap:wrap;overflow:auto;flex:none;max-height:114px;padding:0 12px;border-bottom:1px solid var(--border)}
+#workspace #room-terminal-tabs button {flex:none;max-width:min(100%,220px);border:0;border-radius:8px 8px 0 0;font-size:13px;text-align:left;padding:8px 12px;outline-offset:-2px}
+#room-terminal-tabs :is(span,small) {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#room-terminal-tabs small {color:var(--muted);font-size:12px;font-weight:450}
+#workspace #room-terminal-tabs button[aria-pressed=true] {background:var(--accent-soft);color:var(--accent-strong);box-shadow:inset 0 -2px var(--accent)}
+#room-terminal-empty {margin:auto;max-width:42ch;padding:20px;text-align:center;color:var(--muted);font-size:14px}
+#room-terminals:has(#term-open:not([hidden])) #room-terminal-empty {display:none}
+#room-terminals .term-name {font-size:13px}
+#room-terminals .term-bar {flex-wrap:wrap}
+#room-terminals .term-label {flex-basis:210px}
+#room-terminals .term-screen {overflow:hidden;overflow-wrap:normal}
+#workspace #room-terminals .term-btn.on {background:#116e4b;border-color:transparent;color:white}
+@media(min-width:721px) and (max-width:1100px) {
+  .room-body:has(#room-terminals:not([hidden])) {flex-direction:column-reverse}
+  #room-terminals {flex-basis:49%;border:0;border-bottom:1px solid var(--border)}
+}
+@media(max-width:720px) {
+  .room-body:has(#room-terminals:not([hidden])) .conversation {display:none}
+  #room-terminals {flex:1;border:0}
+  .terminal-tools {padding:8px 12px}
+  #workspace #room-session {font-size:16px;min-height:42px}
+  #room-terminal-tabs {padding:0 8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr))}
+  #workspace #room-terminal-tabs button {padding:8px 6px;font-size:12px;max-width:100%}
+  #room-terminals .term-label {flex-basis:150px}
+  #room-terminals .term-keys {gap:4px;padding-inline:6px}
+  #room-terminals .term-keys button {padding:6px 7px;min-width:32px}
+  #room-detail:has(#room-terminals:not([hidden])) .room-head {flex-wrap:nowrap}
+  #room-detail:has(#room-terminals:not([hidden])) .room-actions {display:contents}
+  #room-detail:has(#room-terminals:not([hidden])) :is(#rename-room,#delete-room,#toggle-agents,#roster) {display:none}
+  #workspace #return-room {order:-1}
+  html[data-keyboard] #room-terminals :is(.terminal-tools,#room-terminal-tabs) {display:none}
+}
+@media(max-width:365px) {
+  #room-terminals .term-label {flex-basis:100%}
 }

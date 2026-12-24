@@ -152,6 +152,26 @@ def test_output_relays_and_input_needs_type_on():
                 assert _next(ui, "term_closed")["payload"]["stream"] == stream
 
 
+def test_progress_never_accepts_typing_even_if_a_browser_requests_it() -> None:
+    session = "room-0123456789abcdef"
+    with (
+        TestClient(app) as client,
+        client.websocket_connect("/ws/ui") as ui,
+        client.websocket_connect("/ws/terminal") as conn,
+    ):
+        _register(conn)
+        _sessions(conn, session)
+        while not _next(ui, "term_machines")["payload"]["machines"][0]["sessions"]:
+            pass
+        stream = _open(ui, conn, session=session)
+        ui.send_json({"type": "term_typing", "payload": {"stream": stream, "on": True}})
+        ui.send_json({"type": "term_input", "payload": {"stream": stream, "data": "x"}})
+        ui.send_json({"type": "term_close", "payload": {"stream": stream}})
+        detach = conn.receive_json()
+        assert detach["type"] == "term_detach"
+        assert detach["payload"] == {"stream": stream}
+
+
 def test_unknown_session_is_refused_and_nothing_attaches():
     with TestClient(app) as client:
         with client.websocket_connect("/ws/ui") as ui:
