@@ -1,13 +1,13 @@
-import { sameTab } from "./room-tabs.js?v=61";
-import { providerFix, providerNote } from "./agents.js?v=61";
-import { copyText, itemKey, linkTo } from "./links.js?v=61";
-import { button, node } from "./dom.js?v=61";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=61";
-import { createPairing, hostProblem } from "./pairing.js?v=61";
-import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=61";
-import { createPrompts } from "./prompts.js?v=61";
-import { createPhotos } from "./photos.js?v=61";
-import { createTerminalText } from "./terminal-text.js?v=61";
+import { sameTab } from "./room-tabs.js?v=62";
+import { providerFix, providerNote } from "./agents.js?v=62";
+import { copyText, itemKey, linkTo } from "./links.js?v=62";
+import { button, node } from "./dom.js?v=62";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=62";
+import { createPairing, hostProblem } from "./pairing.js?v=62";
+import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=62";
+import { createPrompts } from "./prompts.js?v=62";
+import { createPhotos } from "./photos.js?v=62";
+import { createTerminalText } from "./terminal-text.js?v=62";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -59,7 +59,8 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
   let active = false; // is the Terminals view showing
   let current = null; // one attachment, shared by Rooms and Terminals
   let opening = null; // a term_open waiting for its stream id or error
-  let lastOpen = null; // reopened when the page comes back to the front
+  let lastOpen = null; // this page's choice survives replacement of its stream
+  const seenStreams = new Set(); // a repeated reply cannot confirm a later open
   let progressKnown = false; // a fresh room snapshot identifies non-reserved progress displays
   let typing = false;
   let term = null;
@@ -587,7 +588,8 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
   })]));
   const search = document.getElementById("find-session");
   const coverage = document.getElementById("input-coverage");
-  const startTyping = createTypingDefault();
+  const startTyping = createTypingDefault(preferenceChanged);
+  const typingScope = field("typing-scope"), defaultScope = typingScope.textContent;
   // Ordinary connectors identify sessions by exact computer and name.
   // Include the saved pairing and managed identity when available.
   function destination(machine, session) {
@@ -606,6 +608,22 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
   function runnable(m, s) {
     return online && m.reported && !m.error && !s.exited && !s.changing && !management.changing(m.name, s.name);
   }
+  function running(machine, session) {
+    const hosts = machines.filter(m => m.name === machine);
+    if (hosts.length !== 1) return false;
+    const m = hosts[0], rows = m.sessions.filter(s => s.name === session);
+    return rows.length === 1 && rows[0].exited === false && runnable(m, rows[0])
+      && (rows[0].manage_id == null || !!identity(m, session));
+  }
+  function available(machine, session) {
+    return progressKnown && !isProgress(machine, session) && running(machine, session);
+  }
+  // A connector can supply a generation even for sessions it does not manage.
+  // A photo epoch, when advertised, also identifies a single registration.
+  const registrationFields = ["generation", "pair_id", "photo_epoch", "transport"];
+  function sameRegistration(target, m) {
+    return registrationFields.every(k => (!m?.reported && m?.[k] == null) || target[k] === m?.[k]);
+  }
   function drawTarget() {
     const id = linked();
     target.hidden = !id;
@@ -615,6 +633,8 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
     const message = !online ? "Waiting for the server." : !hit ? "This session is unavailable. It may have ended or its computer is offline."
       : hit.s.exited ? "This session has exited. It was not resumed."
       : !ready ? "This session is unavailable. Wait for the computer to report it again."
+      : isProgress(hit.m.name, hit.s.name) ? "Agent progress opens view only."
+      : startTyping() && running(hit.m.name, hit.s.name) ? "Open to start typing once the session is verified."
       : "Opens view only.";
     const name = hit ? hit.s.name + " on " + hit.m.name : "Linked session";
     const stamp = JSON.stringify([id, name, message]);
@@ -632,20 +652,12 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
   const desktop = matchMedia("(hover: hover) and (pointer: fine) and (min-width: 721px)");
   function choose(machine, session) {
     if (!active || document.hidden) return;
-    const restored = linked() === destination(machine, session).session;
-    if (restored) {
+    if (linked() === destination(machine, session).session) {
       const hit = lookup(linked());
       if (!hit || !runnable(hit.m, hit.s)) return;
     }
-    open(machine, session, null, null, { selected: true, restored });
+    open(machine, session, null, null, { selected: true });
     onPicked?.();
-  }
-  function available(machine, session) {
-    const m = hostFor(machine);
-    if (!online || !progressKnown || !m?.reported || m.error || isProgress(machine, session)
-      || management.changing(machine, session)) return false;
-    const rows = m.sessions.filter(s => s.name === session);
-    return rows.length === 1 && !rows[0].exited;
   }
   // The picker and the standalone display share one set of controls. They
   // stay in the picker when the terminal display moves into a room.
@@ -844,6 +856,7 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
     refreshList: () => online && send("term_list", {}),
     prepare() {
       setFull(false);
+      if (lastOpen) lastOpen.wantsTyping = false;
       if (typing) setTyping(false);
     },
     detach: detachForChange,
@@ -954,7 +967,7 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
     // Open only if the user is still waiting in the same place.
     const here = dialog.open && !document.hidden && done.current === current && done.place === place();
     if (dialog.open) dialog.close();
-    if (here) openLive(p.machine, p.session, null, done.place, { fresh: true });
+    if (here) openLive(p.machine, p.session, null, done.place, { fresh: true, wantsTyping: done.wantsTyping });
     else notify(`${p.session} is ready on ${p.machine}.`, p, done.place);
   }
   field("create-form").addEventListener("submit", event => {
@@ -963,7 +976,7 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
     outcome = "";
     const request = requestId();
     // The server answers within 30 seconds. This covers a lost answer.
-    creating = { request, machine: picked, place: place(), current, timer: setTimeout(lostCreate, 40000) };
+    creating = { request, machine: picked, place: place(), current, wantsTyping: startTyping(), timer: setTimeout(lostCreate, 40000) };
     management.update();
     if (!send("term_create", { machine: picked, request })) createFailed("Offline. Nothing was sent.", false);
     drawCreate();
@@ -983,7 +996,7 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
   // ---------- terminal ----------
   const clipboard = createTerminalText({ current: () => current, typing: () => typing, sendInput, desktop });
   function sendInput(data) {
-    if (typing && current?.stream && !current.progress) {
+    if (online && !document.hidden && typing && current?.stream && !current.progress) {
       return send("term_input", { stream: current.stream, data });
     }
   }
@@ -1025,8 +1038,37 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
     }
   }
 
+  function eligible() {
+    return active && !document.hidden && lastOpen?.selected && current?.stream
+      && !current.progress && !management.confirming() && available(current.machine, current.session);
+  }
+
+  // The stream, inventory and room snapshot can arrive in any order. Only
+  // the original choice or a local action on a verified stream can opt in.
+  function applyChoice() {
+    if (!eligible()) return;
+    if (!lastOpen.remembered) {
+      lastOpen.remembered = true;
+      recents.remember(current.machine, current.session);
+    }
+    if (!startTyping()) lastOpen.wantsTyping = false;
+    if (lastOpen.wantsTyping && !typing) setTyping(true, true);
+  }
+
+  function preferenceChanged(on, local) {
+    if (!on) {
+      if (lastOpen) lastOpen.wantsTyping = false;
+      if (creating) creating.wantsTyping = false;
+    } else if (local && eligible()) {
+      lastOpen.wantsTyping = true;
+      applyChoice();
+    }
+    drawTarget();
+  }
+
   function setTyping(on, automatic = false) {
-    if (on && (!current?.stream || current.progress)) return;
+    if (on && (!online || document.hidden || !current?.stream || current.progress)) return;
+    if (on && !send("term_typing", { stream: current.stream, on })) return;
     // A late progress announcement must also revoke the relay's existing grant.
     const revoke = typing && !on;
     typing = on;
@@ -1039,16 +1081,20 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
     typeBtn.classList.toggle("on", on);
     keysEl.hidden = textForm.hidden = !on;
     drawNote();
-    if (term) term.options.disableStdin = !on;
     drawSend();
-    if (current?.stream && (!current.progress || revoke)) {
+    if (current?.stream && revoke) {
       send("term_typing", { stream: current.stream, on });
     }
-    // Only an explicit tap should bring up a phone keyboard.
-    if (on && (!automatic || desktop.matches)) {
+    // A delayed grant must not take focus from another control. Only an
+    // explicit tap should bring up a phone keyboard.
+    const focus = current?.again ? lastOpen?.refocus && document.activeElement === document.body
+      : document.activeElement === openEl;
+    if (on && (!automatic || (desktop.matches && focus && !more.open))) {
       if (matchMedia("(pointer: coarse)").matches && line.offsetWidth) line.focus();
       else term?.focus();
     }
+    // Keep xterm's own focus reports muted during the automatic focus change.
+    if (term) term.options.disableStdin = !on;
     setTimeout(refit, 0);
   }
 
@@ -1078,6 +1124,9 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
   function drawMore() {
     management.update();
     photos.update();
+    if (!field("start-typing").disabled) typingScope.textContent = eligible()
+      ? "Check to enable typing here now and when you return or choose a running session."
+      : defaultScope;
     const live = !!current && !current.progress && machines.some(m => m.name === current.machine && !m.error
       && m.sessions.some(s => s.name === current.session && !s.exited));
     const command = live && !current.roomTab ? attachCommand(current.session) : "";
@@ -1161,30 +1210,33 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
     lastSize = `${term.rows}x${term.cols}`;
     const selection = current.photoSelection ? { photo_epoch: current.photoSelection } : {};
     const tab = current.roomTab?.tab;
-    if (send(tab ? "term_open_tab" : "term_open", { machine, session, ...current.identity, ...selection,
+    const binding = current.identity || (lastOpen?.selected && current.generation ? { generation: current.generation } : {});
+    if (send(tab ? "term_open_tab" : "term_open", { machine, session, ...binding, ...selection,
       ...tab ? { tab } : {}, rows: term.rows, cols: term.cols })) return;
     opening = null;
     noteEl.textContent = "Offline. Reconnecting…";
   }
 
-  function open(machine, session, pane, roomTab, { again, photoSelection, selected, restored } = {}) {
+  function open(machine, session, pane, roomTab, { again, photoSelection, selected, fresh, wantsTyping = startTyping() } = {}) {
     if (management.changing(machine, session)) return;
     const progress = roomTab?.progress || isProgress(machine, session);
     if (roomTab && (roomTab.progress ? !!roomTab.tab : !roomTab.tab || progress)) return;
-    const target = { machine, session, identity: identity(hostFor(machine), session) };
-    if (selected && current && !current.roomTab && current.machine === machine && current.session === session
+    const m = hostFor(machine);
+    const target = { machine, session, identity: identity(m, session) };
+    for (const k of registrationFields) target[k] = m?.[k];
+    if (selected && lastOpen?.selected && current && current.machine === machine && current.session === session
       && current.progress === progress && sameIdentity(current.identity, target.identity) && (current.stream || opening)) return;
     if (!roomTab && !again) address.push(destination(machine, session));
     const full = (again || selected) && "full" in openEl.dataset;
     release();
     setFull(!!full);
-    // Keep this one choice on the pending attachment, never on lastOpen.
-    const explicit = selected && active && !document.hidden && !roomTab && !again && !photoSelection
-      && !progress && available(machine, session);
-    current = { ...target, roomTab, progress, again, stream: null,
-      explicit, startTyping: explicit && !restored && startTyping(),
-      photoSelection, photoEpoch: hostFor(machine)?.photo_epoch };
-    if (!again) lastOpen = { ...target, pane, roomTab };
+    if (!again) {
+      // A create receipt can precede our copy of the new session list.
+      const ordinary = selected && active && !document.hidden && !roomTab && !pane && !photoSelection
+        && !progress && (running(machine, session) || (fresh && m && !m.sessions.some(s => s.name === session)));
+      lastOpen = { ...target, pane, roomTab, selected: ordinary, wantsTyping: ordinary && wantsTyping };
+    }
+    current = { ...target, roomTab, progress, again, stream: null, photoSelection, photoEpoch: m?.photo_epoch };
     standaloneTools(!roomTab);
     (roomTab ? dock : view).append(openEl);
     emptyEl.hidden = !roomTab;
@@ -1242,7 +1294,9 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
   function reopen(room = false) {
     if (!online || document.hidden || current || !lastOpen) return;
     const { machine, session, pane, roomTab } = lastOpen;
-    if (!sameIdentity(lastOpen.identity, identity(hostFor(machine), session))) return;
+    const m = hostFor(machine);
+    if (!sameIdentity(lastOpen.identity, identity(m, session))) return;
+    if (!roomTab && (!running(machine, session) || !sameRegistration(lastOpen, m))) return;
     if (roomTab ? room : active) open(machine, session, pane, roomTab, { again: true });
   }
 
@@ -1250,22 +1304,35 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
   // Keep the previous grants across a browser outage until a fresh list
   // distinguishes a reconnect from a different connector or session.
   let managed = [];
-  function updateMachines(payload) {
+  function updateMachines(payload, welcome = false) {
     machines = payload?.machines || [];
     management.machinesChanged();
-    const changed = t => t && !sameIdentity(t.identity, identity(hostFor(t.machine), t.session));
-    for (const old of managed.filter(changed)) {
+    // An empty welcome or an unreported connector can precede the first
+    // live inventory. A reported disappearance or replacement is final.
+    const awaiting = t => {
+      const m = hostFor(t.machine);
+      return !current && ((welcome && !m) || (m && !m.reported && !m.error));
+    };
+    const changed = t => !sameIdentity(t.identity, identity(hostFor(t.machine), t.session));
+    for (const old of managed.filter(t => !awaiting(t) && changed(t))) {
       const { machine, session } = old;
       retire(machine, session);
       recents.forget(machine, session);
       if (stars.has(machine, session)) stars.toggle(machine, session);
       if (createOffer?.machine === machine && createOffer.session === session) clearNotice();
     }
-    managed = machines.flatMap(m => m.sessions.filter(s => s.manage_id)
-      .map(s => ({ machine: m.name, session: s.name, identity: identity(m, s.name) })).filter(t => t.identity));
-    if (current?.explicit && !current.stream && !available(current.machine, current.session)) current.explicit = false;
-    if (changed(lastOpen)) lastOpen = null;
-    if (changed(current)) close();
+    managed = managed.filter(awaiting).concat(machines.flatMap(m => m.sessions.filter(s => s.manage_id)
+      .map(s => ({ machine: m.name, session: s.name, identity: identity(m, s.name) })).filter(t => t.identity)));
+    if (lastOpen) {
+      const { machine, session, roomTab } = lastOpen;
+      const replaced = !roomTab && !sameRegistration(lastOpen, hostFor(machine));
+      if (replaced || (!awaiting(lastOpen) && (changed(lastOpen) || (lastOpen.selected && !running(machine, session))))) {
+        if (current) close();
+        else lastOpen = null;
+      }
+    }
+    if (!welcome) reopen();
+    applyChoice();
     renderList();
   }
 
@@ -1286,7 +1353,8 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
       if (f.type === "term_created") created(p);
       else createFailed(p.message || "Could not create a terminal.", p.code === "unconfirmed");
     } else if (f.type === "term_opened") {
-      if (!p.stream || p.stream === current?.stream) return;
+      if (typeof p.stream !== "string" || !p.stream || seenStreams.has(p.stream)) return;
+      seenStreams.add(p.stream);
       if (!opening || opening.machine !== p.machine || opening.session !== p.session) {
         send("term_close", { stream: p.stream });
         return;
@@ -1312,13 +1380,9 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
         delete lastOpen.draft;
       }
       clipboard.update();
-      if (current.explicit && active && !document.hidden && !current.progress && available(p.machine, p.session)) {
-        recents.remember(p.machine, p.session);
-        if (current.startTyping && startTyping()) setTyping(true, true);
-      }
-      photos.update();
+      applyChoice();
       typeBtn.disabled = current.progress;
-      management.update();
+      drawMore();
       drawSend();
       refit();
     } else if (f.type === "term_output") {
@@ -1326,13 +1390,15 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
         term.write(b64ToBytes(p.data));
       }
     } else if (f.type === "term_closed") {
-      if (current && current.stream === p.stream) {
+      if (!p.stream) return;
+      seenStreams.add(p.stream);
+      if (current?.stream === p.stream) {
         current.stream = null;
         lastOpen = null;
         if (current.roomTab) return current.roomTab.detach(p.reason || "Terminal unavailable.");
         setTyping(false);
         typeBtn.disabled = true;
-        management.update();
+        drawMore();
         noteEl.textContent = `Closed (${p.reason || "ended"})`;
       }
     } else if (f.type === "term_error") {
@@ -1349,7 +1415,10 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
   }
 
   // ---------- controls ----------
-  typeBtn.addEventListener("click", () => setTyping(!typing));
+  typeBtn.addEventListener("click", () => {
+    if (lastOpen?.selected) lastOpen.wantsTyping = !typing && startTyping();
+    setTyping(!typing);
+  });
   roomBtn.addEventListener("click", () => {
     if (!current || !online) return;
     setFull(false);
@@ -1383,12 +1452,21 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
     if (!current) return;
     if (management.confirming()) detachForChange();
     else {
+      if (lastOpen?.wantsTyping && typing) {
+        lastOpen.refocus = desktop.matches && screenEl.contains(document.activeElement);
+      }
       // A link may background the page. Keep only unsent plain text, in
       // memory, with the exact target that reopen() will check on return.
       if (lastOpen && current.stream && !current.progress) lastOpen.draft = line.value;
       close(false);
     }
   }
+  document.addEventListener("focusin", () => {
+    if (lastOpen) lastOpen.refocus = false;
+  });
+  // Leaving the document, including a return through the back-forward cache,
+  // must have the same passive link behavior as a fresh load.
+  window.addEventListener("pagehide", () => { if (active) close(); });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) suspend();
     else reopen();
@@ -1409,16 +1487,20 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
     setup: openSetup,
     checkProgress() {
       progressKnown = true;
+      if (lastOpen?.selected && isProgress(lastOpen.machine, lastOpen.session)) {
+        lastOpen.selected = lastOpen.wantsTyping = false;
+        delete lastOpen.draft;
+      }
       if (current && !current.progress && isProgress(current.machine, current.session)) {
         current.progress = true;
         line.value = "";
         typeBtn.disabled = typeBtn.hidden = roomBtn.hidden = true;
         setTyping(false);
-        drawMore();
       }
+      applyChoice();
       recents.draw();
-      management.update();
-      photos.update();
+      drawTarget();
+      drawMore();
     },
     // Is the chosen session connected, or on its way?
     live: () => !!current && (!!current.stream || opening === current),
@@ -1426,7 +1508,7 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
     pairing,
     setMachines(payload) {
       online = true;
-      updateMachines(payload);
+      updateMachines(payload, true);
     },
     show() {
       active = true;

@@ -1,6 +1,6 @@
 // Finding a session and remembering choices in this browser.
-import { el, node } from "./dom.js?v=61";
-import { linkTo } from "./links.js?v=61";
+import { el, node } from "./dom.js?v=62";
+import { linkTo } from "./links.js?v=62";
 
 // Every word must appear somewhere, in any order and in any part.
 export function matches(query, parts) {
@@ -45,17 +45,18 @@ export function createStars(changed) {
   };
 }
 
-// A preference for future choices only. Neither changing it nor receiving a
-// change from another tab can enable input on an existing stream.
-export function createTypingDefault() {
+// Only a change made here can also opt in to the session on screen.
+export function createTypingDefault(changed) {
   const key = "tether-start-typing", input = el("start-typing");
-  function read() {
-    try { input.checked = !input.disabled && localStorage.getItem(key) === "true"; }
-    catch { input.checked = false; }
+  function saved() {
+    try { return !input.disabled && localStorage.getItem(key) === "true"; }
+    catch { return false; }
   }
-  read();
+  input.checked = saved();
   addEventListener("storage", e => {
-    if (e.key === key || e.key === null) read();
+    if (e.key !== key && e.key !== null) return;
+    input.checked = saved();
+    changed(input.checked && e.newValue === "true", false);
   });
   input.onchange = () => {
     try {
@@ -66,8 +67,10 @@ export function createTypingDefault() {
       input.disabled = true;
       el("typing-scope").textContent = "Could not save this setting. Typing starts off.";
     }
+    changed(input.checked, true);
   };
-  return () => !input.disabled && input.checked;
+  // A background page can receive its storage event after the new stream.
+  return () => input.checked && saved();
 }
 
 // Only names are saved. Check the live list again at the point of selection.

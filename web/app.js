@@ -1,9 +1,9 @@
-import { createRooms } from "./rooms.js?v=61";
+import { createRooms } from "./rooms.js?v=62";
 // tether chat client. One WebSocket, multiple sessions, images, voice notes,
 // live render, auto-reconnect. tether runs no LLM: this just sends and renders.
 
-import { createTerminals } from "./terminals.js?v=61";
-import { copyText, createAddress, linkTo, pageLink } from "./links.js?v=61";
+import { createTerminals } from "./terminals.js?v=62";
+import { copyText, createAddress, linkTo, pageLink } from "./links.js?v=62";
 
 const proto = location.protocol === "https:" ? "wss" : "ws";
 
@@ -1402,10 +1402,10 @@ function place() {
 }
 
 // origin is the place that asked. fresh marks a session just created there.
-function openLive(machine, session, pane, origin, { fresh } = {}) {
+function openLive(machine, session, pane, origin, { fresh, wantsTyping } = {}) {
   const selected = fresh && origin === "terminals" && view === "terminals";
   showView("terminals");
-  terms.open(machine, session, pane, null, { selected });
+  terms.open(machine, session, pane, null, { selected, fresh, wantsTyping });
 }
 
 const views = { rooms: "Rooms", terms: "Terminals", machines: "Machines", input: "Needs input", chats: "Chats" };

@@ -20,7 +20,7 @@ const PROGRESS = "room-0123456789abcdef", ODD = "it's -odd; $(x) name that goes 
 
 // One stub server with the relay's rules, shared by every page of a check.
 function serverFor(modern) {
-  const live = (...names) => names.map(name => ({name, tabs:[]}));
+  const live = (...names) => names.map(name => ({name, exited:false, tabs:[]}));
   const design = {id:"d".repeat(32),name:"Designer"};
   const api = {id:"a".repeat(32),name:"api server"}, tests = {id:"b".repeat(32),name:"unit tests"};
   const build = (...tabs) => ({name:"build",exited:false,tabs:tabs.map(t => t.name),room_tabs:tabs});
@@ -50,10 +50,10 @@ function serverFor(modern) {
     }
   };
   s.host = name => s.machines.find(m => m.name === name);
-  s.welcome = c => c.receive("welcome", {legacy:false,terminals:{machines:s.machines}});
+  s.welcome = (c, machines = s.machines) => c.receive("welcome", {legacy:false,terminals:{machines}});
   s.handle = (c, {type, payload:p}) => {
     if (type === "hello") return;
-    if (type === "rooms_list") return void queueMicrotask(() => c.receive("rooms_state", {rooms:list(),...(modern && p.features ? {features:FEATURES} : {})}));
+    if (type === "rooms_list" && !s.holdRooms) return void queueMicrotask(() => c.receive("rooms_state", {rooms:list(),...(modern && p.features ? {features:FEATURES} : {})}));
     if (type === "term_open" || type === "term_open_tab") {
       if (type === "term_open_tab") {
         const row = s.host(p.machine)?.sessions.find(t => t.name === p.session);
@@ -121,7 +121,7 @@ async function browser(server, width, theme, {local = new Map(), session = new M
   c.receive = (type, payload) => socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload:copy(payload)})}));
   c.hide = on => { hidden = on; doc.dispatchEvent(new w.Event("visibilitychange")); };
   c.drop = () => { c.streams.clear(); server.clients.delete(c); socket.dispatchEvent(new w.Event("close")); };
-  c.join = async () => { server.clients.add(c); server.welcome(c); await new Promise(resolve => setTimeout(resolve)); };
+  c.join = async machines => { server.clients.add(c); server.welcome(c, machines); await new Promise(resolve => setTimeout(resolve)); };
   c.gone = () => { server.clients.delete(c); frame.remove(); };
   w.WebSocket = class extends w.EventTarget {
     static OPEN = 1;
@@ -571,7 +571,8 @@ async function changedSessions(theme) {
     assert(shown("manage-dialog") && !el("manage-confirm").disabled, "fresh end dialog");
   };
   open();
-  click("term-type");
+  click("start-typing");
+  assert(!a.viewOnly(), "management tests start opted in");
   a.fill("term-line","private to the original grant");
   a.hide(true);
   m.sessions[0].manage_id = "4".repeat(32);
@@ -1097,9 +1098,11 @@ async function standalone(width, theme) {
   openMore();
   const pref = el("start-typing");
   assert(shown("start-typing") && el("term-more").contains(pref), "the same preference moves to More");
+  assert(text("typing-scope").includes("here now"), "More explains immediate typing");
+  pref.focus();
   click("start-typing");
-  assert(a.viewOnly() && !count("term_typing"), "preference change leaves this stream alone");
-  click("term-type");
+  eq(last("term_typing"), {stream:[...a.streams.keys()][0], on:true}, "checking More grants the current session");
+  assert(count("term_typing") === 1 && a.doc.activeElement === pref, "one grant without moving focus");
   assert(enabled() && !shown("term-note") && !a.doc.querySelector(".term-label").offsetHeight, "no empty status row");
   click("term-type");
   assert(a.viewOnly() && pref.checked && !last("term_typing").on, "manual off does not change the default");
@@ -1173,13 +1176,33 @@ async function standalone(width, theme) {
 
   pick("logs", "lab");
   assert(enabled(), "sidebar opt-in");
-  a.hide(true);
-  a.hide(false);
-  assert(a.viewOnly() && text("term-note").includes("typing is off"), "foreground never restores typing");
-  click("term-type");
+  const returns = grants(), original = last("term_typing").stream;
+  for (let i = 1; i <= 2; i++) {
+    a.hide(true);
+    assert(!a.at() && a.viewOnly(), "a hidden page releases the stream");
+    a.hide(false);
+    s.sync();
+    s.publish();
+    assert(enabled() && grants() === returns + i && !text("term-note").includes("typing is off"), "one grant per return");
+    eq(last("term_typing"), {stream:[...a.streams.keys()][0],on:true}, "grant only the new stream");
+    assert(last("term_typing").stream !== original && el("term-screen").contains(a.doc.activeElement) === (width > 720)
+      && a.doc.activeElement !== el("term-line"), "restore desktop focus only");
+  }
   a.drop();
   await a.join();
-  assert(a.viewOnly() && a.at() === "logs on lab" && pref.checked && text("term-note").includes("typing is off"), "reconnect stays off");
+  assert(enabled() && grants() === returns + 3 && a.at() === "logs on lab" && pref.checked, "reconnect honors opt-in");
+  assert(el("term-screen").contains(a.doc.activeElement) === (width > 720), "reconnect keeps the keyboard on desktop only");
+  click("term-type");
+  a.hide(true);
+  a.hide(false);
+  a.drop();
+  await a.join();
+  assert(a.viewOnly() && pref.checked && grants() === returns + 3 && text("term-note").includes("typing is off"),
+    "explicit off survives foreground and reconnect");
+  click("term-type");
+  a.hide(true);
+  a.hide(false);
+  assert(enabled() && grants() === returns + 5, "manual re-enable becomes the latest choice");
   pick(PROGRESS);
   assert(a.viewOnly() && !shown("term-type") && text("term-note").includes("Agent progress"), "reserved progress");
   pick("old");
@@ -1253,6 +1276,190 @@ async function standalone(width, theme) {
   s.publish();
   assert(!b.shown("term-recents"), "unavailable computer");
   b.gone();
+}
+
+// Deliver the stream, inventory and room snapshot independently. Inspect the
+// actual outbound frames, including grants that might have been revoked later.
+async function typingRaces(width, theme) {
+  const s = serverFor(true), m = s.host("studio"), key = "tether-start-typing";
+  Object.assign(m, {manage:true, generation:"a".repeat(32), pair_id:"b".repeat(32), photo_epoch:"c".repeat(32)});
+  m.sessions[0].manage_id = "d".repeat(32);
+  m.sessions.push({name:"old", exited:true});
+  m.prompts = [{session:"build",pane:"2",generation:1,question:"Proceed?",choices:["Yes","No"]}];
+  s.holdRooms = true;
+  const a = await browser(s, width, theme, {local:new Map([[key,"true"]])});
+  const {el, click, count, last, doc} = a;
+  const stream = () => [...a.streams.keys()][0];
+  const grants = () => a.sent.filter(f => f.type === "term_typing" && f.payload.on).map(f => f.payload.stream);
+  const cycle = () => { a.hide(true); a.hide(false); };
+  const resolve = () => {
+    const [payload] = a.slow;
+    a.slow = null;
+    s.handle(a, {type:"term_open",payload});
+  };
+  const storage = on => {
+    if (on) a.local.set(key,"true");
+    else a.local.delete(key);
+    a.w.dispatchEvent(new a.w.StorageEvent("storage",{key,newValue:on ? "true" : null}));
+  };
+  const check = (expected, label) => {
+    eq(grants(),expected,label);
+    assert(!count("term_input") && !count("room_send") && !count("term_answer") && !count("term_manage"), label + ": no input");
+  };
+  click("nav-terms");
+  a.global("build","studio");
+  const first = stream();
+  assert(first && a.viewOnly(), "open waits for the initial room snapshot");
+  check([], "no grant before classification");
+  s.publish();
+  s.sync();
+  s.sync();
+  check([first], "a delayed safe snapshot grants once");
+  a.fill("term-line","unsent text");
+  a.fill("draft","unsent chat");
+  el("term-more").open = true;
+  click("term-paste");
+  a.fill("clipboard-text","unsent paste");
+  a.drop();
+  await a.join([]);
+  assert(!a.at() && count("term_open") === 1 && !el("term-clipboard").open, "empty welcome waits and discards paste");
+  s.publish();
+  const second = stream();
+  assert(second && second !== first && a.viewOnly() && last("term_open").manage_id === m.sessions[0].manage_id,
+    "late inventory opens only the same managed target");
+  el("term-full").focus();
+  s.sync();
+  assert(doc.activeElement === el("term-full") && !el("term-line").value && !el("clipboard-text").value,
+    "a delayed grant leaves other controls and discarded drafts alone");
+  check([first,second], "rooms after reconnect");
+
+  a.slow = true;
+  cycle();
+  a.receive("term_opened",{machine:"studio",session:"build",stream:first});
+  s.sync();
+  check([first,second], "an old same-name stream cannot confirm a new open");
+  resolve();
+  const third = stream();
+  assert(!el("term-screen").contains(doc.activeElement) && doc.activeElement !== el("term-line"),
+    "a toolbar button held focus before the return");
+  check([first,second,third], "only the new confirmation grants");
+  a.hide(true);
+  a.drop();
+  await a.join([{...m,reported:false,sessions:[]}]);
+  s.sync();
+  a.hide(false);
+  assert(!a.at() && count("term_open") === 3, "an unreported connector cannot attach");
+  s.publish();
+  const fourth = stream();
+  check([first,second,third,fourth], "inventory after room data");
+  a.slow = true;
+  a.global("shell","studio");
+  assert(last("term_open").generation === m.generation && !last("term_open").manage_id,
+    "the relay can reject a replaced connector even for an unmanaged session");
+  cycle();
+  resolve();
+  const fifth = stream();
+  assert(a.at() === "shell on studio" && last("term_close").stream !== fifth, "release an open interrupted by hiding");
+  const allowed = [first,second,third,fourth,fifth];
+  check(allowed, "only the final visible stream can type");
+
+  a.hide(true);
+  storage(false);
+  storage(true);
+  a.hide(false);
+  assert(a.at() && a.viewOnly(), "opting back in elsewhere never re-arms this choice");
+  storage(false);
+  a.slow = true;
+  a.global("build","studio");
+  storage(true);
+  resolve();
+  cycle();
+  assert(a.viewOnly(), "storage cannot enable a pending selection");
+  a.slow = true;
+  a.global("shell","studio");
+  storage(false);
+  storage(true);
+  resolve();
+  storage(false);
+  storage(true);
+  cycle();
+  check(allowed, "a cancelled grant stays cancelled across storage changes");
+  storage(false);
+  click("term-type");
+  allowed.push(stream());
+  cycle();
+  a.drop();
+  await a.join();
+  s.sync();
+  assert(a.viewOnly() && a.at(), "manual typing without opt-in lasts for one stream");
+  check(allowed, "preference off on both returns");
+
+  storage(true);
+  el("term-pick").querySelector(".open-live").click();
+  assert(a.viewOnly() && el("term-pane").textContent.includes("2"), "Git inspection starts view only");
+  cycle();
+  storage(false);
+  el("term-more").open = true;
+  click("start-typing");
+  assert(a.viewOnly(), "More cannot opt a Git inspection into typing");
+  a.global("old","studio");
+  m.sessions.at(-1).exited = false;
+  s.publish();
+  cycle();
+  assert(a.viewOnly(), "a resumed process is not a running selection");
+  check(allowed, "excluded paths get no automatic grant");
+
+  a.global("build","studio");
+  allowed.push(stream());
+  a.drop();
+  await a.join();
+  s.room(R1).agents[0].session = "build";
+  s.sync();
+  assert(a.viewOnly() && el("term-type").hidden, "the new stream turns out to be progress");
+  s.room(R1).agents[0].session = PROGRESS;
+  s.sync();
+  cycle();
+  check(allowed, "a progress announcement permanently cancels the intent");
+  a.gone();
+}
+
+async function typingIdentity(width, theme) {
+  const s = serverFor(true), m = s.host("lab");
+  const ids = {manage:true,generation:"1".repeat(32),pair_id:"2".repeat(32),photo_epoch:"3".repeat(32)};
+  const row = {name:"logs",exited:false};
+  Object.assign(m,ids,{sessions:[row]});
+  const a = await browser(s,width,theme);
+  a.click("nav-terms");
+  a.click("start-typing");
+  for (const change of [
+    {generation:"4".repeat(32)}, {reported:false,generation:"5".repeat(32)}, {pair_id:undefined},
+    {pair_id:"5".repeat(32)}, {photo_epoch:"6".repeat(32)},
+    {sessions:[{...row,manage_id:"7".repeat(32)}]}, {sessions:[]}, {sessions:[row,row]},
+    {sessions:[{...row,exited:true}]}, {sessions:[{...row,changing:true}]}, {error:"Unavailable"},
+  ]) {
+    a.global("logs","lab");
+    const opens = a.count("term_open"), grants = a.count("term_typing");
+    assert(!a.viewOnly(), "ordinary session starts opted in");
+    a.hide(true);
+    Object.assign(m,change);
+    s.publish();
+    Object.assign(m,ids,{sessions:[row],reported:true,error:null});
+    s.publish();
+    a.hide(false);
+    assert(!a.at() && a.count("term_open") === opens && a.count("term_typing") === grants,
+      "no revival after a changed target " + JSON.stringify(change));
+  }
+  a.global("logs","lab");
+  const [closed] = a.streams.keys();
+  a.streams.delete(closed);
+  a.receive("term_closed",{stream:closed,reason:"ended"});
+  const opens = a.count("term_open");
+  a.hide(true);
+  a.hide(false);
+  s.sync();
+  s.publish();
+  assert(a.viewOnly() && a.count("term_open") === opens && !a.count("term_input"), "a closed stream cannot return");
+  a.gone();
 }
 
 // Use the real xterm renderer, with a local clipboard and no navigation.
@@ -1439,6 +1646,8 @@ try {
   await createdSession(theme);
   for (const width of [390,1440]) {
     await standalone(width, theme);
+    await typingRaces(width, theme);
+    await typingIdentity(width, theme);
     await terminalText(width, theme);
   }
   await storageOff(theme);

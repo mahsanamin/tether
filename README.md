@@ -43,8 +43,7 @@ Use **View progress** during a run to watch the agent.
 
 Use **More** in the top bar, then **Copy link**, to save the current page
 or selection. This also works in the installed phone app. A [saved link](docs/rooms.md#links)
-to a terminal shows the exact destination. Choose **Open** to view it.
-It starts view only, even if you normally start with typing on.
+to a terminal previews the destination. Choose **Open** to connect.
 
 Already have a process running in Zellij? Choose **New room**, then
 **Running session**, or **Add agent**, then **From running session**.
@@ -56,8 +55,11 @@ A chat agent can also have an optional **Pin a tab** shortcut.
 
 In **Terminals**, use **Recent** to jump back to a session or **Switch
 session** to search all computers. Select **Start with typing on** if you
-want to type as soon as a session you choose opens. Room tabs and
-reconnections still open view only. [Copy text, paste and open links](docs/rooms.md#copy-text-paste-and-open-links)
+want to type when you open a running session, including from a link.
+Checking it in **More** also enables typing in that session now.
+Typing returns after switching apps or reconnecting in the same page
+unless you turned it off. Room tabs still open view only.
+[Copy text, paste and open links](docs/rooms.md#copy-text-paste-and-open-links)
 from a terminal on your phone or desktop.
 
 To [share screenshots](docs/photos.md), choose the photo icon in the top

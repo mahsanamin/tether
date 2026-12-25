@@ -255,13 +255,42 @@ async function check(width) {
   b.safe();
   b = await load(frame);
   b.start();
+  const preview = () => b.get("#term-target small").textContent;
+  assert(preview().includes("typing"), "the preview explains the opt-in");
+  b.click("start-typing");
+  assert(preview().includes("view only"), "preview follows the unchecked preference");
+  b.click("start-typing");
+  b.state([{...first, agents:[{...worker, session:"build"}]}]);
+  assert(preview().includes("view only"), "progress stays view only even with the preference");
+  b.state();
+  assert(preview().includes("typing"), "live session preview reflects the saved choice");
   b.safe();
   b.get("#term-target button").click();
   const open = b.sent.find(f => f.type === "term_open");
-  assert(open && open.payload.machine === "studio" && open.payload.session === "build", "only open the chosen session");
+  assert(open && open.payload.machine === "studio" && open.payload.session === "build" &&
+    !b.sent.some(f => f.type === "term_typing"), "only open the chosen session, wait for its stream");
   b.receive("term_opened", {...open.payload, stream:"sample"});
-  assert(b.el("start-typing").checked && !b.el("term-type").classList.contains("on") &&
-    !b.sent.some(f => f.type === "term_input"), "links never inherit automatic typing");
+  const grants = () => b.sent.filter(f => f.type === "term_typing" && f.payload.on).map(f => f.payload.stream);
+  assert(b.el("term-type").classList.contains("on") && grants().join() === "sample" &&
+    !b.sent.some(f => f.type === "term_input"), "only explicit Open grants the exact stream");
+  b.click("term-close");
+  await b.at("#terminals");
+  b.sent.length = 0;
+  b.w.history.back();
+  await b.at(new URL(sessionLink).hash);
+  b.snapshot(hosts);
+  b.state();
+  b.safe();
+  b.w.history.forward();
+  await b.at("#terminals");
+  b.safe();
+  b = await load(frame, sessionLink);
+  b.start();
+  b.click("start-typing");
+  b.get("#term-target button").click();
+  b.receive("term_opened", {machine:"studio", session:"build", stream:"readonly"});
+  assert(!b.el("term-type").classList.contains("on") && !grants().length &&
+    !b.sent.some(f => f.type === "term_input"), "Open with the preference off stays view only");
   b = await load(frame, exitedLink);
   b.start();
   b.snapshot(hosts);
