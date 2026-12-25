@@ -489,6 +489,26 @@ async function check(width, theme) {
     click("work-edit");
     type(wf.intent, "Ship on Friday");
     type(wf.now, "Testing");
+    // The landscape frame is already short. On a portrait phone the keyboard
+    // shrinks only the visible room, leaving the layout viewport unchanged.
+    const root = doc.documentElement, height = root.style.getPropertyValue("--room-height");
+    if (width === 390) {
+      root.dataset.keyboard = "";
+      root.style.setProperty("--room-height", "440px");
+    }
+    for (const field of [wf.intent, wf.now, wf.next, wf.context, wf.brief]) {
+      field.focus();
+      const rect = field.getBoundingClientRect();
+      assert(doc.elementFromPoint(rect.left + rect.width / 2, rect.top + 18) === field,
+        width + " first line visible on focus: " + field.name);
+    }
+    const tabRect = el("show-links").getBoundingClientRect();
+    assert(doc.elementFromPoint(tabRect.left + tabRect.width / 2, tabRect.top + tabRect.height / 2) === el("show-links"),
+      width + " Work navigation stays in reach while editing");
+    if (width === 390) {
+      root.style.setProperty("--room-height", height);
+      delete root.dataset.keyboard;
+    }
     el("work-links").querySelector(".add-row").click();
     type(el("work-links").querySelector("input"), "javascript:alert(1)");
     assert(el("work-save").disabled && text("work-status").includes("full web link"), "unsafe link refused");

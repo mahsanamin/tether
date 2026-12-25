@@ -326,6 +326,48 @@ async function check(width) {
   b.welcome(hosts, false);
   assert(current(b, "chats") && b.el("chat-unavailable").textContent.includes("disabled"), "disabled Chats");
   b.safe();
+
+  // Work reuses the original panel addresses. Direct entry, history and
+  // reload must show the named view without sending a turn or opening a tab.
+  const work = room + "&panel=details", links = room + "&panel=links", outcomes = room + "&panel=results";
+  b = await fresh(room);
+  b.start();
+  const checkWork = async (hash, name) => {
+    await b.at(hash);
+    assert(!b.el("room-work").hidden && b.get("#reports-tabs [aria-pressed=true]").textContent === name, "Work view " + name);
+    assert(b.el("reports-view").hidden === (hash === work), "matching panel content");
+    fits(b);
+    b.safe();
+  };
+  b.click("show-work");
+  await checkWork(work, "Overview");
+  b.click("show-links");
+  await checkWork(links, "Links");
+  const savedLinks = await b.copy();
+  b.click("show-reports");
+  await checkWork(outcomes, "Outcomes");
+  const savedOutcomes = await b.copy();
+  b.w.history.back();
+  await checkWork(links, "Links");
+  b.w.history.back();
+  await checkWork(work, "Overview");
+  b.w.history.forward();
+  await checkWork(links, "Links");
+  b = await load(frame, savedOutcomes);
+  b.start();
+  await checkWork(outcomes, "Outcomes");
+  b = await load(frame);
+  b.start();
+  await checkWork(outcomes, "Outcomes");
+  b = await load(frame, savedLinks);
+  b.start();
+  await checkWork(links, "Links");
+  b.click("reports-back");
+  await checkWork(work, "Overview");
+  b.click("close-work");
+  await b.at(room);
+  assert(b.el("room-work").hidden && b.d.activeElement === b.el("show-work"), "close restores the Work button");
+
   for (const bad of ["#terminals&session=bogus", "#input&question=" + id(4) + "&question=" + id(4), "#machines&command=private-token"]) {
     b.w.location.hash = bad;
     await b.at(bad.split("&")[0]);

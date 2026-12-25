@@ -41,6 +41,10 @@ uv run tether-term --machine studio --project app="$PWD"
 Use **Needs input** to answer flagged agent questions and [Git editor prompts](docs/needs-input.md).
 Use **View progress** during a run to watch the agent.
 
+Choose [**Work**](docs/rooms.md#catch-up-on-room-work) to catch up on a room.
+See your plan, the latest session statements and recent reported outcomes.
+Open **Links** or **Outcomes** to check the messages they came from.
+
 Use **More** in the top bar, then **Copy link**, to save the current page
 or selection. This also works in the installed phone app. A [saved link](docs/rooms.md#links)
 to a terminal previews the destination. Choose **Open** to connect.

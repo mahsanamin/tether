@@ -3,16 +3,16 @@
 // a line that starts with "Work outcome:" or "Work discarded:". Nothing here
 // judges a text, opens or checks a link, saves, sends, or touches the details
 // the owner keeps.
-import { button, el, node } from "./dom.js?v=64";
-import { byline } from "./conversation.js?v=64";
-import { fragment } from "./links.js?v=64";
-import { blocks, destinations, prose, sender, shorten, splitQuote, spoken } from "./turns.js?v=64";
+import { anchor, button, el, node } from "./dom.js?v=65";
+import { byline } from "./conversation.js?v=65";
+import { fragment } from "./links.js?v=65";
+import { blocks, clip, destinations, preview, prose, sender, shorten, splitQuote, spoken } from "./turns.js?v=65";
 
 const REPORT = /^ {0,3}(?:[-*+•](?: {1,4}|\t))?Work (outcome|discarded):[ \t]*(\S[^\n]*)$/i;
 const QUOTE = /^[ \t]*(?:(?:[-*+•]|\d{1,9}[.)])[ \t]+)*>/;
 export const KEPT = 100; // messages a room keeps
 const MOST = 100; // reports and links read from one message
-const TEXT = 400, PAGE = 20, WRITERS = 4;
+const TEXT = 400, PAGE = 20, WRITERS = 4, RECENT = 3;
 
 // ---------- reading one message ----------
 // Inline code can run over a line end. Cover it, so no line in it is a report.
@@ -165,10 +165,10 @@ export function collect(r, scanned = new Map()) {
   for (const list of [results, links]) list.sort((a, b) => rank[a.state] - rank[b.state] || b.last - a.last);
   scanned.clear();
   for (const [key, found] of kept) scanned.set(key, found);
-  return { results, links, cut, messages: holding };
+  return { results, links, cut, messages: holding, people };
 }
 
-// ---------- the view inside Details ----------
+// ---------- the views inside Work ----------
 const plural = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 const KINDS = { outcome: "Outcome", discarded: "Discarded", link: "Link" };
 const GROUPS = { outcome: "Reported outcomes", mixed: "Reports that disagree", discarded: "Reported as discarded" };
@@ -190,7 +190,8 @@ export function createReports(ctx) {
   const panel = el("room-work"), box = el("reports-view"), list = el("reports-list");
   const opened = new Map(); // history left open: thread to how many are shown
   const lost = new Map(); // room to the messages read here, and how many left since
-  let scanned = new Map(), rows = new Map(), found = null, shown = null, tab = null, limit = PAGE, viewing = false, left = null, seen = [], names;
+  const tabs = [...el("reports-tabs").children], snippets = new Map();
+  let scanned = new Map(), rows = new Map(), found, shown, tab = "details", limit = PAGE, left, before, savedKey, seen = [], names;
 
   const naming = {
     name(to) {
@@ -206,8 +207,22 @@ export function createReports(ctx) {
     ctx.open(to);
     if (!panel.hidden) left = null;
   }
+  function source(e, key, label) {
+    const by = node("div", null, "report-by");
+    if (label) by.append(node("span", label, "report-kind"));
+    by.append(node("bdi", e.who.name, "report-who"));
+    for (const tag of [e.who.tag, e.quoted && "in a quote"]) if (tag) by.append(node("span", tag, "report-tag"));
+    by.append(said(e.at));
+    if (e.message) {
+      const b = button("See message", () => go({ room: shown, message: e.message }, key), "report-source");
+      b.dataset.message = e.message;
+      b.setAttribute("aria-label", "See the message from " + e.who.name + ", " + by.querySelector("time").textContent);
+      by.append(b);
+    } else by.append(node("span", "This message cannot be opened", "report-tag"));
+    return by;
+  }
   function statement(e, key) {
-    const item = node("div", null, "report-entry"), by = node("div", null, "report-by"), who = node("bdi", e.who.name, "report-who");
+    const item = node("div", null, "report-entry");
     item.dataset.kind = e.kind;
     const words = prose(e.kind === "link" ? e.dest.raw : e.text, naming);
     words.classList.add("report-text");
@@ -217,22 +232,100 @@ export function createReports(ctx) {
       address.dir = "ltr";
       item.append(address);
     }
-    by.append(node("span", KINDS[e.kind] + (e.change ? ", " + e.change : ""), "report-kind"), who);
-    for (const tag of [e.who.tag, e.quoted && "in a quote"]) if (tag) by.append(node("span", tag, "report-tag"));
-    by.append(said(e.at));
-    if (e.message) {
-      const b = button("See message", () => go({ room: shown, message: e.message }, key), "report-source");
-      b.dataset.message = e.message;
-      b.setAttribute("aria-label", "See the message from " + e.who.name + ", " + by.querySelector("time").textContent);
-      by.append(b);
-    } else by.append(node("span", "This message cannot be opened", "report-tag"));
-    item.append(by);
+    item.append(source(e, key, KINDS[e.kind] + (e.change ? ", " + e.change : "")));
     const hint = e.inert ? "An address here is only text. Tether does not open it."
       : e.dest?.address ? "Select the address to copy it. Tether does not open it." : "";
     if (hint) item.append(node("small", hint, "report-hint"));
     if (e.alone) item.append(node("small", "No earlier outcome for this is in the messages kept here.", "report-hint"));
     return item;
   }
+
+  // The first input is a message, even when the owner later writes a brief.
+  // Never infer intent or a summary. Show the writer's own words and source.
+  function overview(r) {
+    const { messages } = r, { results, links, people } = found;
+    const first = messages.findIndex(m => sender(m).kind === "owner");
+    const start = first < 0 && !r.brief ? 0 : first;
+    const latest = r.context ? -1 : messages.length - 1;
+    const excerpts = [], recent = [];
+    function excerpt(i, label, showText) {
+      const m = messages[i];
+      if (!m) return;
+      excerpts.push({ label, text: showText ? clip(preview(m), 180) : "", who: people[i], at: m.at, message: m.id });
+    }
+    const input = first < 0 ? "Earliest available message" : messages.length >= KEPT ? "Earliest available input" : "First input";
+    if (start !== latest) excerpt(start, input, !r.brief);
+    excerpt(latest, start === latest && first >= 0 ? input + " · Latest update" : "Latest update", true);
+
+    // Only undisputed current outcomes. A single post can name several
+    // destinations, or be the very update already quoted above.
+    for (const t of results) {
+      if (t.state !== "outcome" || recent.length === RECENT) break;
+      const e = t.now[0], text = shorten(e.text, 140);
+      if (recent.some(item => item.message === e.message && item.text === text)) continue;
+      const existing = e.message && excerpts.find(item => item.message === e.message && item.text);
+      if (existing) {
+        // A standalone report can serve both purposes. Use the same safe
+        // renderer as the full list, never link part of a clipped address.
+        const line = REPORT.exec(messages.find(m => m.id === e.message).text.trimEnd());
+        if (line && shorten(line[2].trim(), TEXT) === e.text) {
+          existing.report = true;
+          existing.text = text;
+          continue;
+        }
+        if (existing.text.includes(text)) continue;
+      }
+      recent.push({ text, report: true, who: e.who, at: e.at, message: e.message });
+    }
+    function show(box, list, prefix) {
+      const size = Math.max(box.childElementCount, list.length);
+      for (let i = 0; i < size; i++) {
+        const e = list[i], key = prefix + i, sig = JSON.stringify(e);
+        if (snippets.get(key)?.sig === sig) continue;
+        const old = snippets.get(key)?.item;
+        if (!e) {
+          old?.remove();
+          snippets.delete(key);
+          continue;
+        }
+        const item = node("div", null, "work-excerpt");
+        if (e.label) item.append(node("h5", e.label));
+        if (e.report) item.append(prose(e.text, naming));
+        else if (e.text) item.append(node("p", e.text));
+        item.append(source(e, key, e.label && e.report ? "Reported outcome" : ""));
+        if (old) old.replaceWith(item);
+        else box.append(item);
+        snippets.set(key, { item, sig });
+      }
+    }
+    show(el("work-excerpts"), excerpts, "excerpt");
+    show(el("recent-list"), recent, "recent");
+    el("work-recent").hidden = !recent.length;
+    const count = state => results.filter(t => t.state === state).length;
+    const current = count("outcome"), mixed = count("mixed"), discarded = count("discarded");
+    put(el("reports-count"), [current && plural(current, "reported outcome"), mixed && plural(mixed, "disagreement"),
+      discarded && discarded + " discarded", links.length && plural(links.length, "link")].filter(Boolean).join(" · ")
+      || "No outcomes or links in the messages kept here.");
+  }
+
+  // Keep the complete lists the owner saved separate from what was posted.
+  function saved(r) {
+    const box = el("reports-saved"), links = tab === "links";
+    const items = links ? [r.source_url, ...r.links || []].filter(Boolean) : r.outcomes || [];
+    const key = JSON.stringify([tab, r.source_url, items]);
+    if (key === savedKey) return;
+    savedKey = key;
+    box.hidden = !items.length;
+    const list = node("ul");
+    items.forEach((value, i) => {
+      const item = node("li");
+      if (links && !i && r.source_url) item.append(node("strong", "Source "));
+      item.append(links ? anchor(value) : value);
+      list.append(item);
+    });
+    box.replaceChildren(node("h4", links ? "Your saved links" : "Your saved outcomes"), list);
+  }
+
   function card(t) {
     const item = node("article", null, "report"), rest = t.entries.length - Math.min(t.now.length, WRITERS);
     item.dataset.state = t.state;
@@ -313,17 +406,16 @@ export function createReports(ctx) {
     put(el("reports-more"), "Show more, " + (threads.length - limit) + " left");
   }
 
-  const tabs = [["results", "Results"], ["links", "Links"]].map(([id, label]) => {
-    const b = button(label, () => {
-      tab = id;
-      limit = PAGE;
-      update(true);
-      ctx.panel(tab);
-    });
-    b.dataset.tab = id;
-    return b;
-  });
-  el("reports-tabs").append(...tabs);
+  for (const b of tabs) b.onclick = () => choose(b.dataset.tab, b);
+  el("all-outcomes").onclick = e => choose("results", e.currentTarget);
+  el("reports-tabs").onkeydown = e => {
+    const i = tabs.indexOf(e.target);
+    const to = { ArrowRight: tabs[(i + 1) % tabs.length], ArrowLeft: tabs.at(i - 1), Home: tabs[0], End: tabs.at(-1) }[e.key];
+    if (to && !e.altKey && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault();
+      to.focus();
+    }
+  };
   el("reports-more").onclick = () => {
     const from = limit;
     limit += PAGE;
@@ -337,78 +429,69 @@ export function createReports(ctx) {
     for (const id of found.messages) watch.messages.add(id);
     lost.set(r.id, watch);
     return [!ctx.online() && "Offline. This is what this page last received.",
-      r.messages.length >= KEPT && "A room keeps only its latest " + r.messages.length + " messages. Earlier results and links may be missing.",
+      r.messages.length >= KEPT && "A room keeps only its latest " + r.messages.length + " messages. Earlier input, outcomes and links may be missing.",
       watch.gone && plural(watch.gone, "message") + " with results or links left the room's history since you opened this page.",
       found.cut && "A message here has more than " + MOST + " results and links. Open the message to see the rest."].filter(Boolean).join(" ");
   }
   function update(force) {
-    const r = ctx.room(), next = [r.messages, r.agents, r.members, ctx.rooms(), ctx.online(), viewing];
+    const r = ctx.room(), next = [r.messages, r.agents, r.members, ctx.rooms(), ctx.online(), tab];
     if (!force && next.every((item, i) => item === seen[i])) return;
     if (r.messages !== seen[0] || r.agents !== seen[1] || r.members !== seen[2] || !found) found = collect(r, scanned);
     seen = next;
-    const { results, links } = found, aside = results.filter(t => t.state === "discarded").length;
-    put(el("reports-count"), !results.length && !links.length ? "No results or links in the messages kept here."
-      : plural(results.length, "reported result") + (aside ? " (" + aside + " discarded)" : "") + " and " + plural(links.length, "link") + ", taken from messages. Your own details stay above.");
     const note = notes(r);
-    if (!viewing) return;
-    tab ||= results.length || !links.length ? "results" : "links";
-    const threads = found[tab], open = (r.status || "open") === "open";
-    put(el("reports-title"), "From # " + r.title);
     put(el("reports-note"), note);
     el("reports-note").hidden = !note;
-    for (const b of tabs) {
-      put(b, (b.dataset.tab === "links" ? "Links " : "Results ") + found[b.dataset.tab].length);
-      b.setAttribute("aria-pressed", String(b.dataset.tab === tab));
-    }
+    if (tab === "details") return overview(r);
+    saved(r);
+    const threads = found[tab], open = (r.status || "open") === "open";
+    put(el("reports-title"), "From # " + r.title);
+    put(el("reports-about"), tab === "links" ? "Links mentioned in messages. Tether never visits them. Links in reports stay under Outcomes."
+      : "People and agents reported these results. Tether does not verify them or change your details.");
     el("reports-empty").hidden = threads.length > 0;
-    put(el("reports-empty"), tab === "links" ? (results.length ? "No other links. Links in results are listed under Results." : "No links in the messages kept here.")
+    put(el("reports-empty"), tab === "links" ? (found.results.length ? "No other links in the messages kept here." : "No links in the messages kept here.")
       : "No results reported here." + (open ? " To report one, start a line in a message with “Work outcome:” or “Work discarded:”, then the result or its link." : ""));
     draw(threads);
   }
-  function view(on) {
-    viewing = on;
-    box.hidden = !on;
-    if (on) panel.dataset.view = "reports";
+  function view(id) {
+    tab = id;
+    box.hidden = id === "details";
+    if (!box.hidden) panel.dataset.view = "reports";
     else delete panel.dataset.view;
+    for (const b of tabs) b.setAttribute("aria-pressed", String(b.dataset.tab === id));
   }
   function clear() {
-    view(false);
+    view("details");
     opened.clear();
     rows.clear();
+    snippets.clear();
     list.replaceChildren();
-    tab = null;
+    el("work-excerpts").replaceChildren();
+    el("recent-list").replaceChildren();
+    el("reports-saved").replaceChildren();
+    savedKey = left = before = null;
     limit = PAGE;
   }
-  let before = 0; // where Details was
-  function show(destination) {
-    if (destination === "details") {
-      view(false);
-      return false;
-    }
-    if (destination) tab = destination;
-    before = panel.scrollTop;
-    view(true);
-    update(true);
-    panel.scrollTop = 0;
-    el("reports-title").focus({ preventScroll: true });
-    return true;
-  }
-  el("show-reports").onclick = () => {
-    show();
+  // User choices push exactly once. Reload and browser history just display
+  // the requested panel. Escape returns to where the overview was left.
+  const active = () => tabs.find(b => b.dataset.tab === tab);
+  function choose(id, trigger) {
+    if (tab === id) return;
+    if (tab === "details") before = { top: panel.scrollTop, trigger };
+    limit = PAGE;
+    view(id);
+    update();
     ctx.panel(tab);
-  };
+    panel.scrollTop = id === "details" ? before?.top || 0 : 0;
+    (id === "details" && trigger?.getClientRects().length ? trigger : active()).focus({ preventScroll: true });
+  }
   function back() {
-    if (!viewing) return false;
-    view(false);
-    ctx.panel("details");
-    panel.scrollTop = before;
-    el("show-reports").focus({ preventScroll: true });
+    if (tab === "details") return false;
+    choose("details", before?.trigger?.isConnected ? before.trigger : el("reports-back"));
     return true;
   }
-  el("reports-back").onclick = back;
 
   return {
-    back, show, panel: () => viewing ? tab : "details",
+    back, choose, panel: () => tab,
     // The panel is open and shows this room.
     render(r) {
       if (shown !== r.id) {
@@ -419,19 +502,18 @@ export function createReports(ctx) {
       }
       update();
     },
-    // Details closed, or opened again after a message was looked at.
-    close() { view(false); },
-    resume() {
-      const from = left;
+    close() { view("details"); },
+    open(destination) {
+      const from = left?.room === shown && (!destination || destination === left.tab) ? left : null;
       left = null;
-      if (!from || from.room !== ctx.room()?.id || from.room !== shown) return false;
-      ({ tab, limit } = from);
-      view(true);
-      update(true);
-      panel.scrollTop = from.top;
-      const item = rows.get("thread " + from.key)?.item;
-      (item?.querySelector('[data-message="' + from.message + '"]') || el("reports-title")).focus({ preventScroll: true });
-      return true;
+      if (!from) before = null;
+      limit = from?.limit || PAGE;
+      view(from?.tab || destination || "details");
+      update();
+      panel.scrollTop = from?.top || 0;
+      const item = from && (tab === "details" ? snippets.get(from.key) : rows.get("thread " + from.key))?.item;
+      const back = item && [...item.querySelectorAll(".report-source")].find(b => b.dataset.message === from.message);
+      (back || (tab === "details" ? el("work-title") : active())).focus({ preventScroll: true });
     },
     forget(ids) { for (const id of lost.keys()) if (!ids.has(id)) lost.delete(id); },
   };

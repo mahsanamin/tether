@@ -1,18 +1,17 @@
-// The room details panel: what the room is for, its plan and links, the
-// session it started from, and its life cycle. People write all of it. Nothing
-// is extracted, summarized or sent from here. What messages report is listed
-// apart, by reports.js, and what sessions say they are doing by statements.js.
-// Neither ever fills in these details.
-import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=64";
-import { copyText, roomLink } from "./links.js?v=64";
-import { createReports } from "./reports.js?v=64";
-import { statusOf } from "./roomlist.js?v=64";
-import { createSeen } from "./seen.js?v=64";
-import { createStatements, mark } from "./statements.js?v=64";
-import { briefName, createPlace, PURPOSES } from "./setup.js?v=64";
+// Work keeps the owner's saved details separate from message excerpts and
+// reports (reports.js) and session statements (statements.js). Neither source
+// ever fills in the editor or the copies.
+import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=65";
+import { copyText, roomLink } from "./links.js?v=65";
+import { createReports } from "./reports.js?v=65";
+import { statusOf } from "./roomlist.js?v=65";
+import { createSeen } from "./seen.js?v=65";
+import { createStatements, mark } from "./statements.js?v=65";
+import { briefName, createPlace, PURPOSES } from "./setup.js?v=65";
+import { clip } from "./turns.js?v=65";
 
 const TEXT = ["title", "brief", "source_url", "intent", "context", "now", "next"];
-const LABELS = { title: "Title", brief: "Brief", source_url: "Source link", intent: "Intent", context: "Context", now: "Now",
+const LABELS = { title: "Title", brief: "Brief", source_url: "Source link", intent: "Intent", context: "Current summary", now: "Now",
   next: "Next", links: "Links", outcomes: "Outcomes", place: "Default machine and project" };
 const details = r => ({
   ...Object.fromEntries(TEXT.map(k => [k, r[k] || ""])), links: r.links || [], outcomes: r.outcomes || [],
@@ -27,6 +26,28 @@ const planOf = r => {
 const equal = (a, b) => !!a && !!b && a.machine === b.machine && a.session === b.session;
 const briefText = r => r.brief ? [r.brief, r.source_url && !linkProblem(r.source_url) && "Source: " + r.source_url].filter(Boolean).join("\n\n") : "";
 const plain = v => typeof v === "string" ? v : Array.isArray(v) ? v.join("\n") : v.machine ? v.machine + (v.project ? " / " + v.project : "") : "";
+
+// Keep even a multi-page brief scannable. Expand in place, with a single
+// copy of the text. Only a complete, checked address can become a link.
+function fact(label, value, link) {
+  const short = clip(value, 140).split(/\r\n?|\n/, 4);
+  const start = short.length > 3 ? short.slice(0, 3).join("\n") + "…" : short.join("\n");
+  const full = () => link ? anchor(value) : document.createTextNode(value);
+  const line = node("p");
+  if (start === value) line.append(full());
+  else {
+    const more = button("Show more", () => {
+      const open = more.getAttribute("aria-expanded") !== "true";
+      line.firstChild.replaceWith(open ? full() : document.createTextNode(start));
+      more.textContent = open ? "Show less" : "Show more";
+      more.setAttribute("aria-expanded", String(open));
+    }, "work-more");
+    more.setAttribute("aria-expanded", "false");
+    more.setAttribute("aria-label", "Show more or less of " + label);
+    line.append(start, more);
+  }
+  return line;
+}
 
 // What can be done with a room in its present state, for this server.
 const ACTIONS = {
@@ -66,6 +87,22 @@ export function createWork(ctx) {
     tools();
   }
   for (const key of TEXT) fields[key].oninput = () => input(key, fields[key].value);
+
+  // Native focus scrolling can put a field behind either sticky bar. Adjust
+  // only the panel, including when a keyboard or a save message takes space.
+  const editor = el("work-fields"), foot = form.querySelector(".work-foot");
+  function revealField() {
+    const field = document.activeElement;
+    if (!editor.contains(field) || !field.getClientRects().length) return;
+    const box = field.getBoundingClientRect(), top = el("work-head").getBoundingClientRect().bottom + 6;
+    const bottom = Math.min(panel.getBoundingClientRect().bottom, foot.getBoundingClientRect().top) - 6;
+    if (box.top < top) panel.scrollTop += box.top - top;
+    else if (box.bottom > bottom) panel.scrollTop += Math.min(box.top - top, box.bottom - bottom);
+  }
+  editor.addEventListener("focusin", revealField);
+  const resize = new ResizeObserver(revealField);
+  resize.observe(panel);
+  resize.observe(foot);
 
   // One row per link or outcome.
   function rows(key) {
@@ -230,7 +267,7 @@ export function createWork(ctx) {
       box.replaceChildren();
     }
     factsRoom = r.id;
-    const put = (name, label, value, make = v => node("p", v)) => {
+    const put = (name, label, value) => {
       if (!value.length) return;
       const key = JSON.stringify([label, value]);
       let row = facts.get(name);
@@ -239,22 +276,21 @@ export function createWork(ctx) {
         row?.dd.remove();
         row = { key, dt: node("dt", label + " "), dd: node("dd") };
         row.dt.dataset.field = name;
-        row.dd.append(...(Array.isArray(value) ? value : [value]).map(make));
+        const list = Array.isArray(value);
+        row.dd.append(fact(label, list ? value[0] : value, name === "links" || name === "source_url"));
+        if (list && value.length > 1) {
+          const all = button("All " + value.length + " saved " + label.toLowerCase(),
+            () => reports.choose(name === "links" ? "links" : "results", all), "work-more");
+          row.dd.append(all);
+        }
         facts.set(name, row);
       }
       mark(row.dt, changed.includes(name));
       wanted.push(name);
     };
-    const link = v => {
-      const p = node("p");
-      p.append(anchor(v));
-      return p;
-    };
     put("brief", briefName(r.purpose), d.brief);
-    put("source_url", "Source", d.source_url, anchor);
-    for (const name of ["intent", "context", "now", "next"]) put(name, LABELS[name], d[name]);
-    put("links", LABELS.links, d.links, link);
-    put("outcomes", LABELS.outcomes, d.outcomes);
+    put("source_url", "Source", d.source_url);
+    for (const name of ["intent", "context", "now", "next", "links", "outcomes"]) put(name, LABELS[name], d[name]);
     put("place", "Default place", plain(d.place));
     for (const [name, { dt, dd }] of facts) if (!wanted.includes(name)) {
       dt.remove();
@@ -281,17 +317,17 @@ export function createWork(ctx) {
     if (el("work-changed-text").textContent !== text) el("work-changed-text").textContent = text;
     el("work-changed").hidden = !text;
   }
-  // The button says so while Details is closed.
+  // The button says so while Work is closed.
   function badge(r) {
     const b = el("show-work"), found = r && panel.hidden && seen.changes(r), on = !!found && found.fields.length + found.members.size > 0;
     b.toggleAttribute("data-changed", on);
-    if (on) b.setAttribute("aria-label", "Details, changed since you last looked");
+    if (on) b.setAttribute("aria-label", "Work, changed since you last looked");
     else b.removeAttribute("aria-label");
     b.title = on ? "The plan or a session's statement changed" : "";
   }
   // It counts as seen only if it was on screen, not behind the results.
   function look(r) {
-    if (!r || document.hidden || !el("work-type").getClientRects().length) return;
+    if (!r || document.hidden || reports.panel() !== "details" || !panel.getClientRects().length) return;
     seen.look(r);
     looked = r.id;
   }
@@ -307,8 +343,8 @@ export function createWork(ctx) {
   };
   // Hold what is being read in place while something above it changes.
   function steady(draw) {
-    const top = item => item.getBoundingClientRect().top, edge = top(panel), active = document.activeElement;
-    const inView = item => item.getClientRects().length && top(item) >= edge && top(item) < edge + panel.clientHeight;
+    const top = item => item.getBoundingClientRect().top, edge = el("work-head").getBoundingClientRect().bottom, active = document.activeElement;
+    const inView = item => item.getClientRects().length && top(item) >= edge && top(item) < top(panel) + panel.clientHeight;
     const near = panel.scrollTop > 0 && (panel.contains(active) && inView(active) ? active
       : [...panel.querySelectorAll(":scope>*,#work-facts>*,.statement")].find(inView));
     const before = near && top(near);
@@ -320,7 +356,7 @@ export function createWork(ctx) {
   const COPY = {
     "copy-brief": briefText,
     "copy-work": r => {
-      const parts = ["intent", "now", "next", "context"].filter(k => r[k]).map(k => LABELS[k] + ":\n" + r[k]);
+      const parts = ["intent", "now", "next", "context"].filter(k => r[k]).map(k => (k === "context" ? "Context" : LABELS[k]) + ":\n" + r[k]);
       for (const k of ["links", "outcomes"]) {
         const items = (r[k] || []).filter(v => k === "outcomes" || !linkProblem(v));
         if (items.length) parts.push(LABELS[k] + ":\n" + items.map(v => "- " + v).join("\n"));
@@ -356,7 +392,7 @@ export function createWork(ctx) {
     };
   };
 
-  // Keep historical session links in Details. Opening one requires a named
+  // Keep historical session links in Work. Opening one requires a named
   // agent and an explicit tab choice. Never attach this session by name.
   const unshare = el("share-dialog");
   let removing;
@@ -457,7 +493,7 @@ export function createWork(ctx) {
     el("work-life").hidden = !ctx.supports("room_close");
   }
 
-  function render() {
+  function render(opening = false) {
     confirmLink();
     const r = ctx.room();
     el("show-work").setAttribute("aria-expanded", String(!panel.hidden));
@@ -466,16 +502,17 @@ export function createWork(ctx) {
     if (panel.hidden || !stay) left();
     badge(r);
     if (panel.hidden) return;
-    if (stay) steady(() => draw(r));
+    if (stay && reports.panel() === "details") steady(() => draw(r));
     else draw(r);
-    look(r);
+    if (!opening) look(r);
   }
   function draw(r) {
     const changed = news(r);
     tell(r, changed);
     const open = statusOf(r) === "open", known = r.revision !== undefined, d = draft();
     el("work-old").hidden = ctx.supports("room_update") || !ctx.online();
-    el("work-type").textContent = PURPOSES[r.purpose || "general"] + (open ? "" : " · " + (statusOf(r) === "closed" ? "Closed" : "Archived"));
+    const purpose = r.purpose && r.purpose !== "general" && PURPOSES[r.purpose];
+    el("work-type").textContent = [purpose, !open && (statusOf(r) === "closed" ? "Closed" : "Archived")].filter(Boolean).join(" · ");
     const editing = open && !!d;
     form.hidden = !editing;
     el("work-view").hidden = editing || !known;
@@ -487,7 +524,7 @@ export function createWork(ctx) {
     } else if (known) view(r, changed.fields);
     shownRoom = d;
     el("work-empty").hidden = !!el("work-facts").childElementCount;
-    el("work-empty").textContent = open ? "Nothing here yet. Write down the intent, what happens now and what comes next." : "No details were saved.";
+    el("work-empty").textContent = open && ctx.supports("room_update") ? "Add a brief, intent, current summary or next steps." : "No details were saved.";
     el("work-edit").hidden = !open;
     el("work-edit").disabled = !ctx.supports("room_update");
     el("work-kept").hidden = open || !d;
@@ -524,10 +561,9 @@ export function createWork(ctx) {
     panel: reports.panel,
     open(destination) {
       panel.hidden = false;
-      render();
-      if (destination ? reports.show(destination) : reports.resume()) return;
-      panel.scrollTop = 0;
-      el("work-title").focus({ preventScroll: true });
+      render(true);
+      reports.open(destination);
+      look(ctx.room());
     },
     machines: next => place.machines(next),
     // A new snapshot. Edits of a deleted room go with it.

@@ -166,7 +166,7 @@ async function check(theme) {
     assert(b.row(rev).querySelector(".statement-text").textContent === evil && !b.row(rev).querySelector("img,a,b"), "hostile text stays text");
     assert(!b.row(quiet) && !b.row(later) && b.text("statements-none") === "No statement from Quiet.", "no claim for the others");
     assert(!b.text("work-facts").includes("Checking") && !b.text("statements-list").includes("Ship it") && !b.text("work-reports").includes("Checking"), "sources do not mix");
-    assert(b.text("reports-count").startsWith("1 reported result") , "a statement is not a reported result");
+    assert(b.text("reports-count") === "1 reported outcome", "a statement is not a reported result");
     eq([b.news(), b.marks()], ["", []], "no marks");
     b.el("statements-help").open = true;
     assert(b.text("statements-help").includes("room_intent") && b.text("statements-help").includes('tether-room intent --mine "..."') && b.text("statements-help").includes("intent --clear"), "how to");
@@ -176,7 +176,7 @@ async function check(theme) {
     assert(b.copied.includes("Ship it") && !/Checking|img src/.test(b.copied), "Copy work has the owner's plan only");
   }
 
-  // ---- a session changes while Details is open, then closed ----
+  // ---- a session changes while Work is open, then closed ----
   main.member_intents = [says(scout, "Writing the test", LATER), says(rev, evil)];
   // One after the other: preparing one frame takes the focus from the other.
   for (const b of both) {
@@ -200,7 +200,7 @@ async function check(theme) {
   assert(!phone.dot() && !desk.dot(), "the same words later are not a change");
   state([says(rev, evil)]);
   for (const b of both) {
-    assert(b.dot() && b.el("show-work").getAttribute("aria-label") === "Details, changed since you last looked", "a dot with a name");
+    assert(b.dot() && b.el("show-work").getAttribute("aria-label") === "Work, changed since you last looked", "a dot with a name");
     b.details(true);
     assert(b.row(scout).dataset.state === "cleared" && b.marks()[0] === scout.id && b.news().includes("Scout"), "cleared is a change");
     assert(!b.text("statements-list").includes("Writing the test"), "the old words are gone");

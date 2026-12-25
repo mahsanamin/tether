@@ -128,6 +128,13 @@ pushing another entry. Only startup without a fragment uses the last room.
 Generated links omit credentials, query parameters and form data.
 Following a link never submits an action or attaches a terminal.
 
+The [Work panel](docs/rooms.md#catch-up-on-room-work) uses the existing
+room destinations `panel=details` for Overview, `panel=links` for Links and
+`panel=results` for Outcomes. The browser reads the owner's room snapshot.
+It displays `context` as the current summary. When that field is empty, it
+shows an attributed excerpt of the latest message. Excerpts, session
+statements and reported outcomes never populate the saved fields.
+
 ---
 
 ## 4. Core flow: message round-trip
@@ -577,7 +584,7 @@ requesting the latest choice. A room never offers independent sessions.
 Leaving the room or changing a pin releases the affected stream and its
 typing grant. Browser history and reloads never open it automatically.
 An explicit new terminal agent opens only after the matching receipt and
-saved room state. Older shared links remain in Details. Their link, replace
+saved room state. Older shared links remain in Work. Their link, replace
 and unlink protocol remains available to older clients.
 
 A Zellij connector offers `room_tabs: true` and requires that exact

@@ -1,8 +1,8 @@
-// What changed in a room's plan and statements since Details last showed them
+// What changed in a room's plan and statements since Work last showed them
 // here. It compares values in the memory of this page, room by room. Nothing is
 // stored or sent, so a reload starts fresh and other browsers never notice.
-import { same } from "./dom.js?v=64";
-import { statementsOf } from "./statements.js?v=64";
+import { same } from "./dom.js?v=65";
+import { statementsOf } from "./statements.js?v=65";
 
 // plan(room): the owner's fields by name, or null when the server sends none.
 export function createSeen(plan) {
@@ -48,7 +48,7 @@ export function createSeen(plan) {
       return { fields: old?.plan && now ? Object.keys(now).filter(key => !same(now[key], old.plan[key])) : [],
         members: new Set(old?.words && said ? [...said].filter(([id, text]) => text !== null && old.words.has(id) && old.words.get(id) !== null && old.words.get(id) !== text).map(([id]) => id) : []) };
     },
-    // Details shows this room now. It counts once the person leaves.
+    // The overview shows this room now. It counts once the person leaves.
     look(r) {
       const old = rooms.get(r.id);
       if (old) old.view = { plan: plan(r), words: words(r) };

@@ -1,17 +1,29 @@
-/* Results and links from the conversation, inside Details. */
+/* Work navigation and sources from the conversation. */
 :is(#reports-view,#reports-more,#reports-empty,#reports-note,#copy-manual,#copy-brief,#copy-work)[hidden] {display:none!important}
-#room-work[data-view=reports]>:not(#reports-view,.room-row:first-child) {display:none}
+#room-work[data-view=reports]>:not(#work-head,#reports-note,#reports-view) {display:none}
 #workspace #copy-status:empty {display:none}
 #copy-manual {display:grid;justify-items:start;gap:8px;margin-top:8px}
 #reports-view {display:grid;gap:12px;margin-top:12px}
 #reports-view>* {min-width:0;margin:0}
 #workspace #reports-view p {margin:0;font-size:13px;line-height:1.45}
-#workspace #reports-back {justify-self:start}
 #reports-title {overflow-wrap:anywhere}
-#workspace #reports-view #reports-note {padding:9px 12px;border-left:3px solid var(--warn);border-radius:6px;background:var(--surface-2);color:var(--text)}
-#reports-tabs {display:flex;gap:4px;padding:3px;border-radius:10px;background:var(--surface-2)}
-#workspace #reports-tabs button {flex:1;border:0;border-radius:8px;background:none;color:var(--muted);white-space:nowrap}
+#workspace #room-work #reports-note {padding:9px 12px;margin:12px 0 0;border-left:3px solid var(--warn);border-radius:6px;background:var(--surface-2);color:var(--text)}
+#reports-tabs {display:flex;gap:4px;margin-top:10px;padding:3px;border-radius:10px;background:var(--surface-2)}
+#workspace #reports-tabs button {flex:1;padding-inline:4px;border:0;border-radius:8px;background:none;color:var(--muted);white-space:nowrap}
 #workspace #reports-tabs button[aria-pressed=true] {background:var(--surface);color:var(--text);box-shadow:0 1px 3px #0002}
+#workspace #reports-tabs button:enabled:hover {color:var(--accent-strong)}
+#room-work :is(#work-excerpts,#recent-list) {display:grid;gap:10px}
+#work-excerpts:not(:empty) {margin-top:10px}
+#room-work #work-reports h5 {margin:0 0 2px;font-size:13px;color:var(--muted)}
+#work-recent .room-row {margin:10px 0 4px}
+.work-excerpt {min-width:0;border-left:2px solid var(--border);padding-left:10px}
+#recent-list .work-excerpt {border-color:var(--accent-line)}
+#workspace #room-work .work-excerpt p {margin:0;color:var(--text);font-size:14px}
+#workspace #room-work #reports-count {margin:10px 0 0}
+#room-work #reports-saved {margin:0 0 4px;padding:0 0 14px;border:0;border-bottom:1px solid var(--border-soft)}
+#reports-saved ul {display:grid;gap:8px;margin:8px 0 0;padding-left:18px;white-space:pre-wrap}
+#reports-saved li {min-width:0}
+#reports-saved a {color:var(--accent-strong)}
 #reports-list {display:grid;gap:10px}
 #reports-list h5 {margin:6px 0 0;color:var(--muted);font-size:12px;font-weight:600}
 .report {min-width:0;padding:11px 13px;border:1px solid var(--border);border-radius:11px}
@@ -33,7 +45,7 @@
 .report-history>summary {width:max-content;max-width:100%;padding:3px 0;color:var(--accent-strong);font-weight:550;cursor:pointer}
 .report-history>div {margin-top:8px;padding-left:10px;border-left:2px solid var(--border)}
 @media(max-width:720px) {
-  #workspace :is(#reports-back,#reports-more,#show-reports,#copy-brief,#copy-work,#work-edit) {min-height:40px}
+  #workspace :is(#reports-more,#copy-brief,#copy-work) {min-height:40px}
   #workspace #reports-tabs button {min-height:40px}
   #workspace #room-work :is(.report-source,.report-older) {min-height:40px;margin-left:-6px;padding:2px 6px;font-size:13px}
   .report-history>summary {padding:9px 0}

@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=64"></script>
-    <meta name="app-version" content="64" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=64" />
-    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=64" />
-    <link rel="manifest" href="/manifest.webmanifest?v=64" />
+    <script src="/appearance.js?v=65"></script>
+    <meta name="app-version" content="65" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=65" />
+    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=65" />
+    <link rel="manifest" href="/manifest.webmanifest?v=65" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=64" />
-    <link rel="stylesheet" href="/style.css?v=64" />
-    <link rel="stylesheet" href="/rooms.css?v=64" />
-    <link rel="stylesheet" href="/workspace.css?v=64" />
-    <link rel="stylesheet" href="/conversation.css?v=64" />
-    <link rel="stylesheet" href="/terminals.css?v=64" />
-    <link rel="stylesheet" href="/members.css?v=64" />
-    <link rel="stylesheet" href="/files.css?v=64" />
-    <link rel="stylesheet" href="/reports.css?v=64" />
-    <link rel="stylesheet" href="/reply.css?v=64" />
-    <link rel="stylesheet" href="/photos.css?v=64" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=65" />
+    <link rel="stylesheet" href="/style.css?v=65" />
+    <link rel="stylesheet" href="/rooms.css?v=65" />
+    <link rel="stylesheet" href="/workspace.css?v=65" />
+    <link rel="stylesheet" href="/conversation.css?v=65" />
+    <link rel="stylesheet" href="/terminals.css?v=65" />
+    <link rel="stylesheet" href="/members.css?v=65" />
+    <link rel="stylesheet" href="/files.css?v=65" />
+    <link rel="stylesheet" href="/reports.css?v=65" />
+    <link rel="stylesheet" href="/reply.css?v=65" />
+    <link rel="stylesheet" href="/photos.css?v=65" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -112,7 +112,7 @@
               <div class="room-head">
                 <h2 id="room-name"></h2>
                 <span id="room-state" hidden></span>
-                <button id="show-work" type="button" aria-expanded="false" aria-controls="room-work">Details</button>
+                <button id="show-work" type="button" aria-expanded="false" aria-controls="room-work">Work</button>
                 <button id="show-terminals" hidden aria-controls="room-terminals">Terminals</button>
                 <button id="return-room" aria-controls="room-terminals" hidden>← Back to chat</button>
                 <div class="room-actions">
@@ -122,7 +122,7 @@
                   <button id="room-more" type="button" class="room-more" aria-label="Room menu" title="Room menu">⋯</button>
                 </div>
               </div>
-              <button type="button" id="room-context" title="Open room details" hidden></button>
+              <button type="button" id="room-context" title="Open Work" hidden></button>
               <div class="room-body">
                 <div class="conversation">
                   <div id="history" role="log" aria-label="Conversation" tabindex="0"></div>
@@ -175,16 +175,27 @@
                   <section id="agent-decisions" aria-label="Earlier agent decisions" hidden></section>
                 </aside>
                 <aside id="room-work" aria-labelledby="work-title" hidden>
-                  <div class="room-row"><h3 id="work-title" tabindex="-1">Room details</h3><button type="button" id="close-work">Close</button></div>
-                  <p id="work-type"></p>
+                  <div id="work-head">
+                    <div class="room-row">
+                      <h3 id="work-title" tabindex="-1">Work</h3>
+                      <span id="work-type"></span>
+                      <button type="button" id="close-work">Close</button>
+                    </div>
+                    <div id="reports-tabs" role="group" aria-label="Room work">
+                      <button type="button" id="reports-back" data-tab="details">Overview</button>
+                      <button type="button" id="show-links" data-tab="links">Links</button>
+                      <button type="button" id="show-reports" data-tab="results">Outcomes</button>
+                    </div>
+                  </div>
+                  <p id="reports-note" role="status" hidden></p>
                   <p id="work-old" hidden>This Tether server does not save briefs, plans or links, and cannot close rooms. Update it to use them.</p>
                   <div id="work-changed" hidden><span id="work-changed-text" role="status"></span><button type="button" id="work-seen">Got it</button></div>
                   <section id="work-view" aria-labelledby="work-own">
-                    <h4 id="work-own">Your details</h4>
+                    <div class="room-row"><h4 id="work-own">Your details</h4><button type="button" id="work-edit">Edit details</button></div>
                     <dl id="work-facts"></dl>
                     <p id="work-empty"></p>
                     <p id="work-kept" hidden>Your unsaved edits are kept in this tab until the room is open again.</p>
-                    <div class="actions"><button type="button" id="work-edit">Edit details</button><button type="button" id="copy-brief" hidden></button><button type="button" id="copy-work" hidden>Copy work</button></div>
+                    <div class="actions"><button type="button" id="copy-brief" hidden></button><button type="button" id="copy-work" hidden>Copy work</button></div>
                     <p id="copy-status" role="status"></p>
                     <div id="copy-manual" hidden><textarea id="copy-text" rows="6" readonly aria-label="Text to copy"></textarea><button type="button" id="copy-close">Close</button></div>
                   </section>
@@ -195,7 +206,7 @@
                       <label>Intent<textarea name="intent" rows="2" maxlength="4096" placeholder="What a good result looks like"></textarea></label>
                       <label>Now<textarea name="now" rows="2" maxlength="4096" placeholder="What is happening now"></textarea></label>
                       <label>Next<textarea name="next" rows="2" maxlength="4096" placeholder="What comes after that"></textarea></label>
-                      <label>Context<textarea name="context" rows="3" maxlength="4096" placeholder="Decisions, limits and things to know"></textarea></label>
+                      <label>Current summary<textarea name="context" rows="3" maxlength="4096" placeholder="Decisions, limits and things to know"></textarea></label>
                       <label><span id="work-brief-label">Brief</span><textarea name="brief" rows="4" maxlength="4096"></textarea></label>
                       <label>Source link<input name="source_url" type="url" maxlength="2048" placeholder="https://" /></label>
                       <fieldset><legend>Links</legend><div id="work-links"></div></fieldset>
@@ -209,6 +220,15 @@
                       <div class="actions"><button type="button" id="work-cancel">Discard edits</button><button class="primary" id="work-save">Save</button></div>
                     </div>
                   </form>
+                  <section id="work-reports" aria-labelledby="reports-heading">
+                    <h4 id="reports-heading">From the conversation</h4>
+                    <div id="work-excerpts"></div>
+                    <div id="work-recent" hidden>
+                      <div class="room-row"><h5>Recent outcomes</h5><button type="button" id="all-outcomes">View all outcomes</button></div>
+                      <div id="recent-list"></div>
+                    </div>
+                    <p id="reports-count"></p>
+                  </section>
                   <section id="work-statements" aria-labelledby="statements-heading" hidden>
                     <h4 id="statements-heading">What sessions say they are doing</h4>
                     <p id="statements-note"></p>
@@ -220,11 +240,6 @@
                       <p><q>Use room_intent to say what you are doing in this room. Clear it when you finish.</q></p>
                       <p>In a shell, use <code>tether-room intent --mine "..."</code> or <code>tether-room intent --clear</code>. Under <strong>Agents</strong>, the session's <strong>Join guide</strong> has the full command. Both need a Tether folder that has this command.</p>
                     </details>
-                  </section>
-                  <section id="work-reports" aria-labelledby="reports-heading">
-                    <h4 id="reports-heading">From the conversation</h4>
-                    <p id="reports-count"></p>
-                    <div class="actions"><button type="button" id="show-reports">Browse results and links</button></div>
                   </section>
                   <section id="work-brief" hidden>
                     <h4>Use it in a message</h4>
@@ -244,11 +259,9 @@
                     <div class="actions" id="work-actions"></div>
                   </section>
                   <div id="reports-view" role="region" aria-labelledby="reports-title" hidden>
-                    <button type="button" id="reports-back">← Details</button>
+                    <section id="reports-saved" hidden></section>
                     <h4 id="reports-title" tabindex="-1">From the conversation</h4>
-                    <p id="reports-about">Written by people and agents in this room. Nothing here is checked, and it never changes the details you keep.</p>
-                    <p id="reports-note" role="status" hidden></p>
-                    <div id="reports-tabs" role="group" aria-label="What to show"></div>
+                    <p id="reports-about"></p>
                     <p id="reports-empty" hidden></p>
                     <div id="reports-list"></div>
                     <button type="button" id="reports-more" hidden>Show more</button>
@@ -978,8 +991,8 @@
         <button type="button" class="term-btn" id="photo-share" disabled>Share photos</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=64"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=64"></script>
-    <script type="module" src="/app.js?v=64"></script>
+    <script src="/vendor/xterm/xterm.js?v=65"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=65"></script>
+    <script type="module" src="/app.js?v=65"></script>
   </body>
 </html>
