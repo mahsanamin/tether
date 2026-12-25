@@ -172,6 +172,63 @@ def test_progress_never_accepts_typing_even_if_a_browser_requests_it() -> None:
         assert detach["payload"] == {"stream": stream}
 
 
+def test_viewer_id_only_reaches_the_selected_standalone_attachment() -> None:
+    with (
+        TestClient(app) as client,
+        client.websocket_connect("/ws/ui") as ui,
+        client.websocket_connect("/ws/terminal") as conn,
+    ):
+        conn.send_json(
+            dict(
+                type="term_register",
+                payload=dict(
+                    machine="desk", backend="zellij", room_tabs=True, photos=True
+                ),
+            )
+        )
+        assert conn.receive_json()["type"] == "term_registered"
+        tab = dict(name="Other", id="d" * 32)
+        progress = "room-0123456789abcdef"
+        conn.send_json(
+            dict(
+                type="term_sessions",
+                payload=dict(
+                    sessions=[
+                        dict(
+                            name="work", exited=False, tabs=["Other"], room_tabs=[tab]
+                        ),
+                        dict(name=progress, exited=False),
+                        dict(name="old", exited=True),
+                    ]
+                ),
+            )
+        )
+        while not (m := _next(ui, "term_machines")["payload"]["machines"][0])[
+            "sessions"
+        ]:
+            pass
+        normal = dict(machine="desk", session="work", viewer="a" * 32)
+        for fields in (
+            {},
+            {"session": progress},
+            {"session": "old"},
+            {"photo_epoch": m["photo_epoch"]},
+            {"viewer": "bad"},
+            {"viewer": {"id": "a" * 32}},
+        ):
+            ui.send_json(dict(type="term_open", payload=normal | fields))
+            opened = _next(ui, "term_opened")["payload"]
+            assert "viewer" not in opened
+            attach = conn.receive_json()["payload"]
+            assert attach.get("viewer") == (None if fields else normal["viewer"])
+            ui.send_json(dict(type="term_close", payload={"stream": opened["stream"]}))
+            assert conn.receive_json()["type"] == "term_detach"
+        ui.send_json(dict(type="term_open_tab", payload=dict(normal, tab=tab)))
+        focused = conn.receive_json()
+        assert focused["type"] == "term_attach_tab"
+        assert focused["payload"]["tab"] == tab and "viewer" not in focused["payload"]
+
+
 def test_unknown_session_is_refused_and_nothing_attaches():
     with TestClient(app) as client:
         with client.websocket_connect("/ws/ui") as ui:

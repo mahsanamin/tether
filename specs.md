@@ -433,13 +433,13 @@ with typing off. Only a `term_typing` request can enable input for that stream.
 | connector to server | `term_create_failed` | `{ request, code }` | no new session is confirmed |
 | server to connector | `term_create` | `{ request }` | start one new session; `request` is chosen by the server |
 | server to connector | `term_registered` | `{ ok, generation?, photos?, room_tabs? }` | registration accepted. Only management registrations get a generation |
-| server to connector | `term_attach` / `term_detach` | `{ stream, session, cols, rows, manage_id? }` / `{ stream }` | open or close an attachment |
+| server to connector | `term_attach` / `term_detach` | `{ stream, session, cols, rows, manage_id?, viewer? }` / `{ stream }` | open or close an attachment |
 | server to connector | `term_attach_tab` | `{ stream, session, tab, cols, rows, manage_id? }` | verify a scoped tab before use |
 | connector to server | `term_tab_ready` | `{ stream, session, tab }` | exact checked target, required before output |
 | server to connector | `term_input` / `term_resize` / `term_typing` | `{ stream, data }` / `{ stream, cols, rows }` / `{ stream, on }` | keys, size, and whether keys are allowed |
 | UI to server | `term_list` | `{}` | ask for the machine list again |
 | UI to server | `term_create` | `{ machine, request }` | ask one machine for a new session; `request` is 32 random hex digits |
-| UI to server | `term_open` / `term_close` | `{ machine, session, cols, rows, generation?, manage_id?, photo_epoch? }` / `{ stream }` | open a reported session or detach a stream |
+| UI to server | `term_open` / `term_close` | `{ machine, session, cols, rows, generation?, manage_id?, photo_epoch?, viewer? }` / `{ stream }` | open a reported session or detach a stream |
 | UI to server | `term_open_tab` | `{ machine, session, tab, cols, rows, generation?, manage_id? }` | open only a verified tab |
 | UI to server to connector | `term_photo` | `{ request, machine, session, stream, offset, size, data }` | one base64 chunk. The relay adds `extension` and `expires` on the connector hop |
 | server to UI | `term_photo_next` | `{ request, stream, offset }` | send the next chunk at this byte offset |
@@ -477,6 +477,27 @@ Reloading the page restores shortcuts and previews the selected session
 without attaching. Its explicit **Open** action requires a unique live
 match and uses the same typing preference as the picker. An exited session
 cannot be resumed from its link.
+
+**Returning to a Zellij tab.** A browser page sends a random 32-hex-digit
+`viewer` only for a selected running standalone session. A reload can
+reuse it from `sessionStorage`. A new page gets its own ID, even when it
+inherits a copy of that storage. The ID grants no permissions. Each
+connector keeps up to 256 selections in memory by viewer and session.
+
+On Zellij 0.43.1 and 0.46.2, the connector takes a native client and
+layout snapshot before detaching the PTY. It identifies the client by
+the single disappearance from `ListClients`. Hidden pages release their
+client and size. On return, the connector checks the live socket, pane,
+tab name and native tab ID where available. Equal titles are allowed for
+standalone sessions. Room tabs keep their own unique-name check.
+
+The connector gives the returning CLI a private temporary Unix socket
+to set the pane on that client's `AttachClient` request. The CLI still
+handles keys and mouse events. A different focus with other viewers
+requires evidence of independent tabs on the same socket. The connector
+admits output and input only after verifying the new client. If capture
+or restoration is uncertain, it closes that stream and clears the
+selection. The next explicit open starts fresh.
 
 **Start with typing on** is a browser preference, off by default. Only an
 explicit standalone selection of a running session or a confirmed new

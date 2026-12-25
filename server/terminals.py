@@ -731,6 +731,14 @@ class TermRelay:
             ):
                 return
             identity = known[0].get("manage_id")
+            viewer = p.get("viewer")
+            remember = (
+                not focused
+                and "photo_epoch" not in p
+                and not known[0]["exited"]
+                and not self.is_progress(m.name, session)
+                and P.opaque_id(viewer)
+            )
             await self._send(
                 m.ws,
                 P.frame(
@@ -739,6 +747,7 @@ class TermRelay:
                         "stream": sid,
                         "session": session,
                         **({"tab": st.tab} if focused else {}),
+                        **({"viewer": viewer} if remember else {}),
                         **({"manage_id": identity} if identity else {}),
                         "rows": _clamp(p.get("rows"), 5, 300, 30),
                         "cols": _clamp(p.get("cols"), 10, 500, 100),

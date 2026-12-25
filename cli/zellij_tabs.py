@@ -15,7 +15,7 @@ from pathlib import Path
 
 from cli import zellij_contract as modern
 from cli.terminal_identity import Instance, socket_directory
-from cli.zellij_ipc import VERSION, Client
+from cli.zellij_ipc import VERSION, Client, Connection
 from server import protocol as P
 
 MAX_METADATA = 1024 * 1024
@@ -260,23 +260,25 @@ class Directory:
             )
         return {name: directory for name, directory in found.items() if directory}
 
+    def metadata_for(self, session: str) -> tuple[str, str]:
+        socket = self.socket_id or session
+        if not _safe_session(session) or (
+            socket != session and not modern.SOCKET_ID.fullmatch(socket)
+        ):
+            raise ValueError("Invalid session")
+        self._check_sockets()
+        info, data = self._read(socket, header=False)
+        if len(data) > MAX_METADATA or not data.startswith(
+            f'name "{session}"\n'.encode()
+        ):
+            raise ValueError("Invalid session metadata")
+        identity = f"{session}:{socket}:{info.st_dev}:{info.st_ino}:{info.st_ctime_ns}"
+        return identity, data.decode()
+
     def targets(self, session: str, names: list[str]) -> list[Target]:
-        if not _safe_session(session):
-            return []
         try:
-            socket = self.socket_id or session
-            if socket != session and not modern.SOCKET_ID.fullmatch(socket):
-                return []
-            self._check_sockets()
-            info, data = self._read(socket, header=False)
-            if len(data) > MAX_METADATA or not data.startswith(
-                f'name "{session}"\n'.encode()
-            ):
-                return []
-            identity = (
-                f"{session}:{socket}:{info.st_dev}:{info.st_ino}:{info.st_ctime_ns}"
-            )
-            return _targets(data.decode(), identity, names)
+            identity, text = self.metadata_for(session)
+            return _targets(text, identity, names)
         except (OSError, ValueError, TypeError, KeyError, IndexError, RecursionError):
             return []
 
@@ -285,7 +287,7 @@ class TabUnavailable(ValueError):
     """A fixed explanation for the browser, with no local process details."""
 
 
-async def _own_client(client: Client, before: dict[int, int], pane: int) -> int:
+async def _own_client(client: Connection, before: dict[int, int], pane: int) -> int:
     # A first render can precede the new entry in ListClients. While the
     # original map is unchanged, keep the output private and use the same
     # startup deadline. The first change must be our single expected viewer.

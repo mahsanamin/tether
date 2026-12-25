@@ -210,6 +210,16 @@ first. It hides the one on screen and skips unavailable sessions and agent
 progress. Swipe across the row on a phone. With a keyboard, use the arrows,
 Home or End, then Enter or Space. Switching this way keeps full screen.
 
+On Zellij **0.43.1** and **0.46.2**, each browser tab remembers where you
+were in each session while its connector keeps running. Select a Zellij
+tab with a click or the keyboard. Switch apps, change sessions or
+reconnect and you can pick up there. Hiding the page still releases its
+terminal size. After a reload, choose **Open** to reconnect.
+
+If the tab closed, changed or cannot be verified, Tether stops the
+connection before sending any keys. Open the session again to choose
+a tab. A connector restart clears saved selections.
+
 Typing starts off. **Enable typing** turns it on for one connection.
 Check **Start with typing on** in **Sessions** to type when you choose a
 running session or create a new one on this browser. Checking it in **More**

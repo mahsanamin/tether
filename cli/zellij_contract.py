@@ -65,6 +65,7 @@ def _fields(data: bytes) -> Iterator[tuple[int, bytes | int]]:
 
 class PaneClient(Connection):
     goodbye = _message(11, b"")
+    list_clients = _action(86, b"")
     pane: bytes | None = None
     last: bytes | None = None
 

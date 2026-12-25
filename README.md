@@ -54,7 +54,9 @@ to chat** to leave it running. Room messages never go to a terminal.
 A chat agent can also have an optional **Pin a tab** shortcut.
 
 In **Terminals**, use **Recent** to jump back to a session or **Switch
-session** to search all computers. Select **Start with typing on** if you
+session** to search all computers. Each browser tab can [return to the
+Zellij tab you selected](docs/rooms.md#switch-sessions-and-start-typing)
+in each session. Select **Start with typing on** if you
 want to type when you open a running session, including from a link.
 Checking it in **More** also enables typing in that session now.
 Typing returns after switching apps or reconnecting in the same page
