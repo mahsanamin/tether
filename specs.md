@@ -111,6 +111,23 @@ Pinned in [`docs/tech-stack.md`](./docs/tech-stack.md). In short:
 - **Run model:** Native process, **not Docker**. One command via `uv`, kept alive
   as a `launchd` user service on the always-on machine. See section 8.
 
+### Browser navigation
+
+The client reads one validated fragment for the whole page. `#rooms`,
+`#terminals`, `#machines`, `#input` and `#chats` select sections.
+`#room=<uuid>` and `#room=<uuid>&m=<uuid>` retain their original meaning.
+Filters and panels use fixed names. Cards, pending questions, saved tabs
+and chats use their existing IDs. For computers, standalone sessions,
+progress and Git prompts the browser derives opaque lookup keys from the
+identifying fields in the live lists. A key can select only a unique
+current match. It carries no authority.
+
+Each user navigation records its final destination once. Initial data,
+reconnects and history traversal resolve the current destination without
+pushing another entry. Only startup without a fragment uses the last room.
+Generated links omit credentials, query parameters and form data.
+Following a link never submits an action or attaches a terminal.
+
 ---
 
 ## 4. Core flow: message round-trip
@@ -450,13 +467,15 @@ registration within 10 seconds. If a browser falls more
 than 64 output frames behind, its stream is closed so other streams keep moving;
 the connector stops reading a session while its own send queue is full.
 
-**Standalone sessions.** The picker, sidebar and recent buttons select an
+**Standalone sessions.** The picker, sidebar and recent links select an
 exact computer and session. **Switch session** detaches the viewer and clears
-the picker filters. A recent button replaces the current stream and keeps
+the picker filters. A recent link replaces the current stream and keeps
 full screen. The browser remembers the six most recent successful choices
 in `localStorage`, keyed by computer and session. It omits the current
 session, unavailable or exited sessions, pending changes and agent progress.
-Reloading the page restores shortcuts without attaching.
+Reloading the page restores shortcuts and previews the selected session
+without attaching. Its explicit **Open** action requires a live match and
+starts view only. An exited session cannot be resumed from its link.
 
 **Start with typing on** is a browser preference, off by default. Only an
 explicit standalone selection of a running session or a confirmed new

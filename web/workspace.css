@@ -5,9 +5,9 @@
 #room-tools {display:grid;gap:8px;margin-bottom:8px}
 #find-room {width:100%;padding:8px 12px;border:1px solid var(--border);border-radius:9px;background:var(--surface-2);color:var(--text);font:15px var(--font)}
 #room-filter {display:flex;gap:4px}
-#room-filter button {flex:1 1 auto;padding:5px 6px;border:0;border-radius:8px;background:none;color:var(--muted);font:550 13px var(--font);white-space:nowrap;cursor:pointer}
-#room-filter button:hover {background:var(--surface-3)}
-#room-filter button[aria-pressed=true] {background:var(--surface-3);color:var(--text)}
+#room-filter a {text-align:center;text-decoration:none;flex:1 1 auto;padding:5px 6px;border:0;border-radius:8px;background:none;color:var(--muted);font:550 13px var(--font);white-space:nowrap;cursor:pointer}
+#room-filter a:hover {background:var(--surface-3)}
+#room-filter a[aria-pressed=true] {background:var(--surface-3);color:var(--text)}
 #room-list [data-room] {display:grid;grid-template-columns:20px minmax(0,1fr) auto auto;grid-template-rows:20px auto;gap:0 10px;padding:7px 12px}
 #room-list [data-room]::before {grid-row:1/3}
 #room-list [data-room][data-purpose=task]::before {content:"✓"}
@@ -27,7 +27,7 @@
 @media(max-width:720px) {
   #hide-rooms,#show-rooms {display:none}
   #find-room {font-size:16px}
-  #room-filter button {min-height:40px}
+  #room-filter a {min-height:40px}
 }
 
 .room-line {display:flex;align-items:center;border-radius:9px}

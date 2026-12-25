@@ -3,13 +3,13 @@
 // is extracted, summarized or sent from here. What messages report is listed
 // apart, by reports.js, and what sessions say they are doing by statements.js.
 // Neither ever fills in these details.
-import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=60";
-import { copyText, roomLink } from "./links.js?v=60";
-import { createReports } from "./reports.js?v=60";
-import { statusOf } from "./roomlist.js?v=60";
-import { createSeen } from "./seen.js?v=60";
-import { createStatements, mark } from "./statements.js?v=60";
-import { briefName, createPlace, PURPOSES } from "./setup.js?v=60";
+import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=61";
+import { copyText, roomLink } from "./links.js?v=61";
+import { createReports } from "./reports.js?v=61";
+import { statusOf } from "./roomlist.js?v=61";
+import { createSeen } from "./seen.js?v=61";
+import { createStatements, mark } from "./statements.js?v=61";
+import { briefName, createPlace, PURPOSES } from "./setup.js?v=61";
 
 const TEXT = ["title", "brief", "source_url", "intent", "context", "now", "next"];
 const LABELS = { title: "Title", brief: "Brief", source_url: "Source link", intent: "Intent", context: "Context", now: "Now",
@@ -508,7 +508,7 @@ export function createWork(ctx) {
     panel.hidden = true;
     reports.close();
     render();
-    ctx.closed();
+    ctx.closed(focus);
     if (focus) el("show-work").focus({ preventScroll: true });
   }
   el("close-work").onclick = () => close();
@@ -521,10 +521,11 @@ export function createWork(ctx) {
   return {
     render, close, edit,
     isOpen: () => !panel.hidden,
-    open() {
+    panel: reports.panel,
+    open(destination) {
       panel.hidden = false;
       render();
-      if (reports.resume()) return;
+      if (destination ? reports.show(destination) : reports.resume()) return;
       panel.scrollTop = 0;
       el("work-title").focus({ preventScroll: true });
     },

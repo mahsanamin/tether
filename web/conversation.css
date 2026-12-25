@@ -91,7 +91,7 @@
 /* Activity and questions */
 #room-activity {display:flex;align-items:center;gap:8px;flex:none;margin:4px max(18px,calc((100% - 720px)/2)) 0;color:var(--muted);font-size:13px}
 #room-activity>span:not(.dots) {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#workspace #room-activity button {flex:none;min-height:26px;padding:2px 9px;border:0;background:none;color:var(--accent-strong);font-size:13px}
+#workspace #room-activity :is(button,a) {flex:none;min-height:26px;padding:2px 9px;border:0;background:none;color:var(--accent-strong);font-size:13px}
 .dots {display:inline-flex;gap:3px;flex:none}
 .dots i {width:5px;height:5px;border-radius:50%;background:var(--accent-strong);animation:dots 1.2s infinite ease-in-out}
 .dots i:nth-child(2) {animation-delay:.15s}

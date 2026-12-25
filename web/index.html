@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=60"></script>
-    <meta name="app-version" content="60" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=60" />
-    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=60" />
-    <link rel="manifest" href="/manifest.webmanifest?v=60" />
+    <script src="/appearance.js?v=61"></script>
+    <meta name="app-version" content="61" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=61" />
+    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=61" />
+    <link rel="manifest" href="/manifest.webmanifest?v=61" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=60" />
-    <link rel="stylesheet" href="/style.css?v=60" />
-    <link rel="stylesheet" href="/rooms.css?v=60" />
-    <link rel="stylesheet" href="/workspace.css?v=60" />
-    <link rel="stylesheet" href="/conversation.css?v=60" />
-    <link rel="stylesheet" href="/terminals.css?v=60" />
-    <link rel="stylesheet" href="/members.css?v=60" />
-    <link rel="stylesheet" href="/files.css?v=60" />
-    <link rel="stylesheet" href="/reports.css?v=60" />
-    <link rel="stylesheet" href="/reply.css?v=60" />
-    <link rel="stylesheet" href="/photos.css?v=60" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=61" />
+    <link rel="stylesheet" href="/style.css?v=61" />
+    <link rel="stylesheet" href="/rooms.css?v=61" />
+    <link rel="stylesheet" href="/workspace.css?v=61" />
+    <link rel="stylesheet" href="/conversation.css?v=61" />
+    <link rel="stylesheet" href="/terminals.css?v=61" />
+    <link rel="stylesheet" href="/members.css?v=61" />
+    <link rel="stylesheet" href="/files.css?v=61" />
+    <link rel="stylesheet" href="/reports.css?v=61" />
+    <link rel="stylesheet" href="/reply.css?v=61" />
+    <link rel="stylesheet" href="/photos.css?v=61" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -46,11 +46,11 @@
           </select>
         </div>
         <div class="nav" role="tablist" aria-label="View">
-          <button id="nav-rooms" class="nav-btn" role="tab">Rooms</button>
-          <button id="nav-terms" class="nav-btn" type="button" role="tab" aria-selected="false">Terminals</button>
-          <button id="nav-machines" class="nav-btn" role="tab">Machines</button>
-          <button id="nav-input" class="nav-btn" role="tab">Needs input <span id="input-count"></span></button>
-          <button id="nav-chats" class="nav-btn active" type="button" role="tab" aria-selected="true">Chats</button>
+          <a id="nav-rooms" class="nav-btn" href="#rooms" role="tab">Rooms</a>
+          <a id="nav-terms" class="nav-btn" href="#terminals" role="tab" aria-selected="false">Terminals</a>
+          <a id="nav-machines" class="nav-btn" href="#machines" role="tab" aria-selected="false">Machines</a>
+          <a id="nav-input" class="nav-btn" href="#input" role="tab" aria-selected="false">Needs input <span id="input-count"></span></a>
+          <a id="nav-chats" class="nav-btn" href="#chats" role="tab" aria-selected="false">Chats</a>
         </div>
         <section id="room-pane">
           <button id="new-room">+ New room</button>
@@ -84,17 +84,20 @@
             <svg width="20" height="20" aria-hidden="true"><use href="#photo-icon"/></svg>
             <span>Photo</span>
           </button>
-          <button id="input-shortcut" hidden></button>
+          <a id="input-shortcut" href="#input" hidden></a>
           <span id="status-pill" class="status-pill offline" role="status">Connecting</span>
           <div class="more">
             <button id="more-btn" class="icon-btn" type="button" aria-label="More" aria-haspopup="true" aria-expanded="false">&#8943;</button>
             <div id="more-menu" class="more-menu" role="menu" hidden>
+              <button id="copy-page-link" type="button" role="menuitem">Copy link</button>
+              <input id="page-link" aria-label="Copy this link" readonly hidden />
               <button id="add-tap-btn" type="button" role="menuitem">Add a tap</button>
               <a href="/status.html" role="menuitem" target="_blank" rel="noopener">Status page</a>
               <button id="reload-btn" type="button" role="menuitem">Reload the app</button>
             </div>
           </div>
         </header>
+        <div id="route-notice" role="status" hidden></div>
         <div id="create-notice" role="status" hidden></div>
         <div id="manage-notice" role="status" tabindex="-1" hidden>
           <span id="manage-result"></span>
@@ -722,6 +725,7 @@
                 <button class="term-btn" id="connect-machine">Connect a computer</button>
               </div>
             </div>
+            <div id="term-target" role="status" hidden></div>
             <button id="term-paired" class="term-btn" type="button" hidden></button>
             <div id="term-recents" role="group" aria-label="Recent terminal sessions" hidden>
               <span>Recent</span>
@@ -789,6 +793,10 @@
             </form>
             <div id="term-keys" class="term-keys" hidden></div>
           </div>
+        </section>
+        <section id="chat-unavailable" class="room-page" hidden>
+          <h2>Chats</h2>
+          <p role="status"></p>
         </section>
         <div id="messages" class="messages"></div>
         <div id="empty" class="empty" hidden>
@@ -970,8 +978,8 @@
         <button type="button" class="term-btn" id="photo-share" disabled>Share photos</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=60"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=60"></script>
-    <script type="module" src="/app.js?v=60"></script>
+    <script src="/vendor/xterm/xterm.js?v=61"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=61"></script>
+    <script type="module" src="/app.js?v=61"></script>
   </body>
 </html>

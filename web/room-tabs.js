@@ -1,7 +1,7 @@
 // A tab name is a label. Only an exact live address from the connector can
 // become a room agent, a pin or a focused open.
-import { searchable } from "./agents.js?v=60";
-import { node, options } from "./dom.js?v=60";
+import { searchable } from "./agents.js?v=61";
+import { node, options } from "./dom.js?v=61";
 
 export const sameTab = (a, b) => !!a && !!b && a.id === b.id && a.name === b.name;
 const pair = t => JSON.stringify([t.machine, t.session]);

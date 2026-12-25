@@ -3,10 +3,10 @@
 // a line that starts with "Work outcome:" or "Work discarded:". Nothing here
 // judges a text, opens or checks a link, saves, sends, or touches the details
 // the owner keeps.
-import { button, el, node } from "./dom.js?v=60";
-import { byline } from "./conversation.js?v=60";
-import { fragment } from "./links.js?v=60";
-import { blocks, destinations, prose, sender, shorten, splitQuote, spoken } from "./turns.js?v=60";
+import { button, el, node } from "./dom.js?v=61";
+import { byline } from "./conversation.js?v=61";
+import { fragment } from "./links.js?v=61";
+import { blocks, destinations, prose, sender, shorten, splitQuote, spoken } from "./turns.js?v=61";
 
 const REPORT = /^ {0,3}(?:[-*+•](?: {1,4}|\t))?Work (outcome|discarded):[ \t]*(\S[^\n]*)$/i;
 const QUOTE = /^[ \t]*(?:(?:[-*+•]|\d{1,9}[.)])[ \t]+)*>/;
@@ -318,6 +318,7 @@ export function createReports(ctx) {
       tab = id;
       limit = PAGE;
       update(true);
+      ctx.panel(tab);
     });
     b.dataset.tab = id;
     return b;
@@ -379,16 +380,27 @@ export function createReports(ctx) {
     limit = PAGE;
   }
   let before = 0; // where Details was
-  el("show-reports").onclick = () => {
+  function show(destination) {
+    if (destination === "details") {
+      view(false);
+      return false;
+    }
+    if (destination) tab = destination;
     before = panel.scrollTop;
     view(true);
     update(true);
     panel.scrollTop = 0;
     el("reports-title").focus({ preventScroll: true });
+    return true;
+  }
+  el("show-reports").onclick = () => {
+    show();
+    ctx.panel(tab);
   };
   function back() {
     if (!viewing) return false;
     view(false);
+    ctx.panel("details");
     panel.scrollTop = before;
     el("show-reports").focus({ preventScroll: true });
     return true;
@@ -396,7 +408,7 @@ export function createReports(ctx) {
   el("reports-back").onclick = back;
 
   return {
-    back,
+    back, show, panel: () => viewing ? tab : "details",
     // The panel is open and shows this room.
     render(r) {
       if (shown !== r.id) {

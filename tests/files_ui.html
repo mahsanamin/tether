@@ -79,7 +79,11 @@ async function check(width, theme) {
   const urls = new Set(), saved = [], make = w.URL.createObjectURL.bind(w.URL), drop = w.URL.revokeObjectURL.bind(w.URL);
   w.URL.createObjectURL = blob => { const url = make(blob); urls.add(url); return url; };
   w.URL.revokeObjectURL = url => { assert(urls.delete(url), "released once"); drop(url); };
-  w.HTMLAnchorElement.prototype.click = function () { saved.push({name:this.download, href:this.href}); };
+  const clickLink = w.HTMLAnchorElement.prototype.click;
+  w.HTMLAnchorElement.prototype.click = function () {
+    if (!this.hasAttribute("download")) return clickLink.call(this);
+    saved.push({name:this.download, href:this.href});
+  };
   // Long timers are held here and run by hand.
   const later = w.setTimeout.bind(w), held = [];
   w.setTimeout = (run, ms, ...rest) => {

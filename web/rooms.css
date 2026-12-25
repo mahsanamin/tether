@@ -13,6 +13,9 @@
 .nav-btn.active::before {color:inherit}
 #input-count:not(:empty),#input-shortcut {background:var(--warn);color:#17130b;border:none;border-radius:16px;font-size:12px;font-weight:650;padding:4px 9px;margin-left:auto;white-space:nowrap}
 #input-shortcut {cursor:pointer;background:#f5c363}
+#room-list [data-room] {color:var(--text)}
+.item-link {display:inline-block;margin-left:8px;padding:3px 0;color:var(--accent-strong);font:550 13px var(--font);text-underline-offset:3px}
+[data-linked] {outline:2px solid var(--accent-strong);outline-offset:-2px;scroll-margin:12px}
 #room-pane {border-top:1px solid var(--border);padding-top:16px;min-height:0;overflow:auto}
 #room-list [data-room],#new-room {width:100%;border:0;cursor:pointer;background:none;overflow-wrap:anywhere}
 #room-list [data-room]::before {content:"#";font-size:14px}
@@ -45,6 +48,8 @@
 .agent-error,.state.error,#form-error {color:var(--danger)}
 .actions {margin-top:12px;flex-wrap:wrap}
 #workspace .actions button,#workspace .room-actions button {font-size:13px;padding:6px 10px}
+#workspace a:is(.terminal-link,.view-progress,.open-session) {display:inline-flex;align-items:center;color:var(--text);font:550 13px var(--font);text-decoration:none;border:1px solid var(--border);background:var(--surface);border-radius:10px;padding:6px 10px}
+#workspace a:is(.terminal-link,.view-progress,.open-session):hover {background:var(--surface-3)}
 #room-empty,#history {display:flex;flex-direction:column;overflow:auto;flex:1;padding:24px max(22px,calc((100% - 720px)/2))}
 .room-intro {margin:auto;text-align:center;max-width:400px;padding:24px 0}
 .room-mark {background:var(--accent-soft);color:var(--accent-strong);width:56px;border-radius:17px;font:600 30px/56px var(--mono);margin:0 auto 20px;transform:rotate(-6deg)}
@@ -243,7 +248,7 @@
   #history,.room-page {padding:16px}
   .topbar {gap:6px}
   #input-shortcut:not([hidden]) + .ready {display:none}
-  #workspace button,#room-modal button {min-height:42px}
+  #workspace button,#room-modal button,#workspace .actions a {min-height:42px}
   #workspace #send-to {font-size:16px}
   #recipient-chips:not([hidden]) {display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}
   #workspace #recipient-chips .chip {flex:none;min-height:36px;padding:5px 11px;border-radius:18px;font-size:14px;background:var(--surface-2);color:var(--tone);border-color:transparent;white-space:nowrap}
@@ -453,6 +458,8 @@ summary {cursor:pointer}
 #workspace #room-agent-switch {flex:1;min-width:0;max-width:360px;background:var(--surface-2);padding:7px 10px}
 #workspace #show-terminals {max-width:32%;overflow:hidden;text-overflow:ellipsis}
 #room-terminal-empty {margin:auto;max-width:42ch;padding:20px;text-align:center;color:var(--muted);font-size:14px}
+#room-terminal-empty strong {color:var(--text);font-size:16px}
+#room-terminal-empty button {margin-top:12px}
 #room-terminals:has(#term-open:not([hidden])) #room-terminal-empty {display:none}
 #room-terminals .term-name {font-size:13px}
 #room-terminals .term-bar {flex-wrap:wrap}

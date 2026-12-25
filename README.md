@@ -41,6 +41,11 @@ uv run tether-term --machine studio --project app="$PWD"
 Use **Needs input** to answer flagged agent questions and [Git editor prompts](docs/needs-input.md).
 Use **View progress** during a run to watch the agent.
 
+Use **More** in the top bar, then **Copy link**, to save the current page
+or selection. This also works in the installed phone app. A [saved link](docs/rooms.md#links)
+to a terminal shows the exact destination. Choose **Open** to view it.
+It starts view only, even if you normally start with typing on.
+
 Already have a process running in Zellij? Choose **New room**, then
 **Running session**, or **Add agent**, then **From running session**.
 Search for the [live tab](docs/rooms.md#view-terminals-in-a-room) and check

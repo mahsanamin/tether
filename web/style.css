@@ -193,6 +193,19 @@ a:focus-visible {
   white-space: nowrap;
 }
 
+.nav-btn, #room-list [data-room], #input-shortcut, .session-name,
+.term-item, .term-machine a, #recent-sessions a, .byline time a {
+  text-decoration: none;
+}
+
+.session-name, .term-item, .term-machine a, #recent-sessions a, .byline time a {
+  color: inherit;
+}
+
+.term-machine a:hover, .byline time a:hover {
+  text-decoration: underline;
+}
+
 .nav-btn.active {
   background: var(--surface);
   color: var(--text);
@@ -411,6 +424,23 @@ a:focus-visible {
 .more-menu button:hover,
 .more-menu a:hover {
   background: var(--surface-2);
+}
+
+#page-link {
+  width: min(260px, 70vw);
+  padding: 8px;
+  font-size: 16px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+
+#route-notice {
+  padding: 10px 16px;
+  font-size: 14px;
+  background: var(--accent-soft);
+  overflow-wrap: anywhere;
 }
 
 /* ---------- messages ---------- */

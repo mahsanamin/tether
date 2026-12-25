@@ -1,7 +1,8 @@
 // Rooms can show one agent at a time. A session-only link has no authority
 // to attach a tab. The owner must choose and save its target first.
-import { el, options } from "./dom.js?v=60";
-import { sameTab } from "./room-tabs.js?v=60";
+import { button, el, node, options } from "./dom.js?v=61";
+import { itemKey } from "./links.js?v=61";
+import { sameTab } from "./room-tabs.js?v=61";
 
 export function agentTab(a, progress) {
   return {
@@ -10,7 +11,11 @@ export function agentTab(a, progress) {
     label: "@" + a.name + (progress ? " progress" : ""),
   };
 }
-const key = t => JSON.stringify([t.agent, t.progress, t.machine, t.session, t.tab?.id, t.tab?.name]);
+export function tabTarget(room, t) {
+  if (!t) return { room, panel: "terminals" };
+  return { room, agent: t.agent, ...t.progress ? { progress: itemKey("progress", t.machine, t.session) } : { tab: t.tab?.id } };
+}
+const key = t => t ? JSON.stringify([t.agent, t.progress, t.machine, t.session, t.tab?.id, t.tab?.name]) : "";
 const targets = r => r.agents.flatMap(a => [
   a.terminal && agentTab(a, false), a.session && agentTab(a, true),
 ].filter(Boolean));
@@ -19,7 +24,7 @@ export function createDock(ctx) {
   const { terms } = ctx;
   const dock = el("room-terminals"), picker = el("room-agent-switch"), back = el("return-room");
   const show = el("show-terminals"), empty = el("room-terminal-empty");
-  let shownRoom, attached, drawn;
+  let shownRoom, attached, drawn, preview;
 
   function listed(t) {
     const m = ctx.machines().find(m => m.name === t.machine);
@@ -40,7 +45,7 @@ export function createDock(ctx) {
   function leave() {
     if (dock.hidden) return;
     detach();
-    shownRoom = drawn = null;
+    shownRoom = drawn = preview = null;
     dock.hidden = back.hidden = true;
     el("toggle-agents").setAttribute("aria-expanded", "false");
     picker.replaceChildren();
@@ -65,7 +70,8 @@ export function createDock(ctx) {
       if (a) ctx.choose(a);
       return true;
     }
-    ctx.opening();
+    preview = null;
+    ctx.opening(t);
     shownRoom = r.id;
     dock.hidden = false;
     detach("Choose an agent to view its terminal.");
@@ -93,27 +99,56 @@ export function createDock(ctx) {
       detach(attached.progress ? "Progress ended. Check the chat for the result."
         : "The saved tab changed or went offline. Check the agent before reopening.");
     }
-    const state = JSON.stringify([items, attached, ctx.online()]);
+    const found = preview && items.filter(t => {
+      const target = tabTarget(r.id, t);
+      return t.agent === preview.agent && target.tab === preview.tab && target.progress === preview.progress;
+    });
+    const choice = found?.length === 1 ? found[0] : null;
+    const ready = choice && ctx.online() && listed(choice);
+    const state = JSON.stringify([items, attached, preview, ready, ctx.online()]);
     if (drawn === state) return;
     drawn = state;
+    if (preview) {
+      if (choice) {
+        const title = [choice.label, choice.tab?.name, choice.session, choice.machine].filter(Boolean).join(" · ");
+        const start = button("Open terminal", () => {
+          if (start.isConnected && ctx.online() && listed(choice)) open(choice);
+        }, "primary");
+        start.disabled = !ready;
+        empty.replaceChildren(node("strong", title), node("p", ready ? "Opens view only."
+          : "This terminal is unavailable. Check the computer and tab."), start);
+      } else empty.textContent = preview.agent ? "This agent terminal has changed or is no longer available."
+        : items.length ? "Choose an agent to view its terminal." : "No agent terminals are available in this room.";
+    }
     // Do not disturb an open native menu when unrelated messages arrive.
     options(picker, [["", "Choose an agent"], ...items.map(t => [key(t), t.label + (!t.tab && !t.progress ? " · Choose tab" : "")])],
-      attached ? key(attached) : "");
+      key(attached || choice));
     picker.parentElement.hidden = !items.length || (!!attached && items.length === 1);
     picker.disabled = !ctx.online();
     picker.onchange = () => {
       const item = items.find(t => key(t) === picker.value);
-      picker.value = attached ? key(attached) : "";
+      picker.value = key(attached || choice);
       if (item) open(item);
     };
   }
   show.onclick = () => open();
   return {
     open, leave, draw, listed,
+    // A restored link may name exactly one tab. Showing it cannot open it,
+    // even when it is the only target or new machine data arrives later.
+    preview(target) {
+      if (!ctx.isOpen(ctx.room())) return false;
+      preview = target;
+      shownRoom = target.room;
+      dock.hidden = false;
+      draw(ctx.room());
+      return true;
+    },
     retire(machine, session) {
       if (attached?.machine === machine && attached.session === session) release("The session changed. Check the agent before reopening.");
     },
     shown: () => !dock.hidden,
+    target: () => !dock.hidden && (preview || tabTarget(shownRoom, attached)),
     attached: () => !!attached,
   };
 }
