@@ -1,8 +1,8 @@
 // The menu of one room: a short status, the way to whoever waits, and the same
-// actions as Room details. The room is always the one the menu was opened for,
+// actions as Work. The room is always the one the menu was opened for,
 // never the open discussion. It shows room records and sends nothing itself.
-import { button, el, node } from "./dom.js?v=64";
-import { copyText, roomLink } from "./links.js?v=64";
+import { button, el, node } from "./dom.js?v=65";
+import { copyText, roomLink } from "./links.js?v=65";
 
 const WORDS = { question: "Answer", request: "Review", check: "Check", paused: "Paused", stopped: "Stopped", offline: "Unavailable", invited: "Not joined yet" };
 const MOST = 5;
@@ -75,7 +75,7 @@ export function createRoomMenu(ctx) {
       field.setAttribute("aria-label", "This browser did not allow copying. Copy the link here");
       link.push(field);
     }
-    parts.push(group("Room", [item("Room details", () => {
+    parts.push(group("Room", [item("Work", () => {
       close();
       ctx.details(r.id);
     }, "act", "details"), ...link, ...actions.map(([type, label]) => {

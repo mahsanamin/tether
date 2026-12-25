@@ -1,9 +1,9 @@
 // Add agent, starting from an agent of another room. Only the settings below
 // are copied into the form for review. Nothing links the two agents, and the
 // source room is never changed.
-import { providerName, searchable } from "./agents.js?v=64";
-import { el, same } from "./dom.js?v=64";
-import { roomTag, statusOf } from "./roomlist.js?v=64";
+import { providerName, searchable } from "./agents.js?v=65";
+import { el, same } from "./dom.js?v=65";
+import { roomTag, statusOf } from "./roomlist.js?v=65";
 
 const SETTINGS = ["name", "machine", "project", "provider", "model", "claude_profile", "role", "icon", "color"];
 const settings = a => Object.fromEntries(SETTINGS.map(k => [k, a[k] || ""]));

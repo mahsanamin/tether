@@ -10,8 +10,8 @@ iframe {flex:none;border:0;height:844px;display:block}
 <div id="result">Running…</div>
 <div id="cases"></div>
 <script type="module">
-import { collect, scan } from "/web/reports.js?v=64";
-import { quoted, quoteText, shorten } from "/web/turns.js?v=64";
+import { collect, scan } from "/web/reports.js?v=65";
+import { quoted, quoteText, shorten } from "/web/turns.js?v=65";
 const result = document.querySelector("#result");
 const source = await (await fetch("/web/index.html")).text();
 const assert = (ok, label) => { if (!ok) throw Error(label); };
@@ -198,10 +198,114 @@ async function check(width, theme) {
   const panel = el("room-work"), before = JSON.stringify(rooms), draft = el("draft");
   draft.value = "Half a thought";
 
-  // Details says how much there is, apart from the owner's own work.
+  // One click to the overview. Saved details and reports stay separate.
   click("show-work");
-  assert(text("reports-count").startsWith("5 reported results (1 discarded) and 2 links"), "counts: " + text("reports-count"));
+  const active = id => el(id).getAttribute("aria-pressed") === "true";
+  assert(text("show-work") === "Work" && active("reports-back") && shown("show-links") && shown("show-reports"), "direct navigation");
+  eq(text("reports-count"), "3 reported outcomes · 1 disagreement · 1 discarded · 2 links", "distinct counts");
   assert(text("work-facts").includes("My own outcome") && !text("work-facts").includes("Cache fix"), "own details stay own");
+  assert(text("work-excerpts").includes("First input") && el("work-excerpts").querySelector(".report-source").dataset.message === main.messages[0].id
+    && !text("work-excerpts").includes("Totals match"), "a saved brief keeps the first message in reach without repeating it");
+  assert(!/Cache fix|too slow|user:pw/.test(text("recent-list")), "no disagreement or discard in recent outcomes");
+  const recentLink = el("recent-list").querySelector("a");
+  assert(recentLink.href === "https://evil.example:8443/x" && recentLink.textContent === "https://bank.example/safe (evil.example:8443)"
+    && recentLink.target === "_blank" && recentLink.rel === "noopener noreferrer", "recent links show the actual host");
+  assert(text("work-excerpts").includes("Latest update") && text("work-excerpts").includes("Reported outcome")
+    && text("work-excerpts").includes("very long words") && text("work-excerpts").length < 500
+    && !text("recent-list").includes("very long words"), "one preview of the latest report");
+  click("all-outcomes");
+  assert(active("show-reports") && doc.activeElement === el("show-reports") && text("reports-saved").includes("My own outcome")
+    && !text("reports-list").includes("My own outcome"), "all outcomes puts focus on the visible tab");
+  key(doc.activeElement, "Escape");
+  assert(active("reports-back") && doc.activeElement === el("all-outcomes"), "Escape returns to the shortcut");
+  key(el("reports-back"), "ArrowRight");
+  assert(doc.activeElement === el("show-links"), "keyboard access to links");
+  click("show-links");
+  assert(active("show-links") && shown("reports-saved") && !shown("work-view"), "links in one step");
+  eq([...el("reports-saved").querySelectorAll("a")].map(a => a.href), [main.source_url,...main.links], "source and saved links");
+  click("reports-back");
+
+  // With nothing filled in, use the kept messages without saving anything.
+  const input = mine("Find the checkout regression"), update = member("Investigating shipping rates", 2);
+  const outcome = said("Work outcome: [Shipping preview](" + PULL + ")");
+  const other = make(uid("c", 5), "No forms", [said("Earlier greeting"), input, said("Work outcome: Zone one"),
+    said("Work outcome: Zone two"), outcome, update]);
+  const overview = r => {
+    row(r);
+    if (!shown("room-work")) click("show-work");
+    if (shown("reports-view")) click("reports-back");
+  };
+  const sources = id => [...el(id).querySelectorAll(".report-source")].map(b => b.dataset.message);
+  rooms.push(other);
+  state();
+  overview(other);
+  eq(sources("work-excerpts"), [input.id, update.id], "owner input and fresh update");
+  assert(text("work-excerpts").includes(input.text) && !text("work-excerpts").includes("Earlier greeting")
+    && text("work-excerpts").includes("Latest update") && text("work-excerpts").includes("scout")
+    && text("work-excerpts").includes(update.text) && el("work-excerpts").querySelector("time").dateTime === input.at, "attributed message excerpts");
+  assert(!shown("copy-work") && !shown("copy-brief") && !text("work-facts"), "no saved text inferred");
+  eq(sources("recent-list"), [outcome.id, other.messages[3].id, other.messages[2].id], "three newest reports");
+  el("work-excerpts").querySelector(".report-source").click();
+  assert(doc.activeElement.dataset.message === input.id && doc.activeElement.classList.contains("linked"), "open the first input");
+  if (narrow) {
+    click("show-work");
+    assert(active("reports-back") && doc.activeElement === el("work-excerpts").querySelector(".report-source"), "resume overview source on a phone");
+  }
+  other.messages.splice(2, 2);
+  state();
+  eq(sources("recent-list"), [outcome.id], "three reports shrink to one");
+  assert(!text("work-reports").includes("Zone"), "no stale reports");
+  other.messages = [input, outcome];
+  state();
+  assert(!shown("work-recent") && text("work-excerpts").includes("Latest update") && text("work-excerpts").includes("Reported outcome")
+    && el("work-excerpts").querySelector("a").href === PULL && text("work-reports").split("Shipping preview").length === 2, "latest outcome linked once");
+  other.messages = [];
+  state();
+  assert(!text("work-excerpts") && !text("recent-list") && !el("work-reports").querySelector("a,button.report-source"), "no old sources after both lists empty");
+  other.messages = [said("An agent post <img src=x>")];
+  state();
+  assert(!text("work-excerpts").includes("First input") && text("work-excerpts").includes("builder")
+    && !el("work-excerpts").querySelector("img") && sources("work-excerpts").length === 1, "one agent post, never an owner input");
+  other.messages = [input, ...Array.from({length:98}, () => said("intervening message")), mine("Retained note")];
+  state();
+  assert(text("work-excerpts").includes("Earliest available input") && !/first input|original input/i.test(text("work-excerpts"))
+    && shown("reports-note") && text("reports-note").includes("latest 100"), "capped history is explicit");
+  other.messages.shift();
+  other.messages.push(update);
+  state();
+  eq(sources("work-excerpts"), [other.messages[98].id, update.id], "rolling history replaces the first input");
+  assert(!text("work-excerpts").includes(input.text), "old input gone");
+
+  // A long saved plan can be scanned, read in full and edited independently.
+  const fullBrief = "A".repeat(4096);
+  Object.assign(other, {revision:1, brief:fullBrief, intent:"Aim\n".repeat(1024), context:"Our own summary", now:fullBrief, next:fullBrief,
+    links:["https://example.com/1", "https://example.com/2"], outcomes:["One", "Two"]});
+  state();
+  assert(!text("work-excerpts").includes(update.text) && text("work-facts").includes("Current summary")
+    && text("work-facts").includes(other.context) && text("work-facts").length < 1000, "saved summary replaces the excerpt");
+  const more = el("work-facts").querySelector("button");
+  more.click();
+  assert(text("work-facts").includes(fullBrief) && more.getAttribute("aria-expanded") === "true", "read all of the brief");
+  state();
+  assert(more.isConnected && text("work-facts").includes(fullBrief), "expansion survives unrelated news");
+  panel.scrollTop = panel.scrollHeight;
+  assert(el("reports-tabs").getBoundingClientRect().top >= panel.getBoundingClientRect().top, "navigation stays visible");
+  more.click();
+  assert(!text("work-facts").includes(fullBrief), "collapse the brief");
+  el("work-facts").querySelector('dt[data-field="links"] + dd button').click();
+  assert(active("show-links") && doc.activeElement === el("show-links") && el("reports-saved").querySelectorAll("a").length === 2, "all saved links");
+  key(doc.activeElement, "Escape");
+  click("work-edit");
+  const fields = el("work-form").elements;
+  assert(fields.context.value === other.context && fields.brief.value === fullBrief, "editor uses the original fields");
+  click("work-cancel");
+  fits("long plan");
+  overview(main);
+  assert(!text("work-reports").includes("Retained note") && !text("work-facts").includes("Our own summary")
+    && text("work-facts").includes(main.brief), "a switch replaces the overview");
+  rooms.pop();
+  state();
+
   // Copies are explicit, exact, and possible without a clipboard.
   assert(!copied.length, "nothing copied by itself");
   click("copy-brief");
@@ -227,7 +331,7 @@ async function check(width, theme) {
   panel.scrollTop = 200;
   const at = panel.scrollTop;
   click("show-reports");
-  assert(shown("reports-view") && !shown("work-form") && doc.activeElement === el("reports-title") && text("reports-title") === "From # Release" && panel.scrollTop === 0, "its own view");
+  assert(shown("reports-view") && !shown("work-form") && doc.activeElement === el("show-reports") && text("reports-title") === "From # Release" && panel.scrollTop === 0, "its own view");
   key(doc.activeElement, "Escape");
   assert(shown("work-form") && el("work-form").elements.next.value === "Unsaved" && Math.abs(panel.scrollTop - at) < 2 && doc.activeElement === el("show-reports"), "back in the same place");
   click("work-cancel");
@@ -284,8 +388,8 @@ async function check(width, theme) {
     browse();
   }
   // Links.
-  el("reports-tabs").lastChild.click();
-  assert(el("reports-tabs").lastChild.getAttribute("aria-pressed") === "true" && cards().length === 2, "links");
+  click("show-links");
+  assert(active("show-links") && cards().length === 2, "links");
   const plan = card("mdnest://"), docs = card("docs.example.com:8443");
   assert(!plan.querySelector("a") && plan.querySelector(".address").textContent === "mdnest://@team/notes/plan.md" && plan.textContent.includes("Select the address"), "an address to copy");
   assert(docs.querySelector(".report-tag").textContent.includes("note") && docs.textContent.includes("in a quote") && docs.querySelector("summary").textContent === "All 2 mentions", "quoted, and by whom");
@@ -297,7 +401,7 @@ async function check(width, theme) {
   assert(!cards().length && shown("reports-empty") && text("reports-note").includes("2 messages with results or links left"), "gone, and it says so");
   main.messages = [...Array.from({length:60}, (_, i) => said("Work outcome: result number " + i + ".")), ...Array.from({length:40}, () => said("x"))];
   state();
-  el("reports-tabs").firstChild.click();
+  click("show-reports");
   assert(cards().length === 20 && text("reports-more") === "Show more, 40 left" && text("reports-note").includes("latest 100 messages"), "a page at a time");
   click("reports-more");
   assert(cards().length === 40 && doc.activeElement === cards()[20].querySelector(".report-source"), "more, from there");
@@ -321,7 +425,7 @@ async function check(width, theme) {
   fits("empty");
   key(el("reports-title"), "Escape");
   key(el("show-reports"), "Escape");
-  assert(!shown("room-work"), "Escape twice closes Details");
+  assert(!shown("room-work"), "Escape twice closes Work");
 
   eq(writes(), [], "nothing was sent");
   eq(outside, [], "nothing was fetched or opened");

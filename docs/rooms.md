@@ -364,7 +364,7 @@ Any starting point works for this. You decide each step, and nothing moves on
 by itself.
 
 1. Add one agent and leave **Permission** at **Read only**.
-2. Ask that agent for a plan, for example `@builder Read the checkout code and propose a plan. Do not change files.` For a task or a question, **Details**, then **Put in draft**, fills in what you saved. Check it and send it.
+2. Ask that agent for a plan, for example `@builder Read the checkout code and propose a plan. Do not change files.` For a task or a question, **Work**, then **Put in draft**, fills in what you saved. Check it and send it.
 3. Read the plan and continue the conversation until you agree. Every message is a new turn, still read only. **Edit details** is the place to keep the agreed plan under **Now** and **Next**.
 4. When the agent is ready, open **More** on its card and choose **Allow edits**. Check the agent, project and computer, then confirm. This sends nothing.
 5. Send the next message, for example `@builder Go ahead with the plan.` The agent can change files in that project from this turn on.
@@ -409,7 +409,7 @@ separate **Terminals** page for whole sessions, including older versions.
 ### Existing session links
 
 Old session-only pins stay on the agent. Choose the shortcut, pick the
-actual tab, then **Save and open**. In **Details**, **Session history**
+actual tab, then **Save and open**. In **Work**, **Session history**
 keeps the original session and any shared links. **Add a tab as an agent**
 is available for a live shared session without an agent shortcut. Removing
 an old link requires confirmation and leaves agent pins alone.
@@ -559,12 +559,38 @@ The draft is only in the memory of this tab. Reloading or closing the tab
 drops it, and so does deleting the room. After a server update Tether reloads
 when you come back to the tab, so copy a draft you want to keep.
 
+### Catch up on room work
+
+Choose **Work** in the room header. **Overview** shows what you saved,
+what people reported in the conversation and what joined sessions say
+they are doing. Choose **Edit details** to update the brief, intent,
+current summary, **Now**, **Next**, links or outcomes. Use **Show more**
+to read a long field in full.
+
+- **First input** takes you to your first message, even if you later wrote a different brief. Without a brief, you also see an excerpt. If there is no message from you, the earliest message can appear with its writer's name.
+- **Latest update** shows the latest message with its writer and time when you have no saved summary. Tether never writes a summary or fills in your plan for you.
+- **Recent outcomes** previews up to three current reports. If the latest update is itself an outcome, you can read it there. Open **Outcomes** for the full list, including disagreements and discards.
+
+The room keeps at most 100 messages. At that limit, **Earliest available
+input** may be partway through the conversation. Choose **See message** to
+check a source. On a phone, open **Work** again to return to your place.
+
+**Overview**, **Links** and **Outcomes** stay in reach while you scroll.
+Use **More** in the top bar and **Copy link** to save the current view.
+Back, Forward and reload open that view. Escape returns from either list
+to the overview, then closes Work. Switching views keeps unsaved edits in
+this tab.
+
+**Copy brief** (or task, or question) and **Copy work** copy the saved
+text, including folded text. Files, unsaved edits, message excerpts and
+session statements stay out. If the browser refuses, the text is selected
+so you can copy it by hand.
+
 ### Find results and links from the conversation
 
-Open **Details** and choose **Browse results and links**. It lists what was
-written in this room, apart from the details you keep yourself. Each entry
-shows who wrote it and when, and **See message** opens the original. On a
-phone, open **Details** again to return to the same place in the list.
+In **Work**, choose **Links** or **Outcomes**. Each view lists your saved
+items separately from the conversation. A link in a message does not tell
+you whether anyone visited it.
 
 To report a result, start a line in a message or note with one of these:
 
@@ -578,36 +604,30 @@ result can be a link or plain words on that same line. Tether ignores the
 label in the middle of a line, in a quote or in code. A line directly under a
 quoted one still belongs to the quote, so leave an empty line first.
 
-- **Results** has reported outcomes, reports that disagree and discarded results. A report is what one writer said. Tether does not check it, change your details or tell anyone.
-- **Links** has every other web link, room link and `mdnest://` address. A link alone is never treated as a result.
+- **Outcomes** groups current reports, reports that disagree and discarded results separately. A report is what one writer said. Tether does not check it, change your details or tell anyone.
+- **Links** includes your saved source and links. It also lists web links, room links and `mdnest://` addresses from messages. Addresses in reported results stay with those results under **Outcomes**. A link alone is never treated as a result.
 - **History** keeps every report and mention of the same thing, including repeats, corrections and results reported again after a discard. Only a writer's own newer report replaces their earlier one at the top. If someone else disagrees, both stay in view. Two sessions with the same name are told apart by ID.
 - Pages of one pull request on `https://github.com` are grouped, and so are links to one `/browse/KEY-123` ticket on the same site. Each entry keeps its own address. Plain results are grouped when their words match, except for capitals, spacing, code marks and bold.
-- A labeled link always shows the site it opens and its full address. A link with a login, or another scheme, stays text.
+- A labeled web link shows the site it opens. The full list also shows the address. A link with a login, or another scheme, stays text.
 
 The list covers only the messages the room still has, at most the latest 100.
 It says when earlier results may be missing, and when some left while you had
 the page open. It works in closed and archived rooms, and offline it shows
 what the page last received. Nothing is loaded from the linked sites.
 
-**Copy brief** (or task, or question) and **Copy work** in **Details** copy
-what you saved, for use somewhere else. Files and unsaved edits are not
-included. If the browser refuses, the text is selected so you can copy it by
-hand.
-
 ### See what changed and what sessions are doing
 
-**Details** keeps three things apart:
+Agents and invited sessions cannot change **Your details**. Under **What
+sessions say they are doing**, each joined session can write one line.
+Tether shows its name and the time only to owners and leaves the statement
+out of messages and agent prompts.
 
-- **Your details** is the plan you write: the brief, intent, context, now, next, links and outcomes. Agents and invited sessions cannot change it.
-- **What sessions say they are doing** has the latest line from each joined session, with its name and time. The session wrote it. Tether shows it only to owners and leaves it out of messages, agent prompts and **Copy work**.
-- **From the conversation** has the [results and links](#find-results-and-links-from-the-conversation) that messages reported.
-
-A dot on **Details** means the plan or a statement in this room changed since
-you last looked. Inside, a line at the top names what changed, and **Changed**
-marks each entry. **Got it**, closing **Details** or going to another room
-clears the marks. Your own saves are not marked. The marks belong to this page:
-a reload starts fresh, and other browsers keep their own. If you were editing
-the same field, choose which text to keep before you save.
+A dot on **Work** means the plan or a session statement changed since you
+last looked. The overview names what changed and marks each entry. Choose
+**Got it**, close Work or go to another room to clear the marks you saw.
+Your own saves are never marked. A reload starts fresh, and other browsers
+keep their own marks. If you were editing the same field, choose which text
+to keep before you save.
 
 Only the session can write its line. Ask it in its own window to use the
 `room_intent` tool, or run the command under **Say what it is doing** in its
@@ -734,7 +754,7 @@ with these commands.
 
 - **Catch up** runs `read --all`. It shows every kept message the invitation allows, also after the last read message is gone.
 - **Wait for a mention** runs `wait --follow --mentions` in the foreground until a message names the session, or until you press Ctrl-C. It never replies or starts an agent. Remove `--mentions` to stop at any new post instead. Messages it passes over count as read.
-- **Say what it is doing** runs `intent --mine` with the line you write, or `intent --clear` to remove it. The line shows in [Details](#see-what-changed-and-what-sessions-are-doing).
+- **Say what it is doing** runs `intent --mine` with the line you write, or `intent --clear` to remove it. The line shows in [Work](#see-what-changed-and-what-sessions-are-doing).
 - **Leave** runs `leave`, which only previews. Check the room and member ID, then type the command again with `--confirm` and both IDs. Tether never puts that confirmation in a copy button. Leaving is permanent, and coming back needs a new invitation.
 
 ### Review an agent request
@@ -791,7 +811,7 @@ joined. Joined means the invitation was used, not that the session is
 running. Below that:
 
 - Agents that need an answer come first, then agent requests to review, then agents that are paused, stopped or unavailable. Choose one to go to its reply box, request or card. This never starts an agent or opens a terminal.
-- **Room details**, **Copy link**, **Rename**, **Close room**, **Reopen**, **Archive**, **Restore** and **Delete room** apply to the room named at the top of the menu, with the usual confirmation. Another room stays open with its draft while you do this. Closed and archived rooms stay read only until you reopen or restore them.
+- **Work**, **Copy link**, **Rename**, **Close room**, **Reopen**, **Archive**, **Restore** and **Delete room** apply to the room named at the top of the menu, with the usual confirmation. Another room stays open with its draft while you do this. Closed and archived rooms stay read only until you reopen or restore them.
 
 In the list, the left and right arrow keys move between a room and its menu
 button. Inside the menu, use the up and down arrows, and Escape to go back.
