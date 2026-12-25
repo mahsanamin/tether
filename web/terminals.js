@@ -1,13 +1,13 @@
-import { sameTab } from "./room-tabs.js?v=63";
-import { providerFix, providerNote } from "./agents.js?v=63";
-import { copyText, itemKey, linkTo } from "./links.js?v=63";
-import { button, node } from "./dom.js?v=63";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=63";
-import { createPairing, hostProblem } from "./pairing.js?v=63";
-import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=63";
-import { createPrompts } from "./prompts.js?v=63";
-import { createPhotos } from "./photos.js?v=63";
-import { createTerminalText } from "./terminal-text.js?v=63";
+import { sameTab } from "./room-tabs.js?v=64";
+import { providerFix, providerNote } from "./agents.js?v=64";
+import { copyText, itemKey, linkTo } from "./links.js?v=64";
+import { button, node } from "./dom.js?v=64";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=64";
+import { createPairing, hostProblem } from "./pairing.js?v=64";
+import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=64";
+import { createPrompts } from "./prompts.js?v=64";
+import { createPhotos } from "./photos.js?v=64";
+import { createTerminalText } from "./terminal-text.js?v=64";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -60,6 +60,17 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
   let current = null; // one attachment, shared by Rooms and Terminals
   let opening = null; // a term_open waiting for its stream id or error
   let lastOpen = null; // this page's choice survives replacement of its stream
+  // A reload can return to this viewer. Other pages, including a tab that
+  // starts with a copy of its opener's sessionStorage, get their own ID.
+  const viewer = (() => {
+    const key = "tether-terminal-viewer", id = requestId();
+    try {
+      const previous = sessionStorage.getItem(key);
+      if (performance.getEntriesByType("navigation")[0]?.type === "reload" && /^[0-9a-f]{32}$/.test(previous)) return previous;
+      sessionStorage.setItem(key, id);
+    } catch {}
+    return id;
+  })();
   const seenStreams = new Set(); // a repeated reply cannot confirm a later open
   let progressKnown = false; // a fresh room snapshot identifies non-reserved progress displays
   let typing = false;
@@ -1213,9 +1224,10 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
     lastSize = `${term.rows}x${term.cols}`;
     const selection = current.photoSelection ? { photo_epoch: current.photoSelection } : {};
     const tab = current.roomTab?.tab;
+    const standalone = lastOpen?.selected && !current.roomTab && !current.progress;
     const binding = current.identity || (lastOpen?.selected && current.generation ? { generation: current.generation } : {});
     if (send(tab ? "term_open_tab" : "term_open", { machine, session, ...binding, ...selection,
-      ...tab ? { tab } : {}, rows: term.rows, cols: term.cols })) return;
+      ...tab ? { tab } : {}, ...standalone ? { viewer } : {}, rows: term.rows, cols: term.cols })) return;
     opening = null;
     noteEl.textContent = "Offline. Reconnecting…";
   }

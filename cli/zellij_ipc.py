@@ -178,9 +178,24 @@ class Connection:
         self.output.clear()
         return data
 
+    async def clients(self) -> dict[int, int]:
+        # Ignore the running command. It is private and cannot choose a target.
+        [report] = await self._query(self.list_clients)
+        header, *lines = report.splitlines()
+        if header.split() != ["CLIENT_ID", "ZELLIJ_PANE_ID", "RUNNING_COMMAND"]:
+            raise ValueError("Unknown client list")
+        result = {}
+        for line in lines:
+            match = re.fullmatch(r"([0-9]+) +terminal_([0-9]+) +.*", line)
+            if not match or int(match[1]) in result:
+                raise ValueError("Ambiguous client")
+            result[int(match[1])] = int(match[2])
+        return result
+
 
 class Client(Connection):
     goodbye = _frame("ClientExited")
+    list_clients = _frame({"Action": ["ListClients", None, None]})
     receive = staticmethod(_receive)
 
     def attach(self, rows: int, cols: int, pane: int | None) -> None:
@@ -196,17 +211,3 @@ class Client(Connection):
 
     async def names(self) -> list[str]:
         return await self._query(_frame({"Action": ["QueryTabNames", None, None]}))
-
-    async def clients(self) -> dict[int, int]:
-        # Ignore the running command. It is private and cannot choose a target.
-        [report] = await self._query(_frame({"Action": ["ListClients", None, None]}))
-        header, *lines = report.splitlines()
-        if header.split() != ["CLIENT_ID", "ZELLIJ_PANE_ID", "RUNNING_COMMAND"]:
-            raise ValueError("Unknown client list")
-        result = {}
-        for line in lines:
-            match = re.fullmatch(r"([0-9]+) +terminal_([0-9]+) +.*", line)
-            if not match or int(match[1]) in result:
-                raise ValueError("Ambiguous client")
-            result[int(match[1])] = int(match[2])
-        return result

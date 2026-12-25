@@ -1,6 +1,6 @@
 // Finding a session and remembering choices in this browser.
-import { el, node } from "./dom.js?v=63";
-import { linkTo } from "./links.js?v=63";
+import { el, node } from "./dom.js?v=64";
+import { linkTo } from "./links.js?v=64";
 
 // Every word must appear somewhere, in any order and in any part.
 export function matches(query, parts) {

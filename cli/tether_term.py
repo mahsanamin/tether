@@ -43,13 +43,15 @@ import subprocess
 import sys
 import termios
 import time
-from collections import deque
+from collections import OrderedDict, deque
+from collections.abc import Iterator
 from pathlib import Path
 
 import websockets
 from websockets.exceptions import InvalidStatus
 from websockets.headers import build_authorization_basic
 
+from cli import zellij_focus
 from cli.prompt_socket import PromptSocket, check_directory
 from cli.terminal_identity import Instance, count_created, socket_directory, socket_root
 from cli.terminal_photos import Receiver
@@ -156,6 +158,10 @@ class Attachment:
         self.session = ""
         self.instance: Instance | None = None
         self.closed = False
+        self.viewer: str | None = None
+        self.last_input = 0.0
+        self.independent: str | None = None
+        self.forward: asyncio.Future | None = None
 
     def live(self) -> bool:
         return not self.closed and self.proc.poll() is None
@@ -179,6 +185,42 @@ class Attachment:
         if self.closed or not self.typing:
             return  # view only unless Type is on
         os.write(self.master, data.encode())
+        self.last_input = time.monotonic()
+
+    @contextlib.contextmanager
+    def discard_output(self) -> Iterator[None]:
+        """Keep a full PTY from blocking the final redraw or SIGHUP."""
+        loop = asyncio.get_running_loop()
+        # close() runs in a worker and releases master. Own a separate fd so
+        # removing our reader can never unregister a new stream on a reused fd.
+        try:
+            fd = os.dup(self.master)
+        except OSError:
+            yield  # Even if out of descriptors, close with the usual timeout.
+            return
+
+        def drain() -> None:
+            try:
+                if os.read(fd, READ_CHUNK):
+                    return
+            except OSError:
+                pass
+            loop.remove_reader(fd)
+
+        try:
+            loop.add_reader(fd, drain)
+            yield
+        finally:
+            loop.remove_reader(fd)
+            os.close(fd)
+
+    async def stop(self) -> None:
+        try:
+            await asyncio.to_thread(self.close)
+        finally:
+            if self.forward:
+                self.forward.cancel()
+                await asyncio.gather(self.forward, return_exceptions=True)
 
     def close(self) -> None:
         """Detach: SIGHUP makes `zellij attach` leave and the session keeps
@@ -186,10 +228,9 @@ class Attachment:
         if self.closed:
             return
         self.closed = True
-        try:
+        self.typing = False
+        with contextlib.suppress(ProcessLookupError):
             self.proc.send_signal(signal.SIGHUP)
-        except ProcessLookupError:
-            pass
         try:
             self.proc.wait(timeout=3)
         except subprocess.TimeoutExpired:
@@ -444,7 +485,16 @@ class Zellij:
                 await asyncio.sleep(0.1)
         raise ManageError("unconfirmed")
 
-    def attach(self, session: str, rows: int, cols: int) -> Attachment:
+    def attach(
+        self, session: str, rows: int, cols: int, *, socket_root: str | None = None
+    ) -> Attachment:
+        if socket_root:
+            return Attachment(
+                [self.binary, "attach", session],
+                rows,
+                cols,
+                dict(session_env(), ZELLIJ_SOCKET_DIR=socket_root),
+            )
         if instance := self.owned.get(session):
             return Attachment(
                 [self.binary, "attach", instance.control.name],
@@ -505,6 +555,9 @@ class Connector:
         self.backend = backend
         self.photos = Receiver(self)
         self.streams: dict[str, Attachment | TabAttachment] = {}
+        self.focus: OrderedDict[tuple[str, str], zellij_focus.Focus | None] = (
+            OrderedDict()
+        )
         self.room_tabs = False
         self.senders: dict[str, asyncio.Future] = {}
         self.known: set[str] = set()
@@ -786,7 +839,7 @@ class Connector:
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(task, timeout=5)
         if att:
-            await asyncio.to_thread(att.close)
+            await att.stop()
             await self.send("term_closed", {"stream": sid, "reason": "detached"})
 
     async def _detach(self, sid: str) -> None:
@@ -805,7 +858,22 @@ class Connector:
                 asyncio.get_running_loop().remove_reader(att.master)
             except (ValueError, OSError):
                 pass
-            await asyncio.to_thread(att.close)
+            if not att.viewer or not att.live() or att.session in self.changing:
+                await att.stop()
+                return
+            saved = None
+            with att.discard_output():
+                try:
+                    saved = await zellij_focus.remember(self, att)
+                except zellij_focus.UNAVAILABLE:
+                    pass  # An uncertain selection must never prevent detach.
+                finally:
+                    if not att.closed:
+                        await att.stop()
+            # A failed capture must not silently resume typing on a default pane.
+            self.focus[att.viewer, att.session] = saved
+            if len(self.focus) > 256:
+                self.focus.popitem(last=False)
 
     def _listed_tab(self, session: str, tab: object) -> bool:
         return bool(
@@ -930,7 +998,32 @@ class Connector:
                     self._watch_tab(sid, att, names)
                 )
                 return
-            att = self.backend.attach(session, rows, cols)
+            viewer = p.get("viewer")
+            if (
+                not P.opaque_id(viewer)
+                or P.PROGRESS_RE.fullmatch(session)
+                or not self.backend.directory
+            ):
+                viewer = None
+            if viewer and (viewer, session) in self.focus:
+                saved = self.focus.pop((viewer, session))
+                try:
+                    if saved is None:
+                        raise ValueError("Uncertain previous tab")
+                    att = await zellij_focus.restore(self, session, rows, cols, saved)
+                except zellij_focus.UNAVAILABLE:
+                    await self.send(
+                        P.TERM_CLOSED,
+                        dict(
+                            stream=sid,
+                            reason="Could not restore the tab. "
+                            "Open the session again to choose a tab.",
+                        ),
+                    )
+                    return
+            else:
+                att = self.backend.attach(session, rows, cols)
+            att.viewer = viewer
             att.progress = bool(P.PROGRESS_RE.fullmatch(session))
             att.session, att.instance = session, instance
             self.streams[sid] = att
@@ -1042,14 +1135,14 @@ class Connector:
             self.manage_seen.clear()
             self.changing.clear()
             self.known.clear()
-            self.sessions.clear()
-            self.backend.owned.clear()
             if self.runner:
                 await self.runner.disconnect()
             if self.prompts:
                 self.prompts.disconnect()
             for sid in list(self.streams):
                 await self._detach(sid)
+            self.sessions.clear()
+            self.backend.owned.clear()
 
     async def run(self, path: Path | None = None) -> None:
         async with self.photos.maintain():

@@ -56,6 +56,7 @@ function serverFor(modern) {
     if (type === "rooms_list" && !s.holdRooms) return void queueMicrotask(() => c.receive("rooms_state", {rooms:list(),...(modern && p.features ? {features:FEATURES} : {})}));
     if (type === "term_open" || type === "term_open_tab") {
       if (type === "term_open_tab") {
+        assert(!("viewer" in p), "a Room tab never uses standalone focus");
         const row = s.host(p.machine)?.sessions.find(t => t.name === p.session);
         assert(modern && row?.room_tabs.some(t => t.id === p.tab.id && t.name === p.tab.name), "exact advertised tab");
       } else assert(!p.tab,"plain open cannot carry a tab");
@@ -1094,6 +1095,8 @@ async function standalone(width, theme) {
   click("starred-only");
   a.fill("find-session", "tests");
   pick("build", "studio", "term-pick");
+  const viewer = last("term_open").viewer;
+  assert(/^[0-9a-f]{32}$/.test(viewer), "a standalone page has an opaque viewer ID");
   assert(a.viewOnly() && !shown("term-recents") && text("term-close") === "Switch session", "single standalone session");
   openMore();
   const pref = el("start-typing");
@@ -1133,6 +1136,7 @@ async function standalone(width, theme) {
   click("term-full");
   assert(recent()[0].getAttribute("aria-label") === "Switch to build on studio", "recent names both parts");
   recent()[0].click();
+  assert(last("term_open").viewer === viewer, "recent returns to the same viewer");
   assert(a.at() === "build on studio" && enabled() && !el("term-line").value && el("term-open").hasAttribute("data-full"),
     "quick switch keeps full screen and clears previous text");
   eq(names(), ["build on lab"], "same name on a different machine stays distinct");
@@ -1309,6 +1313,7 @@ async function typingRaces(width, theme) {
   click("nav-terms");
   a.global("build","studio");
   const first = stream();
+  const viewer = last("term_open").viewer;
   assert(first && a.viewOnly(), "open waits for the initial room snapshot");
   check([], "no grant before classification");
   s.publish();
@@ -1325,6 +1330,7 @@ async function typingRaces(width, theme) {
   assert(!a.at() && count("term_open") === 1 && !el("term-clipboard").open, "empty welcome waits and discards paste");
   s.publish();
   const second = stream();
+  assert(last("term_open").viewer === viewer, "the viewer survives a dropped socket");
   assert(second && second !== first && a.viewOnly() && last("term_open").manage_id === m.sessions[0].manage_id,
     "late inventory opens only the same managed target");
   el("term-full").focus();
@@ -1340,6 +1346,7 @@ async function typingRaces(width, theme) {
   check([first,second], "an old same-name stream cannot confirm a new open");
   resolve();
   const third = stream();
+  assert(last("term_open").viewer === viewer, "the viewer survives a hidden page");
   assert(!el("term-screen").contains(doc.activeElement) && doc.activeElement !== el("term-line"),
     "a toolbar button held focus before the return");
   check([first,second,third], "only the new confirmation grants");
@@ -1396,6 +1403,7 @@ async function typingRaces(width, theme) {
 
   storage(true);
   el("term-pick").querySelector(".open-live").click();
+  assert(!("viewer" in last("term_open")), "a Git inspection has no standalone focus");
   assert(a.viewOnly() && el("term-pane").textContent.includes("2"), "Git inspection starts view only");
   cycle();
   storage(false);
