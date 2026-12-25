@@ -42,11 +42,12 @@ export function roomTarget(text) {
 
 // Copy text. Private HTTP pages may have no clipboard, so fall back to the
 // older command. False means the person has to copy it by hand.
-export async function copyText(text) {
+export async function copyText(text, canFallback = () => true) {
   try {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {}
+  if (!canFallback()) return false;
   const box = document.createElement("textarea"), focus = document.activeElement;
   const chosen = getSelection(), range = chosen?.rangeCount ? chosen.getRangeAt(0).cloneRange() : null;
   // A text box changes line breaks, so hand over the text itself.

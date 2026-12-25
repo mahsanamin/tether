@@ -1,8 +1,8 @@
 // The menu of one room: a short status, the way to whoever waits, and the same
 // actions as Room details. The room is always the one the menu was opened for,
 // never the open discussion. It shows room records and sends nothing itself.
-import { button, el, node } from "./dom.js?v=62";
-import { copyText, roomLink } from "./links.js?v=62";
+import { button, el, node } from "./dom.js?v=63";
+import { copyText, roomLink } from "./links.js?v=63";
 
 const WORDS = { question: "Answer", request: "Review", check: "Check", paused: "Paused", stopped: "Stopped", offline: "Unavailable", invited: "Not joined yet" };
 const MOST = 5;

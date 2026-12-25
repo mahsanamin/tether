@@ -224,14 +224,16 @@ read only.
 
 ## Copy text, paste and open links
 
-In a terminal or a room tab, choose **More**, then **Copy & links**. You can
-select part of the visible text or copy it all, even in view only. To select
-directly in the terminal when Zellij handles the mouse, hold Option on Mac
-or Shift elsewhere while dragging. Copy a selection with Cmd+C, Ctrl+Shift+C
-or Ctrl+C. With nothing selected, Ctrl+C still interrupts the running program
-when typing is on.
+In a terminal or room tab, drag over the text and press Cmd+C, Ctrl+Shift+C
+or Ctrl+C. This works in Zellij and in view only. With nothing selected,
+Cmd+C and Ctrl+Shift+C do nothing. Ctrl+C still interrupts the running
+program when typing is on.
 
-Click or tap an HTTP or HTTPS link to open it in a new tab. **Copy & links**
+On a phone or to copy the whole visible screen, choose **More**, then
+**Copy & links**. You can select part of the text or copy it all.
+
+Click or tap an HTTP or HTTPS link to open it in a new tab. Drag over a
+link to select its text without opening it. **Copy & links**
 also lists web addresses visible on screen. Check the destination before
 opening links from unfamiliar output. If the new tab hides Tether, returning
 can reopen the same session. Unsent text can stay in the phone's input

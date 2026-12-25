@@ -1,7 +1,7 @@
 // The terminal owns the text. Nothing here reads from, or writes to, chat.
-import { el } from "./dom.js?v=62";
-import { copyText } from "./links.js?v=62";
-import { attachLinks, listLinks } from "./terminal-links.js?v=62";
+import { el } from "./dom.js?v=63";
+import { copyText } from "./links.js?v=63";
+import { attachTerminalMouse, listLinks } from "./terminal-links.js?v=63";
 
 function visibleText(term) {
   const buffer = term.buffer.active;
@@ -23,7 +23,7 @@ export function createTerminalText({ current, typing, sendInput, desktop }) {
   const more = el("term-more"), copy = el("term-copy"), paste = el("term-paste");
   const dialog = el("term-clipboard"), box = el("clipboard-text"), note = el("clipboard-note");
   const confirm = el("clipboard-confirm"), cancel = el("clipboard-cancel"), links = el("clipboard-links");
-  let term, job;
+  let term, job, cancelMouse;
 
   function canPaste() {
     return !!current()?.stream && !current().progress && typing() && !document.hidden;
@@ -49,7 +49,8 @@ export function createTerminalText({ current, typing, sendInput, desktop }) {
   dialog.onclose = () => { if (!dialog.open) clear(); };
 
   function update() {
-    if (!current()) term = null;
+    if (!current()?.stream) cancelMouse?.();
+    if (!current()) term = cancelMouse = null;
     copy.disabled = !current()?.stream;
     paste.hidden = !!current()?.progress;
     paste.disabled = !canPaste();
@@ -94,14 +95,22 @@ export function createTerminalText({ current, typing, sendInput, desktop }) {
     links.hidden = true;
     if (pasting) {
       preview(text || "");
+    } else if (text) {
+      box.value = text;
+      confirm.disabled = false;
+      note.textContent = "Use your device’s Copy command on the selected text.";
     } else {
       const screen = visibleText(term);
-      box.value = text || term.getSelection() || screen;
+      box.value = term.getSelection() || screen;
       listLinks(links, screen);
       confirm.disabled = !box.value;
-      note.textContent = "Select part of the text or copy it all. In the terminal, hold Option on Mac or Shift elsewhere while dragging to select.";
+      note.textContent = "Select part of the text or copy it all. You can also drag directly in the terminal and press Cmd+C or Ctrl+Shift+C.";
     }
     dialog.showModal();
+    if (!pasting && text) {
+      box.focus();
+      box.select();
+    }
     return item;
   }
   copy.onclick = () => show(false);
@@ -129,7 +138,7 @@ export function createTerminalText({ current, typing, sendInput, desktop }) {
       return;
     }
     const start = box.selectionStart, end = box.selectionEnd;
-    const done = await copyText(start === end ? box.value : box.value.slice(start, end));
+    const done = await copyText(start === end ? box.value : box.value.slice(start, end), () => valid(item));
     if (!valid(item)) return;
     note.textContent = done ? "Copied." : "Use your device’s Copy command on the selected text.";
     if (!done) {
@@ -141,19 +150,30 @@ export function createTerminalText({ current, typing, sendInput, desktop }) {
 
   function attach(terminal, owner) {
     term = terminal;
-    attachLinks(terminal, () => current() === owner && !!owner.stream && !document.hidden);
+    const live = () => current() === owner && !!owner.stream && !document.hidden;
+    cancelMouse = attachTerminalMouse(terminal, live);
+    function pageSelection() {
+      const range = window.getSelection();
+      return range && !range.isCollapsed && !terminal.element.contains(range.anchorNode);
+    }
+    // Keep xterm's native copy listener out of a browser selection.
+    terminal.element.addEventListener("copy", event => {
+      if (!live() || pageSelection()) event.stopImmediatePropagation();
+    }, true);
     terminal.attachCustomKeyEventHandler(event => {
       if (event.altKey || !(event.metaKey || event.ctrlKey)) return true;
       const key = event.key.toLowerCase();
       // Leave paste to the browser's paste event, including the photo handler.
       if (key === "v") return false;
-      if (key !== "c" || (!terminal.hasSelection() && !event.metaKey && !event.shiftKey)) return true;
+      if (key !== "c") return true;
+      if (!live() || pageSelection()) return false;
+      if (!terminal.hasSelection() && !event.metaKey && !event.shiftKey) return true;
       event.preventDefault();
-      if (event.type === "keydown" && !event.repeat && current() === owner) {
+      if (event.type === "keydown" && !event.repeat && terminal.hasSelection()) {
         const selection = terminal.getSelection();
-        if (!selection) show(false);
-        else copyText(selection).then(done => {
-          if (!done && current() === owner) show(false, selection);
+        const stillSelected = () => live() && !dialog.open && !pageSelection() && terminal.getSelection() === selection;
+        if (selection) copyText(selection, stillSelected).then(done => {
+          if (!done && stillSelected()) show(false, selection);
         });
       }
       return false;

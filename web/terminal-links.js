@@ -1,7 +1,7 @@
 // Terminal output is untrusted. Use the same URL checks as the room client,
 // including for hyperlinks with a display label (OSC 8).
-import { anchor, linkProblem, node } from "./dom.js?v=62";
-import { trimLink } from "./turns.js?v=62";
+import { anchor, linkProblem, node } from "./dom.js?v=63";
+import { trimLink } from "./turns.js?v=63";
 
 function* urls(text) {
   for (const match of text.matchAll(/https?:\/\/[^\s<>"`]+/gi)) {
@@ -47,10 +47,12 @@ function linksAt(term, y) {
   return links;
 }
 
-export function attachLinks(term, live) {
+export function attachTerminalMouse(term, live) {
   const screen = term.element.querySelector(".xterm-screen");
-  let hovered, pressed;
+  let hovered, pressed, gesture;
   function activate(event, url) {
+    // xterm can activate on mouseup, even at the end of a drag.
+    if (event.type !== "click") return;
     if (event.button !== 0 || event.altKey || event.shiftKey || !live() || linkProblem(url)) return;
     window.open(url, "_blank", "noopener,noreferrer");
   }
@@ -88,24 +90,70 @@ export function attachLinks(term, live) {
     e.preventDefault();
     e.stopImmediatePropagation();
   }
-  screen.addEventListener("mousedown", event => {
+  function cancel() {
+    gesture?.abort();
+    gesture = pressed = null;
+    term.clearSelection();
+  }
+
+  // In all-motion mode a hover counts as input and clears xterm's selection.
+  // Keep the highlight if the pointer moves between releasing and copying.
+  screen.addEventListener("mousemove", event => {
+    if (!event.buttons && term.hasSelection() && term.modes.mouseTrackingMode === "any") event.stopPropagation();
+  });
+
+  // With mouse reporting, xterm sends the press immediately. Hold it until
+  // we know whether this is an app click, a link click or a local drag.
+  screen.addEventListener("mousedown", down => {
+    if (gesture) cancel();
     pressed = null;
-    if (event.button !== 0 || event.altKey || event.shiftKey) return;
-    const url = hit(event);
-    if (!url) return;
-    pressed = { url, x: event.clientX, y: event.clientY };
-    consume(event);
-  }, true);
-  screen.addEventListener("mouseup", event => {
-    if (pressed) consume(event);
+    if (down.button !== 0 || down.altKey || down.shiftKey || !live()) return;
+    const url = hit(down);
+    if (!url && (down.ctrlKey || down.metaKey || term.modes.mouseTrackingMode === "none")) return;
+    consume(down);
+    gesture = new AbortController();
+    const { signal } = gesture;
+    const moved = e => Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) > 3;
+    let dragging = false;
+    window.addEventListener("blur", cancel, { signal });
+    window.addEventListener("pointercancel", cancel, { signal });
+    window.addEventListener("mousemove", event => {
+      if (!(event.buttons & 1) || !live()) return cancel();
+      if (dragging || !moved(event)) return;
+      dragging = true;
+      // Start xterm's own selection at the original cell, before this move
+      // reaches its document listeners. xterm handles scrolling and wide cells.
+      const force = term.modes.mouseTrackingMode !== "none";
+      const mac = navigator.platform.startsWith("Mac");
+      term.element.dispatchEvent(new MouseEvent("mousedown", {
+        clientX: down.clientX, clientY: down.clientY, buttons: 1, detail: 1,
+        altKey: force && mac, shiftKey: force && !mac, cancelable: true,
+      }));
+    }, { capture: true, signal });
+    window.addEventListener("mouseup", event => {
+      if (event.button !== 0) return;
+      gesture.abort();
+      gesture = null;
+      if (dragging || moved(event) || !screen.contains(event.target) || !live()) return;
+      // Clearing on press redraws the rows and can remove the click target.
+      if (term.hasSelection()) term.clearSelection();
+      if (url) {
+        pressed = url;
+        consume(event);
+      } else if (term.modes.mouseTrackingMode !== "none") {
+        // Give xterm the press before the real release reaches document.
+        term.element.dispatchEvent(new MouseEvent("mousedown", down));
+      }
+    }, { capture: true, signal });
   }, true);
   screen.addEventListener("click", event => {
     const down = pressed;
     pressed = null;
     if (!down && event.pointerType !== "touch") return;
     const url = hit(event);
-    if (!url || (down && (url !== down.url || Math.hypot(event.clientX - down.x, event.clientY - down.y) > 6))) return;
+    if (!url || (down && url !== down)) return;
     consume(event);
     activate(event, url);
   }, true);
+  return cancel;
 }
