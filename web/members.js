@@ -1,12 +1,12 @@
 // Invited sessions of a room: who they are, what they last read, the agents
 // they suggest and how to invite another one. Every change is one choice by the
 // person here. Nothing a session writes can approve, resume or start anything.
-import { providerName } from "./agents.js?v=60";
-import { button, el, node, same } from "./dom.js?v=60";
-import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=60";
-import { copyText, isUuid } from "./links.js?v=60";
-import { decided, openWait, unread } from "./records.js?v=60";
-import { excerpt, sender } from "./turns.js?v=60";
+import { providerName } from "./agents.js?v=61";
+import { button, el, node, same } from "./dom.js?v=61";
+import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=61";
+import { copyText, isUuid, itemLink } from "./links.js?v=61";
+import { decided, openWait, unread } from "./records.js?v=61";
+import { excerpt, sender } from "./turns.js?v=61";
 
 const count = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 
@@ -70,6 +70,7 @@ export function createMembers(ctx) {
     const state = progress(r, m), item = node("article", null, "member-row"), head = node("div", null, "room-row"), who = node("div", null, "identity");
     item.dataset.member = m.id;
     who.append(node("strong", m.name), node("small", (KINDS[m.kind] || "Session") + " session"));
+    who.firstChild.after(itemLink({ room: r.id, member: m.id }, "session " + m.name));
     head.append(sessionMark(m.name), who, node("span", m.state === "joined" ? "Joined" : "Invited", "state member-state " + m.state));
     item.append(head);
     if (m.lead) item.append(node("div", "Lead. It can pause agents, and only you can resume them.", "member-lead-note"));
@@ -175,6 +176,7 @@ export function createMembers(ctx) {
         const card = node("article", null, "request-card"), actions = node("div", null, "actions");
         card.dataset.request = q.id;
         card.append(node("strong", q.name + " · " + providerName(q.provider)), node("small", "From " + from(r, q) + ", " + ctx.when(q.at)), node("div", q.reason, "request-reason"));
+        card.firstChild.append(itemLink({ room: r.id, request: q.id }, "request for " + q.name));
         if (!open) return card;
         const review = act("Review", q.id, "review-request", sends("room_agent_request_approve"), () => ctx.review(q));
         const reject = act("Reject", q.id, "reject-request", sends("room_agent_request_reject"),

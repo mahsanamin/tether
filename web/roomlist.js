@@ -1,6 +1,7 @@
 // The room list tools: search, status filters and hiding the list on a desktop.
 // They only choose what is listed. The open room never changes from here.
-import { button, el, node } from "./dom.js?v=60";
+import { button, el, node } from "./dom.js?v=61";
+import { linkTo } from "./links.js?v=61";
 
 export const statusOf = r => r.status || "open";
 const LABELS = { open: "Open", closed: "Closed", archived: "Archived" };
@@ -15,16 +16,17 @@ export function roomTag(r, rooms) {
   return "ID " + r.id.slice(0, n);
 }
 
-export function createRoomList(changed) {
+export function createRoomList(changed, destination) {
   const search = el("find-room"), tabs = el("room-filter"), list = el("room-list"), none = el("rooms-none");
   let status = "open", collapsed = false;
   try { collapsed = localStorage.getItem(HIDDEN) === "hidden"; } catch {}
 
+  function choose(id) {
+    status = id;
+    changed(id);
+  }
   const chips = Object.entries(LABELS).map(([id, label]) => {
-    const b = button(label, () => {
-      status = id;
-      changed();
-    });
+    const b = node("a", label);
     b.dataset.status = id;
     return b;
   });
@@ -82,9 +84,17 @@ export function createRoomList(changed) {
   el("show-rooms").onclick = () => collapse(false);
 
   return {
+    get status() { return status; },
     show(next) {
       view = next;
       layout();
+    },
+    filter(id) {
+      status = id;
+      search.value = "";
+      // Showing a saved list does not change the browser's saved preference.
+      document.documentElement.removeAttribute("data-rooms-hidden");
+      el("show-rooms").hidden = true;
     },
     // Make a room that was just opened visible in the list.
     reveal(r) {
@@ -95,13 +105,15 @@ export function createRoomList(changed) {
     pick(rooms) {
       const found = rooms.filter(matches), count = id => found.filter(r => statusOf(r) === id).length;
       const filters = rooms.some(r => r.status);
-      if (!filters) status = "open";
+      if (rooms.length && !filters) status = "open";
       tabs.hidden = !filters;
       search.hidden = rooms.length < 2 && !search.value;
       for (const b of chips) {
         const n = count(b.dataset.status);
+        linkTo(b, destination(b.dataset.status), () => choose(b.dataset.status));
         b.textContent = LABELS[b.dataset.status] + (n ? " " + n : "");
         b.setAttribute("aria-pressed", String(b.dataset.status === status));
+        b.setAttribute("role", "button");
       }
       const shown = found.filter(r => statusOf(r) === status);
       none.hidden = !!shown.length || !rooms.length;
@@ -111,10 +123,7 @@ export function createRoomList(changed) {
         : "No " + status + " rooms.";
       if (!none.hidden && none.dataset.key !== text + elsewhere) {
         none.dataset.key = text + elsewhere;
-        none.replaceChildren(node("span", text), ...(query ? elsewhere.map(id => button("Show " + id, () => {
-          status = id;
-          changed();
-        })) : []));
+        none.replaceChildren(node("span", text), ...(query ? elsewhere.map(id => button("Show " + id, () => choose(id))) : []));
       }
       return shown;
     },

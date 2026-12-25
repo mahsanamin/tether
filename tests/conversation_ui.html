@@ -257,8 +257,9 @@ async function check(width, theme, modern) {
   state();
   const rich = turn(50);
   assert(!rich.querySelector("img,script,iframe") && rich.querySelector("pre code").textContent.startsWith("<script>"), "markup is text");
-  eq([...rich.querySelectorAll("a")].map(a => a.getAttribute("href")), ["https://example.com/docs", "https://example.com/b"], "only checked links");
-  assert([...rich.querySelectorAll("a")].every(a => a.rel === "noopener noreferrer" && a.target === "_blank"), "outside links are isolated");
+  eq([...rich.querySelectorAll(".turn-body a")].map(a => a.getAttribute("href")), ["https://example.com/docs", "https://example.com/b"], "only checked links");
+  assert([...rich.querySelectorAll(".turn-body a")].every(a => a.rel === "noopener noreferrer" && a.target === "_blank"), "outside links are isolated");
+  assert(rich.querySelector(".byline time a").hash === link(1, 50), "the timestamp links only to this message");
   assert(!rich.querySelector(".quote-card"), "no preview from code");
   main.messages.push(say(51, "reviewer", 2, "`".repeat(5000) + "**".repeat(5000) + "#room=".repeat(3000) + "http://" + "(".repeat(5000), at(0, 301)));
   const began = performance.now();
@@ -587,7 +588,9 @@ async function check(width, theme, modern) {
   // ---- activity ----
   Object.assign(main.agents[1], {state:"working", session:progress});
   state();
-  assert(shown("room-activity") && el("room-activity").textContent.includes("@reviewer is working") && el("room-activity").querySelector("button").textContent === "View progress", "working");
+  const progressLink = el("room-activity").querySelector("a.view-progress");
+  assert(shown("room-activity") && el("room-activity").textContent.includes("@reviewer is working") &&
+    progressLink.textContent === "View progress" && progressLink.hash.startsWith(link(1) + "&agent=" + uid("a", 2) + "&progress="), "working");
   fits("activity");
   Object.assign(main.agents[1], {state:"idle", session:null});
   state();

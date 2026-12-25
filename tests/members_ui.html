@@ -78,7 +78,11 @@ async function check(width, theme) {
   const files = [], revoked = [];
   w.URL.createObjectURL = blob => "blob:test/" + files.push({blob});
   w.URL.revokeObjectURL = url => revoked.push(url);
-  w.HTMLAnchorElement.prototype.click = function () { Object.assign(files.at(-1), {href:this.href, name:this.download}); };
+  const clickLink = w.HTMLAnchorElement.prototype.click;
+  w.HTMLAnchorElement.prototype.click = function () {
+    if (!this.hasAttribute("download")) return clickLink.call(this);
+    Object.assign(files.at(-1), {href:this.href, name:this.download});
+  };
 
   // ---- a stub with the member rules of the server ----
   let rooms = [], features = FULL, socket, serial = 0, reply = true;

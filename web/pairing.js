@@ -1,8 +1,8 @@
 // Only public names and capabilities go through the owner socket. Paths are
 // shell-quoted by the setup form and appear only in the target command.
-import { button, el, node } from "./dom.js?v=60";
-import { copyText } from "./links.js?v=60";
-import { requestId } from "./management.js?v=60";
+import { button, el, node } from "./dom.js?v=61";
+import { copyText, itemKey, itemLink } from "./links.js?v=61";
+import { requestId } from "./management.js?v=61";
 
 const ARCHIVE = "https://github.com/mahsanamin/tether/archive/b2d139a94c6b0892a5966dc19cc7a59962d37e36.zip";
 const idOK = id => typeof id === "string" && /^[0-9a-f]{32}$/.test(id);
@@ -167,6 +167,13 @@ export function createPairing({ send, navigate, resume }) {
   };
 
   function cards(machines, cardFor) {
+    function link(card, name, pair) {
+      const machine = itemKey("machine", name, pair);
+      card.dataset.machine = machine;
+      const label = card.querySelector("strong");
+      label.append(itemLink({ view: "machines", machine }, name));
+      return card;
+    }
     const paired = rows.map(row => {
       const machine = machines.find(m => m.name === row.machine);
       const code = status(row, machine), [label, help] = states[code];
@@ -184,9 +191,10 @@ export function createPairing({ send, navigate, resume }) {
       forget.setAttribute("aria-label", "Forget " + row.machine);
       actions.append(forget);
       card.append(actions);
-      return card;
+      return link(card, row.machine, row.id);
     });
-    return [...paired, ...machines.filter(m => !rows.some(row => match(row, m))).map(cardFor)];
+    return [...paired, ...machines.filter(m => !rows.some(row => match(row, m)))
+      .map(m => link(cardFor(m), m.name, m.pair_id))];
   }
 
   el("term-paired").onclick = () => navigate("machines");

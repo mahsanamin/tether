@@ -1,0 +1,320 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Deep link checks</title>
+<!-- Serve the repository and open /tests/deep_links_ui.html or ?dark.
+     Real frame history, local assets, fake server. Nothing reaches a connector. -->
+<style>
+body {margin:0;font:16px system-ui}
+iframe {display:block;height:844px;border:0}
+</style>
+<div id="result">Running…</div>
+<script type="module">
+const theme = location.search === "?dark" ? "dark" : "light";
+const assert = (ok, reason) => { if (!ok) throw Error(reason); };
+const wait = ms => new Promise(done => setTimeout(done, ms));
+const id = n => "12345678-1111-4222-8333-" + String(n).padStart(12, "0");
+const room = "#room=" + id(1), agent = room + "&agent=" + id(3);
+const tab = {name:"Review", id:"a".repeat(32)}, pinned = agent + "&tab=" + tab.id;
+const prompt = {session:"build", pane:"2", generation:17, question:"Private subject?", choices:["Yes","No"]};
+const live = {name:"build", exited:false, tabs:[tab.name], room_tabs:[tab]};
+const machine = {name:"studio", transport:"local", reported:true, room_tabs:true, projects:["api"], providers:["codex"],
+  prompts:[prompt], sessions:[live, {name:"old", exited:true}]};
+const other = {...machine, name:"desk", prompts:[], sessions:[live]};
+const worker = {id:id(3), name:"reviewer", machine:"studio", project:"api", provider:"codex", model:"",
+  state:"question", question:prompt.question, question_id:id(4), terminal:"build", tab};
+const first = {id:id(1), title:"Release", status:"open", agents:[worker,
+  {...worker, name:"builder", id:id(5), state:"idle", question:null, question_id:null, terminal:"", tab:null}],
+  messages:[{id:id(4), at:new Date().toISOString(), text:prompt.question, author:"reviewer", agent_id:worker.id}]};
+const last = {id:id(2), title:"Last room", agents:[], messages:[], status:"open"};
+const chats = [{id:id(6), title:"First"}, {id:id(7), title:"Second"}];
+const all = [first, last], hosts = [other, machine];
+const store = entries => {
+  const map = new Map(entries);
+  return {getItem:k => map.get(k) ?? null, setItem:(k,v) => map.set(k,String(v)), removeItem:k => map.delete(k)};
+};
+
+// Load the same test path in the frame so reload and history really navigate.
+// Supply the production markup and scripts after each document load.
+let source;
+async function load(frame, url) {
+  await new Promise(done => {
+    frame.onload = done;
+    if (url) {
+      frame.remove();
+      frame.src = url;
+      document.body.append(frame);
+    } else frame.contentWindow.location.reload();
+  });
+  const w = frame.contentWindow, d = frame.contentDocument;
+  const root = d.documentElement, get = selector => d.querySelector(selector);
+  const el = name => d.getElementById(name), click = name => el(name).click();
+  root.innerHTML = source.replaceAll('="/', '="/web/').replace(/<script[^>]*><\/script>/g, "").replace(/^[\s\S]*?<html[^>]*>/, "");
+  root.dataset.theme = theme;
+  await Promise.all([...d.querySelectorAll("link[rel=stylesheet]")].map(l => l.sheet || new Promise(done => l.onload = done)));
+  const sent = [], requests = [];
+  let socket, copied;
+  const storage = store([["tether_token","private-token"],["tether-start-typing","true"],
+    ["tether-recent-terminals",JSON.stringify([["studio","build"],["desk","build"]])]]);
+  Object.defineProperty(w, "localStorage", {value:storage});
+  Object.defineProperty(w, "sessionStorage", {value:store([["tether-room",last.id]])});
+  Object.defineProperty(w.navigator, "clipboard", {configurable:true, value:{writeText:async text => { copied = text; }}});
+  w.fetch = async (url, init) => {
+    requests.push([url, init?.method || "GET"]);
+    return {json:async () => [], text:async () => ""};
+  };
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      super();
+      socket = this;
+      queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
+    }
+    send(value) { sent.push(JSON.parse(value)); }
+  };
+  for (const path of ["vendor/xterm/xterm.js", "vendor/xterm/addon-fit.js", "app.js"]) {
+    const script = d.createElement("script");
+    if (path === "app.js") script.type = "module";
+    script.src = "/web/" + path;
+    await new Promise((done, fail) => {
+      script.onload = done;
+      script.onerror = fail;
+      d.body.append(script);
+    });
+  }
+  const receive = (type, payload) => socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload})}));
+  const welcome = (machines = hosts, legacy = true) => receive("welcome", {legacy, session_id:chats[0].id, sessions:chats, terminals:{machines}});
+  const state = (rooms = all) => receive("rooms_state", {rooms, features:["room_tabs","room_archive","room_close","room_reopen"]});
+  const snapshot = machines => receive("term_machines", {machines});
+  const start = () => { welcome(); state(); };
+  const at = async hash => {
+    for (let i = 0; i < 80 && w.location.hash !== hash; i++) await wait(20);
+    assert(w.location.hash === hash, "expected " + hash + ", got " + w.location.hash);
+    await wait(40);
+  };
+  const safe = () => {
+    const writes = sent.filter(f => !["hello","rooms_list","room_mark_read","term_list","subscribe"].includes(f.type));
+    assert(!writes.length, "unexpected socket actions: " + writes.map(f => f.type));
+    assert(requests.every(([,verb]) => verb === "GET"), "link sent a request that could change data");
+    assert(!get("dialog[open]") && el("term-open").hidden, "no dialog or terminal opened");
+  };
+  const copy = async () => {
+    copied = "";
+    click("more-btn");
+    click("copy-page-link");
+    await wait(5);
+    click("more-btn");
+    assert(copied && copied === w.location.href && !new URL(copied).search, "clean copy matches address: " + copied);
+    return copied;
+  };
+  return {w, d, get, el, click, sent, requests, receive, welcome, state, snapshot, start, at, safe, copy};
+}
+
+async function check(width) {
+  const frame = document.createElement("iframe");
+  frame.width = width;
+  const fresh = hash => load(frame, location.pathname + "?token=private-token" + hash);
+  const fits = b => assert(b.d.documentElement.scrollWidth <= width, "page fits at " + b.w.location.hash);
+  const current = (b, name) => b.el("nav-" + name).getAttribute("aria-selected") === "true";
+  let b = await fresh("");
+  b.start();
+  await b.at("#room=" + last.id);
+  b.get('[data-room="' + first.id + '"]').click();
+  await b.at(room);
+  const draft = b.el("draft"), to = b.el("send-to");
+  to.value = id(5);
+  to.dispatchEvent(new b.w.Event("change"));
+  draft.value = "Keep my draft";
+  draft.dispatchEvent(new b.w.Event("input"));
+  b.get("#agents .item-link").click();
+  await b.at(agent);
+  assert(b.get("#agents .terminal-link").hash === pinned, "agent offers a direct link to the saved tab");
+  assert(to.value === id(5) && draft.value === "Keep my draft", "agent link preserves recipient and draft");
+  assert(b.get("#agents [data-linked]").dataset.agent === worker.id, "agent card selected");
+  b.click("nav-machines");
+  await b.at("#machines");
+  const computer = b.get("#machines article:last-of-type .item-link");
+  assert(computer.hash.startsWith("#machines&machine="), "machine link");
+  computer.click();
+  await b.at(computer.hash);
+  assert(b.get("#machines [data-linked]").textContent.includes(machine.name), "exact computer");
+  const machineLink = await b.copy();
+  b.click("nav-input");
+  await b.at("#input");
+  b.get("#waiting .item-link").click();
+  const question = "#input&question=" + worker.question_id;
+  await b.at(question);
+  assert(b.get("#waiting [data-linked]").dataset.ask === worker.question_id, "exact question");
+  const inputLink = await b.copy();
+  const git = b.get("#git-input .item-link");
+  git.click();
+  await b.at(git.hash);
+  assert(b.get("#git-input [data-linked]"), "exact prompt");
+  const promptLink = await b.copy();
+  b.w.history.back();
+  await b.at(question);
+  b.w.history.back();
+  await b.at("#input");
+  b.w.history.back();
+  await b.at(computer.hash);
+  b.w.history.forward();
+  await b.at("#input");
+  b.get("#waiting .see-in-chat").click();
+  await b.at(room + "&m=" + worker.question_id);
+  assert(b.get("#history .linked") && to.value === id(5) && draft.value === "Keep my draft", "message link stays safe");
+  b.w.history.back();
+  await b.at("#input");
+  b.w.history.forward();
+  await b.at(room + "&m=" + worker.question_id);
+  b.click("nav-terms");
+  await b.at("#terminals");
+  const rows = [...b.d.querySelectorAll("#term-pick a.term-item")];
+  const recent = [...b.d.querySelectorAll("#recent-sessions a")];
+  assert(rows.length === 3 && recent.length === 2 && recent[0].href === rows[1].href && recent[1].href === rows[0].href,
+    "picker and Recent agree on identical names on different computers");
+  const sessionLink = rows[1].href, exitedLink = rows[2].href;
+  for (const url of [machineLink,inputLink,promptLink,sessionLink,exitedLink]) {
+    assert(!/private-token|build|studio|subject|pane|generation|project|\?/i.test(url), "no sensitive URL fields");
+  }
+  fits(b);
+  b.safe();
+  // A copied link in a fresh browser, followed by a real reload. Delay data,
+  // repeat it, then remove the target. Only the matching card should open.
+  for (const [url, section, selector] of [[machineLink,"machines","#machines"],[inputLink,"input","#waiting"],[promptLink,"input","#git-input"]]) {
+    b = await load(frame, url);
+    b.welcome([]);
+    b.state([last]);
+    assert(current(b, section) && !b.el("route-notice").hidden, "wait in " + section);
+    b.snapshot(hosts);
+    b.state();
+    assert(b.get(selector + " [data-linked]") && b.el("route-notice").hidden, "delayed card " + selector);
+    fits(b);
+    b.safe();
+    b = await load(frame);
+    b.start();
+    b.start();
+    assert(b.w.location.href === url && b.get(selector + " [data-linked]"), "restore " + selector);
+    b.snapshot([]);
+    b.state([last]);
+    assert(!b.el("route-notice").hidden && current(b, section), "missing target stays in " + section);
+    b.safe();
+  }
+
+  b = await fresh(pinned);
+  b.welcome([]);
+  b.state([last]);
+  assert(!b.el("room-empty").hidden && b.el("room-detail").hidden, "missing room does not fall back");
+  b.state();
+  assert(b.get("#room-terminal-empty button").disabled, "wait for exact machine");
+  b.snapshot(hosts);
+  assert(!b.get("#room-terminal-empty button").disabled && b.el("room-agent-switch").value, "live exact tab");
+  b.state([{...first, agents:[{...worker, tab:{...tab,id:"b".repeat(32)}}]},last]);
+  assert(!b.el("room-agent-switch").value && !b.get("#room-terminal-empty button") &&
+    b.el("room-terminal-empty").textContent.includes("changed"), "replaced tab clears selection without substituting another pin");
+  b.state();
+  await b.at(pinned);
+  assert(b.get("#room-terminal-empty button") && !b.el("room-terminals").hidden, "exact pin comes back without attaching");
+  b.safe();
+  b.click("return-room");
+  await b.at(room);
+  b.w.history.back();
+  await b.at(pinned);
+  assert(!b.get("#room-terminal-empty button").disabled, "Back restores the exact preview");
+  fits(b);
+  b.safe();
+  b = await fresh(room + "&panel=terminals");
+  b.start();
+  assert(!b.el("room-terminals").hidden && !b.el("room-agent-switch").value &&
+    !b.get("#room-terminal-empty button"), "generic panel never selects even the only tab");
+  b.el("room-agent-switch").dispatchEvent(new b.w.Event("change"));
+  b.state([{...first, agents:[]},last]);
+  assert(b.el("room-terminal-empty").textContent.includes("No agent terminals"), "empty terminal panel");
+  b.state();
+  fits(b);
+  b.safe();
+  b = await fresh(pinned);
+  b.start();
+  b = await load(frame);
+  b.start();
+  await b.at(pinned);
+  b.safe();
+  b.get("#room-terminal-empty button").click();
+  const attach = b.sent.find(f => f.type === "term_open_tab");
+  assert(attach && attach.payload.tab.id === tab.id && !b.sent.some(f => f.type === "term_open"), "explicit exact tab open only");
+
+  b = await load(frame, sessionLink);
+  b.welcome([other]);
+  b.state();
+  assert(!b.get("#term-target button") && current(b, "terms"), "same name elsewhere is unavailable");
+  b.snapshot(hosts);
+  b.start();
+  assert(b.get("#term-target strong").textContent === "build on studio" &&
+    b.get("#term-target button").getBoundingClientRect().bottom <= frame.clientHeight, "bring exact session into view");
+  assert(await b.copy() === sessionLink, "copy exact terminal");
+  fits(b);
+  b.safe();
+  b = await load(frame);
+  b.start();
+  b.safe();
+  b.get("#term-target button").click();
+  const open = b.sent.find(f => f.type === "term_open");
+  assert(open && open.payload.machine === "studio" && open.payload.session === "build", "only open the chosen session");
+  b.receive("term_opened", {...open.payload, stream:"sample"});
+  assert(b.el("start-typing").checked && !b.el("term-type").classList.contains("on") &&
+    !b.sent.some(f => f.type === "term_input"), "links never inherit automatic typing");
+  b = await load(frame, exitedLink);
+  b.start();
+  b.snapshot(hosts);
+  assert(!b.get("#term-target button") && b.el("term-target").textContent.includes("exited"), "no resume");
+  b.get("#term-pick [aria-current]").click();
+  b.safe();
+
+  b = await fresh("#rooms&filter=closed");
+  b.start();
+  assert(b.el("room-detail").hidden && b.get('#room-filter [aria-pressed=true]').dataset.status === "closed", "explicit list and filter");
+  b.click("nav-chats");
+  await b.at("#chats&session=" + chats[0].id);
+  b.el("command").value = "First chat only";
+  b.get("#session-list li:last-child a").click();
+  const chat = "#chats&session=" + chats[1].id;
+  await b.at(chat);
+  assert(!b.el("command").value, "a draft cannot move into a different chat");
+  b.click("nav-chats");
+  b.w.history.back();
+  await b.at("#chats&session=" + chats[0].id);
+  assert(b.el("command").value === "First chat only", "Back restores the draft without a duplicate tab entry");
+  b.w.history.forward();
+  await b.at(chat);
+  b.start();
+  assert(b.get("#session-list .active").textContent.includes("Second") && b.sent.at(-1).payload.session_id === chats[1].id,
+    "select and resubscribe the exact chat");
+  await b.copy();
+  b = await load(frame);
+  b.start();
+  assert(b.get("#session-list .active").textContent.includes("Second"), "reload exact chat");
+  b.receive("sessions", {sessions:[chats[0]]});
+  assert(!b.el("chat-unavailable").hidden && !b.get("#session-list .active"), "deleted chat");
+  b.welcome(hosts, false);
+  assert(current(b, "chats") && b.el("chat-unavailable").textContent.includes("disabled"), "disabled Chats");
+  b.safe();
+  for (const bad of ["#terminals&session=bogus", "#input&question=" + id(4) + "&question=" + id(4), "#machines&command=private-token"]) {
+    b.w.location.hash = bad;
+    await b.at(bad.split("&")[0]);
+    b.state();
+    assert(!b.el("route-notice").hidden && !b.w.location.href.includes("private-token"), "strip invalid route " + bad);
+    b.safe();
+  }
+  frame.remove();
+}
+
+if (self === top) {
+  const result = document.querySelector("#result");
+  try {
+    source = await (await fetch("/web/index.html")).text();
+    for (const width of [390,1440]) {
+      try { await check(width); } catch (e) { throw Error(width + ": " + e.message + " " + e.stack); }
+    }
+    result.textContent = "PASS · 390, 1440 · " + theme;
+  } catch (e) { result.textContent = String(e); }
+}
+</script>

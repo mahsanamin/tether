@@ -1,25 +1,25 @@
-import { createPrompts } from "./prompts.js?v=60";
-import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=60";
-import { button, el, node, uuid } from "./dom.js?v=60";
-import { createConversation } from "./conversation.js?v=60";
-import { createFileCards } from "./filecards.js?v=60";
-import { createTray } from "./filetray.js?v=60";
-import { agentTab, createDock } from "./dock.js?v=60";
-import { offersManagement } from "./management.js?v=60";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=60";
-import { createAddress } from "./links.js?v=60";
-import { createQuotes } from "./quotes.js?v=60";
-import { createMembers } from "./members.js?v=60";
-import { createReply } from "./reply.js?v=60";
-import { createReuse } from "./reuse.js?v=60";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=60";
-import { createTabPicker, roomTabs, sameTab } from "./room-tabs.js?v=60";
-import { createRoomMenu } from "./roommenu.js?v=60";
-import { createSetup, PURPOSES } from "./setup.js?v=60";
-import { countText } from "./files.js?v=60";
-import { excerpt, prose, sender } from "./turns.js?v=60";
-import { usageOf } from "./usage.js?v=60";
-import { createWork, roomActions } from "./work.js?v=60";
+import { createPrompts } from "./prompts.js?v=61";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=61";
+import { button, el, node, uuid } from "./dom.js?v=61";
+import { createConversation } from "./conversation.js?v=61";
+import { createFileCards } from "./filecards.js?v=61";
+import { createTray } from "./filetray.js?v=61";
+import { agentTab, createDock, tabTarget } from "./dock.js?v=61";
+import { offersManagement } from "./management.js?v=61";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=61";
+import { isUuid, itemLink, linkTo } from "./links.js?v=61";
+import { createQuotes } from "./quotes.js?v=61";
+import { createMembers } from "./members.js?v=61";
+import { createReply } from "./reply.js?v=61";
+import { createReuse } from "./reuse.js?v=61";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=61";
+import { createTabPicker, roomTabs, sameTab } from "./room-tabs.js?v=61";
+import { createRoomMenu } from "./roommenu.js?v=61";
+import { createSetup, PURPOSES } from "./setup.js?v=61";
+import { countText } from "./files.js?v=61";
+import { excerpt, prose, sender } from "./turns.js?v=61";
+import { usageOf } from "./usage.js?v=61";
+import { createWork, roomActions } from "./work.js?v=61";
 
 const chatAgents = r => (r?.agents || []).filter(a => a.kind !== "terminal");
 
@@ -69,7 +69,8 @@ const CONFIRM = {
   room_restore: ["Restore", "Restore room", "The room moves back to Closed. Reopen it there to work in it again."],
 };
 
-export function createRooms(send, navigate, openLive, terms, token) {
+export function createRooms(send, navigation, openLive, terms, token) {
+  const { address: bar, navigate, showView, openSidebar } = navigation;
   const draft = el("draft"), history = el("history");
   const sendTo = el("send-to"), list = el("mention-list"), chips = el("recipient-chips");
   const modal = el("room-modal"), form = el("room-form"), fields = form.elements;
@@ -116,62 +117,148 @@ export function createRooms(send, navigate, openLive, terms, token) {
   function select(id, to, target) {
     save();
     if (selected !== id) talk.leave();
-    openSaved = null;
+    if (dock.shown()) dock.leave();
+    openSaved = wanted = null;
     closeMenu();
     lost = false;
     notice();
-    if (!target) bar.push(id);
+    if (!target) {
+      talk.unmark();
+      bar.push({ room: id });
+    }
     selected = id;
     try { sessionStorage.setItem("tether-room", id); } catch {}
-    draft.value = drafts.get(id)?.text || "";
+    if (draft.value !== (drafts.get(id)?.text || "")) draft.value = drafts.get(id)?.text || "";
     if (to && !draft.value) drafts.set(id, { text: "", to });
     el("toggle-agents").setAttribute("aria-expanded", "false");
-    reveal = id;
-    navigate("rooms");
+    reveal = target?.filter ? null : id;
+    showView("rooms");
+    if (target?.filter) showList(target.filter);
     render();
   }
 
   // ---------- links ----------
-  // A link waits for the first list of rooms, and for an open form to close.
-  let wanted = null, lost = false;
+  let wanted, lost = false, landed;
   function notice(text) {
     const box = el("link-notice");
     box.hidden = !text;
     box.replaceChildren(...(text ? [node("span", text), button("Dismiss", () => notice())] : []));
   }
-  const dialogOpen = () => !!document.querySelector("dialog[open]");
+  function showList(filter) {
+    listTools.filter(filter);
+    if (narrow.matches) openSidebar();
+  }
+  function clearRoom() {
+    talk.leave();
+    talk.clear();
+    closeMenu();
+    dock.leave();
+    selected = openSaved = reveal = undefined;
+    draft.value = "";
+    el("toggle-agents").setAttribute("aria-expanded", "false");
+  }
+  // A link may arrive before a list, or while the server is reconnecting.
+  // Only that same destination can consume later data.
   function follow() {
-    if (!wanted) return;
-    if (dialogOpen()) return feedback();
-    const { bad, room: id, message } = wanted, r = rooms.find(item => item.id === id);
-    if (!r && !bad && !online()) return;
-    const { pushed } = wanted;
+    if (!wanted || bar.waiting || wanted !== bar.current) return;
+    const target = wanted, { room: id, message, bad } = target;
+    const r = rooms.find(item => item.id === id);
+    if (id && !r && !online()) return showView("rooms");
     wanted = null;
     if (!r) {
-      navigate("rooms");
-      const text = bad ? "This is not a complete room link, so nothing was opened. Copy it again."
-        : "The room in this link is not here. It may have been deleted, or the link belongs to another Tether.";
-      if (!room() && !bad) lost = true;
-      if (!lost) notice(text);
+      save();
+      clearRoom();
+      lost = !!id || bad;
+      showView("rooms");
+      if (!lost) showList(target.filter || "open");
+      notice(bad ? "This is not a complete room link, so nothing was opened. Copy it again."
+        : id ? "The room in this link is not here. It may have been deleted, or the link belongs to another Tether." : "");
+      if (id) wanted = target;
       return render();
     }
-    const found = !message || r.messages.some(m => m.id === message);
-    if (pushed) bar.push(id, message);
-    // The conversation must be in view to show a message.
     if (dock.shown()) dock.leave();
-    if (matchMedia("(max-width: 1100px)").matches) aside();
-    if (message && found) talk.want({ room: id, message });
-    select(id, undefined, { message });
-    if (!found) notice("That message is no longer in this room. A room keeps only its latest messages.");
+    if (!message || matchMedia("(max-width: 1100px)").matches) aside();
+    const found = message && r.messages.some(m => m.id === message);
+    if (found) talk.want(target);
+    else talk.unmark();
+    select(id, undefined, target);
+    if (target.tab || target.progress || target.panel === "terminals") {
+      if (!dock.preview(target)) notice("This room is closed. Its terminals are unavailable.");
+    }
+    else if (["details", "results", "links"].includes(target.panel)) work.open(target.panel);
+    else if (target.panel === "agents" || target.agent || target.request || target.member) revealPeople();
+    locate(target);
   }
-  // From the address bar, back and forward, or a link in this page.
   function visit(target, pushed) {
-    wanted = { ...target, pushed };
+    if (pushed) return bar.go(target);
+    wanted = target;
+    openSaved = null;
     follow();
   }
-  const bar = createAddress(target => visit(target));
-  document.addEventListener("close", () => queueMicrotask(follow), true);
-  wanted = bar.read();
+  function home() {
+    let last;
+    try { last = sessionStorage.getItem("tether-room"); } catch {}
+    return room() || rooms.find(r => r.id === last) || rooms.filter(isOpen).at(-1) || rooms.at(-1);
+  }
+
+  // Mark the exact card again after redraws, but scroll only on arrival or
+  // when a delayed result first appears. No action button is activated.
+  function locate(target) {
+    const t = target || bar.current;
+    if (!t || t.view !== view || bar.waiting || wanted) return;
+    const note = el("route-notice");
+    document.querySelector("[data-linked]")?.removeAttribute("data-linked");
+    let items, field, id, missing;
+    if (view === "machines" && t.machine) {
+      [items, field, id] = ["#machines [data-machine]", "machine", t.machine];
+      missing = connected ? "This computer is unavailable. Check its connection or saved setup." : "Waiting for the computer list.";
+    } else if (view === "input" && t.prompt) {
+      [items, field, id] = ["#git-input [data-prompt]", "prompt", t.prompt];
+      missing = connected ? "This Git prompt is no longer available. It may have been answered or the computer is offline." : "Waiting for Git prompts.";
+    } else if (view === "input" && (t.question || t.agent)) {
+      [items, field, id] = ["#waiting [data-ask]", t.question ? "ask" : "agent", t.question || t.agent];
+      missing = online() ? "This question is no longer waiting for input." : "Waiting for questions.";
+    } else if (view === "rooms" && room() && t.room === selected && !t.tab && !t.progress) {
+      if (t.message) {
+        if (!room().messages.some(m => m.id === t.message)) {
+          if (landed !== null) notice("That message is no longer in this room. A room keeps only its latest messages.");
+          landed = null;
+        } else {
+          if (landed === null && !target) { notice(); talk.show(t.message); }
+          landed = t;
+        }
+        return;
+      }
+      if (t.question) {
+        [items, field, id] = ["#room-questions [data-ask]", "ask", t.question];
+        missing = online() ? "This question is no longer waiting for input." : "Waiting for questions.";
+      } else if (t.agent || t.member || t.request) {
+        field = t.agent ? "agent" : t.member ? "member" : "request";
+        items = "#roster [data-" + field + "]";
+        id = t[field];
+        missing = "This " + (t.agent ? "agent" : t.member ? "invited session" : "agent request") + " is no longer in this room.";
+      }
+    }
+    if (!items) {
+      if (!t.bad) note.hidden = true;
+      landed = undefined;
+      return;
+    }
+    const matches = [...document.querySelectorAll(items)].filter(c => c.dataset[field] === id);
+    const card = matches.length === 1 && matches[0];
+    note.hidden = !!card;
+    if (!card) {
+      landed = null;
+      note.textContent = missing;
+      return;
+    }
+    card.setAttribute("data-linked", "");
+    if (target || landed !== t) {
+      if (card.matches("details")) card.open = true;
+      card.scrollIntoView({ block: "center" });
+      landed = t;
+    }
+  }
 
   // Unread counts are kept per browser: room id to the id of the last message
   // seen. Ids only, never text. Without localStorage they live in memory.
@@ -327,7 +414,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
       || (changing && agent ? agentProblem(agent, machines) : "") || (approving() && some ? writeProblem() : "") || copied;
     const blocked = life ? ["room_delete", "room_close", "room_archive"].includes(operation) && formRoom()?.agents.some(mustStop)
       : editing ? agent?.state !== "idle" : changing ? agent?.state !== "idle" || agent.paused : agent && mustStop(agent);
-    const parked = wanted ? "Close this window to open the link." : "";
+    const parked = bar.waiting ? "Close this window to open the link." : "";
     const warning = renamed ? "Now called “" + formRoom().title + "” in another browser. Rename replaces that title."
       : !blocked ? "" : editing || changing ? "Wait until @" + target.name + " is ready" + (agent?.paused ? " and not paused" : "") + " before you save."
       : "Stop active agents first, including any awaiting input or confirmation.";
@@ -394,7 +481,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
       return finish((pending.before || "") + (p.message || "Request failed. Try again."));
     }
     const { type: action, payload, raw, done, quote, focus } = pending;
-    const here = !wanted && !document.hidden && (modal.open || focus)
+    const here = !bar.waiting && !wanted && !document.hidden && (modal.open || focus)
       && (view === "rooms" || (view === "terminals" && action === "room_create"));
     done?.(p);
     if (action === "room_create") setup.saved(payload);
@@ -402,11 +489,13 @@ export function createRooms(send, navigate, openLive, terms, token) {
     if (["room_send", "room_note"].includes(action)) written(payload.room_id, raw, quote);
     modal.close();
     finish();
+    if (bar.waiting) return;
     if (action === "room_create" || action === "room_agent_add") {
       const a = payload.agent || payload;
       if (a.kind === "terminal") {
         if (!here) return;
-        select(p.room_id);
+        bar.push(tabTarget(p.room_id, agentTab({ ...a, id: p.agent_id }, false)));
+        select(p.room_id, undefined, true);
         openSaved = { room: p.room_id, id: p.agent_id, ...a };
         followSaved(true);
       } else select(p.room_id, p.agent_id);
@@ -606,10 +695,13 @@ export function createRooms(send, navigate, openLive, terms, token) {
   el("add-agent").onclick = () => edit("room_agent_add");
   el("toggle-agents").onclick = e => {
     const b = e.currentTarget;
-    b.setAttribute("aria-expanded", String(b.getAttribute("aria-expanded") !== "true"));
+    const open = b.getAttribute("aria-expanded") !== "true";
+    b.setAttribute("aria-expanded", String(open));
     aside();
+    bar.push(open ? { room: selected, panel: "agents" } : dock.target() || { room: selected });
+    locate();
   };
-  el("input-shortcut").onclick = () => navigate("input");
+  linkTo(el("input-shortcut"), { view: "input" }, () => navigate("input"));
   for (const id of ["connect-from-rooms", "connect-machine"]) {
     el(id).onclick = () => {
       navigate("machines");
@@ -721,7 +813,11 @@ export function createRooms(send, navigate, openLive, terms, token) {
   }
   // Address an agent explicitly, replacing any leading @name in the draft.
   function address(id) {
-    if (dock.shown()) dock.leave();
+    if (dock.shown() || bar.current?.panel === "agents" || bar.current?.agent) {
+      dock.leave();
+      bar.push({ room: selected });
+      locate();
+    }
     draft.value = draft.value.replace(/^\s*@[\w-]+\s*/, "");
     remember(id);
     compose();
@@ -897,6 +993,19 @@ export function createRooms(send, navigate, openLive, terms, token) {
   }
 
   const opened = new Set(), extras = new Set(); // agent details and More left open
+  // An ordinary click is an explicit terminal choice. Copying or opening the
+  // address in another tab only shows a preview in that browser.
+  function terminalChoice(t, label, open, disabled, cls, roomId = selected) {
+    if (!disabled && (t.progress || t.tab) && isUuid(roomId) && isUuid(t.agent)) {
+      const link = linkTo(node("a", label, cls), tabTarget(roomId, t), () => {
+        if (link.isConnected) open(t);
+      });
+      return link;
+    }
+    const b = button(label, () => open(t), cls);
+    b.disabled = disabled;
+    return b;
+  }
   function agentCard(a) {
     const card = node("article", null, "agent-card");
     accent(card, a);
@@ -914,8 +1023,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
       card.append(head);
       if (!isOpen(room())) return card;
       const actions = node("div", null, "actions");
-      const view = button("Open terminal", open, "terminal-link");
-      view.disabled = !live;
+      const view = terminalChoice(t, "Open terminal", open, !live, "terminal-link");
       const change = button("Change tab", () => link(a), "attach");
       const remove = button("Remove", () => edit("room_agent_remove", a), "danger remove-agent");
       change.disabled = remove.disabled = locked();
@@ -969,8 +1077,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
     if (a.terminal) {
       const t = agentTab(a, false), exists = dock.listed(t);
       const text = a.tab ? a.tab.name + (exists ? "" : " · Unavailable") : "Choose a tab in " + a.terminal;
-      const shortcut = button("›_ " + text, () => dock.open(t), "terminal-link");
-      shortcut.disabled = !online() || (!!a.tab && !exists);
+      const shortcut = terminalChoice(t, "›_ " + text, dock.open, !online() || (!!a.tab && !exists), "terminal-link");
       shortcut.title = a.machine + " / " + a.terminal;
       actions.append(shortcut);
     }
@@ -1056,9 +1163,10 @@ export function createRooms(send, navigate, openLive, terms, token) {
   };
   // The one way into an agent's progress, on its card, while it works and on
   // its question. Always the read only display of the current turn.
-  function progressButton(a, open, named) {
-    const tab = agentTab(a, true), b = button("View progress" + (named ? " of @" + a.name : ""), () => open(tab), "view-progress");
-    b.disabled = !online() || !dock.listed(tab);
+  function progressButton(a, open, named, roomId) {
+    const tab = agentTab(a, true);
+    const b = terminalChoice(tab, "View progress" + (named ? " of @" + a.name : ""), open,
+      !online() || !dock.listed(tab), "view-progress", roomId);
     b.title = b.disabled ? "Waiting for progress on " + a.machine : "Read only progress of @" + a.name + " on " + a.machine;
     b.setAttribute("aria-label", "View progress of @" + a.name + " on " + a.machine);
     return b;
@@ -1083,6 +1191,10 @@ export function createRooms(send, navigate, openLive, terms, token) {
     const card = a => {
       const item = agentCard(a);
       item.dataset.agent = a.id;
+      const target = { room: r.id, agent: a.id };
+      if (isUuid(r.id) && isUuid(a.id)) {
+        item.querySelector(".address-agent").after(itemLink(target, "@" + a.name, () => bar.go(target)));
+      }
       return item;
     };
     if (!supports("room_agent_pause")) box.replaceChildren(...r.agents.map(card));
@@ -1097,7 +1209,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
     }
     // A redraw must not drop keyboard focus out of the panel.
     if (agentFocus) [...box.querySelectorAll(".agent-card")].find(c => c.dataset.agent === agentFocus[0])
-      ?.querySelectorAll("button,summary").forEach(b => { if (b.textContent === agentFocus[1]) b.focus({ preventScroll: true }); });
+      ?.querySelectorAll("button,summary,a").forEach(b => { if (b.textContent === agentFocus[1]) b.focus({ preventScroll: true }); });
     el("hold-agents").hidden = !isOpen(r) || !supports("room_agent_pause") || r.agents.filter(holdable).length < 2;
     el("hold-agents").disabled = locked();
     const waits = r.agents.filter(a => duty(a) === "question"), summary = el("agent-summary"), parts = workload(r);
@@ -1150,7 +1262,10 @@ export function createRooms(send, navigate, openLive, terms, token) {
     dismiss: () => finish(),
     clear() { if (!pending && failure) finish(); },
     review: q => edit("room_agent_request_approve", null, null, null, q),
-    reveal: revealPeople,
+    reveal() {
+      revealPeople();
+      bar.push({ room: selected, panel: "agents" });
+    },
     open: target => visit(target, true), showAgent: (id, agent) => showPerson(id, "agent", agent),
   });
   // Bring the panel with sessions and agents into view.
@@ -1187,8 +1302,8 @@ export function createRooms(send, navigate, openLive, terms, token) {
   }
   // The open room keeps its place and draft. Another one is opened as usual.
   function enter(id) {
-    if (id === selected && view === "rooms") navigate("rooms");
-    else select(id);
+    if (id === selected && view === "rooms") showView("rooms");
+    else select(id, undefined, true);
     return room()?.id === id;
   }
   function showPerson(id, kind, who) {
@@ -1199,6 +1314,9 @@ export function createRooms(send, navigate, openLive, terms, token) {
       return showQuestion(agent);
     }
     revealPeople();
+    const field = kind === "request" ? "request" : kind === "invited" ? "member" : "agent";
+    bar.push(who ? { room: id, [field]: who } : { room: id, panel: "agents" });
+    locate();
     if (kind === "request" || kind === "invited") return people.show(who);
     const card = [...el("agents").querySelectorAll(".agent-card")].find(c => !agent || c.dataset.agent === who);
     card?.scrollIntoView({ block: "nearest" });
@@ -1358,14 +1476,17 @@ export function createRooms(send, navigate, openLive, terms, token) {
     machines: () => machines,
     viewing: () => view === "rooms",
     choose: a => link(a, true),
-    opening() {
+    opening(t) {
       openSaved = null;
       aside();
+      bar.push(tabTarget(selected, t));
+      locate();
       el("toggle-agents").setAttribute("aria-expanded", "false");
     },
   });
   el("return-room").onclick = () => {
     dock.leave();
+    bar.push({ room: selected });
     render();
     (el("room-compose").hidden ? el("show-terminals") : draft).focus({ preventScroll: true });
   };
@@ -1385,12 +1506,15 @@ export function createRooms(send, navigate, openLive, terms, token) {
     markRead(r);
     roomList(r);
     roomMenu.draw();
+    locate();
   }
   // One row per room: the room itself, and its menu.
   const lines = new Map();
   function line(item, current) {
     if (!lines.has(item.id)) {
-      const made = node("div", null, "room-line"), b = button("", () => select(item.id)), more = button("⋯", null, "room-more");
+      const made = node("div", null, "room-line"), more = button("⋯", null, "room-more");
+      const b = isUuid(item.id) ? linkTo(node("a"), { room: item.id }, () => select(item.id))
+        : button("", () => select(item.id));
       b.dataset.room = more.dataset.more = item.id;
       roomMenu.trigger(more, () => item.id);
       made.append(b, more);
@@ -1417,6 +1541,10 @@ export function createRooms(send, navigate, openLive, terms, token) {
     return made;
   }
   function roomList(r) {
+    const back = view !== "rooms" && home();
+    const destination = back ? { room: back.id } : { view: "rooms" };
+    if (back && back === r && statusOf(r) !== listTools.status) destination.filter = listTools.status;
+    linkTo(el("nav-rooms"), destination, () => bar.go(destination));
     if (reveal && rooms.some(item => item.id === reveal)) {
       listTools.reveal(rooms.find(item => item.id === reveal));
       reveal = null;
@@ -1450,6 +1578,8 @@ export function createRooms(send, navigate, openLive, terms, token) {
       if (lost) empty(el("room-empty"), "Room not found", "The room in this link is not here. It may have been deleted, or the link belongs to another Tether. No other room was opened.",
         ...(rooms.length ? ["Open the latest room", () => select(ordered()[0].id)] : ["Create room", el("new-room").onclick]));
       else if (!ready || selected) empty(el("room-empty"), "Waiting for rooms", "Your rooms will appear when Tether syncs.");
+      else if (rooms.length) empty(el("room-empty"), "Choose a room", "Choose a conversation from the room list or create a new room.",
+        "Room list", () => showList(bar.current?.filter || "open"));
       else empty(el("room-empty"), "Create your first room", "Bring your agents and terminals together for one project.", "Create room", el("new-room").onclick);
       return;
     }
@@ -1538,14 +1668,14 @@ export function createRooms(send, navigate, openLive, terms, token) {
   // The exact session behind a question. Both open view only.
   const sessionTabs = a => [a.session && agentTab(a, true), a.terminal && agentTab(a, false)].filter(t => t && online() && dock.listed(t));
   const sessionKey = a => sessionTabs(a).map(t => [t.machine, t.session, t.tab]);
-  function sessionButtons(a, open) {
+  function sessionButtons(a, open, roomId) {
     return sessionTabs(a).map(t => {
       if (t.progress) {
-        const b = progressButton(a, open);
+        const b = progressButton(a, open, false, roomId);
         b.classList.add("open-session");
         return b;
       }
-      const b = button("Open " + t.tab.name, () => open(t), "open-session");
+      const b = terminalChoice(t, "Open " + t.tab.name, open, false, "open-session", roomId);
       b.title = t.label + " · " + t.session + " on " + t.machine;
       return b;
     });
@@ -1653,8 +1783,13 @@ export function createRooms(send, navigate, openLive, terms, token) {
       const head = node("div", null, "room-row");
       const label = node("div", null, "identity");
       label.append(node("strong", "@" + a.name), node("small", "Needs input"));
-      const jump = button("See in chat", () => talk.show(a.question_id), "see-in-chat");
-      head.append(portrait(a), label, jump);
+      const jump = button("See in chat", () => visit({ room: r.id, message: a.question_id }, true), "see-in-chat");
+      const target = { room: r.id, question: a.question_id };
+      head.append(portrait(a), label, itemLink(target, "question from @" + a.name, () => bar.go(target)), jump);
+      summary.onclick = () => {
+        bar.push(card.open ? { room: r.id } : target);
+        queueMicrotask(() => locate());
+      };
       const [reply, answer] = replyBox(r, a, focus);
       const actions = node("div", null, "actions");
       if (a.paused) {
@@ -1675,6 +1810,8 @@ export function createRooms(send, navigate, openLive, terms, token) {
     if (dock.shown()) dock.leave();
     const card = [...el("room-questions").children].find(c => c.dataset.agent === a.id);
     if (!card) return;
+    bar.push({ room: selected, question: a.question_id });
+    locate();
     card.open = true;
     card.scrollIntoView({ block: "nearest" });
     card.querySelector("textarea").focus({ preventScroll: true });
@@ -1700,14 +1837,17 @@ export function createRooms(send, navigate, openLive, terms, token) {
       const head = node("div", null, "room-row");
       const label = node("div", null, "identity");
       label.append(node("strong", "@" + a.name), node("small", r.title + " · " + a.machine));
-      head.append(portrait(a), label, button("Open room", () => select(r.id, a.id)));
+      const target = { view: "input", ...a.question_id ? { question: a.question_id } : { agent: a.id } };
+      label.querySelector("strong").after(itemLink(target, "input from @" + a.name, () => bar.go(target)));
+      head.append(portrait(a), label, button("Open room", () => select(r.id)));
       card.append(head);
       card.dataset.ask = a.question_id;
+      card.dataset.agent = a.id;
       const actions = node("div", null, "actions");
       actions.append(...sessionButtons(a, t => {
-        select(r.id);
+        select(r.id, undefined, true);
         dock.open(t);
-      }));
+      }, r.id));
       if (a.question) {
         const [reply, answer] = replyBox(r, a, focus);
         if (r.messages.some(m => m.id === a.question_id)) actions.append(button("See in chat", () => visit({ room: r.id, message: a.question_id }, true), "see-in-chat"));
@@ -1767,9 +1907,14 @@ export function createRooms(send, navigate, openLive, terms, token) {
     });
     keepHelp(el("machines"), cards);
     if (!cards.length) el("machines").append(node("p", connected ? "No machines connected." : "Waiting for the server."));
+    if (view === "machines") locate();
   }
 
-  const listTools = createRoomList(() => render());
+  const listTarget = filter => ({ ...(bar.current?.room === selected && selected ? bar.current : { view: "rooms" }), filter });
+  const listTools = createRoomList(filter => {
+    if (filter) bar.push(listTarget(filter));
+    render();
+  }, listTarget);
   // Today as a time, earlier as a date, so the text never goes stale.
   function when(at) {
     const d = new Date(at), today = d.toDateString() === new Date().toDateString();
@@ -1795,12 +1940,18 @@ export function createRooms(send, navigate, openLive, terms, token) {
       render();
       draft.focus();
     },
-    closed: () => render(),
+    panel: panel => bar.push({ room: selected, panel }),
+    closed(focus) {
+      if (focus) bar.push(dock.target() || { room: selected });
+      render();
+    },
   });
   function openWork(focus) {
     el("toggle-agents").setAttribute("aria-expanded", "false");
     reply.close(false);
     work.open();
+    bar.push({ room: selected, panel: work.panel() });
+    locate();
     if (focus) el(focus).focus();
   }
   el("show-work").onclick = () => work.isOpen() ? work.close() : openWork();
@@ -1831,7 +1982,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
     el("session-rooms-list").replaceChildren(...found.map(([r, why, tab]) => {
       const b = button("", () => {
         roomsFor.close();
-        select(r.id);
+        select(r.id, undefined, viewing && tab?.tab);
         if (viewing && tab) dock.open(tab);
       });
       const twin = found.filter(([other]) => other.title === r.title).length > 1;
@@ -1845,6 +1996,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
   el("session-rooms-cancel").onclick = () => roomsFor.close();
 
   return {
+    visit, locate, feedback,
     current: () => selected,
     isProgress,
     usesTerminal(machine, name) {
@@ -1856,7 +2008,7 @@ export function createRooms(send, navigate, openLive, terms, token) {
     forSession,
     show(next) {
       view = next;
-      if (next !== "rooms") { openSaved = null; talk.leave(); }
+      if (next !== "rooms") { wanted = openSaved = null; notice(); talk.leave(); }
       el("workspace").hidden = ["chats", "terminals"].includes(next);
       for (const id of ["rooms", "machines", "input"]) el(id + "-view").hidden = next !== id;
       el("room-pane").hidden = next !== "rooms";
@@ -1909,21 +2061,27 @@ export function createRooms(send, navigate, openLive, terms, token) {
           if (entry?.to && !text?.trim() && !chatAgents(r).some(a => a.id === entry.to)) delete entry.to;
         }
         const gone = selected && !room();
-        if (gone) selected = undefined;
+        if (gone) {
+          const linked = view === "rooms" && bar.current?.room === selected && isUuid(selected) && !bar.waiting;
+          clearRoom();
+          delete history.dataset.room;
+          if (linked) {
+            lost = true;
+            bar.replace({ view: "rooms" });
+          }
+        }
         follow();
-        if (!room() && !lost) {
+        if (!room()) {
           if (operation !== "room_create" && !formRoom()) modal.close();
           picker.close();
-          el("toggle-agents").setAttribute("aria-expanded", "false");
-          let last;
-          try { last = sessionStorage.getItem("tether-room"); } catch {}
-          selected = (rooms.find(r => r.id === last) || rooms.filter(isOpen).at(-1) || rooms.at(-1))?.id;
-          reveal = selected;
-          if (gone || !bar.read()) bar.replace(selected);
-          draft.value = drafts.get(selected)?.text || "";
-          if (!selected) {
-            talk.clear();
-            closeMenu();
+          // Only an unaddressed start can use the browser's previous room.
+          // Never let background room data replace another view or a link.
+          if (view === "rooms" && !bar.waiting && !wanted && !lost
+              && (!bar.current || (gone && bar.current.room))) {
+            selected = home()?.id;
+            reveal = selected;
+            bar.replace(selected ? { room: selected } : { view: "rooms" });
+            draft.value = drafts.get(selected)?.text || "";
           }
         }
         if (dropped) notice("A room was deleted, and its reply draft went with it.");

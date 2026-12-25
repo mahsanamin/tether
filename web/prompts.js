@@ -1,3 +1,5 @@
+import { itemKey, itemLink } from "./links.js?v=61";
+
 // Keep the same input node while unrelated session snapshots arrive.
 export function createPrompts(list, send, openLive) {
   const panel = document.createElement("li");
@@ -16,6 +18,9 @@ export function createPrompts(list, send, openLive) {
     box.className = "question";
     const label = document.createElement("strong");
     label.textContent = session + " · " + machine + " · Pane " + pane;
+    const id = itemKey("prompt", machine, session, pane, generation);
+    box.dataset.prompt = id;
+    label.append(itemLink({ view: "input", prompt: id }, "Git prompt on " + machine + " in " + session + ", pane " + pane));
     const message = document.createElement("div");
     message.textContent = question;
     const actions = document.createElement("div");

@@ -1,5 +1,6 @@
 // Finding a session and remembering choices in this browser.
-import { button, el, node } from "./dom.js?v=60";
+import { el, node } from "./dom.js?v=61";
+import { linkTo } from "./links.js?v=61";
 
 // Every word must appear somewhere, in any order and in any part.
 export function matches(query, parts) {
@@ -70,7 +71,7 @@ export function createTypingDefault() {
 }
 
 // Only names are saved. Check the live list again at the point of selection.
-export function createRecents({ available, current, choose }) {
+export function createRecents({ available, current, choose, destination }) {
   const key = "tether-recent-terminals", limit = 6;
   const strip = el("term-recents"), list = el("recent-sessions");
   let pairs = [], drawn;
@@ -90,13 +91,13 @@ export function createRecents({ available, current, choose }) {
   function draw() {
     const t = current();
     const targets = pairs.filter(p => !same(p, t?.machine, t?.session) && available(...p));
-    const stamp = JSON.stringify(targets);
+    const stamp = JSON.stringify(targets.map(pair => destination(...pair)));
     if (drawn === stamp) return;
     drawn = stamp;
     strip.hidden = !targets.length;
     const focused = list.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
     list.replaceChildren(...targets.map(([machine, session]) => {
-      const b = button("", () => {
+      const b = linkTo(node("a"), destination(machine, session), () => {
         if (b.isConnected && available(machine, session)) choose(machine, session);
       });
       b.title = session + " on " + machine;
@@ -108,6 +109,11 @@ export function createRecents({ available, current, choose }) {
     if (focused) [...list.children].find(b => b.getAttribute("aria-label") === focused)?.focus();
   }
   list.onkeydown = e => {
+    if (e.key === " " && e.target.matches("a")) {
+      e.preventDefault();
+      e.target.click();
+      return;
+    }
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
     e.preventDefault();
     const items = [...list.children], i = items.indexOf(e.target);

@@ -2,11 +2,11 @@
 // folding, previews of linked messages, the message menu, and where the reader
 // is. A message already on screen is never rebuilt for unrelated news, so a
 // selection, focus or an open fold survives. It shows messages. It never sends.
-import { accent, portrait, tone } from "./identity.js?v=60";
-import { button, el, node, same } from "./dom.js?v=60";
-import { copyText, roomLink } from "./links.js?v=60";
-import { sessionMark } from "./members.js?v=60";
-import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=60";
+import { accent, portrait, tone } from "./identity.js?v=61";
+import { button, el, node, same } from "./dom.js?v=61";
+import { copyText, isUuid, linkTo, roomLink } from "./links.js?v=61";
+import { sessionMark } from "./members.js?v=61";
+import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=61";
 
 const LONG_CHARS = 1600, LONG_LINES = 20, GAP = 5 * 60000, NEAR = 64;
 
@@ -125,6 +125,12 @@ export function createConversation(ctx) {
     const by = node("div", null, "byline"), time = node("time", clock(m));
     time.dateTime = m.at;
     time.title = stamp(m);
+    if (isUuid(r.id) && isUuid(m.id)) {
+      const target = { room: r.id, message: m.id };
+      const link = linkTo(node("a", time.textContent), target, () => ctx.open(target));
+      link.title = "Link to this message";
+      time.replaceChildren(link);
+    }
     by.append(node("strong", label), ...(tag ? [node("span", tag, "turn-tag")] : []), time);
     const tools = node("div", null, "turn-tools");
     if (replyByAgent && m.text) {
@@ -540,6 +546,10 @@ export function createConversation(ctx) {
     atNewest: () => stick,
     // Show this message once its room is drawn.
     want(target) { wanted = target; },
+    unmark() {
+      wanted = null;
+      if (linked) { linked = null; mark(); }
+    },
     // The reply draft changed. The marks take room, so the reader stays in place.
     picks() {
       const hold = stick ? null : anchor();

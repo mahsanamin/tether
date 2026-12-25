@@ -462,7 +462,21 @@ Right-click a message, or use its **...** button, for **Copy link**,
 browser's own menu. Tab to a **...** button, then use Up and Down to move
 between messages and Left and Right to reach the actions on a reply.
 
-**Links.** A message link looks like
+### Links
+
+Choose **More** in the top bar, then **Copy link**, or copy the browser
+address. Use **Link** on an agent, machine or question to select that
+card first. A message timestamp, room, session or **Recent** entry also
+has a link you can open in a new tab. Back, Forward and reload keep your
+place. Choose **Rooms** while in a room to show the room list and pick
+an **Open**, **Closed** or **Archived** filter.
+
+A terminal link shows the computer and session, or the saved tab in a
+room. You must choose **Open** or **Open terminal** to connect. The view
+starts with typing off. A link cannot resume an exited session. If a
+destination is unavailable, Tether explains why and waits for it.
+
+A message link looks like
 `https://tether.example.com/#room=<room id>&m=<message id>`. Leave out `&m=`
 to link to the room. Links from `tether-mcp` and `tether-room` have the same
 form. Opening one shows the message and highlights it. It never sends,

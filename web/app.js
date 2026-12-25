@@ -1,8 +1,9 @@
-import { createRooms } from "./rooms.js?v=60";
+import { createRooms } from "./rooms.js?v=61";
 // tether chat client. One WebSocket, multiple sessions, images, voice notes,
 // live render, auto-reconnect. tether runs no LLM: this just sends and renders.
 
-import { createTerminals } from "./terminals.js?v=60";
+import { createTerminals } from "./terminals.js?v=61";
+import { copyText, createAddress, linkTo, pageLink } from "./links.js?v=61";
 
 const proto = location.protocol === "https:" ? "wss" : "ws";
 
@@ -70,6 +71,7 @@ function on(el, type, handler, opts) {
 let ws = null;
 let sessionId = null;
 let sessions = [];
+let legacy, defaultSession, subscribed, hydration = 0;
 let pendingAttachments = []; // {id, kind, mime} uploaded, not yet sent
 let token = "";
 try { token = localStorage.getItem("tether_token") || ""; } catch {}
@@ -251,10 +253,9 @@ function renderSessions() {
     if (q && !(s.title || "").toLowerCase().includes(q)) continue;
     const li = document.createElement("li");
     li.className = "session-item" + (s.id === sessionId ? " active" : "");
-    const name = document.createElement("span");
+    const name = linkTo(document.createElement("a"), { view: "chats", session: s.id }, () => switchSession(s.id));
     name.className = "session-name";
     name.textContent = s.title || "Chat";
-    name.addEventListener("click", () => switchSession(s.id));
     name.addEventListener("dblclick", () => renameSession(s.id, s.title));
     const del = document.createElement("button");
     del.className = "session-del";
@@ -271,24 +272,65 @@ function renderSessions() {
   }
   const current = sessions.find((s) => s.id === sessionId);
   if (view === "chats") {
-    sessionTitleEl.textContent = current ? current.title || "tether" : "tether";
+    sessionTitleEl.textContent = current?.title || "Chats";
   }
 }
 
 function switchSession(sid) {
-  sessionId = sid;
-  if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: "subscribe", payload: { session_id: sid } }));
+  address.go({ view: "chats", session: sid });
+}
+
+// History can change chats while a draft or file is still unsent. Keep
+// each one in memory with the session it was written for.
+const chatDrafts = new Map();
+function selectChat(id) {
+  if (id === sessionId) return;
+  if (sessionId) chatDrafts.set(sessionId, { text: input.value, files: pendingAttachments });
+  sessionId = id;
+  const draft = chatDrafts.get(id);
+  input.value = draft?.text || "";
+  pendingAttachments = draft?.files || [];
+  chatDrafts.delete(id);
+  autogrow();
+}
+
+// A welcome subscribes the socket to its default. Re-select only an exact
+// session in the latest list. A missing chat must have no active composer.
+function showChat(reconnect = false) {
+  if (view !== "chats") return;
+  const target = address.current;
+  const wanted = target.session || sessionId || defaultSession;
+  const chat = legacy && !target.bad && sessions.find(s => s.id === wanted);
+  const empty = document.getElementById("chat-unavailable");
+  empty.hidden = !!chat;
+  mainEl.classList.toggle("terminals", !chat);
+  if (!chat) {
+    empty.querySelector("p").textContent = legacy == null ? "Waiting for the server."
+      : !legacy ? "Legacy Chats is disabled on this Tether."
+      : target.bad ? "This chat link is incomplete. Choose a chat from the list."
+      : "This chat is unavailable. It may have been deleted. Choose another chat or start a new one.";
   }
-  hydrate(sid);
+  if (sessionId !== chat?.id || (chat && (reconnect || subscribed !== chat.id))) {
+    selectChat(chat?.id);
+    currentTaskId = null;
+    stopBtn.hidden = true;
+    messagesEl.replaceChildren();
+    if (chat) {
+      if (subscribed !== sessionId) wsSend("subscribe", { session_id: sessionId });
+      subscribed = sessionId;
+      hydrate(sessionId);
+    }
+  }
+  if (chat && !target.session) address.replace({ view: "chats", session: sessionId });
   renderSessions();
-  closeSidebar();
 }
 
 async function hydrate(sid) {
+  const request = ++hydration;
   try {
     const res = await fetch(`/api/sessions/${sid}/messages?limit=300`);
     const msgs = await res.json();
+    if (sid !== sessionId || request !== hydration) return;
     messagesEl.replaceChildren();
     for (const m of msgs) addMessage(m.role, m.content, m.attachments, m.task_id);
     renderEmpty();
@@ -304,6 +346,7 @@ async function newSession() {
     body: JSON.stringify({ title: "New chat" }),
   });
   const s = await res.json();
+  if (!sessions.some(item => item.id === s.id)) sessions.unshift(s);
   switchSession(s.id);
 }
 
@@ -320,10 +363,8 @@ async function renameSession(sid, currentTitle) {
 async function deleteSession(sid) {
   if (!confirm("Delete this chat?")) return;
   await fetch(`/api/sessions/${sid}`, { method: "DELETE" });
-  if (sid === sessionId) {
-    const next = sessions.find((s) => s.id !== sid);
-    if (next) switchSession(next.id);
-  }
+  sessions = sessions.filter(s => s.id !== sid);
+  showChat();
 }
 
 // ---------- attachments ----------
@@ -344,10 +385,11 @@ on(fileInput, "change", async () => {
   const file = fileInput.files[0];
   fileInput.value = "";
   if (!file) return;
+  const files = pendingAttachments;
   const att = await uploadFile(file, "image");
   if (att) {
-    pendingAttachments.push({ ...att, id: att.attachment_id });
-    addMessage("system", `attached: ${file.name}`);
+    files.push({ ...att, id: att.attachment_id });
+    if (files === pendingAttachments) addMessage("system", `attached: ${file.name}`);
   }
 });
 
@@ -1284,6 +1326,22 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ---------- more menu (top bar) ----------
+const copyPage = document.getElementById("copy-page-link");
+const manualLink = document.getElementById("page-link");
+const currentLink = () => pageLink(address.current?.bad ? { view } : address.current || { view });
+on(copyPage, "click", async () => {
+  const url = currentLink();
+  if (!url) return;
+  const done = await copyText(url);
+  if (moreMenu.hidden || url !== currentLink()) return;
+  copyPage.textContent = done ? "Link copied" : "Copy the link below";
+  if (!done) {
+    manualLink.hidden = false;
+    manualLink.value = url;
+    manualLink.focus();
+    manualLink.select();
+  }
+});
 function closeMore() {
   if (!moreMenu) return;
   moreMenu.hidden = true;
@@ -1294,6 +1352,10 @@ on(moreBtn, "click", (e) => {
   const open = moreMenu.hidden;
   moreMenu.hidden = !open;
   moreBtn.setAttribute("aria-expanded", String(open));
+  if (open) {
+    copyPage.textContent = "Copy link";
+    manualLink.hidden = true;
+  }
 });
 document.addEventListener("click", (e) => {
   if (moreMenu && !moreMenu.hidden && !moreMenu.contains(e.target)) closeMore();
@@ -1311,13 +1373,14 @@ function wsSend(type, payload) {
   }
 }
 
+const address = createAddress(display, () => rooms.feedback());
 const terms = createTerminals({
   send: wsSend,
   setTitle: (t) => {
     if (view === "terminals") sessionTitleEl.textContent = t;
   },
   onPicked: closeSidebar,
-  navigate: setView,
+  address, navigate, showView,
   openLive,
   // Where the user is now, so a late answer never opens over another place.
   place,
@@ -1327,7 +1390,7 @@ const terms = createTerminals({
   onRoom: (machine, session, viewing) => rooms.forSession(machine, session, viewing),
 });
 
-const rooms = createRooms(wsSend, setView, openLive, terms, ownerToken);
+const rooms = createRooms(wsSend, { address, navigate, showView, openSidebar }, openLive, terms, ownerToken);
 
 // A sign-in from another tab counts at once. The page keeps its files and draft.
 function ownerToken() {
@@ -1341,15 +1404,17 @@ function place() {
 // origin is the place that asked. fresh marks a session just created there.
 function openLive(machine, session, pane, origin, { fresh } = {}) {
   const selected = fresh && origin === "terminals" && view === "terminals";
-  setView("terminals");
+  showView("terminals");
   terms.open(machine, session, pane, null, { selected });
 }
 
 const views = { rooms: "Rooms", terms: "Terminals", machines: "Machines", input: "Needs input", chats: "Chats" };
-function setView(next) {
-  if (next === "chats" && document.body.classList.contains("terminal-only")) return;
+function showView(next) {
   closeSidebar();
   if (next === view) return;
+  closeMore();
+  document.getElementById("route-notice").hidden = true;
+  document.getElementById("chat-unavailable").hidden = true;
   view = next;
   renderStatus();
   for (const [key, label] of Object.entries(views)) {
@@ -1365,10 +1430,41 @@ function setView(next) {
   if (view !== "terminals") terms.hide();
   rooms.show(view);
   if (view === "terminals") terms.show();
-  if (view === "chats") renderSessions();
+}
+
+// Opening a link can only display a destination. Commands such as opening
+// a stream have their own explicit controls and record the final item once.
+function display(target) {
+  closeMore();
+  const note = document.getElementById("route-notice");
+  note.hidden = true;
+  if (!target) return showView("rooms");
+  if (target.view === "rooms") return rooms.visit(target);
+  showView(target.view);
+  if (target.bad && view !== "chats") {
+    note.hidden = false;
+    note.textContent = "This link is incomplete. Choose an item from the list.";
+  }
+  if (view === "terminals") terms.locate(target);
+  if (view === "chats") {
+    searchEl.value = "";
+    showChat();
+  }
+  if (view === "machines" || view === "input") rooms.locate(target);
+}
+function navigate(view) {
+  if (view === "chats" && legacy && sessions.some(s => s.id === (sessionId || defaultSession))) {
+    return switchSession(sessionId || defaultSession);
+  }
+  address.go({ view });
 }
 for (const key of Object.keys(views)) {
-  on(document.getElementById("nav-" + key), "click", () => setView(key === "terms" ? "terminals" : key));
+  const next = key === "terms" ? "terminals" : key;
+  const tab = document.getElementById("nav-" + key);
+  linkTo(tab, { view: next }, () => navigate(next));
+  on(tab, "keydown", e => {
+    if (e.key === " ") { e.preventDefault(); tab.click(); }
+  });
 }
 
 // ---------- empty state examples: fill the box, never send on their own ----------
@@ -1395,24 +1491,24 @@ function connect() {
     const f = JSON.parse(ev.data);
     const p = f.payload || {};
     if (f.type === "welcome") {
-      document.body.classList.toggle("terminal-only", !p.legacy);
-      if (!p.legacy && view === "chats") setView("rooms");
+      legacy = !!p.legacy;
+      document.body.classList.toggle("terminal-only", !legacy);
+      sessions = legacy ? p.sessions || [] : [];
+      defaultSession = subscribed = p.session_id;
+      if (!legacy || !sessions.some(s => s.id === sessionId)) selectChat(null);
       terms.pairing.state(p.pairing);
       rooms.welcome(p.terminals);
       terms.setMachines(p.terminals);
       terms.reopen();
-      if (!p.legacy) return;
-      sessions = p.sessions || [];
+      showChat(true);
+      if (!legacy) return;
       voiceMode = p.voice || "browser";
       widgets = p.widgets || [];
       setRoutineCount((p.routines && p.routines.count) || 0);
-      if (!sessionId) sessionId = p.session_id;
-      renderSessions();
       renderWidgets();
-      hydrate(sessionId);
     } else if (f.type === "sessions") {
       sessions = p.sessions || [];
-      renderSessions();
+      showChat();
     } else if (f.type === "widgets") {
       widgets = p.widgets || [];
       renderWidgets();
@@ -1429,11 +1525,11 @@ function connect() {
     } else if (f.type === "help_result") {
       onHelpResult(p);
     } else if (f.type === "message_appended") {
-      if (!f.session_id || f.session_id === sessionId) {
+      if (sessionId && (!f.session_id || f.session_id === sessionId)) {
         addMessage(p.role, p.content, p.attachments, p.task_id);
       }
     } else if (f.type === "task_status") {
-      if (!f.session_id || f.session_id === sessionId) handleTaskStatus(p);
+      if (sessionId && (!f.session_id || f.session_id === sessionId)) handleTaskStatus(p);
     } else if (f.type === "error" && p.code === "unauthorized") {
       const t = prompt("tether access token:");
       if (t) {
@@ -1452,7 +1548,7 @@ function connect() {
   });
 }
 
-setView("rooms");
+address.start();
 connect();
 
 // ---------- reload / self-update (for the installed PWA, which has no browser

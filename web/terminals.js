@@ -1,12 +1,13 @@
-import { sameTab } from "./room-tabs.js?v=60";
-import { providerFix, providerNote } from "./agents.js?v=60";
-import { copyText } from "./links.js?v=60";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=60";
-import { createPairing, hostProblem } from "./pairing.js?v=60";
-import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=60";
-import { createPrompts } from "./prompts.js?v=60";
-import { createPhotos } from "./photos.js?v=60";
-import { createTerminalText } from "./terminal-text.js?v=60";
+import { sameTab } from "./room-tabs.js?v=61";
+import { providerFix, providerNote } from "./agents.js?v=61";
+import { copyText, itemKey, linkTo } from "./links.js?v=61";
+import { button, node } from "./dom.js?v=61";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=61";
+import { createPairing, hostProblem } from "./pairing.js?v=61";
+import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=61";
+import { createPrompts } from "./prompts.js?v=61";
+import { createPhotos } from "./photos.js?v=61";
+import { createTerminalText } from "./terminal-text.js?v=61";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -32,7 +33,7 @@ function b64ToBytes(b64) {
   return out;
 }
 
-export function createTerminals({ send, setTitle, onPicked, navigate, openLive, place, isProgress, inRoom, retire, onRoom }) {
+export function createTerminals({ send, setTitle, onPicked, address, navigate, showView, openLive, place, isProgress, inRoom, retire, onRoom }) {
   const listEls = [
     document.getElementById("term-list"),
     document.getElementById("term-pick"),
@@ -587,11 +588,56 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   const search = document.getElementById("find-session");
   const coverage = document.getElementById("input-coverage");
   const startTyping = createTypingDefault();
-  const recents = createRecents({ available, current: () => current, choose });
+  // Ordinary connectors identify sessions by exact computer and name.
+  // Include the saved pairing and managed identity when available.
+  function destination(machine, session) {
+    const m = hostFor(machine);
+    const id = m?.sessions.find(s => s.name === session)?.manage_id;
+    return { view: "terminals", session: itemKey("session", machine, m?.pair_id, session, id) };
+  }
+  const recents = createRecents({ available, current: () => current, choose, destination });
+  const target = field("term-target");
+  const linked = () => active && !current && address.current?.session;
+  function lookup(id) {
+    const matches = machines.flatMap(m => m.sessions.filter(s => destination(m.name, s.name).session === id)
+      .map(s => ({ m, s })));
+    return matches.length === 1 ? matches[0] : null;
+  }
+  function runnable(m, s) {
+    return online && m.reported && !m.error && !s.exited && !s.changing && !management.changing(m.name, s.name);
+  }
+  function drawTarget() {
+    const id = linked();
+    target.hidden = !id;
+    if (!id) return;
+    const hit = lookup(id);
+    const ready = hit && runnable(hit.m, hit.s);
+    const message = !online ? "Waiting for the server." : !hit ? "This session is unavailable. It may have ended or its computer is offline."
+      : hit.s.exited ? "This session has exited. It was not resumed."
+      : !ready ? "This session is unavailable. Wait for the computer to report it again."
+      : "Opens view only.";
+    const name = hit ? hit.s.name + " on " + hit.m.name : "Linked session";
+    const stamp = JSON.stringify([id, name, message]);
+    if (target.dataset.key === stamp) return;
+    target.dataset.key = stamp;
+    const label = node("div");
+    label.append(node("strong", name), node("small", message));
+    target.replaceChildren(label);
+    if (ready) target.append(button("Open", () => {
+      if (linked() === id) choose(hit.m.name, hit.s.name);
+    }, "term-btn"));
+    target.append(linkTo(node("a", "All sessions"), { view: "terminals" }, () => navigate("terminals")));
+    emptyEl.scrollTop = 0;
+  }
   const desktop = matchMedia("(hover: hover) and (pointer: fine) and (min-width: 721px)");
   function choose(machine, session) {
     if (!active || document.hidden) return;
-    open(machine, session, null, null, { selected: true });
+    const restored = linked() === destination(machine, session).session;
+    if (restored) {
+      const hit = lookup(linked());
+      if (!hit || !runnable(hit.m, hit.s)) return;
+    }
+    open(machine, session, null, null, { selected: true, restored });
     onPicked?.();
   }
   function available(machine, session) {
@@ -610,10 +656,18 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     else filters.append(pref);
   }
   search.addEventListener("input", renderList);
-  const stars = createStars(() => renderList());
+  const stars = createStars(() => {
+    if (!stars.list().length && starredOnly.getAttribute("aria-pressed") === "true") {
+      starredOnly.setAttribute("aria-pressed", "false");
+      if (active && address.current?.filter === "starred") address.replace({ view: "terminals" });
+    }
+    renderList();
+  });
   const starredOnly = document.getElementById("starred-only");
   starredOnly.addEventListener("click", () => {
-    starredOnly.setAttribute("aria-pressed", String(starredOnly.getAttribute("aria-pressed") !== "true"));
+    const show = starredOnly.getAttribute("aria-pressed") !== "true";
+    starredOnly.setAttribute("aria-pressed", String(show));
+    address.push({ view: "terminals", filter: show ? "starred" : null });
     renderList();
   });
   // A starred session that is not listed now. It is a shortcut, so it stays
@@ -634,6 +688,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   }
   function renderList() {
     recents.draw();
+    drawTarget();
     const monitored = machines.filter(m => m.monitored).map(m => m.name);
     coverage.textContent = monitored.length
       ? "Git editor connections enabled on " + monitored.join(", ") + "."
@@ -643,9 +698,8 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     const query = search.value.trim().toLowerCase();
     updateSetup();
     const saved = stars.list();
-    if (!saved.length) starredOnly.setAttribute("aria-pressed", "false");
-    starredOnly.hidden = !saved.length;
     const onlyStars = starredOnly.getAttribute("aria-pressed") === "true";
+    starredOnly.hidden = !saved.length && !onlyStars;
     // A new list must not drop keyboard focus.
     const active = document.activeElement, held = listEls.find(el => el.contains(active)) && active.getAttribute("aria-label");
     const heldIn = active?.closest(".term-list");
@@ -670,7 +724,8 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
         found += sessions.length;
         const head = document.createElement("li");
         head.className = "term-machine";
-        const name = document.createElement("span");
+        const machine = { view: "machines", machine: itemKey("machine", m.name, m.pair_id) };
+        const name = linkTo(node("a"), machine, () => address.go(machine));
         name.textContent = m.name;
         const count = document.createElement("span");
         count.className = "term-count";
@@ -693,10 +748,15 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
         }
         for (const s of sessions) {
           const li = document.createElement("li");
-          const button = document.createElement("button");
+          const to = destination(m.name, s.name);
+          const changing = management.changing(m.name, s.name);
+          const button = changing ? node("button") : linkTo(node("a"), to, () => {
+            if (button.isConnected) choose(m.name, s.name);
+          });
           button.className = "term-item";
-          if (current && current.machine === m.name && current.session === s.name) {
+          if ((current && current.machine === m.name && current.session === s.name) || linked() === to.session) {
             button.classList.add("active");
+            button.setAttribute("aria-current", "true");
           }
           const n = document.createElement("span");
           n.className = "term-item-name";
@@ -704,7 +764,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
           button.setAttribute("aria-label", `Open ${s.name} on ${m.name}`);
           const sub = document.createElement("span");
           sub.className = "term-item-sub";
-          if (management.changing(m.name, s.name)) {
+          if (changing) {
             button.disabled = true;
             sub.textContent = "Waiting for confirmation";
           } else if (s.exited) {
@@ -726,9 +786,6 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
           button.append(n, sub);
           li.append(button);
           li.title = `${s.name} on ${m.name}`;
-          button.addEventListener("click", () => {
-            if (button.isConnected) choose(m.name, s.name);
-          });
           // Make or open a room for this exact session, without attaching it.
           if (el.id === "term-pick" && !s.exited && !isProgress(m.name, s.name)) {
             const link = document.createElement("button");
@@ -766,7 +823,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
       el.append(...away.map(savedRow));
     }
     if (held && !heldIn.contains(document.activeElement)) {
-      [...heldIn.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === held)?.focus({ preventScroll: true });
+      [...heldIn.querySelectorAll("button,a")].find(b => b.getAttribute("aria-label") === held)?.focus({ preventScroll: true });
     }
     drawMore();
   }
@@ -797,7 +854,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     changing: management.changing, typing: () => typing, opening: () => !!opening,
     insert: sendInput,
     open(target) {
-      navigate("terminals");
+      showView("terminals");
       open(target.machine, target.session, null, null, { photoSelection: target.epoch });
     },
   });
@@ -1110,13 +1167,14 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     noteEl.textContent = "Offline. Reconnecting…";
   }
 
-  function open(machine, session, pane, roomTab, { again, photoSelection, selected } = {}) {
+  function open(machine, session, pane, roomTab, { again, photoSelection, selected, restored } = {}) {
     if (management.changing(machine, session)) return;
     const progress = roomTab?.progress || isProgress(machine, session);
     if (roomTab && (roomTab.progress ? !!roomTab.tab : !roomTab.tab || progress)) return;
     const target = { machine, session, identity: identity(hostFor(machine), session) };
     if (selected && current && !current.roomTab && current.machine === machine && current.session === session
       && current.progress === progress && sameIdentity(current.identity, target.identity) && (current.stream || opening)) return;
+    if (!roomTab && !again) address.push(destination(machine, session));
     const full = (again || selected) && "full" in openEl.dataset;
     release();
     setFull(!!full);
@@ -1124,7 +1182,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
     const explicit = selected && active && !document.hidden && !roomTab && !again && !photoSelection
       && !progress && available(machine, session);
     current = { ...target, roomTab, progress, again, stream: null,
-      explicit, startTyping: explicit && startTyping(),
+      explicit, startTyping: explicit && !restored && startTyping(),
       photoSelection, photoEpoch: hostFor(machine)?.photo_epoch };
     if (!again) lastOpen = { ...target, pane, roomTab };
     standaloneTools(!roomTab);
@@ -1299,6 +1357,7 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
   });
   closeBtn.addEventListener("click", () => {
     if (current?.roomTab) return field("return-room").click();
+    address.push({ view: "terminals" });
     search.value = "";
     starredOnly.setAttribute("aria-pressed", "false");
     close();
@@ -1337,6 +1396,14 @@ export function createTerminals({ send, setTitle, onPicked, navigate, openLive, 
 
   return {
     open, changing: management.changing,
+    locate(t) {
+      search.value = "";
+      starredOnly.setAttribute("aria-pressed", String(t.filter === "starred"));
+      // Cancel a pending open and any passive foreground restore. A location
+      // can reveal a live row, never request a stream or resume a process.
+      close();
+      emptyEl.scrollTop = 0;
+    },
     close,
     reopen,
     setup: openSetup,
