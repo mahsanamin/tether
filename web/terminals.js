@@ -1,13 +1,13 @@
-import { sameTab } from "./room-tabs.js?v=62";
-import { providerFix, providerNote } from "./agents.js?v=62";
-import { copyText, itemKey, linkTo } from "./links.js?v=62";
-import { button, node } from "./dom.js?v=62";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=62";
-import { createPairing, hostProblem } from "./pairing.js?v=62";
-import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=62";
-import { createPrompts } from "./prompts.js?v=62";
-import { createPhotos } from "./photos.js?v=62";
-import { createTerminalText } from "./terminal-text.js?v=62";
+import { sameTab } from "./room-tabs.js?v=63";
+import { providerFix, providerNote } from "./agents.js?v=63";
+import { copyText, itemKey, linkTo } from "./links.js?v=63";
+import { button, node } from "./dom.js?v=63";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=63";
+import { createPairing, hostProblem } from "./pairing.js?v=63";
+import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=63";
+import { createPrompts } from "./prompts.js?v=63";
+import { createPhotos } from "./photos.js?v=63";
+import { createTerminalText } from "./terminal-text.js?v=63";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -1010,7 +1010,10 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
       macOptionClickForcesSelection: true,
       disableStdin: true,
       scrollback: 2000,
-      theme: { background: "#0b0d11", foreground: "#e6e8ec" },
+      theme: {
+        background: "#0b0d11", foreground: "#e6e8ec",
+        selectionBackground: "#92e6c1", selectionForeground: "#0b0d11",
+      },
     });
     fit = new window.FitAddon.FitAddon();
     term.loadAddon(fit);

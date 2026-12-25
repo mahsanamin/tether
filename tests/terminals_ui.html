@@ -1508,31 +1508,69 @@ async function terminalText(width, theme) {
   paste("must not send");
   assert(!modal.open && el("term-paste").disabled && !a.keys.length, "no view-only paste");
 
-  const shortcut = mods => {
-    const e = new w.KeyboardEvent("keydown", {key:"c",bubbles:true,cancelable:true,...mods});
+  const shortcut = (mods, target = term.textarea) => {
+    const e = new w.KeyboardEvent("keydown", {key:mods.shiftKey ? "C" : "c",bubbles:true,cancelable:true,...mods});
     Object.defineProperty(e, "keyCode", {value:67});
-    term.textarea.dispatchEvent(e);
+    return target.dispatchEvent(e);
   };
-  term.select(0,0,8);
-  for (const mods of [{metaKey:true},{ctrlKey:true,shiftKey:true},{ctrlKey:true}]) {
-    a.copied = null;
-    shortcut(mods);
-    assert(a.copied === "Checkout" && !a.keys.length, "selection copied without interrupting the program");
+  // Dispatch real button sequences against the bundled xterm. Setting its
+  // selection directly would bypass Zellij's mouse protocol and the linkifier.
+  function mouse(type, [col,row], mods = {}) {
+    const screen = term.element.querySelector(".xterm-screen"), bounds = screen.getBoundingClientRect();
+    const point = {clientX:bounds.left + (col + .15) * bounds.width / term.cols,
+      clientY:bounds.top + (row + .5) * bounds.height / term.rows, bubbles:true, cancelable:true,
+      detail:1,buttons:type === "mousedown" ? 1 : 0,...mods};
+    const target = doc.elementFromPoint(point.clientX,point.clientY)?.closest(".xterm-rows span") || screen;
+    target.dispatchEvent(type === "tap" ? new w.PointerEvent("click", {...point,pointerType:"touch"}) : new w.MouseEvent(type,point));
+    return target;
   }
+  function hit(col, row, touch = false) {
+    for (const type of touch ? ["tap"] : ["mousemove","mousedown","mouseup","click"]) mouse(type,[col + .35,row]);
+  }
+  const cmd = {metaKey:true}, ctrlShift = {ctrlKey:true,shiftKey:true}, ctrl = {ctrlKey:true};
+  function dragCopy(from, to, expected, key = cmd, mods = {}) {
+    const before = a.count("term_input"), tabs = opened.length;
+    a.copied = null;
+    mouse("mousedown",from,mods);
+    mouse("mousemove",to,{...mods,buttons:1});
+    eq(term.getSelection(),expected,"drag highlights text in " + term.modes.mouseTrackingMode);
+    mouse("mouseup",to,mods);
+    mouse("click",to,mods);
+    if (term.modes.mouseTrackingMode === "any") mouse("mousemove",[to[0] + 1,to[1]]);
+    assert(doc.activeElement === term.textarea && !a.copied, "drag focuses xterm without copying");
+    shortcut(key);
+    eq(a.copied,expected,"copy only the dragged text");
+    assert(!modal.open && opened.length === tabs && a.count("term_input") === before, "local drag and copy have no remote input or link action");
+  }
+  function emptyCopy() {
+    a.copied = null;
+    const before = a.count("term_input");
+    assert(!term.hasSelection(), "no previous selection");
+    for (const key of [cmd,ctrlShift]) {
+      shortcut(key);
+      assert(!a.copied && !modal.open && a.count("term_input") === before, "empty shortcut never copies, shows the screen or interrupts");
+    }
+  }
+  for (const key of [cmd,ctrlShift,ctrl]) dragCopy([0,0],[8,0],"Checkout",key);
   term.clearSelection();
+  emptyCopy();
   click("term-type");
-  shortcut({ctrlKey:true});
+  emptyCopy();
+  shortcut(ctrl);
   eq(a.keys.splice(0), [["studio","build","\x03"]], "raw Ctrl+C when nothing is selected");
   await write("\x1b[?1000h\x1b[?1006h");
-  const screen = term.element.querySelector(".xterm-screen");
-  function hit(col, row, touch = false) {
-    const bounds = screen.getBoundingClientRect();
-    const point = {clientX:bounds.left + (col + .5) * bounds.width / term.cols,
-      clientY:bounds.top + (row + .5) * bounds.height / term.rows, bubbles:true, cancelable:true};
-    if (touch) screen.dispatchEvent(new w.PointerEvent("click", {...point, pointerType:"touch"}));
-    else for (const type of ["mousemove","mousedown","mouseup","click"]) screen.dispatchEvent(new w.MouseEvent(type,point));
-  }
-  hit(7,1);
+  dragCopy([5,1],[10,1],"https");
+  dragCopy([0,1],[10,1],"Docs https");
+  // A redraw between press and release can cost WebKit the native click.
+  const paint = () => new Promise(resolve => w.requestAnimationFrame(() => w.requestAnimationFrame(resolve)));
+  const linkCell = [7,1];
+  mouse("mousemove",linkCell);
+  await paint();
+  const pressed = mouse("mousedown",linkCell);
+  await paint();
+  assert(pressed.matches(".xterm-rows span") && pressed.isConnected && term.hasSelection(), "held press keeps the selected link cell connected until release");
+  mouse("mouseup",linkCell);
+  mouse("click",linkCell);
   hit(4,4,true);
   eq(opened, [[url,"_blank","noopener,noreferrer"],[long,"_blank","noopener,noreferrer"]], "mouse click and tap on a wrapped link");
   assert(!a.keys.length, "link clicks stay out of terminal mouse reporting");
@@ -1540,6 +1578,27 @@ async function terminalText(width, theme) {
   await write("\x1b[2J\x1b[H\x1b]8;;" + osc + "\x07Read guide\x1b]8;;\x07");
   hit(2,0);
   assert(opened.length === 3 && opened[2][0] === osc && !a.keys.length, "OSC 8 label in mouse mode");
+  dragCopy([0,0],[4,0],"Read");
+
+  const sample = "prefix SELECT_ME suffix\r\n跳板 cafe\u0301 end";
+  await write("\x1b[2J\x1b[H" + sample);
+  for (const mode of [9,1000,1002,1003]) {
+    await write("\x1b[?" + mode + "h\x1b[?1006h");
+    dragCopy([7,0],[16,0],"SELECT_ME");
+    click("term-type");
+    assert(a.viewOnly(), "view only for the same mouse mode");
+    dragCopy([16,0],[7,0],"SELECT_ME");
+    click("term-type");
+  }
+  await write("\x1b[?1002h");
+  dragCopy([7,0],[9,1],"SELECT_ME suffix\n跳板 cafe\u0301",ctrlShift);
+  dragCopy([0,1],[9,1],"跳板 cafe\u0301",ctrl,w.navigator.platform.startsWith("Mac") ? {altKey:true} : {shiftKey:true});
+  const wrapped = "w".repeat(term.cols - 5) + "join";
+  await write("\x1b[2J\x1b[Hprefix " + wrapped + " suffix");
+  dragCopy([7,0],[6,1],wrapped);
+  hit(3,1);
+  eq(a.keys.splice(0), [["studio","build","\x1b[<0;4;2M"],["studio","build","\x1b[<0;4;2m"]], "an ordinary click still reaches Zellij once");
+  emptyCopy();
 
   a.fill("term-line", "keep this unsent line");
   paste("never restore a paste");
@@ -1586,6 +1645,8 @@ async function terminalText(width, theme) {
   finish("late clipboard");
   await wait();
   assert(box.value === "my edit", "a delayed clipboard read cannot overwrite edits");
+  box.select();
+  assert(shortcut(cmd,box) && !a.copied, "the editor keeps its native copy shortcut");
   const [stream, target] = [...a.streams.entries()][0];
   assert(a.at() === "shell on studio" && target.typing && modal.open && !send.disabled, "paste is ready on the active stream");
   Object.assign(s.room(R1).agents[0], {machine:target.machine, session:target.session, state:"working"});
@@ -1600,6 +1661,57 @@ async function terminalText(width, theme) {
   await a.join();
   send.click();
   assert(!modal.open && !box.value && a.viewOnly() && !a.keys.length, "reconnect discards a pending paste");
+
+  click("term-close");
+  click("nav-rooms");
+  a.room(R1);
+  click("show-terminals");
+  a.pick("@Designer");
+  await write("\x1b[?1002h\x1b[?1006h" + sample + "\r\n" + url);
+  assert(a.viewOnly(), "Room tab starts view only");
+  dragCopy([7,0],[16,0],"SELECT_ME");
+  click("term-type");
+  dragCopy([7,0],[16,0],"SELECT_ME");
+  a.copied = null;
+  w.getSelection().selectAllChildren(el("term-name"));
+  assert(shortcut(cmd) && !a.copied && !a.keys.length, "native page selection takes precedence over xterm");
+  w.getSelection().removeAllRanges();
+
+  const clipboard = w.navigator.clipboard;
+  Object.defineProperty(w.navigator, "clipboard", {configurable:true,value:undefined});
+  let native;
+  doc.execCommand = command => {
+    const event = new w.Event("copy", {bubbles:true,cancelable:true});
+    Object.defineProperty(event,"clipboardData",{value:{setData:(type,value) => { native = [command,type,value]; }}});
+    return !doc.activeElement.dispatchEvent(event);
+  };
+  shortcut(cmd);
+  await wait();
+  eq(native,["copy","text/plain","SELECT_ME"],"private HTTP uses native copy with the exact selection");
+  assert(!modal.open, "no manual step on native success");
+  doc.execCommand = () => false;
+  shortcut(cmd);
+  await wait();
+  assert(modal.open && box.readOnly && doc.activeElement === box && !el("clipboard-links").childElementCount, "manual copy only offers the selection");
+  eq([box.value,box.selectionStart,box.selectionEnd],["SELECT_ME",0,9],"manual copy is ready to use");
+  click("clipboard-cancel");
+  Object.defineProperty(w.navigator, "clipboard", {configurable:true,value:clipboard});
+  let deny, attempts = 0;
+  clipboard.writeText = () => new Promise((resolve,reject) => { deny = reject; });
+  doc.execCommand = () => { attempts++; return false; };
+  term.focus();
+  shortcut(cmd);
+  const old = term;
+  mouse("mousedown",[0,0]);
+  mouse("mousemove",[4,0],{buttons:1});
+  click("return-room");
+  click("show-terminals");
+  a.pick("@Designer");
+  mouse("mouseup",[4,0]);
+  deny(Error("denied"));
+  await wait();
+  emptyCopy();
+  assert(term !== old && !attempts && !box.value && !a.keys.length, "switching views cancels the drag and any late copy fallback");
   a.gone();
 }
 

@@ -498,9 +498,14 @@ grant. On a passive return to the same session, the browser can restore
 unsent text from the phone input box. The draft lives only in memory and
 is cleared on a switch, identity change or disconnect.
 
-**Terminal text.** Selection, the visible screen snapshot and web links
-come from xterm in the browser. Only an explicit click or tap opens a
-validated HTTP(S) destination in an isolated new tab. The clipboard preview
+**Terminal text.** In Terminals and room tabs, an ordinary mouse drag
+selects text locally in xterm, even when Zellij requests mouse reports.
+Only a click can send the application a primary button press and release.
+Cmd+C, Ctrl+Shift+C and Ctrl+C copy just the selection. With no selection
+only Ctrl+C sends an interrupt, and only while typing is on. Manual copy
+fallback selects the same text. **More** > **Copy & links** opens the
+screen snapshot. Only an explicit click or tap opens a validated HTTP(S)
+destination in an isolated new tab. The clipboard preview
 belongs to one live stream. It replaces line breaks and tabs with spaces
 and removes other control characters. It sends one `term_input` only on
 confirmation while typing is still enabled on that stream. Detaching or

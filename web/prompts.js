@@ -1,4 +1,4 @@
-import { itemKey, itemLink } from "./links.js?v=62";
+import { itemKey, itemLink } from "./links.js?v=63";
 
 // Keep the same input node while unrelated session snapshots arrive.
 export function createPrompts(list, send, openLive) {
