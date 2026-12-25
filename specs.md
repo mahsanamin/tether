@@ -474,16 +474,25 @@ full screen. The browser remembers the six most recent successful choices
 in `localStorage`, keyed by computer and session. It omits the current
 session, unavailable or exited sessions, pending changes and agent progress.
 Reloading the page restores shortcuts and previews the selected session
-without attaching. Its explicit **Open** action requires a live match and
-starts view only. An exited session cannot be resumed from its link.
+without attaching. Its explicit **Open** action requires a unique live
+match and uses the same typing preference as the picker. An exited session
+cannot be resumed from its link.
 
 **Start with typing on** is a browser preference, off by default. Only an
 explicit standalone selection of a running session or a confirmed new
-terminal can apply it. The browser checks the current choice, live listing
-and progress state on the matching `term_opened` before enabling typing.
-Changing the preference never changes the active stream. Reconnects,
-foreground restores, room tabs, Git prompt and photo attachments stay view
-only until a manual toggle. Selecting a session sends no keystrokes.
+terminal can apply it. Checking it in **More** also enables typing on
+that verified stream. A storage update from another page cannot grant typing.
+
+The page remembers the choice separately from the stream. On return or
+reconnect, it waits for a unique running match, fresh room state and the
+matching `term_opened` in any order before requesting typing once for the
+new stream. It checks the computer and session names plus any connector
+generation, pairing ID, photo epoch and managed session ID. Name-only
+connectors cannot distinguish replacements never observed leaving the list.
+Manual off, opting out, switching, session changes or management cancel
+restoration. Room tabs, Git prompt inspections, resumed sessions and photo
+attachments get no automatic grant. No input is replayed. Only a desktop
+terminal that held focus can regain it on return.
 If an open stream becomes agent progress, the browser revokes its typing
 grant. On a passive return to the same session, the browser can restore
 unsent text from the phone input box. The draft lives only in memory and

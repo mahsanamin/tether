@@ -210,14 +210,17 @@ first. It hides the one on screen and skips unavailable sessions and agent
 progress. Swipe across the row on a phone. With a keyboard, use the arrows,
 Home or End, then Enter or Space. Switching this way keeps full screen.
 
-Typing starts off. **Enable typing** turns it on for this connection.
-Choose **Typing on** to turn it off. To start with typing enabled when
-you open a running session or create a new one, check **Start with typing
-on** in **Sessions** or **More**. The setting applies to future choices
-in **Terminals** on this browser. A phone waits for a tap to show its keyboard.
-Reconnecting, returning to the page, opening a room tab, inspecting a Git
-prompt and opening a session to share a photo all start view only.
-Agent progress always stays read only.
+Typing starts off. **Enable typing** turns it on for one connection.
+Check **Start with typing on** in **Sessions** to type when you choose a
+running session or create a new one on this browser. Checking it in **More**
+also enables typing now in the running session you opened in **Terminals**.
+
+With the setting on, switching apps or reconnecting restores typing in
+the same verified session on this page. Choose **Typing on** to turn it
+off for this view, including on return. A phone waits for a tap to show
+its keyboard. Room tabs, Git prompt inspections, resumed sessions and
+sessions opened to share a photo start view only. Agent progress stays
+read only.
 
 ## Copy text, paste and open links
 
@@ -231,8 +234,8 @@ when typing is on.
 Click or tap an HTTP or HTTPS link to open it in a new tab. **Copy & links**
 also lists web addresses visible on screen. Check the destination before
 opening links from unfamiliar output. If the new tab hides Tether, returning
-opens the same session view only. Enable typing again to see any unsent
-text in the phone's input box. Switching sessions clears that box.
+can reopen the same session. Unsent text can stay in the phone's input
+box, but nothing is sent. Switching sessions clears that box.
 
 With typing on, paste into the terminal or choose **More**, then **Paste text**.
 If the browser cannot read the clipboard, paste into the preview yourself.
@@ -472,8 +475,9 @@ place. Choose **Rooms** while in a room to show the room list and pick
 an **Open**, **Closed** or **Archived** filter.
 
 A terminal link shows the computer and session, or the saved tab in a
-room. You must choose **Open** or **Open terminal** to connect. The view
-starts with typing off. A link cannot resume an exited session. If a
+room. Loading, refreshing or revisiting the link only shows a preview.
+**Open** in Terminals uses your [typing setting](#switch-sessions-and-start-typing).
+**Open terminal** in a room starts view only. A link cannot resume an exited session. If a
 destination is unavailable, Tether explains why and waits for it.
 
 A message link looks like
