@@ -1,13 +1,13 @@
 // Invited sessions of a room: who they are, what they last read, the agents
 // they suggest and how to invite another one. Every change is one choice by the
 // person here. Nothing a session writes can approve, resume or start anything.
-import { providerName } from "./agents.js?v=71";
-import { button, el, node, same } from "./dom.js?v=71";
-import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=71";
-import { copyText, isUuid, itemLink } from "./links.js?v=71";
-import { decided, openWait, unread } from "./records.js?v=71";
-import { excerpt, sender } from "./turns.js?v=71";
-import { serveOrigin } from "./signin.js?v=71";
+import { providerName } from "./agents.js?v=72";
+import { button, el, node, same } from "./dom.js?v=72";
+import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=72";
+import { copyText, isUuid, itemLink } from "./links.js?v=72";
+import { decided, openWait, unread } from "./records.js?v=72";
+import { excerpt, sender } from "./turns.js?v=72";
+import { serveOrigin } from "./signin.js?v=72";
 
 const count = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 
@@ -67,15 +67,23 @@ export function createMembers(ctx) {
       if (note.textContent !== text) note.textContent = text;
     }
   }
-  function row(r, m) {
-    const state = progress(r, m), item = node("article", null, "member-row"), head = node("div", null, "room-row"), who = node("div", null, "identity");
+  function row(r, m, linked) {
+    const state = progress(r, m);
+    const item = linked ? node("details", null, "member-row member-more linked-chat") : node("article", null, "member-row");
     item.dataset.member = m.id;
-    who.append(node("strong", m.name), node("small", (KINDS[m.kind] || "Session") + " session"));
-    who.firstChild.after(itemLink({ room: r.id, member: m.id }, "session " + m.name));
-    head.append(sessionMark(m.name), who, node("span", m.state === "joined" ? "Joined" : "Invited", "state member-state " + m.state));
-    item.append(head);
+    const link = itemLink({ room: r.id, member: m.id }, "session " + m.name);
+    if (linked) {
+      item.append(node("summary", "Chat settings · " + KINDS[m.kind]), link);
+      if (m.state === "joined") item.append(node("small", "The session must read or wait for messages to reply."));
+    } else {
+      const head = node("div", null, "room-row"), who = node("div", null, "identity");
+      who.append(node("strong", m.name), link, node("small", (KINDS[m.kind] || "Session") + " session"));
+      const label = m.state === "joined" ? "Joined" : "Invited";
+      head.append(sessionMark(m.name), who, node("span", label, "state member-state " + m.state));
+      item.append(head);
+    }
     if (m.lead) item.append(node("div", "Lead. It can pause agents, and only you can resume them.", "member-lead-note"));
-    if (canWait(r, m)) item.append(node("small", null, "member-wait"));
+    if (!linked && canWait(r, m)) item.append(node("small", null, "member-wait"));
     item.append(node("small", state.text, "member-progress"));
     if (state.message) {
       // Only this page moves. What the session has read stays as it is.
@@ -85,9 +93,11 @@ export function createMembers(ctx) {
     }
     item.append(node("small", reads(r, m)));
     if (!ctx.isOpen(r)) return item;
-    const guideButton = act("Join guide", m.id, "member-guide", true, () => showGuide({ room: r.id, member: m.id, name: m.name, kind: m.kind }));
-    guideButton.setAttribute("aria-label", "Join guide for " + m.name);
-    const lead = members(r).find(o => o.lead), more = node("details", null, "member-more"), rest = node("div", null, "actions");
+    const guideButton = linked
+      ? act(m.state === "joined" ? "Listen again" : "Join prompt", m.id, "member-guide", ctx.chat.supported() && !ctx.locked(), () => ctx.chat.show(linked))
+      : act("Join guide", m.id, "member-guide", true, () => showGuide({ room: r.id, member: m.id, name: m.name, kind: m.kind }));
+    guideButton.setAttribute("aria-label", guideButton.textContent + " for " + m.name);
+    const lead = members(r).find(o => o.lead), more = linked ? item : node("details", null, "member-more"), rest = node("div", null, "actions");
     more.open = opened.has(m.id);
     more.ontoggle = () => more.open ? opened.add(m.id) : opened.delete(m.id);
     if (m.state === "joined") {
@@ -95,14 +105,22 @@ export function createMembers(ctx) {
       if (!m.lead && lead) b.title = "Remove " + lead.name + " as lead first";
       rest.append(b);
     }
-    rest.append(act("New invitation", m.id, "member-replace", sends("room_member_revoke") && canInvite(r), () => askReplace(r, m)),
-      act("Revoke", m.id, "member-revoke danger", sends("room_member_revoke"), () => askRevoke(r, m)));
+    if (!linked) rest.append(act("New invitation", m.id, "member-replace", sends("room_member_revoke") && canInvite(r), () => askReplace(r, m)));
+    rest.append(act("Revoke", m.id, "member-revoke danger", sends("room_member_revoke"), () => askRevoke(r, m)));
+    if (linked) {
+      if (m.state === "joined") rest.prepend(guideButton);
+      item.append(rest);
+      return item;
+    }
     const summary = node("summary", "More");
     summary.dataset.focus = "more" + m.id;
     summary.setAttribute("aria-label", "More for " + m.name);
     more.append(summary, rest);
     const actions = node("div", null, "actions");
     actions.append(guideButton);
+    if (canWait(r, m) && ctx.supports("room_member_message")) {
+      actions.append(act("Message", m.id, "message-session", !ctx.locked(), () => ctx.message(m)));
+    }
     if (canWait(r, m)) {
       const steps = act("Wait steps", m.id, "member-steps", true, () => showGuide({ room: r.id, member: m.id, name: m.name, kind: m.kind }, true));
       steps.setAttribute("aria-label", "Wait steps for " + m.name);
@@ -112,14 +130,15 @@ export function createMembers(ctx) {
     return item;
   }
   function people(r) {
-    const on = ctx.supports("room_member_invite"), list = members(r), kept = on ? recent() : [];
+    const on = ctx.supports("room_member_invite"), list = members(r).filter(m => !m.terminal_agent_id), kept = on ? recent() : [];
     panel.hidden = !on && !ctx.supports("room_note") && !list.length;
     if (panel.hidden) return;
     const states = kept.map(p => {
       const home = ctx.rooms().find(item => item.id === p.room), m = members(home).find(item => item.id === p.member);
       return [p, home?.title, m?.state, ctx.isOpen(home)];
     });
-    redraw(panel, [r.id, on, ctx.isOpen(r), ctx.locked(), list, list.map(m => [progress(r, m), reads(r, m)]), states], () => {
+    redraw(panel, [r.id, on, ctx.isOpen(r), ctx.locked(), members(r).length, members(r).find(m => m.lead)?.id,
+      list, list.map(m => [progress(r, m), reads(r, m)]), states], () => {
       const head = node("div", null, "room-row"), parts = [head], heading = node("strong", "Invited sessions" + (list.length ? " (" + list.length + ")" : ""));
       heading.id = "members-title";
       head.append(heading);
@@ -130,11 +149,11 @@ export function createMembers(ctx) {
         head.append(b);
       }
       if (!on && ctx.supports("room_note")) {
-        const off = node("p", "To invite a Codex or Claude Code session, set a private server.auth_token in config.yaml, restart Tether and enter it here. Without a token, anyone who can open this page is the owner.");
+        const off = node("p", "To invite a Codex or Claude Code session, enable Tailscale Serve login or set a private server.auth_token in config.yaml and restart Tether.");
         off.id = "members-off";
         parts.push(off);
       } else if (on && !here.ok) parts.push(node("p", here.problem));
-      else if (!list.length) parts.push(node("p", "A Codex or Claude Code session you already use can read this room and post in it. A pinned or shared terminal has not joined."));
+      else if (!members(r).length) parts.push(node("p", "A Codex or Claude Code session you already use can read this room and post in it. A pinned or shared terminal has not joined."));
       if (list.length && !ctx.isOpen(r)) parts.push(node("p", "Sessions have no access until you reopen the room."));
       parts.push(...list.map(m => row(r, m)));
       if (list.some(m => m.state === "joined")) parts.push(node("p", "Joined means the invitation was used. Unread means its tools have not fetched the message."
@@ -513,10 +532,11 @@ export function createMembers(ctx) {
     at?.focus({ preventScroll: true });
   };
   return {
-    invite, canInvite,
+    invite, canInvite, linked: row,
     // Bring one session or request of the open room into view.
     show(id) {
-      const card = [...panel.querySelectorAll("[data-member]"), ...asks.querySelectorAll("[data-request]")].find(c => [c.dataset.member, c.dataset.request].includes(id));
+      const card = [...el("roster").querySelectorAll("[data-member]"), ...asks.querySelectorAll("[data-request]")].find(c => [c.dataset.member, c.dataset.request].includes(id));
+      if (card?.matches("details")) card.open = true;
       reach(card, card?.querySelector("button:enabled,summary"));
     },
     render() {

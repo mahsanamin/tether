@@ -1,0 +1,144 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Running session chat checks</title>
+<!-- Serve the repository locally and open /tests/session_chat_ui.html. No live connector, server, credential or provider is used. -->
+<style>
+body {font:16px system-ui;margin:8px}
+iframe {flex:none;border:0;height:844px;display:block}
+#cases {display:flex;gap:10px}
+</style>
+<div id="result">Running…</div>
+<div id="cases"></div>
+<script type="module">
+const result = document.querySelector("#result");
+const source = await (await fetch("/web/index.html")).text();
+const assert = (ok, label) => { if (!ok) throw Error(label); };
+async function check(width, theme) {
+  const frame = document.createElement("iframe");
+  frame.width = width;
+  document.querySelector("#cases").append(frame);
+  const loaded = new Promise(resolve => frame.onload = resolve);
+  frame.srcdoc = source.replaceAll('="/', '="/web/').replace(/<script type="module"[^>]*><\/script>/, "");
+  await loaded;
+  const w = frame.contentWindow, doc = frame.contentDocument;
+  doc.documentElement.dataset.theme = theme;
+  const store = new Map();
+  Object.defineProperty(w, "localStorage", {configurable:true, value:{
+    getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k)}});
+  let socket;
+  const sent = [];
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      super();
+      socket = this;
+      queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
+    }
+    send(data) { sent.push(JSON.parse(data)); }
+  };
+  const script = doc.createElement("script");
+  script.type = "module";
+  script.src = "/web/app.js";
+  const started = new Promise(resolve => script.onload = resolve);
+  doc.body.append(script);
+  await started;
+  const receive = (type, payload) => socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload})}));
+  const el = id => doc.getElementById(id), last = () => sent.at(-1);
+  const click = id => el(id).click(), shown = id => el(id).offsetHeight > 0;
+  const id = () => crypto.randomUUID();
+  const tab = {name:"Designer",id:"a".repeat(32)}, machine = {name:"studio",transport:"local",reported:true,
+    projects:[],providers:[],room_tabs:true,sessions:[{name:"Games",tabs:[tab.name],room_tabs:[tab],exited:false}]};
+  const agent = {kind:"terminal",id:id(),name:"Designer",terminal:"Games",tab,machine:"studio",session:null,state:"idle",paused:false};
+  const room = {id:id(),title:"Untrusted $(echo private)",purpose:"live",status:"open",revision:0,agents:[agent],messages:[],terminals:[],members:[],member_waits:[]};
+  const features = ["room_update","room_tabs","room_agent_add_terminal","room_note","room_member_invite","room_member_revoke",
+    "room_session_invite","room_session_confirm","room_member_message"];
+  const settings = {cli:"/opt/Tether checkout/.venv/bin/tether-room",serve_host:"host.tail.example:8443"};
+  const state = () => receive("rooms_state",{rooms:[room],features,session_chat:settings});
+  const ack = (request, fields) => receive("room_ack",{request_id:request.payload.request_id,room_id:room.id,...fields});
+  const fits = field => {
+    const box = el(field);
+    assert(box.scrollWidth <= box.clientWidth + 1 && doc.documentElement.scrollWidth <= width, field + " fits at " + width);
+  };
+  const text = name => el(name).textContent;
+  const type = value => {
+    el("draft").value = value;
+    el("draft").dispatchEvent(new w.Event("input",{bubbles:true}));
+  };
+  receive("welcome",{legacy:false,terminals:{machines:[machine]}});
+  state();
+  click("nav-terms");
+  const join = el("term-pick").querySelector(".term-join");
+  assert(join?.textContent === "Join chat" && !join.disabled, "Terminals has a direct action");
+  fits("term-pick");
+  join.click();
+  assert(el("join-chat").open && el("join-name").value === agent.name, "opens the existing terminal room");
+  fits("join-chat");
+  el("join-form").elements.kind[1].click();
+  click("join-submit");
+  const request = last(), p = request.payload;
+  assert(request.type === "room_session_invite" && p.room_id === room.id && p.agent_id === agent.id &&
+    p.tab_id === tab.id && p.kind === "claude" && !p.secret && p.start_from === "latest", "only the checked tab");
+  const m = {id:id(),kind:p.kind,name:p.name,terminal_agent_id:agent.id,state:"invited",start_from:"latest",join_until:Date.now()/1000+900};
+  ack(request,{member_id:m.id});
+  room.members = [m];
+  state();
+  const prompt = el("join-prompt").value;
+  assert(text("join-title").includes("Pending") && !shown("join-message") && !shown("room-send"), "pending cannot send");
+  assert(prompt.includes("'" + settings.cli + "' --session " + m.id + " join " + room.id + " --server https://" + settings.serve_host) &&
+    prompt.includes("--kind claude") && prompt.includes("--as=Designer") && prompt.includes("post --stdin") &&
+    prompt.includes("wait --follow --mentions") && !/Untrusted|\$\(|cookie|secret|TOKEN|localhost/.test(prompt), "safe paste");
+  fits("join-chat");
+  click("join-close");
+  if (width <= 1100) click("toggle-agents");
+  el("agents").querySelector(".join-chat").click();
+  assert(el("join-chat").open && el("join-prompt").value === prompt, "Rooms reuses the same prompt");
+  m.join_code = "aabbccddeeff";
+  state();
+  assert(shown("join-confirm") && text("join-compare").includes(m.join_code) && !prompt.includes(m.join_code), "manual comparison is separate");
+  click("join-confirm");
+  assert(last().type === "room_session_confirm" && last().payload.code === m.join_code, "confirm exact displayed code");
+  ack(last(),{member_id:m.id,code:m.join_code});
+  delete m.join_code;
+  state();
+  assert(text("join-title").includes("Pending"), "approval alone is pending");
+  m.state = "joined";
+  delete m.join_until;
+  state();
+  assert(shown("join-message") && text("join-status").includes("must read or wait"), "joined without a listener");
+  room.member_waits = [{member_id:m.id,mode:"mentions"}];
+  state();
+  assert(text("join-status").includes("Open wait for @Designer"), "live mention wait");
+  click("join-message");
+  assert(text("send-to") === "To @Designer" && shown("room-send"), "message chooses the member");
+  assert(doc.querySelectorAll("#roster [data-member]").length === 1 && !el("room-members").querySelector("[data-member]"), "one linked card");
+  const details = el("agents").querySelector(".linked-chat");
+  assert(details?.querySelector(".member-revoke") && details.querySelector(".member-guide").textContent === "Listen again", "chat controls");
+  type("@Designer please check");
+  click("room-send");
+  const send = last();
+  assert(send.type === "room_member_message" && send.payload.text === "please check" && send.payload.member_id === m.id && !send.payload.agent_id, "member-only send");
+  const at = new Date().toISOString(), me = {at,author:"You",author_kind:"owner",author_id:"owner",agent_id:null};
+  room.messages = [{...me,id:id(),text:"A real note"}, {...me,id:id(),recipient_id:m.id,text:"@Designer please check"},
+    {at,id:id(),text:"I can see this",author:m.name,author_kind:"member",author_id:m.id,agent_id:null}];
+  ack(send,{message_id:room.messages[1].id,member_id:m.id});
+  state();
+  const lines = [...el("history").querySelectorAll(".turn")];
+  assert(lines.length === 3 && lines[0].querySelector(".byline").textContent.includes("note") &&
+    !lines[1].querySelector(".byline").textContent.includes("note") && !lines[1].classList.contains("joined") &&
+    lines[2].textContent.includes("I can see this"), "notes distinct from addressed posts and replies");
+  fits("room-compose");
+  type("keep this draft");
+  room.members = [];
+  state();
+  assert(el("draft").value === "keep this draft" && (!shown("room-send") || el("room-send").disabled), "revocation cannot redirect a draft");
+  assert(!sent.some(f => ["room_send","room_answer","room_agent_start","room_create","term_input","term_typing","term_open","term_open_tab","term_create"].includes(f.type)),
+    "no terminal traffic or launch");
+}
+try {
+  const theme = location.search === "?dark" ? "dark" : "light";
+  await Promise.all([390,1440].map(width => check(width,theme)));
+  result.textContent = "PASS · 390, 1440 · " + theme;
+} catch (e) { result.textContent = e + " " + e.stack; }
+document.title = result.textContent.slice(0, 120);
+</script>

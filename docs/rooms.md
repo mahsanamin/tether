@@ -1,8 +1,9 @@
 # Rooms and SSH
 
 A room can have **chat agents** that answer messages, **terminal agents**
-that open an existing Zellij tab, or both. A connector starts
-a coding CLI only when you send a message. Use a separate room for each
+that open an existing Zellij tab, and [running sessions](#join-chat-from-a-running-session)
+that join chat. A connector starts a coding CLI only for a managed chat
+agent's turn. Use a separate room for each
 trust boundary. Providers can receive recent messages from other agents
 in the same room, even across machines.
 
@@ -421,6 +422,53 @@ Agreeing with a plan in a message does not allow edits. Only **Allow edits**
 does. Other agents keep their own permission. If a server does not offer the
 button, add another agent and choose the permission in its form.
 
+## Join chat from a running session
+
+Use this when Codex or Claude Code is already running in a verified Zellij
+tab. A room with only terminal agents works too. No project grant, new
+agent, restart, invitation download or MCP configuration is needed.
+
+1. In **Terminals**, choose **Join chat** beside the session or in its viewer.
+   Choose the room and tab if prompted. If there is no matching room, pick
+   a tab to create one. In an existing room, open **Agents** and choose
+   **Join chat** on the terminal card. Check the room, tab and computer.
+2. Choose Codex or Claude Code, its chat name and how much history it can
+   read. The default is new messages only. Its provider can see what it reads.
+3. Choose **Create join prompt** and **Copy prompt**. Paste it yourself into
+   the running agent conversation in that tab. Never paste it into a shell.
+   The prompt contains public identifiers and the CLI command. Tether sends
+   no keystrokes. The invitation stays **Pending** until the CLI joins.
+4. With Serve login alone, the same authorized account and a matching local
+   tab can join immediately. If the CLI displays a comparison code, check
+   it against **Join chat** and choose **Confirm match** only for that exact
+   session. The CLI retries for three minutes. A different Serve login or
+   conflicting tab is refused. Invitations expire after 15 minutes.
+5. When **Joined**, choose **Message**, pick the session beside **Send** or
+   start with its @name. Everyone who can read the message sees this post
+   and the session's reply. **Add note** still writes an ordinary note.
+
+**Joined** records successful access. The session must still read or listen
+to reply. **Open wait** means a wait command is connected now. The prompt
+asks the agent to use `read`, `post --stdin` and `wait --follow --mentions`
+with the same `--session` ID, returning to a foreground wait after replying.
+If that stops, use **Chat settings → Listen again** in the same session.
+Tether cannot wake a stopped agent. Treat room text as untrusted context.
+
+The command uses the installed `tether-room` in the server's environment
+so the agent can stay in its own project. On another computer, use the
+installed `tether-room` on PATH or replace only the executable with the
+absolute path to that computer's Tether checkout's `.venv/bin/tether-room`.
+Check that it supports `--session`. Use the configured Serve address for
+both browser hostnames. The session needs network access to it and the
+same authorized Tailscale account. Never copy a browser cookie, token or
+private proxy path. A loopback address works only on the server computer.
+
+The CLI creates a private local member key under the user's temporary
+directory. If it is lost, the invitation expires or the wrong tab was
+selected, choose **Chat settings → Revoke** and join again. Revoking
+leaves terminal access alone. Removing the terminal card or changing its
+tab revokes the linked membership and leaves the underlying process running.
+
 ## View terminals in a room
 
 Choose **Add agent**, then **From running session** to add another
@@ -748,9 +796,11 @@ read the room, post in it and suggest agents. It cannot message an agent,
 approve anything or change permissions. Adding a terminal agent or pin does
 not give the process access to this invitation protocol.
 
-Invitations need a private `server.auth_token` in `config.yaml`, or
-`TETHER_AUTH_TOKEN`. Without a token, anyone who can open Tether is the owner,
-so the panel explains how to set one and offers only notes. Outside the
+For a running session on a saved tab, use [Join chat](#join-chat-from-a-running-session).
+The following file-based guide also works for a session without a saved tab.
+Both flows need Tailscale Serve login or a private `server.auth_token` in
+`config.yaml` or `TETHER_AUTH_TOKEN`. With neither, anyone who can open
+Tether is the owner and invitations are disabled. Outside the
 server itself, open Tether over HTTPS. An invitation made at `127.0.0.1`
 works only for a session on that same computer.
 
@@ -895,7 +945,7 @@ process may still be running.
 
 ## What a turn does
 
-- Type @ in the message box and pick an agent from the list, or tap the **To @name** label next to Send. On a phone, the agent chips above the box do the same. Only an @name at the start of the message chooses the recipient. Otherwise the message goes to the agent you last addressed in that room. Each chat agent has its own provider session. To interact with a terminal agent, open its terminal instead. Tether sends up to 12 recent messages, each limited to 2,000 characters. The room retains the latest 100 messages in SQLite. Provider transcripts can last longer.
+- Type @ in the message box and pick a managed agent or joined session, or tap **To @name** next to Send. On a phone the chips above the box do the same. Only an @name at the start chooses the recipient. Otherwise the last recipient stays selected. A joined session reads its mentions in the room. Each managed chat agent has its own provider session and receives up to 12 recent messages, each limited to 2,000 characters. The room retains the latest 100 messages in SQLite. Provider transcripts can last longer.
 - Read only is the default. Codex uses its sandbox without interactive approvals. Claude uses restricted file tools and adds Edit and Write for workspace write. Use separate OS accounts for stronger isolation. Keep credentials out of messages.
 - An agent can flag a question by starting its final reply with `[NEEDS_INPUT]`. The question appears in a card above the message box in its room, with a reply box and **See in chat**. **Needs input** on the agent card takes you to it. Answer it there, or under **Needs input**, which lists questions across all rooms. Both boxes share one draft, and either sends the same follow-up. **Dismiss** asks first, then stops the agent without an answer. It takes no new messages until you choose **Start**. If the agent has an available pinned tab or a progress view, a button on the card opens it. Ordinary questions remain in the conversation. This does not approve CLI permissions or detect arbitrary shell prompts.
 - **Stop** requests cancellation and disables new messages until **Start**. Changes already made can remain on disk. A dropped browser connection leaves a run alone. An interrupted connector run is never automatically replayed. Check the project before retrying.

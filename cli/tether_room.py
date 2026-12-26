@@ -1,4 +1,4 @@
-"""Create or inspect rooms. Set TETHER_ROOM_MEMBER_FILE for member commands."""
+"""Create or inspect rooms. Use --session ID from Join chat or a member file."""
 
 import argparse
 import asyncio
@@ -14,7 +14,7 @@ from cli import room_client
 from cli.room_client import Data, RoomError, Scope
 from cli.room_member import MAX_HISTORY, Member
 from cli.room_member_config import MEMBER_FILE, invitation
-from cli.room_member_data import DEFAULT_LIMIT, FIELDS, KINDS, MAX_INTENT
+from cli.room_member_data import DEFAULT_LIMIT, FIELDS, KINDS, MAX_INTENT, MAX_POST
 
 # Room text must not drive the terminal, reorder it or fake a line of output.
 UNSAFE = re.compile(
@@ -106,7 +106,16 @@ def show_agents(result: Data) -> None:
 
 
 async def participate(args: argparse.Namespace) -> Data:
-    member = args.member
+    if hasattr(args, "session"):
+        from cli.session_chat import join, session_member
+
+        member = session_member(args)
+        if args.command == "join":
+            return await join(member, {"limit": args.limit})
+        if args.command == "post" and args.stdin:
+            args.text = sys.stdin.read(MAX_POST + 1)
+    else:
+        member = args.member
     if args.command == "read" and args.all:
         return await member.read_all(args.limit)
     name = "read" if args.command == "wait" else args.command
@@ -225,8 +234,10 @@ class RoomParser(argparse.ArgumentParser):
         super().error("Invalid arguments. Use --help for usage.")
 
 
-def parser() -> argparse.ArgumentParser:
-    root = RoomParser(prog="tether-room", description=__doc__)
+def parser(*, session: bool = False) -> argparse.ArgumentParser:
+    root = RoomParser(prog="tether-room", description=__doc__, allow_abbrev=False)
+    if session:
+        root.add_argument("--session", required=True, help="member ID from Join chat")
     commands = root.add_subparsers(dest="command", required=True)
     output = argparse.ArgumentParser(add_help=False)
     output.add_argument("--json", action="store_true", help="print one JSON object")
@@ -247,7 +258,7 @@ def parser() -> argparse.ArgumentParser:
         command.set_defaults(run=run, show=show)
         return command
 
-    if MEMBER_FILE in os.environ:
+    if not session and MEMBER_FILE in os.environ:
         root.set_defaults(member=Member(invitation()))
         add("list", participate, show_member, "Confirm the invited room.")
         add("agents", participate, show_member, "List managed agents and pause status.")
@@ -264,6 +275,7 @@ def parser() -> argparse.ArgumentParser:
             metavar=("ROOM_ID", "MEMBER_ID"),
             help="permanently leave using both IDs from the local preview",
         )
+    if session or MEMBER_FILE in os.environ:
         for name, summary in (
             ("join", "Join and read one page from saved progress."),
             ("read", "Read a page forward from saved progress or a chosen start."),
@@ -276,6 +288,11 @@ def parser() -> argparse.ArgumentParser:
                 default=DEFAULT_LIMIT,
                 help="messages per page, 1 to 20 (default 12)",
             )
+            if name == "join" and session:
+                command.add_argument("room_id")
+                command.add_argument("--server", required=True, help="Tether origin")
+                command.add_argument("--as", required=True, dest="member_name")
+                command.add_argument("--kind", required=True, choices=KINDS)
             if name != "join":
                 start = command.add_mutually_exclusive_group()
                 start.add_argument(
@@ -319,13 +336,21 @@ def parser() -> argparse.ArgumentParser:
             ("request-agent", "Ask the room owner to review an agent request."),
             ("pause", "Pause a managed agent as the appointed lead."),
         ):
+            if session and name != "post":
+                continue
             command = add(name, participate, show_member, summary)
             command.add_argument(
                 "--request-id",
                 default=argparse.SUPPRESS,
                 help="fresh UUID, reuse only for an identical retry",
             )
-            if name == "post":
+            if name == "post" and session:
+                text = command.add_mutually_exclusive_group(required=True)
+                text.add_argument("text", nargs="?")
+                text.add_argument(
+                    "--stdin", action="store_true", help="read plain text from stdin"
+                )
+            elif name == "post":
                 command.add_argument("text")
             elif name == "request-agent":
                 command.add_argument("name")
@@ -333,6 +358,8 @@ def parser() -> argparse.ArgumentParser:
                 command.add_argument("reason")
             else:
                 command.add_argument("agent_id")
+        if session:
+            return root
         command = add(
             "intent",
             participate,
@@ -381,7 +408,7 @@ def parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     try:
-        args = parser().parse_args()
+        args = parser(session=sys.argv[1:2] == ["--session"]).parse_args()
         result = asyncio.run(args.run(args))
     except RoomError as exc:
         sys.exit(f"tether-room: {exc}")

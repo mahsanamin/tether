@@ -53,10 +53,15 @@ REFUSALS = {
 }
 
 
+class PairingRequired(RoomError):
+    """The browser owner must confirm this session's comparison code."""
+
+
 @dataclass
 class Member:
     invitation: Invitation
     expected: tuple[str, str] | None = None
+    claim: Data | None = None
 
     async def _exchange(self, ws: ClientConnection, action: str, data: Data) -> Data:
         request = {"request_id": str(uuid4()), **data}
@@ -69,6 +74,12 @@ class Member:
         if payload["request_id"] != request["request_id"]:
             raise ValueError
         if event["type"] == "room_error":
+            if (
+                self.claim
+                and action == "room_join"
+                and payload.get("code") == "join_pending"
+            ):
+                raise PairingRequired("Check the code in Join chat.")
             raise RoomError(
                 REFUSALS.get(payload.get("code"), "Member request refused.")
             )
@@ -92,6 +103,7 @@ class Member:
                     "room_id": invite.room_id,
                     "member_id": invite.member_id,
                     "secret": invite.secret,
+                    **({"claim": self.claim} if self.claim else {}),
                 },
             )
             member = identity(ack["member"], invite.member_id)

@@ -51,6 +51,8 @@ db = Database(DB_PATH)
 hub = Hub(db)
 hub.legacy = CFG["server"]["legacy_routines"] is True
 hub.auth_token = AUTH_TOKEN
+if TAILSCALE:
+    hub.rooms.serve_host = CFG["server"]["tailscale"]["host"]
 hub.voice_provider = CFG["voice"]["provider"]
 
 

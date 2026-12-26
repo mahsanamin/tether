@@ -7,9 +7,10 @@ all leave the connector, terminals and legacy routines alone.
 
 ## Before inviting a session
 
-Configure a private owner token. A blank token or `change-me` allows anyone
-with network access to act as owner, so invitations and member access require
-authentication. Both settings of `legacy_routines` support members. Keep the
+Configure [Tailscale Serve login](setup.md#sign-in-with-tailscale-serve)
+or a private owner token. Without Serve, a blank token or `change-me` allows
+anyone with network access to act as owner and disables member access.
+Both settings of `legacy_routines` support members. Keep the
 service on a trusted private network. Use a protected connection and keep
 frame tracing off. Anyone with the shared owner token has operator access.
 Give an external session only its own invitation.
@@ -32,6 +33,9 @@ These actions leave the work details revision alone.
 | Action | Additional payload | Result |
 |---|---|---|
 | `room_note` | `text` | Append a note by You and return `message_id`. |
+| `room_session_invite` | `agent_id`, `tab_id`, `name`, `kind`, optional `start_from` | Reserve a pending member for the saved live terminal tab. Return `member_id`. |
+| `room_session_confirm` | `member_id`, `code` | Accept an exact pending comparison code. The session must still join. |
+| `room_member_message` | `member_id`, `text` | Validate a joined member, prepend its @name and post as You. Return `member_id` and `message_id`. |
 | `room_member_invite` | `name`, `kind`, `secret`, optional `start_from` | Reserve a member and return `member_id`. |
 | `room_create` | Optional `member` with the invitation fields | Save the room, any initial agent, invitation and receipt together. Return `room_id` and `member_id` as well as any `agent_id`. |
 | `room_member_revoke` | `member_id` | Remove an invitation or joined member, their lead permission and pending requests. |
@@ -39,7 +43,7 @@ These actions leave the work details revision alone.
 | `room_agent_request_reject` | `agent_request_id` | Remove the pending request. |
 | `room_agent_request_approve` | `agent_request_id`, `agent` | Add one idle agent and resolve the request atomically. Return `agent_id`. |
 
-Generate a fresh 32-byte secret with a cryptographic random generator such as
+For a file invitation, generate a fresh 32-byte secret with a cryptographic random generator such as
 Python's `secrets.token_hex(32)` or Web Crypto's `crypto.getRandomValues`.
 Send 64 lowercase hexadecimal characters. The server keeps only a digest.
 Deliver `room_id`, `member_id` and `secret` privately to the intended session.
@@ -50,6 +54,7 @@ new one.
 Choose `codex` or `claude` for `kind`. It describes the invited session.
 Names use 1 to 32 ASCII letters, digits, underscores or hyphens and must be
 unique among the room's agents, members and invitations regardless of case.
+Only a linked member may share its own terminal agent's name.
 You, owner, user, human and system are reserved for member and suggestion
 names. Each room allows 32 current invitations and joined members combined.
 
@@ -64,6 +69,40 @@ The owner fixes the first visible message at invitation time.
 Only the last 100 messages remain in the room. Choose a room and starting
 point carefully. History includes prompts, replies and notes. Later replies
 can mention earlier material. Removing access cannot recall text already read.
+
+## Running session enrollment
+
+The [Join chat prompt](rooms.md#join-chat-from-a-running-session) uses
+`session_chat.cli` and `session_chat.serve_host` from feature discovery.
+The configured Serve host takes precedence over the browser origin. Only the
+verified Serve hop and the custom host's verified browser session establish
+a login. Native clients connect through Serve with no cookie. Owner token
+checks still apply to the owner socket when configured. Room file access
+keeps its independent token requirement.
+
+The owner snapshot links a pending member by `terminal_agent_id` and gives
+`join_until` in Unix seconds. A new CLI generates its own 32-byte key and
+sends the usual `room_join` with an additional `claim` containing `name`,
+`kind` and `tab_id` (null if unavailable). The server checks the original
+live tab, open room, 15-minute deadline and inviting login. The local tab
+ID catches mistakes. It provides no authentication or proof of process
+identity. A mismatched ID or different Serve account is refused.
+
+With Serve alone, a matching account and tab allow the first join to save
+the key digest and membership together. Otherwise the owner compares the
+CLI's 12-hex-digit code with `join_code` in the browser. The code is a
+display fingerprint of the proposed key. Only an authenticated owner can
+confirm it. The server holds one proposal per member in memory for three
+minutes. A `join_pending` error closes the socket so the CLI retries with
+the same key. Confirming binds the digest. Only successful `room_join`
+changes the state to `joined`. No subsequent claim replaces a bound key.
+
+The CLI keeps its 0600 state in a 0700 temporary directory, keyed by
+member ID and available local agent and pane identifiers. The CLI uses
+only the scoped socket. An addressed message carries `recipient_id` in
+owner history and appears as a normal room-wide @mention in member reads.
+Removing or repinning the terminal agent revokes the linked member and
+disconnects its sockets. Revoking only the member leaves the tab intact.
 
 ## Member connection
 

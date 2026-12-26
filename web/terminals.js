@@ -1,14 +1,14 @@
-import { sameTab } from "./room-tabs.js?v=71";
-import { providerFix, providerNote } from "./agents.js?v=71";
-import { copyText, itemKey, linkTo } from "./links.js?v=71";
-import { button, node } from "./dom.js?v=71";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=71";
-import { createPairing, hostProblem } from "./pairing.js?v=71";
-import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault } from "./picker.js?v=71";
-import { createPrompts } from "./prompts.js?v=71";
-import { createPhotos } from "./photos.js?v=71";
-import { createTerminalText } from "./terminal-text.js?v=71";
-import { serveOrigin } from "./signin.js?v=71";
+import { sameTab } from "./room-tabs.js?v=72";
+import { providerFix, providerNote } from "./agents.js?v=72";
+import { copyText, itemKey, linkTo } from "./links.js?v=72";
+import { button, node } from "./dom.js?v=72";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=72";
+import { createPairing, hostProblem } from "./pairing.js?v=72";
+import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault } from "./picker.js?v=72";
+import { createPrompts } from "./prompts.js?v=72";
+import { createPhotos } from "./photos.js?v=72";
+import { createTerminalText } from "./terminal-text.js?v=72";
+import { serveOrigin } from "./signin.js?v=72";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -34,7 +34,7 @@ function b64ToBytes(b64) {
   return out;
 }
 
-export function createTerminals({ send, onPicked, address, navigate, showView, openLive, place, isProgress, inRoom, retire, roomLabel, onRoom }) {
+export function createTerminals({ send, onPicked, address, navigate, showView, openLive, place, isProgress, inRoom, retire, roomLabel, onRoom, chatLabel, onChat }) {
   const sidebar = document.getElementById("term-list"), picker = document.getElementById("term-pick");
   const view = document.getElementById("term-view");
   const emptyEl = document.getElementById("term-empty");
@@ -46,6 +46,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
   const typeBtn = document.getElementById("term-type");
   const closeBtn = document.getElementById("term-close");
   const roomBtn = document.getElementById("term-room");
+  const joinBtn = document.getElementById("term-join-chat");
   const keysEl = document.getElementById("term-keys");
   const fullBtn = document.getElementById("term-full");
   const more = document.getElementById("term-more");
@@ -900,6 +901,15 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
         }, "term-btn term-room");
         roomButton(room, m.name, s.name);
         li.append(room);
+        const label = !changing && chatLabel?.(m.name, s.name);
+        if (label) {
+          const join = button(label, () => {
+            if (join.isConnected) onChat(m.name, s.name);
+          }, "term-btn term-room term-join");
+          join.setAttribute("aria-label", label + " for " + li.title);
+          join.disabled = room.disabled;
+          li.append(join);
+        }
       }
       const on = stars.has(m.name, s.name);
       const star = button(on ? "★" : "☆", () => stars.toggle(m.name, s.name), "term-btn term-star");
@@ -1258,6 +1268,12 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     management.update();
     photos.update();
     if (current && !current.roomTab && !current.progress) roomButton(roomBtn, current.machine, current.session);
+    const join = current && !current.progress && !current.pane && chatLabel?.(current.machine, current.session, current.roomTab);
+    joinBtn.hidden = !join;
+    if (join) {
+      joinBtn.textContent = join;
+      joinBtn.disabled = !online;
+    }
     if (!field("start-typing").disabled) typingScope.textContent = eligible()
       ? "Check to enable typing here now and when you return or choose a running session."
       : defaultScope;
@@ -1566,6 +1582,11 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     if (!current || current.roomTab || current.progress || !online) return;
     setFull(false);
     onRoom(current.machine, current.session);
+  });
+  joinBtn.addEventListener("click", () => {
+    if (!current || current.progress || current.pane || !online || joinBtn.hidden) return;
+    setFull(false);
+    onChat(current.machine, current.session, current.roomTab);
   });
   closeBtn.addEventListener("click", () => {
     if (current?.roomTab) return field("return-room").click();

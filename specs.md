@@ -204,8 +204,9 @@ lists and broadcasts retain the `{rooms}` payload.
   `{kind:"terminal", name, machine, terminal, tab}`. The name identifies
   the member. The machine, session name in `terminal` and exact `tab` identify
   its process. No project, provider or permission is implied. Only removal
-  and `room_agent_terminal` retargeting are permitted. It cannot receive
-  chat, provider controls or external member requests.
+  and `room_agent_terminal` retargeting change the terminal agent. Its
+  optional chat participant has a separate scoped member ID. The terminal
+  never receives chat, provider controls or external member requests.
 - For a chat agent, `room_agent_add` selects a connector and project.
   Duplicating an agent copies its choices into a new add request. Each
   addition gets a fresh agent ID, history boundary and provider session.
@@ -250,6 +251,18 @@ without a recipient. With owner authentication enabled, the owner can
 invite or revoke a session, appoint one joined member as lead and review
 pending suggestions. Approval requires an explicit agent configuration
 and runs the same checks as adding an agent. It never starts a turn.
+
+The owner can also [invite a running session](docs/room-members.md#running-session-enrollment)
+with `room_session_invite` for a verified terminal tab. Verified Tailscale
+Serve login or app token authentication enables membership. Both browser
+origins use the configured Serve host for the native CLI. A first join
+requires the inviting login and matching tab on Serve alone, or explicit
+owner comparison with `room_session_confirm`. The public tab ID helps
+detect a mismatch. It cannot authenticate a client. The copyable prompt
+contains no credential. The CLI generates and keeps the scoped key locally.
+After the member actually joins, `room_member_message` posts an owner
+@mention with a stable `recipient_id`. Only a managed turn uses `room_send`.
+Neither enrollment nor messaging opens a stream or dispatches a process.
 
 The separate member socket accepts `room_join` with a room ID, member ID
 and invitation secret. It receives no UI broadcasts. The session can

@@ -14,6 +14,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 from server import protocol as P
 from server import room_members as members
+from server import session_chat
 from server.agent_options import (
     COLORS,
     ICONS,
@@ -60,6 +61,7 @@ ACTIONS = (
     *RECORD_ACTIONS,
     *AGENT_CONTROLS,
     *members.OWNER_ACTIONS,
+    *session_chat.ACTIONS,
     "room_note",
     "room_create",
     "room_rename",
@@ -272,6 +274,14 @@ class Rooms:
         self.runs: dict[str, Run] = {}
         self.member_sockets: dict[WebSocket, tuple[str, str]] = {}
         self._member_waits: dict[tuple[str, str], dict[WebSocket, str]] = {}
+        self.serve_host: str | None = None
+        self.chat_proposals: dict[str, session_chat.Proposal] = {}
+
+    def members_enabled(self, ws: WebSocket) -> bool:
+        # The guard is mandatory for every UI and member socket in Serve mode.
+        if self.serve_host:
+            return bool(session_chat.login(ws))
+        return members.enabled(self.hub.auth_token)
 
     def _wait_mode(self, room_id: str, member_id: str) -> str | None:
         waits = self._member_waits.get((room_id, member_id))
@@ -346,6 +356,7 @@ class Rooms:
         member_key: str | None = None,
         *,
         receipt_kind: str = "receipt",
+        joining: str | None = None,
     ) -> None:
         # A single statement commits the snapshot and receipt together, even
         # with unrelated writes queued on the shared connection.
@@ -356,8 +367,9 @@ class Rooms:
             rows.append(
                 (receipt_kind, reply["payload"]["request_id"], json.dumps(reply))
             )
-            if member_key:
-                rows.append(("member_key", reply["payload"]["member_id"], member_key))
+        if member_key:
+            mid = joining or reply["payload"]["member_id"]
+            rows.append(("member_key", mid, member_key))
         conn = self.hub.db.conn
         await conn.execute(
             "INSERT INTO room_records(kind,id,body) VALUES "
@@ -387,18 +399,20 @@ class Rooms:
         features: bool = False,
         membership: bool = False,
     ) -> None:
-        enabled = members.enabled(self.hub.auth_token)
+        enabled = (
+            self.members_enabled(target)
+            if target is not None
+            else bool(self.serve_host) or members.enabled(self.hub.auth_token)
+        )
         if self.files:
             await self.files.refresh(self.rooms, inspect=target is not None)
-        files = self.files if enabled else None
+        # File endpoints require the independent app token, even with Serve.
+        files = self.files if members.enabled(self.hub.auth_token) else None
         rooms = [
             {
                 **room,
                 "messages": owner_messages(room, files),
-                "members": [
-                    members.select(m, (*members.MEMBER_FIELDS, "start_from", "state"))
-                    for m in room["members"]
-                ],
+                "members": [session_chat.public(self, m) for m in room["members"]],
                 "member_progress": members.progress(room),
                 **({"member_intents": members.intents(room)} if enabled else {}),
                 "agents": [
@@ -425,7 +439,13 @@ class Rooms:
                 *FEATURES,
                 *(("room_note",) if enabled or membership else ()),
                 *(members.FEATURES if enabled else ()),
+                *(session_chat.ACTIONS if enabled else ()),
             ]
+            if enabled:
+                payload["session_chat"] = {
+                    "cli": session_chat.CLI,
+                    "serve_host": self.serve_host,
+                }
             if files:
                 payload["features"].append("room_files")
                 payload["room_file_limits"] = files.policy
@@ -615,7 +635,9 @@ class Rooms:
             raise Invalid("Check the agent's current pause state.", "invalid_pause")
         agent["paused"] = pause
 
-    def _change(self, kind: str, data: Data, ack: Data) -> tuple[Data, Dispatch | None]:
+    def _change(
+        self, kind: str, data: Data, ack: Data, actor: str = ""
+    ) -> tuple[Data, Dispatch | None]:
         if kind not in ACTIONS:
             raise Invalid("Unknown room request")
         if kind == "room_create":
@@ -650,6 +672,19 @@ class Rooms:
             ack["message_id"] = append(
                 room, None, "You", members.plain_text(data["text"])
             )
+            return room, None
+        if kind == "room_session_invite":
+            ack["member_id"] = session_chat.reserve(self, room, data, actor)
+            return room, None
+        if kind == "room_session_confirm":
+            ack["member_id"] = data["member_id"]
+            ack["code"] = data["code"]
+            return room, None
+        if kind == "room_member_message":
+            text = session_chat.message(room, data)
+            ack["member_id"] = data["member_id"]
+            ack["message_id"] = append(room, None, "You", text)
+            room["messages"][-1]["recipient_id"] = data["member_id"]
             return room, None
         if kind in members.OWNER_ACTIONS:
             settings = members.manage(room, kind, data, ack)
@@ -698,6 +733,8 @@ class Rooms:
             return room, None
         if kind == "room_agent_remove":
             self._require_inactive(agent)
+            if member := session_chat.linked(room, aid):
+                members.remove(room, member, "revocation")
             agents.remove(agent)
             return room, None
         if kind == "room_agent_terminal":
@@ -709,7 +746,12 @@ class Rooms:
                 "tab",
             }:
                 raise Invalid("Choose a terminal")
+            old_tab = agent.get("terminal"), agent.get("tab")
             self._pin(agent, data)
+            if (agent.get("terminal"), agent.get("tab")) != old_tab and (
+                member := session_chat.linked(room, aid)
+            ):
+                members.remove(room, member, "revocation")
             return room, None
         run = self.runs.get(aid)
         if kind == "room_agent_stop":
@@ -781,20 +823,20 @@ class Rooms:
                 )
                 return
             data = data if isinstance(data, dict) else {}
-            action = members.owner_action(kind, data)
+            action = (
+                kind
+                if kind in session_chat.ACTIONS
+                else members.owner_action(kind, data)
+            )
             rid = members.uuid_string(data.get("request_id"), legacy=action is None)
             if not rid:
                 error = dict(request_id="", message="Invalid request_id")
                 await self._send(ws, P.frame("room_error", error))
                 return
-            if (
-                action
-                and action != "room_note"
-                and not members.enabled(self.hub.auth_token)
-            ):
+            if action and action != "room_note" and not self.members_enabled(ws):
                 error = dict(
                     request_id=rid,
-                    message="Configure an owner token first.",
+                    message="Configure an owner token or Tailscale Serve login first.",
                     code="auth_required",
                 )
                 await self._send(ws, P.frame("room_error", error))
@@ -812,7 +854,10 @@ class Rooms:
                     await self._send(ws, reply)
                     return
                 key = await members.new_key(conn, action, data, self.hub.auth_token)
-                room, dispatch = self._change(kind, data, ack)
+                if kind == "room_session_confirm":
+                    current = find(self.rooms, data.get("room_id"), "room")
+                    key = await session_chat.confirm(self, ws, current, data)
+                room, dispatch = self._change(kind, data, ack, session_chat.login(ws))
                 reply = (
                     await self._dispatch(room, ack, dispatch)
                     if dispatch
@@ -828,6 +873,11 @@ class Rooms:
                     )
                 await self._send(ws, reply)
                 return
+            if kind in ("room_agent_remove", "room_agent_terminal"):
+                previous = find(self.rooms, room["id"], "room")
+                removed = session_chat.linked(previous, ack["agent_id"])
+            else:
+                removed = None
             if kind == "room_delete":
                 await self._delete(room, reply)
                 self.rooms.remove(room)
@@ -843,8 +893,16 @@ class Rooms:
                 self.runs.pop(ack["agent_id"], None)
             if kind in ("room_delete", "room_archive", "room_close"):
                 closing.update(self.detach_members(room["id"]))
+                for m in room["members"]:
+                    self.chat_proposals.pop(m["id"], None)
             elif kind == "room_member_revoke":
                 closing.update(self.detach_members(room["id"], ack["member_id"]))
+                self.chat_proposals.pop(ack["member_id"], None)
+            elif kind == "room_session_confirm":
+                self.chat_proposals.pop(ack["member_id"], None)
+            elif removed and not members.member_in(room, removed["id"]):
+                closing.update(self.detach_members(room["id"], removed["id"]))
+                self.chat_proposals.pop(removed["id"], None)
             try:
                 await self._send(ws, reply)
             finally:

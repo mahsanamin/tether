@@ -27,14 +27,22 @@ def target() -> tuple[str, str]:
     """Derive both the member endpoint and the expected origin from local config."""
     if "TETHER_MCP_URL" not in os.environ:
         raise RoomError("Set TETHER_MCP_URL to the trusted Tether UI WebSocket URL.")
-    url = endpoint()
-    parts = urlsplit(url)
+    return member_target(endpoint())
+
+
+def member_target(url: str) -> tuple[str, str]:
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        raise RoomError("Check the Tether server address.") from None
     if (
-        url != f"{parts.scheme}://{parts.netloc}/ws/ui"
+        parts.scheme not in ("ws", "wss")
+        or url != f"{parts.scheme}://{parts.netloc}/ws/ui"
         or not re.fullmatch(
             r"(?:[a-zA-Z0-9._-]+|\[[a-fA-F0-9:]+\])(?::[0-9]+)?", parts.netloc
         )
-        or parts.port == 0
+        or port == 0
     ):
         raise RoomError("Check the configured Tether UI WebSocket URL.")
     if parts.scheme == "ws" and parts.hostname not in ("127.0.0.1", "::1", "localhost"):

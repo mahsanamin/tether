@@ -1,8 +1,8 @@
 // What changed in a room's plan and statements since Work last showed them
 // here. It compares values in the memory of this page, room by room. Nothing is
 // stored or sent, so a reload starts fresh and other browsers never notice.
-import { same } from "./dom.js?v=71";
-import { statementsOf } from "./statements.js?v=71";
+import { same } from "./dom.js?v=72";
+import { statementsOf } from "./statements.js?v=72";
 
 // plan(room): the owner's fields by name, or null when the server sends none.
 export function createSeen(plan) {
