@@ -44,7 +44,6 @@ MAX_SESSIONS = 200
 # Output frames waiting for one slow browser. When full, that stream is closed
 # instead of holding up every other stream from the same machine.
 MAX_PENDING_OUTPUT = 64
-MAX_TABS = 50
 CREATE_SECONDS = 30.0  # how long a browser waits for a new session
 
 CREATE_MESSAGES = {
@@ -106,6 +105,7 @@ class Stream:
     )
     sender: asyncio.Task | None = None
     tab: dict | None = None
+    standalone: bool = False
     opening: asyncio.TimerHandle | None = None
 
 
@@ -135,7 +135,7 @@ def _clean_sessions(raw: Any) -> list[dict[str, Any]]:
                 "name": name,
                 "exited": bool(item.get("exited", False)),
                 "created": str(item.get("created", ""))[:60],
-                "tabs": [str(t)[:80] for t in tabs[:MAX_TABS]],
+                "tabs": [str(t)[:80] for t in tabs[: P.MAX_SESSION_TABS]],
             }
         )
         if len(out) >= MAX_SESSIONS:
@@ -183,8 +183,11 @@ class TermRelay:
             m, session
         )
 
-    def has_tab(self, machine: str, session: str, tab: object) -> bool:
+    def has_tab(
+        self, machine: str, session: str, tab: object, *, standalone: bool = False
+    ) -> bool:
         m = self.machines.get(machine)
+        field = "session_tabs" if standalone else "room_tabs"
         return bool(
             m
             and m.room_tabs
@@ -194,9 +197,13 @@ class TermRelay:
             and not self.changing(m, session)
             and not P.target_error({"session": session}, m.sessions)
             and any(
-                s["name"] == session and tab in s.get("room_tabs", ())
-                for s in m.sessions
+                s["name"] == session and tab in s.get(field, ()) for s in m.sessions
             )
+        )
+
+    def stream_tab_available(self, st: Stream) -> bool:
+        return st.tab is None or self.has_tab(
+            st.machine, st.session, st.tab, standalone=st.standalone
         )
 
     async def close_sessions(self, m: Machine, names: set[str]) -> None:
@@ -226,18 +233,15 @@ class TermRelay:
         )
         if m.room_tabs and m.complete:
             for source, item in zip(raw, m.sessions, strict=True):
-                if (
-                    not self.is_progress(m.name, item["name"])
-                    and not P.target_error({"session": item["name"]}, m.sessions)
-                    and (tabs := P.listed_tabs(source))
+                if not self.is_progress(m.name, item["name"]) and not P.target_error(
+                    {"session": item["name"]}, m.sessions
                 ):
-                    item["room_tabs"] = tabs
+                    if tabs := P.listed_tabs(source):
+                        item["room_tabs"] = tabs
+                    if tabs := P.session_tabs(source):
+                        item["session_tabs"] = tabs
         for st in list(self.streams.values()):
-            if (
-                st.connector is m.ws
-                and st.tab
-                and not self.has_tab(m.name, st.session, st.tab)
-            ):
+            if st.connector is m.ws and not self.stream_tab_available(st):
                 await self._close_stream(st.id, "Tab unavailable", tell_connector=True)
         if m.generation and m.complete:
             names = Counter(s["name"].lower() for s in m.sessions)
@@ -538,7 +542,7 @@ class TermRelay:
         if not st or st.connector is not ws:
             return  # only the machine a stream belongs to may write to it
 
-        if st.tab and not self.has_tab(m.name, st.session, st.tab):
+        if not self.stream_tab_available(st):
             await self._close_stream(st.id, "Tab unavailable", tell_connector=True)
             return
         if st.opening and type_ != P.TERM_CLOSED:
@@ -653,11 +657,13 @@ class TermRelay:
             m = self.machines.get(machine) if isinstance(machine, str) else None
             known = [s for s in m.sessions if s["name"] == session] if m else []
             focused = type_ == P.TERM_OPEN_TAB
-            if (focused or "tab" in p) and not (
+            standalone = p.get("standalone") is True
+            if (focused or "tab" in p or "standalone" in p) and not (
                 focused
                 and m
+                and ("standalone" not in p or standalone)
                 and isinstance(session, str)
-                and self.has_tab(m.name, session, p.get("tab"))
+                and self.has_tab(m.name, session, p.get("tab"), standalone=standalone)
             ):
                 await self._send(
                     ws,
@@ -710,6 +716,7 @@ class TermRelay:
             st = self.streams[sid] = Stream(sid, ws, m.name, session, m.ws)
             if focused:
                 st.tab = p["tab"].copy()
+                st.standalone = standalone
                 st.opening = asyncio.get_running_loop().call_later(
                     10,
                     lambda: asyncio.create_task(
@@ -747,6 +754,7 @@ class TermRelay:
                         "stream": sid,
                         "session": session,
                         **({"tab": st.tab} if focused else {}),
+                        **({"standalone": True} if standalone else {}),
                         **({"viewer": viewer} if remember else {}),
                         **({"manage_id": identity} if identity else {}),
                         "rows": _clamp(p.get("rows"), 5, 300, 30),
@@ -771,7 +779,7 @@ class TermRelay:
             or self.changing(m, st.session)
         ):
             return
-        if st.tab and not self.has_tab(st.machine, st.session, st.tab):
+        if not self.stream_tab_available(st):
             await self._close_stream(st.id, "Tab unavailable", tell_connector=True)
             return
         # An already open global session can be identified as progress later.

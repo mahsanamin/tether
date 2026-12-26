@@ -1,14 +1,14 @@
 // Work keeps the owner's saved details separate from message excerpts and
 // reports (reports.js) and session statements (statements.js). Neither source
 // ever fills in the editor or the copies.
-import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=73";
-import { copyText, roomLink } from "./links.js?v=73";
-import { createReports } from "./reports.js?v=73";
-import { statusOf } from "./roomlist.js?v=73";
-import { createSeen } from "./seen.js?v=73";
-import { createStatements, mark } from "./statements.js?v=73";
-import { briefName, createPlace, PURPOSES } from "./setup.js?v=73";
-import { clip } from "./turns.js?v=73";
+import { anchor, button, copyField, el, linkProblem, node, options, same } from "./dom.js?v=74";
+import { copyText, roomLink } from "./links.js?v=74";
+import { createReports } from "./reports.js?v=74";
+import { statusOf } from "./roomlist.js?v=74";
+import { createSeen } from "./seen.js?v=74";
+import { createStatements, mark } from "./statements.js?v=74";
+import { briefName, createPlace, PURPOSES } from "./setup.js?v=74";
+import { clip } from "./turns.js?v=74";
 
 const TEXT = ["title", "brief", "source_url", "intent", "context", "now", "next"];
 const LABELS = { title: "Title", brief: "Brief", source_url: "Source link", intent: "Intent", context: "Current summary", now: "Now",

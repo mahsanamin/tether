@@ -140,19 +140,23 @@ class PaneClient(Connection):
                 return False
         return True
 
-    async def verify(self, name: str, tab_id: int, pane: int) -> None:
-        [tab] = [t for t in self.tabs if t.get("name") == name]
-        [row] = [
-            p
-            for p in await self._list(98)
-            if p["tab_id"] == tab_id and p["is_plugin"] is False
-        ]
+    async def verify(
+        self, name: str, tab_id: int, pane: int, *, standalone: bool = False
+    ) -> None:
+        [tab] = [t for t in self.tabs if t.get("tab_id") == tab_id]
+        panes = await self._list(98)
+        [row] = [p for p in panes if p["tab_id"] == tab_id and p["is_plugin"] is False]
         if (
-            tab["tab_id"] != tab_id
+            type(tab["tab_id"]) is not int
+            or tab["name"] != name
+            or (not standalone and sum(t.get("name") == name for t in self.tabs) != 1)
             or tab["is_sync_panes_active"] is not False
             or tab["are_floating_panes_visible"] is not False
             or row["tab_name"] != name
+            or type(row["tab_id"]) is not int
+            or type(row["id"]) is not int
             or row["id"] != pane
+            or sum(p["id"] == pane and p["is_plugin"] is False for p in panes) != 1
             or row["is_selectable"] is not True
             or any(
                 row[k] is not False

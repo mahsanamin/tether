@@ -257,7 +257,7 @@ you bring it back. Switching away from that session cancels the return.
 
 If the tab closed, changed or cannot be verified, Tether stops the
 connection before sending any keys. Open the session again to choose
-a tab. A connector restart clears saved selections.
+a tab. A connector restart clears its saved whole-session focus.
 
 Typing starts off. **Enable typing** turns it on for one connection.
 Check **Start with typing on** in **Sessions** to type when you choose a
@@ -271,6 +271,30 @@ A refresh discards unsent text and never sends keys. A phone waits for a
 tap to show its keyboard. Room tabs, Git prompt inspections, resumed sessions
 and sessions opened to share a photo start view only. Agent progress stays
 read only.
+
+### Switch Zellij tabs
+
+In a running standalone terminal, tap **Tabs** beside **Full screen**.
+It works with Zellij's tab bar hidden and stays available in full screen.
+Scroll the numbered rows or filter by title or number. Tap a row to open
+that tab. The numbers show the order in the list. Tether uses a verified
+ID to open the exact tab, even when two titles match.
+
+Open **Tabs** again to see **Current** and switch to another tab. Choose
+**Show full session** for split panes and native Zellij controls. This
+clears the tab choice for that session. Switching keeps full screen and
+your current typing choice. The new view waits for confirmation before
+enabling input. Unsent text is cleared when you switch. Closing the list
+without switching keeps the draft.
+
+The picker can show up to 200 tabs. Older connectors can open the unique
+titles they already verify. Rows without verified IDs say **Unavailable**.
+If you see titles alone, update the connector on the session computer and
+any SSH bridge, then reconnect. Check for Zellij 0.43.1 or 0.46.2 and a
+single live terminal pane in each tab. Split, floating or synchronized
+panes can prevent verification. On 0.43.1, switching with other viewers
+also requires proof of independent focus. If verification fails, choose
+another tab or **Show full session**. Room views stay on their pinned tab.
 
 ## Copy text, paste and open links
 

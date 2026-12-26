@@ -99,6 +99,8 @@ CREATE_ERRORS = ("refused", "busy", "limit", "failed", "unconfirmed")
 
 CREATED_RE = re.compile(r"term-[0-9a-f]{8}")
 MAX_MANAGE_REQUESTS = 4096  # per registration, no eviction or replay
+MAX_ROOM_TABS = 50
+MAX_SESSION_TABS = 200
 MANAGE_ERRORS = (
     "invalid",
     "refused",
@@ -115,16 +117,22 @@ def opaque_id(value: object) -> bool:
     return isinstance(value, str) and REQUEST_RE.fullmatch(value) is not None
 
 
+def valid_tab_name(name: object) -> bool:
+    return (
+        isinstance(name, str)
+        and 0 < len(name) <= 80
+        and name == name.strip()
+        and name.isprintable()
+    )
+
+
 def valid_tab(value: object) -> bool:
     """An exact display name and the connector's identity for this live tab."""
     return (
         isinstance(value, dict)
         and value.keys() == {"name", "id"}
         and opaque_id(value["id"])
-        and isinstance(name := value["name"], str)
-        and 0 < len(name) <= 80
-        and name == name.strip()
-        and name.isprintable()
+        and valid_tab_name(value["name"])
     )
 
 
@@ -135,12 +143,38 @@ def listed_tabs(item: dict) -> list[dict]:
         item.get("exited") is not False
         or not isinstance(names, list)
         or not isinstance(tabs, list)
-        or not 0 < len(tabs) <= len(names) <= 50
+        or not 0 < len(tabs) <= len(names) <= MAX_ROOM_TABS
         or not all(isinstance(n, str) for n in names)
         or not all(valid_tab(t) and names.count(t["name"]) == 1 for t in tabs)
         or any(len({t[key] for t in tabs}) != len(tabs) for key in ("id", "name"))
     ):
         return []
+    return [t.copy() for t in tabs]
+
+
+def session_tabs(item: dict) -> list[dict]:
+    """An ordered standalone list. A name without an ID is display only."""
+    names, tabs = item.get("tabs"), item.get("session_tabs")
+    if (
+        item.get("exited") is not False
+        or not isinstance(names, list)
+        or not isinstance(tabs, list)
+        or not 0 < len(tabs) == len(names) <= MAX_SESSION_TABS
+    ):
+        return []
+    seen = set()
+    for name, tab in zip(names, tabs, strict=True):
+        if (
+            not valid_tab_name(name)
+            or not isinstance(tab, dict)
+            or tab.get("name") != name
+        ):
+            return []
+        if tab.keys() == {"name"}:
+            continue
+        if not valid_tab(tab) or tab["id"] in seen:
+            return []
+        seen.add(tab["id"])
     return [t.copy() for t in tabs]
 
 

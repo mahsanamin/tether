@@ -1,14 +1,15 @@
-import { sameTab } from "./room-tabs.js?v=73";
-import { providerFix, providerNote } from "./agents.js?v=73";
-import { copyText, itemKey, linkTo } from "./links.js?v=73";
-import { button, node } from "./dom.js?v=73";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=73";
-import { createPairing, hostProblem } from "./pairing.js?v=73";
-import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=73";
-import { createPrompts, promptCoverage } from "./prompts.js?v=73";
-import { createPhotos } from "./photos.js?v=73";
-import { createTerminalText } from "./terminal-text.js?v=73";
-import { serveOrigin } from "./signin.js?v=73";
+import { sameTab } from "./room-tabs.js?v=74";
+import { providerFix, providerNote } from "./agents.js?v=74";
+import { copyText, itemKey, linkTo } from "./links.js?v=74";
+import { button, node } from "./dom.js?v=74";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=74";
+import { createPairing, hostProblem } from "./pairing.js?v=74";
+import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=74";
+import { createPrompts, promptCoverage } from "./prompts.js?v=74";
+import { createPhotos } from "./photos.js?v=74";
+import { createTerminalText } from "./terminal-text.js?v=74";
+import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=74";
+import { serveOrigin } from "./signin.js?v=74";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -59,6 +60,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
   let current = null; // one attachment, shared by Rooms and Terminals
   let opening = null; // a term_open waiting for its stream id or error
   let lastOpen = null; // this page's choice survives replacement of its stream
+  const tabChoices = new Map(); // confirmed standalone choices in this page
   let sessionLink = null; // a preview, or a reload waiting for live data
   const navigation = performance.getEntriesByType?.("navigation")[0]?.type;
   const reloading = (navigation ? navigation === "reload" : performance.navigation?.type === 1)
@@ -676,6 +678,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
       // Never serialize the stream, draft or controls along with the identity.
       const { machine, session, identity } = lastOpen;
       saved.target = { machine, session, identity };
+      if (lastOpen.tab) saved.target.tabId = lastOpen.tab.id;
       for (const k of registrationFields) saved.target[k] = lastOpen[k];
       saved.typing = lastOpen.remembered && lastOpen.wantsTyping && startTyping();
     } else if (sessionLink) {
@@ -723,7 +726,13 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     }
     sessionLink.target ||= sessionTarget(m, m.name, s.name);
     if (reload && progressKnown && !document.hidden) {
-      open(m.name, s.name, null, null, { selected: true, reload: true, wantsTyping });
+      const id = sessionLink.target.tabId;
+      const tab = id && terminalTabs(m, s.name).tabs.find(t => t.id === id);
+      if (id && !tab) {
+        sessionLink = null;
+        return;
+      }
+      open(m.name, s.name, null, null, { selected: true, reload: true, wantsTyping, tab });
     }
   }
 
@@ -1121,6 +1130,22 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
 
   // ---------- terminal ----------
   const clipboard = createTerminalText({ current: () => current, typing: () => typing, sendInput, desktop });
+  const inventory = t => terminalTabs(hostFor(t.machine), t.session);
+  const tabKey = t => JSON.stringify([t.machine, t.session, t.identity, ...registrationFields.map(k => t[k])]);
+  const listed = t => inventory(t).tabs.some(tab => sameTab(tab, t.tab));
+  const tabs = createTerminalTabs({
+    current: () => active && current && !current.roomTab && !current.progress && (lastOpen?.selected || current.tab)
+      && !document.hidden && available(current.machine, current.session) && !management.confirming()
+      && sameRegistration(current, hostFor(current.machine))
+      && sameIdentity(current.identity, identity(hostFor(current.machine), current.session)) ? current : null,
+    inventory,
+    select(tab) {
+      if (!tab) tabChoices.delete(tabKey(current));
+      open(current.machine, current.session, null, null, {
+        selected: true, switching: true, tab, wantsTyping: !!lastOpen?.wantsTyping,
+      });
+    },
+  });
   function sendInput(data) {
     if (online && !document.hidden && typing && current?.stream && !current.progress) {
       return send("term_input", { stream: current.stream, data });
@@ -1181,11 +1206,13 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
       shortcuts.remember(current.machine, current.session);
     }
     if (!startTyping()) lastOpen.wantsTyping = false;
-    if (lastOpen.wantsTyping && !typing) setTyping(true, true);
+    if ((lastOpen.wantsTyping || current.keepTyping) && !typing) setTyping(true, true);
+    current.keepTyping = false;
   }
 
   function preferenceChanged(on, local) {
     if (!on) {
+      if (current) current.keepTyping = false;
       if (sessionLink) sessionLink.wantsTyping = false;
       if (lastOpen) lastOpen.wantsTyping = false;
       if (creating) creating.wantsTyping = false;
@@ -1230,14 +1257,17 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
 
   function drawNote() {
     if (!current) return;
+    noteEl.toggleAttribute("data-tab", !!(current.tab && current.stream));
     if (!current.roomTab && !current.stream) {
       // Once an open fails or closes, leave the server's explanation in place.
-      if (lastOpen) noteEl.textContent = current.again ? "Reconnecting…" : "Opening…";
+      if (lastOpen) noteEl.textContent = current.tab ? "Verifying tab…" : current.again ? "Reconnecting…" : "Opening…";
       return;
     }
     const label = current.roomTab?.label || (current.progress ? "Agent progress" : "");
-    noteEl.textContent = [label, typing ? "" : "View only",
+    const position = current.tab && inventory(current).tabs.findIndex(tab => sameTab(tab, current.tab)) + 1;
+    const note = [label, typing ? "" : "View only", position ? "Tab " + position : "", current.tab?.name,
       current.again && !typing ? "Opened again, typing is off" : ""].filter(Boolean).join(" · ");
+    if (noteEl.textContent !== note) noteEl.textContent = note;
   }
 
   // Text goes out only with Send, and never presses Enter by itself. Control
@@ -1259,6 +1289,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
   function drawMore() {
     management.update();
     photos.update();
+    tabs.update();
     if (current && !current.roomTab && !current.progress) roomButton(roomBtn, current.machine, current.session);
     const join = current && !current.progress && !current.pane && chatLabel?.(current.machine, current.session, current.roomTab);
     joinBtn.hidden = !join;
@@ -1338,50 +1369,76 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
   });
   // Escape belongs to the program while typing in the terminal.
   openEl.addEventListener("keydown", event => {
-    if (event.key !== "Escape" || event.isComposing || !("full" in openEl.dataset) || (typing && screenEl.contains(event.target))) return;
+    if (event.key !== "Escape" || event.isComposing || event.target.closest("dialog") || !("full" in openEl.dataset) || (typing && screenEl.contains(event.target))) return;
     event.preventDefault();
     setFull(false);
     fullBtn.focus({ preventScroll: true });
   }, true);
 
+  function endView(message) {
+    if (current.tab) tabChoices.delete(tabKey(current));
+    current.stream = null;
+    current.keepTyping = false;
+    lastOpen = null;
+    if (current.roomTab) return current.roomTab.detach(message);
+    badge.removeAttribute("aria-current");
+    shortcuts.draw();
+    line.value = "";
+    setTyping(false);
+    typeBtn.disabled = true;
+    drawMore();
+    noteEl.textContent = message;
+  }
+
   // term_error carries no target. Wait for the previous reply before opening
   // the latest choice, even if the user switched back to the same name.
   function requestOpen() {
-    if (opening || !current || current.stream) return;
+    if (opening || !current || !lastOpen || current.stream) return;
     const { machine, session } = current;
+    if (current.tab && !listed(current)) {
+      return endView("This tab is unavailable. Choose another in Tabs.");
+    }
     opening = current;
     lastSize = `${term.rows}x${term.cols}`;
     const selection = current.photoSelection ? { photo_epoch: current.photoSelection } : {};
-    const tab = current.roomTab?.tab;
-    const standalone = lastOpen?.selected && !current.roomTab && !current.progress;
+    const tab = current.roomTab?.tab || current.tab;
+    const standalone = current.tab && inventory(current).standalone;
+    const remember = lastOpen?.selected && !tab && !current.roomTab && !current.progress;
     const binding = current.identity || (lastOpen?.selected && current.generation ? { generation: current.generation } : {});
     if (send(tab ? "term_open_tab" : "term_open", { machine, session, ...binding, ...selection,
-      ...tab ? { tab } : {}, ...standalone ? { viewer } : {}, rows: term.rows, cols: term.cols })) return;
+      ...tab ? { tab } : {}, ...standalone ? { standalone: true } : {}, ...remember ? { viewer } : {},
+      rows: term.rows, cols: term.cols })) return;
     opening = null;
     noteEl.textContent = "Offline. Reconnecting…";
   }
 
-  function open(machine, session, pane, roomTab, { again, photoSelection, selected, fresh, reload, wantsTyping = startTyping() } = {}) {
+  function open(machine, session, pane, roomTab, { again, photoSelection, selected, fresh, reload, switching, tab, wantsTyping = startTyping() } = {}) {
     if (management.changing(machine, session)) return;
     const progress = roomTab?.progress || isProgress(machine, session);
     if (roomTab && (roomTab.progress ? !!roomTab.tab : !roomTab.tab || progress)) return;
     const m = hostFor(machine);
     const target = sessionTarget(m, machine, session);
     if (selected && lastOpen?.selected && current && current.machine === machine && current.session === session
-      && current.progress === progress && sameIdentity(current.identity, target.identity) && (current.stream || opening)) return;
+      && (!switching || sameTab(current.tab, tab)) && current.progress === progress
+      && sameIdentity(current.identity, target.identity) && (current.stream || opening)) return;
     sessionLink = null;
-    if (selected && !again && !reload && !roomTab) browser.remember(machine);
-    if (!roomTab && !again && !reload) address.push(destination(machine, session));
+    if (selected && !again && !reload && !roomTab && !switching) browser.remember(machine);
+    if (!roomTab && !again && !reload && !switching) address.push(destination(machine, session));
     const full = (again || selected) && "full" in openEl.dataset;
+    // A manual grant can follow this explicit switch within the same session.
+    // It never becomes a preference for future opens or reconnects.
+    const keepTyping = switching && (typing || current.keepTyping);
     release();
     setFull(!!full);
     if (!again) {
       // A create receipt can precede our copy of the new session list.
       const ordinary = selected && active && !document.hidden && !roomTab && !pane && !photoSelection
         && !progress && (running(machine, session) || (fresh && m && !m.sessions.some(s => s.name === session)));
-      lastOpen = { ...target, pane, roomTab, selected: ordinary, wantsTyping: ordinary && wantsTyping };
+      if (ordinary && !switching && !reload && !fresh) tab ||= tabChoices.get(tabKey(target));
+      lastOpen = { ...target, pane, roomTab, tab, selected: ordinary, wantsTyping: ordinary && wantsTyping };
     }
-    current = { ...target, pane, roomTab, progress, again, stream: null, photoSelection, photoEpoch: m?.photo_epoch };
+    current = { ...target, pane, roomTab, tab: lastOpen.tab, progress, again, keepTyping,
+      stream: null, photoSelection, photoEpoch: m?.photo_epoch };
     standaloneTools(!roomTab);
     (roomTab ? dock : view).append(openEl);
     emptyEl.hidden = !roomTab;
@@ -1404,6 +1461,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
   }
 
   function release() {
+    tabs.dismiss();
     if (current?.stream) send("term_close", { stream: current.stream });
     badge.removeAttribute("aria-current");
     current = null;
@@ -1474,6 +1532,16 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
       if (replaced || (!awaiting(lastOpen) && (changed(lastOpen) || (lastOpen.selected && !running(machine, session))))) {
         if (current) close();
         else lastOpen = null;
+      } else if (lastOpen.tab && !awaiting(lastOpen) && !listed(lastOpen)) {
+        // A fresh report can arrive before the corresponding close or reply.
+        if (current?.stream) send("term_close", { stream: current.stream });
+        if (current) endView("This tab is unavailable. Choose another in Tabs.");
+        else {
+          tabChoices.delete(tabKey(lastOpen));
+          lastOpen = null;
+        }
+      } else if (current?.tab && current.stream) {
+        drawNote();
       }
     }
     if (!welcome) reopen();
@@ -1505,21 +1573,24 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
         return;
       }
       const wanted = current === opening;
-      const tab = opening.roomTab?.tab;
-      const matches = tab ? sameTab(tab, p.tab) : !("tab" in p);
+      const tab = opening.roomTab?.tab || opening.tab;
+      const matches = tab ? sameTab(tab, p.tab) && (!opening.tab || (lastOpen?.selected && listed(opening))) : !("tab" in p);
       opening = null;
       if (wanted && !matches) {
         send("term_close", { stream: p.stream });
-        lastOpen = null;
-        if (current.roomTab) return current.roomTab.detach("Could not verify the selected tab.");
-        noteEl.textContent = "Unexpected terminal response. Choose the session again.";
-        return;
+        return endView(current.roomTab ? "Could not verify the selected tab."
+          : current.tab ? "Could not verify this tab. Choose another in Tabs."
+          : "Unexpected terminal response. Choose the session again.");
       }
       if (!wanted) {
         send("term_close", { stream: p.stream });
         return requestOpen();
       }
       current.stream = p.stream;
+      if (current.tab) {
+        tabChoices.set(tabKey(current), current.tab);
+        if (tabChoices.size > 256) tabChoices.delete(tabChoices.keys().next().value);
+      }
       if (!current.roomTab) {
         badge.setAttribute("aria-current", "true");
         shortcuts.draw();
@@ -1543,26 +1614,14 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
       if (!p.stream) return;
       seenStreams.add(p.stream);
       if (current?.stream === p.stream) {
-        current.stream = null;
-        lastOpen = null;
-        if (current.roomTab) return current.roomTab.detach(p.reason || "Terminal unavailable.");
-        badge.removeAttribute("aria-current");
-        shortcuts.draw();
-        setTyping(false);
-        typeBtn.disabled = true;
-        drawMore();
-        noteEl.textContent = `Closed (${p.reason || "ended"})`;
+        endView(current.roomTab ? p.reason || "Terminal unavailable." : `Closed (${p.reason || "ended"})`);
       }
     } else if (f.type === "term_error") {
       if (!opening) return;
       const wanted = opening === current;
       opening = null;
       if (!wanted) return requestOpen();
-      lastOpen = null;
-      management.update();
-      photos.update();
-      if (current.roomTab) return current.roomTab.detach(p.message || "Could not open the selected tab.");
-      noteEl.textContent = p.message || "Could not open that session.";
+      endView(p.message || (current.roomTab ? "Could not open the selected tab." : "Could not open that session."));
     }
   }
 
@@ -1654,6 +1713,12 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
       if (lastOpen?.selected && isProgress(lastOpen.machine, lastOpen.session)) {
         lastOpen.selected = lastOpen.wantsTyping = false;
         delete lastOpen.draft;
+        if (lastOpen.tab) {
+          tabChoices.delete(tabKey(lastOpen));
+          if (current?.stream) send("term_close", { stream: current.stream });
+          if (current) endView("This session is now agent progress.");
+          else lastOpen = null;
+        }
       }
       if (current && !current.progress && isProgress(current.machine, current.session)) {
         current.progress = true;

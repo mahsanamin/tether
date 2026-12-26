@@ -452,7 +452,7 @@ with typing off. Only a `term_typing` request can enable input for that stream.
 | direction | type | payload | meaning |
 |---|---|---|---|
 | connector to server | `term_register` | `{ token, machine, backend?, create?, manage?, photos?, room_tabs?, transport?, projects?, providers?, provider_status?, agent_options?, claude_profiles?, pair_id?, pair_ticket? }` | the connector uses the routine token rule. `create`, `manage`, `photos` and `room_tabs` are separate offers |
-| connector to server | `term_sessions` | `{ sessions[], error?, managed_request? }` | each session has `{ name, tabs[], exited, created, manage_id?, room_tabs? }`. A management result follows its tagged list |
+| connector to server | `term_sessions` | `{ sessions[], error?, managed_request? }` | each session has `{ name, tabs[], exited, created, manage_id?, room_tabs?, session_tabs? }`. A management result follows its tagged list |
 | connector to server | `term_output` | `{ stream, data }` | bytes from an attached session |
 | connector to server | `term_closed` | `{ stream, reason? }` | the attachment ended |
 | connector to server | `term_created` | `{ request, session }` | a new session is running and listed |
@@ -460,13 +460,13 @@ with typing off. Only a `term_typing` request can enable input for that stream.
 | server to connector | `term_create` | `{ request }` | start one new session; `request` is chosen by the server |
 | server to connector | `term_registered` | `{ ok, generation?, photos?, room_tabs? }` | registration accepted. Only management registrations get a generation |
 | server to connector | `term_attach` / `term_detach` | `{ stream, session, cols, rows, manage_id?, viewer? }` / `{ stream }` | open or close an attachment |
-| server to connector | `term_attach_tab` | `{ stream, session, tab, cols, rows, manage_id? }` | verify a scoped tab before use |
+| server to connector | `term_attach_tab` | `{ stream, session, tab, cols, rows, manage_id?, standalone? }` | verify a scoped tab before use |
 | connector to server | `term_tab_ready` | `{ stream, session, tab }` | exact checked target, required before output |
 | server to connector | `term_input` / `term_resize` / `term_typing` | `{ stream, data }` / `{ stream, cols, rows }` / `{ stream, on }` | keys, size, and whether keys are allowed |
 | UI to server | `term_list` | `{}` | ask for the machine list again |
 | UI to server | `term_create` | `{ machine, request }` | ask one machine for a new session; `request` is 32 random hex digits |
 | UI to server | `term_open` / `term_close` | `{ machine, session, cols, rows, generation?, manage_id?, photo_epoch?, viewer? }` / `{ stream }` | open a reported session or detach a stream |
-| UI to server | `term_open_tab` | `{ machine, session, tab, cols, rows, generation?, manage_id? }` | open only a verified tab |
+| UI to server | `term_open_tab` | `{ machine, session, tab, cols, rows, generation?, manage_id?, standalone? }` | open only a verified tab |
 | UI to server to connector | `term_photo` | `{ request, machine, session, stream, offset, size, data }` | one base64 chunk. The relay adds `extension` and `expires` on the connector hop |
 | server to UI | `term_photo_next` | `{ request, stream, offset }` | send the next chunk at this byte offset |
 | connector to server to UI | `term_photo_ready` | `{ request, machine, session, stream, path }` | the relay adds `expires` to the private acknowledgement |
@@ -558,6 +558,33 @@ admits output and input only after verifying the new client. If capture
 or restoration is uncertain, it closes that stream and clears the
 selection. The next explicit open starts fresh.
 
+**Standalone Tabs.** A running standalone viewer offers a filterable list
+inside its full screen boundary. A connector that negotiated `room_tabs`
+can also report `session_tabs` in visual order. The complete list must
+match `tabs` position by position, with 1 to 200 entries. Each entry is
+an exact `{name, id}` or a display-only `{name}`. IDs are unique within
+the list and bind the same live socket, tab and pane as a room target.
+Titles may repeat. The connector reconciles the live names with the
+metadata positions and omits whole sets when the SSH report would be
+too large. Neither row numbers nor titles alone can address a tab.
+
+Only `standalone: true` on both scoped open and attach selects this list.
+When the list is absent, the picker can use the existing `room_tabs`
+entries and omit the flag. Room pins and agents always use that original
+list, which still requires unique titles and at most 50 tab names.
+Both routes require matching `term_tab_ready` and `term_opened` replies,
+with no `viewer` on a scoped attach. A removed or changed target ends
+the stream. The browser never substitutes a different tab or sends
+navigation keys.
+
+The page remembers confirmed choices per computer, registration and
+session. Reload carries the tab ID in the one-use viewer record and
+requires a fresh match. **Show full session** clears the choice and
+explicitly opens the ordinary viewer. Both directions keep full screen,
+clear unsent text and preserve the current typing choice after verification.
+A manual grant carried through an explicit switch stays local to that
+view and does not change the browser preference.
+
 **Start with typing on** is a browser preference, off by default. Only an
 explicit standalone selection of a running session or a confirmed new
 terminal can apply it. Checking it in **More** also enables typing on
@@ -573,7 +600,7 @@ matching `term_opened` in any order before requesting typing once for the
 new stream. It checks the computer and session names plus any connector
 generation, pairing ID, photo epoch and managed session ID. Name-only
 connectors cannot distinguish replacements never observed leaving the list.
-Manual off, opting out, switching, session changes or management cancel
+Manual off, opting out, switching sessions, session changes or management cancel
 restoration. Room tabs, Git prompt inspections, resumed sessions and photo
 attachments get no automatic grant. No input is replayed. Only a desktop
 terminal that held focus can regain it on return.

@@ -1,4 +1,4 @@
-"""Narrow native Zellij 0.43.1 client for one focused room stream.
+"""Narrow native Zellij 0.43.1 client for one scoped tab stream.
 
 The CLI's attach index selects a session. The local AttachClient message
 can select a terminal pane in a tab for just this client. Keep the small
@@ -11,6 +11,8 @@ from __future__ import annotations
 import asyncio
 import re
 from pathlib import Path
+
+from server.protocol import MAX_SESSION_TABS
 
 VERSION = "0.43.1"
 LIMIT = 4 * 1024 * 1024
@@ -94,9 +96,14 @@ async def _receive(reader: asyncio.StreamReader) -> bytes | list[str] | None:
             result = await _string(reader)
         elif kind == b"Log":
             count = await _length(reader, (await reader.readexactly(1))[0], array=True)
-            if count > 50:
+            if count > MAX_SESSION_TABS:
                 raise ValueError("Too many Zellij tabs")
-            result = [(await _string(reader, 65536)).decode() for _ in range(count)]
+            remaining = LIMIT
+            result = []
+            for _ in range(count):
+                data = await _string(reader, min(65536, remaining))
+                remaining -= len(data)
+                result.append(data.decode())
         else:
             # This includes exit, rename, session switch and config requests.
             raise ValueError("Zellij session changed")
