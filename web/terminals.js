@@ -1,13 +1,14 @@
-import { sameTab } from "./room-tabs.js?v=67";
-import { providerFix, providerNote } from "./agents.js?v=67";
-import { copyText, itemKey, linkTo } from "./links.js?v=67";
-import { button, node } from "./dom.js?v=67";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=67";
-import { createPairing, hostProblem } from "./pairing.js?v=67";
-import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=67";
-import { createPrompts } from "./prompts.js?v=67";
-import { createPhotos } from "./photos.js?v=67";
-import { createTerminalText } from "./terminal-text.js?v=67";
+import { sameTab } from "./room-tabs.js?v=68";
+import { providerFix, providerNote } from "./agents.js?v=68";
+import { copyText, itemKey, linkTo } from "./links.js?v=68";
+import { button, node } from "./dom.js?v=68";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=68";
+import { createPairing, hostProblem } from "./pairing.js?v=68";
+import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=68";
+import { createPrompts } from "./prompts.js?v=68";
+import { createPhotos } from "./photos.js?v=68";
+import { createTerminalText } from "./terminal-text.js?v=68";
+import { serveOrigin } from "./signin.js?v=68";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -62,7 +63,8 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
   let lastOpen = null; // this page's choice survives replacement of its stream
   let sessionLink = null; // a preview, or a reload waiting for live data
   const navigation = performance.getEntriesByType?.("navigation")[0]?.type;
-  const reloading = navigation ? navigation === "reload" : performance.navigation?.type === 1;
+  const reloading = (navigation ? navigation === "reload" : performance.navigation?.type === 1)
+    && !(serveOrigin && history.state?.tetherLogin === "link");
   // A reload can return to this viewer. Other pages, including a tab that
   // starts with a copy of its opener's sessionStorage, get their own ID.
   const viewer = (() => {
@@ -105,7 +107,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
   const port = field("pair-port");
   const pairing = createPairing({ send, navigate, resume: resumePairing });
   let autoName = true, lastComputer = "", rowId = 0;
-  const endpoint = new URL("/ws/terminal", document.baseURI);
+  const endpoint = new URL("/ws/terminal", serveOrigin || document.baseURI);
   endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
   endpoint.username = endpoint.password = "";
   const loopback = /^(localhost$|127\.|\[::1\]$|0\.0\.0\.0$)/i.test(location.hostname);

@@ -29,7 +29,9 @@ and starts only the connector. No checkout is needed. Leave it running.
 Choose [Reconnect](setup.md#reconnect-without-installing) for an existing
 installation or a prepared local checkout.
 
-The command uses the address you opened Tether at. For another computer,
+The command uses the address you opened Tether at. If you use a
+[custom browser hostname](setup.md#use-a-private-browser-hostname),
+commands and invitations use the Tailscale Serve address. For another computer,
 use a private network address. A loopback address such as `127.0.0.1` only
 works on the server itself, including the [SSH bridge](#reach-a-computer-over-ssh).
 Enter any proxy login at the terminal prompt. If required, set `TETHER_TOKEN`

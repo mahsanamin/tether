@@ -112,6 +112,8 @@ and [private phone access](docs/setup.md).
 **Protect every route with a private network or authenticated HTTPS proxy.**
 With [Tailscale Serve login](docs/setup.md#sign-in-with-tailscale-serve),
 you can restrict Tether to specific Tailscale accounts on your devices.
+You can also [keep a private HTTPS hostname](docs/setup.md#use-a-private-browser-hostname)
+in your browser and copied links while Serve checks the device account.
 Anyone with access can type as you and request agent edits. Project aliases
 choose a working directory. They do not isolate an operating system account.
 

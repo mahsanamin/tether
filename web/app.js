@@ -1,9 +1,10 @@
-import { createRooms } from "./rooms.js?v=67";
+import { createRooms } from "./rooms.js?v=68";
 // tether chat client. One WebSocket, multiple sessions, images, voice notes,
 // live render, auto-reconnect. tether runs no LLM: this just sends and renders.
 
-import { createTerminals } from "./terminals.js?v=67";
-import { copyText, createAddress, linkTo, pageLink } from "./links.js?v=67";
+import { createTerminals } from "./terminals.js?v=68";
+import { copyText, createAddress, linkTo, pageLink } from "./links.js?v=68";
+import { ensureSession, serveOrigin } from "./signin.js?v=68";
 
 const proto = location.protocol === "https:" ? "wss" : "ws";
 
@@ -1474,7 +1475,14 @@ for (const ex of document.querySelectorAll(".example")) {
 }
 
 // ---------- websocket ----------
-function connect() {
+let reconnect;
+async function connect() {
+  reconnect = null;
+  if (serveOrigin && !(await ensureSession())) {
+    statusPill.textContent = "Check Tailscale";
+    reconnect = setTimeout(connect, 15000);
+    return;
+  }
   ws = new WebSocket(`${proto}://${location.host}/ws/ui`);
 
   ws.addEventListener("open", () => {
@@ -1541,10 +1549,11 @@ function connect() {
     terms.reset();
     rooms.reset();
     renderStatus();
-    setTimeout(connect, 1500);
+    reconnect = setTimeout(connect, 1500);
   });
 }
 
+if (serveOrigin && history.state?.tetherLogin) history.replaceState(null, "");
 address.start();
 terms.restoreReload();
 connect();
@@ -1575,9 +1584,23 @@ async function checkForUpdate() {
     checkingVersion = false;
   }
 }
+async function wake() {
+  if (serveOrigin) {
+    if (reconnect) {
+      clearTimeout(reconnect);
+      connect();
+    }
+    if (!(await ensureSession())) return;
+  }
+  checkForUpdate();
+}
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) checkForUpdate();
+  if (!document.hidden) wake();
 });
+if (serveOrigin) {
+  addEventListener("online", wake);
+  addEventListener("pageshow", event => { if (event.persisted) wake(); });
+}
 
 // No service worker. /sw.js is now a one-time kill switch that removes any worker
 // a previous version registered; we never register one here, so assets are always

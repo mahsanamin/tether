@@ -53,18 +53,45 @@ it on a new browser. Room files and invitations still need a real owner token.
 Open `https://relay.tail.example:8443/` using your own host and port.
 Verify that an allowed device connects and an unlisted account gets 403.
 For [tether-room and tether-mcp](mcp.md), set `TETHER_MCP_URL` to
-`wss://relay.tail.example:8443/ws/ui` even on the server. Create invitations
-from that same public address. Remote connectors use `/ws/terminal` and
+`wss://relay.tail.example:8443/ws/ui` even on the server. Invitations use
+that same Serve address. Remote connectors use `/ws/terminal` and
 enabled routines use `/ws/routine` on the same WSS host. Each client needs
 an allowed device login and its usual credentials.
 
 Only native health probes (`GET /health`), terminal connectors including the
 SSH manager, and enabled routine sockets may use the loopback address
 directly. The host must be trusted because local processes can reach these
-services. Direct browser access, owner and member sockets, and proxied
-requests without the private prefix are refused. To switch back, remove the
-Serve route before removing the whole mapping and restarting. Restore a
-private access path before connecting other devices.
+services. Direct browser access and direct owner and member sockets are
+refused. Before turning Serve login off, remove both the Serve route and
+any custom browser proxy. Then remove the whole mapping, restart and
+restore a private access path before connecting other devices.
+
+### Use a private browser hostname
+
+To keep an address like `https://tether.private.example/#machines` when you
+sign in, reload or copy a link, set up Serve above first. The browser must
+be able to reach both private HTTPS addresses with valid certificates.
+
+1. Add `browser_host: "tether.private.example"` alongside `host` under
+   `server.tailscale` and restart Tether. Use a different lowercase DNS name,
+   without a scheme, path or port. Leave the Serve settings unchanged.
+2. Serve only this name on your private HTTPS proxy on port 443. Forward
+   HTTP and WebSocket requests to the loopback listener with the original
+   path, without the Serve key. Set exactly one `Host` to the configured
+   browser name and one `X-Forwarded-Proto` to `https`. Preserve the
+   browser's Origin, fetch metadata and cookies. Pass Set-Cookie back.
+   Strip `Tailscale-*`, `Forwarded`, `X-Forwarded-Host` and
+   `X-Forwarded-Prefix`. Client IP headers grant no access. Keep caching
+   and request body or cookie logging off.
+3. Open the custom address on an allowed device. The browser checks your
+   account through Serve in the background. Enter the usual app token
+   if prompted. Connector commands and invitation files still use Serve.
+
+If sign-in stops, check that the device can open the Serve address, its
+login matches the list and the browser accepts cookies on the custom site.
+Choose **Try again**. A restart clears browser sessions. Open tabs sign in
+again before reconnecting. To return to Serve alone, remove the custom
+proxy, omit `browser_host` and restart.
 
 ## Connect a phone and a second computer
 
@@ -77,8 +104,9 @@ after step 2. For an existing SSH login, see
 1. **On the server**, use [Serve login](#sign-in-with-tailscale-serve) or
    make the loopback service at `127.0.0.1:4444` reachable
    through a private HTTPS reverse proxy on your trusted network. Forward
-   WebSockets and preserve the original Host header. For a custom domain,
-   add the hostname to `server.allowed_hosts` and restart the server.
+   WebSockets and preserve the original Host header. For a custom domain
+   with Serve, use [the browser hostname](#use-a-private-browser-hostname).
+   Without Serve, add the hostname to `server.allowed_hosts` and restart.
 2. **On your phone**, join that network and open the private HTTPS address.
    The phone's own `127.0.0.1` cannot reach the server.
 3. **On the second computer**, install [uv](https://docs.astral.sh/uv/) and

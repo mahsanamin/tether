@@ -852,13 +852,30 @@ only the SSH manager. Do not load the templates directly.
 - Optional [Tailscale Serve login](docs/setup.md#sign-in-with-tailscale-serve)
   requires a loopback bind and a complete `server.tailscale` mapping. The
   ASGI guard checks the socket peer with Uvicorn proxy header trust off.
-  Before any HTTP route, static file or WebSocket handshake, it requires a
+  On the Serve host, before any HTTP route, static file or socket, it requires a
   literal private path prefix, one exact public Host including port, one
   `X-Forwarded-Proto: https` and one exact allowlisted `Tailscale-User-Login`.
   Forwarded addresses never prove identity. The guard removes the prefix
   from both paths and sets the scheme to HTTPS or WSS before routing.
   Browser writes and WebSockets require the exact HTTPS Origin. Native
   clients can omit Origin. Existing token and invitation checks still apply.
+- An optional [`server.tailscale.browser_host`](docs/setup.md#use-a-private-browser-hostname)
+  accepts an unprefixed loopback proxy hop with the exact DNS Host, HTTPS
+  forwarding and no Tailscale headers. Signed-out root navigation serves
+  only a no-store, unframeable sign-in page. It fetches `GET /auth/ticket`
+  on Serve without credentials or redirects. Only that response allows
+  CORS, for the exact browser HTTPS Origin, after all Serve checks.
+- The browser sends the random 32-byte ticket once, within 30 seconds, as
+  the text body of a same-origin `POST /auth/session`. The server sets a
+  five-minute `__Host-tether` cookie with Secure, HttpOnly, SameSite=Strict
+  and Path=/. Each table holds at most 256 entries in process memory.
+  `GET /auth/session` confirms the cookie before the app connects and tells
+  the page when to renew. Each renewal repeats the Serve check and rotates
+  the cookie. Earlier cookies keep their own expiry so concurrent tabs work.
+  The browser host requires the exact HTTPS Origin for writes and its only
+  socket, `/ws/ui`. Open sockets expire unless renewed for the same login.
+  The browser retains its fragment and distinguishes a new terminal link
+  from a user reload. No sign-in credential enters the URL or JS storage.
 - The only direct exceptions in this mode are native `GET /health`,
   `/ws/terminal` and, when enabled, `/ws/routine`. They require an actual
   loopback peer, the exact listener IP and port in Host, and no proxy,

@@ -23,6 +23,8 @@ server:
   #   host: "relay.tail.example:8443"
   #   allowed_logins: ["owner@example.test"]
   #   proxy_key: "replace-with-64-random-lowercase-hex-digits"
+  #   # Optional separate private HTTPS name for browsers only, without a port.
+  #   # browser_host: "tether.private.example"
 
 uploads:
   dir: "./data/attachments"  # images and voice notes stored at real host paths
