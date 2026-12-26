@@ -272,6 +272,8 @@ async function check(width) {
   const recent = [...b.d.querySelectorAll("#recent-sessions a")];
   assert(rows.length === 3 && recent.length === 2 && recent[0].href === rows[1].href && recent[1].href === rows[0].href,
     "picker and Recent agree on identical names on different computers");
+  const sidebar = [...b.d.querySelectorAll("#term-recent a")];
+  assert(sidebar.length === 2 && sidebar.every((a,i) => a.href === recent[i].href), "sidebar links preserve the same exact destinations");
   const sessionLink = rows[1].href, exitedLink = rows[2].href;
   for (const url of [machineLink,inputLink,promptLink,sessionLink,exitedLink]) {
     assert(!/private-token|build|studio|subject|pane|generation|project|\?/i.test(url), "no sensitive URL fields");

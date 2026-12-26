@@ -1,14 +1,14 @@
-import { sameTab } from "./room-tabs.js?v=70";
-import { providerFix, providerNote } from "./agents.js?v=70";
-import { copyText, itemKey, linkTo } from "./links.js?v=70";
-import { button, node } from "./dom.js?v=70";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=70";
-import { createPairing, hostProblem } from "./pairing.js?v=70";
-import { attachCommand, createRecents, createSessionBrowser, createStars, createTypingDefault } from "./picker.js?v=70";
-import { createPrompts } from "./prompts.js?v=70";
-import { createPhotos } from "./photos.js?v=70";
-import { createTerminalText } from "./terminal-text.js?v=70";
-import { serveOrigin } from "./signin.js?v=70";
+import { sameTab } from "./room-tabs.js?v=71";
+import { providerFix, providerNote } from "./agents.js?v=71";
+import { copyText, itemKey, linkTo } from "./links.js?v=71";
+import { button, node } from "./dom.js?v=71";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=71";
+import { createPairing, hostProblem } from "./pairing.js?v=71";
+import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault } from "./picker.js?v=71";
+import { createPrompts } from "./prompts.js?v=71";
+import { createPhotos } from "./photos.js?v=71";
+import { createTerminalText } from "./terminal-text.js?v=71";
+import { serveOrigin } from "./signin.js?v=71";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -574,6 +574,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
 
   function updateSetup() {
     pairing.terminals(machines);
+    drawFirstStep();
     field("connection").textContent = !online
       ? "Connecting to Tether…" : machines.length ? `${machines.length} computer${machines.length === 1 ? "" : "s"} connected` : "Connect the computer where you run Zellij.";
     if (!request || form.hidden === false) return;
@@ -610,7 +611,6 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     const id = m?.sessions.find(s => s.name === session)?.manage_id;
     return { view: "terminals", session: itemKey("session", machine, m?.pair_id, session, id) };
   }
-  const recents = createRecents({ available, current: () => current, choose, destination });
   const target = field("term-target");
   const linked = () => active && !current && address.current?.session;
   function sessionMatches(id) {
@@ -793,11 +793,18 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
       if (active && address.current?.filter === "starred") address.replace({ view: "terminals" });
     }
     renderPicker();
+    shortcuts.draw();
   });
+  const shortcuts = createShortcuts({ stars, available, current: () => current, choose, destination });
   const starredOnly = document.getElementById("starred-only");
   const browser = createSessionBrowser({
-    stars, redraw: renderPicker,
+    stars, redraw: renderPicker, go: to => address.go(to),
     change() {
+      if (current) {
+        onPicked?.();
+        closeBtn.click();
+        return;
+      }
       if (linked() || address.current?.filter === "starred") {
         sessionLink = null;
         address.push({ view: "terminals" });
@@ -846,7 +853,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     b.setAttribute("aria-label", label + " for " + session + " on " + machine);
   }
 
-  function sessionRow(m, s, { picking, global, query } = {}) {
+  function sessionRow(m, s, global, query) {
     const li = node("li", null, "term-row");
     const to = destination(m.name, s.name);
     const changing = management.changing(m.name, s.name);
@@ -880,13 +887,13 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
         preview = [...tabs].sort((a, b) => Number(hit(b)) - Number(hit(a)));
       }
       const labels = preview.slice(0, 2);
-      if (picking && s.manage_id && identity(m, s.name) && !progress) labels.push("Rename or end in More");
+      if (s.manage_id && identity(m, s.name) && !progress) labels.push("Rename or end in More");
       sub.append(node("span", labels.join(" · ") || "Running"));
       if (tabs.length > 2) sub.append(node("small", "+" + (tabs.length - 2), "term-tab-count"));
     }
     item.setAttribute("aria-description", sub.textContent);
     li.append(item);
-    if (picking && !progress) {
+    if (!progress) {
       if (!s.exited) {
         const room = button("", () => {
           if (room.isConnected) onRoom(m.name, s.name);
@@ -919,16 +926,31 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     const onlyStars = starredOnly.getAttribute("aria-pressed") === "true";
     starredOnly.hidden = !stars.list().length && !onlyStars;
     search.hidden = !machines.length && !query && starredOnly.hidden;
-    const { selected, global, rows } = browser.pick(machines, query, onlyStars, link);
-    const items = rows.map(({ m, s, saved }) => saved ? savedRow(saved) : sessionRow(m, s, { picking: true, global, query }));
+    const { selected, global, rows } = browser.pick(machines, query, onlyStars, link, current?.machine);
+    const items = rows.map(({ m, s, saved }) => saved ? savedRow(saved) : sessionRow(m, s, global, query));
     const message = global ? !rows.length && "No matching sessions. Try a different name." : emptyMessage(selected);
     if (message) items.unshift(node("li", message, "term-none"));
     replaceRows(picker, items);
-    return selected;
+  }
+
+  function drawFirstStep() {
+    const first = field("term-first"), action = first.querySelector("button");
+    const any = machines.some(m => !m.error && m.reported && m.sessions.length);
+    const create = machines.some(m => m.create && !m.error);
+    const target = !machines.length ? "connect-machine" : any ? "find-session" : create ? "new-terminal" : "nav-machines";
+    first.querySelector("p").textContent = !machines.length ? "Connect the computer where you run Zellij."
+      : any ? "Open a session or choose ☆ beside it to keep a shortcut here."
+      : create ? "Start a terminal to add your first shortcut." : "Check your computer and start a session in Zellij.";
+    action.textContent = any ? "Find a session" : field(target).textContent;
+    action.onclick = () => {
+      onPicked?.();
+      if (any) search.focus();
+      else field(target).click();
+    };
   }
 
   function renderList() {
-    recents.draw();
+    shortcuts.draw();
     const monitored = machines.filter(m => m.monitored).map(m => m.name);
     coverage.textContent = monitored.length
       ? "Git editor connections enabled on " + monitored.join(", ") + "."
@@ -936,49 +958,8 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     drawCreate();
     updateSetup();
     for (const update of panels) update(machines);
-    const selected = renderPicker();
-    renderSidebar(current?.machine || selected?.name);
+    renderPicker();
     drawMore();
-  }
-
-  // Follow a new selection, but keep manual expansions across live reports.
-  let sidebarMachine;
-  const expanded = new Set();
-  function renderSidebar(machine) {
-    if (machine !== sidebarMachine) {
-      sidebarMachine = machine;
-      expanded.clear();
-      if (machine) expanded.add(machine);
-    }
-    const offsets = new Map([...sidebar.querySelectorAll(".term-group ul")].map(list => [list.dataset.machine, list.scrollTop]));
-    const rows = [];
-    if (!machines.length) rows.push(node("li", emptyMessage(), "term-none"));
-    for (const m of machines) {
-      const group = node("li", null, "term-group"), head = node("div", null, "term-machine"), list = node("ul");
-      list.dataset.machine = m.name;
-      const toggle = button("", () => {
-        if (list.hidden) expanded.add(m.name);
-        else expanded.delete(m.name);
-        list.hidden = !expanded.has(m.name);
-        toggle.setAttribute("aria-expanded", String(!list.hidden));
-      });
-      list.hidden = !expanded.has(m.name);
-      toggle.setAttribute("aria-expanded", String(!list.hidden));
-      toggle.setAttribute("aria-label", "Sessions on " + m.name);
-      toggle.append(node("span", m.name), node("span", m.error ? "!" : m.sessions.length, "term-count"));
-      const to = { view: "machines", machine: itemKey("machine", m.name, m.pair_id) };
-      const details = linkTo(node("a", "↗"), to, () => address.go(to));
-      details.title = "View " + m.name + " in Machines";
-      details.setAttribute("aria-label", details.title);
-      head.append(toggle, details);
-      const message = emptyMessage(m);
-      if (message) list.append(node("li", message, "term-none"));
-      else list.append(...m.sessions.map(s => sessionRow(m, s)));
-      group.append(head, list);
-      rows.push(group);
-    }
-    replaceRows(sidebar, rows);
-    for (const list of sidebar.querySelectorAll(".term-group ul")) list.scrollTop = offsets.get(list.dataset.machine) || 0;
   }
 
   // ---------- new terminal ----------
@@ -1195,7 +1176,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     if (!eligible()) return;
     if (!lastOpen.remembered) {
       lastOpen.remembered = true;
-      recents.remember(current.machine, current.session);
+      shortcuts.remember(current.machine, current.session);
     }
     if (!startTyping()) lastOpen.wantsTyping = false;
     if (lastOpen.wantsTyping && !typing) setTyping(true, true);
@@ -1409,7 +1390,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     if (selected) openEl.focus({ preventScroll: true });
     startTerm(current);
     setTyping(false);
-    recents.draw();
+    shortcuts.draw();
     fit.fit();
     requestOpen();
     renderList();
@@ -1474,7 +1455,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     for (const old of managed.filter(t => !awaiting(t) && changed(t))) {
       const { machine, session } = old;
       retire(machine, session);
-      recents.forget(machine, session);
+      shortcuts.forget(machine, session);
       if (stars.has(machine, session)) stars.toggle(machine, session);
       if (createOffer?.machine === machine && createOffer.session === session) clearNotice();
     }
@@ -1667,7 +1648,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
         setTyping(false);
       }
       applyChoice();
-      recents.draw();
+      shortcuts.draw();
       renderPicker();
       drawMore();
     },

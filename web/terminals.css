@@ -57,6 +57,10 @@
 #clipboard-confirm {background:#116e4b;color:white;border-color:transparent}
 
 /* Picker */
+@media(min-width:721px) {
+  #term-empty {max-width:clamp(936px,72vw,1180px)}
+  #term-empty #term-recents {display:none}
+}
 #session-filters {display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
 #session-filters #find-session {flex:1 1 260px;min-width:0;margin:0}
 #session-filters #starred-only {margin:0}
@@ -113,19 +117,32 @@
 #recent-sessions a:focus-visible {outline:2px solid var(--accent-strong);outline-offset:-2px}
 #recent-sessions :is(span,small) {overflow:hidden;text-overflow:ellipsis}
 #recent-sessions small {flex-shrink:0;max-width:115px;font-size:12px;font-weight:450;color:var(--muted)}
-/* Only the computer strip scrolls horizontally, even with long names. */
+/* Computer choices move above the list on phones. */
 #session-navigation {
   position:sticky;top:0;z-index:1;display:flex;align-items:center;flex-wrap:wrap;
   gap:4px 12px;padding-block:9px;background:var(--bg);
 }
-#session-machines {
-  position:relative;display:flex;flex:1 1 390px;min-width:0;gap:6px;
+#session-scope {
+  flex:1 1 160px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  color:var(--muted);font-size:14px;font-weight:600;line-height:32px;font-variant-numeric:tabular-nums;
+}
+#session-machines {position:relative}
+#session-navigation #session-machines {
+  display:flex;flex:1 1 390px;min-width:0;gap:6px;
   overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;
 }
-#session-machines button {
-  display:flex;align-items:center;gap:8px;max-width:min(260px,80%);min-height:42px;padding:6px 10px;
+#session-navigation .term-machine {flex:none;max-width:min(260px,80%)}
+#session-navigation .term-machine [aria-pressed=false] + a {display:none}
+.term-machine {display:flex;align-items:center;gap:2px;min-width:0}
+.term-machine button {
+  display:flex;flex:1;align-items:center;gap:8px;min-width:0;min-height:42px;padding:6px 10px;
 }
-#session-machines span,.term-machine button span:first-child,.term-item-machine,.term-item-sub>span {
+.term-machine a {
+  display:grid;place-items:center;flex:none;width:42px;min-height:42px;
+  border-radius:8px;color:var(--muted);font-size:17px;
+}
+.term-machine a:hover {background:var(--surface-2);color:var(--text)}
+#session-machines span,.term-item-machine,.term-item-sub>span {
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 #session-machines small,.term-tab-count {
@@ -140,24 +157,32 @@
 #session-pages {margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 #session-pages button {width:44px;min-height:42px;font:24px/1 var(--font)}
 #session-pages button:disabled {cursor:default;opacity:.45}
-#session-machines button:focus-visible,.term-row :focus-visible {outline:2px solid var(--accent-strong);outline-offset:-2px}
+#session-machines :focus-visible,.term-shortcuts a:focus-visible,.term-row :focus-visible {outline:2px solid var(--accent-strong);outline-offset:-2px}
 
-.term-group {display:flex;flex-direction:column;min-height:42px}
-.term-group:has([aria-expanded=true]) {min-height:94px}
-.term-group ul {overflow-y:auto;min-height:0;list-style:none;margin:0;padding:0}
-.term-machine {display:flex;align-items:center;gap:2px}
-.term-machine button,.term-machine a {
-  display:flex;align-items:center;justify-content:center;min-height:42px;border:0;
-  border-radius:8px;background:transparent;cursor:pointer;
+/* The sidebar scrolls independently. Session details stay in the picker. */
+#term-list {gap:12px;border-top:1px solid var(--border);padding-top:12px;overscroll-behavior:contain}
+#term-list > li {flex:none;min-width:0}
+#term-list h3 {margin:0 10px 5px;font-size:12px;line-height:18px;font-weight:650;color:var(--muted)}
+#term-list .questions {margin:0}
+#term-computers #session-machines {max-height:clamp(132px,30vh,264px);overflow-y:auto}
+#term-computers button {border-color:transparent;font-size:14px;text-align:left}
+#term-computers small {margin-left:auto}
+.term-shortcuts a {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:2px;align-content:center;
+  min-height:44px;padding:4px 10px;border-radius:8px;color:var(--text);text-decoration:none;
+  font-size:14px;font-weight:550;line-height:18px;
 }
-.term-machine button {min-width:0;flex:1;gap:8px;padding:6px 8px;font:600 14px var(--font)}
-.term-machine button::before {content:"›";font:20px/1 var(--font);color:var(--muted)}
-.term-machine button[aria-expanded=true] {background:var(--accent-soft);color:var(--accent-strong)}
-.term-machine button[aria-expanded=true]::before {transform:rotate(90deg);color:inherit}
-.term-machine a {width:38px;color:var(--muted)}
-.term-machine a:hover,.term-machine button[aria-expanded=false]:hover {background:var(--surface-2);color:var(--text)}
-.term-count {flex:none;margin-left:auto;font-size:12px}
-#term-list .term-item {padding-block:8px;gap:2px}
+.term-shortcuts :is(span,small) {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.term-shortcuts small {font-size:12px;font-weight:450;line-height:15px;color:var(--muted)}
+.term-shortcuts a:is(:hover,:focus-visible) {background:var(--surface-2)}
+.term-shortcuts a[aria-current] {background:var(--accent-soft);color:var(--accent-strong)}
+#term-first p {margin:0 10px 10px;color:var(--muted);font-size:13px;line-height:1.5}
+#term-first .term-btn {width:100%;min-height:44px;color:var(--accent-strong)}
+@media(min-width:721px) and (pointer:fine) {
+  #term-computers :is(button,a) {min-height:36px}
+  .term-shortcuts a {min-height:42px;padding-block:3px}
+}
+
 .term-item-sub {display:flex;align-items:center;gap:6px;min-width:0}
 .term-tab-count {font-size:11px;padding:0 5px}
 .term-pick .term-row {

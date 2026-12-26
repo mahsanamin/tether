@@ -1444,7 +1444,7 @@ async function check(width, theme) {
     assert(doc.activeElement === el("draft") && el("draft").value === "Please check the release." && to() === "To @builder", "back to the original recipient and draft");
     assert(sent.slice(before).every(f => ["term_open","term_open_tab","term_close","term_resize","term_typing","rooms_list"].includes(f.type)), "inspection sends no keys, agent work or room edits");
     click("nav-terms");
-    el("term-list").querySelector('[aria-label="Open build on studio"]').click();
+    el("term-pick").querySelector('[aria-label="Open build on studio"]').click();
     opened("studio","build","global");
     click("term-type");
     Object.assign(reviewer,{session:"build",state:"working"});

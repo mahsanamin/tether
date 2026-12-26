@@ -1,6 +1,6 @@
 // Finding a session and remembering choices in this browser.
-import { button, el, node } from "./dom.js?v=70";
-import { linkTo } from "./links.js?v=70";
+import { button, el, node } from "./dom.js?v=71";
+import { itemKey, linkTo } from "./links.js?v=71";
 
 // Every word must appear somewhere, in any order and in any part.
 export function matches(query, parts) {
@@ -8,20 +8,22 @@ export function matches(query, parts) {
   return query.toLowerCase().split(/\s+/).filter(Boolean).every(word => text.some(p => p.includes(word)));
 }
 
-function moveAlong(e) {
-  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+function moveAlong(e, items = [...e.currentTarget.children]) {
+  if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
   e.preventDefault();
-  const items = [...e.currentTarget.children], i = items.indexOf(e.target);
+  const i = items.indexOf(e.target);
   const next = e.key === "Home" ? items[0] : e.key === "End" ? items.at(-1)
-    : items[(i + (e.key === "ArrowRight" ? 1 : -1) + items.length) % items.length];
+    : items[(i + (["ArrowRight", "ArrowDown"].includes(e.key) ? 1 : -1) + items.length) % items.length];
   next?.focus();
 }
 
 // Only the picker uses the saved computer. A link can show another computer
 // and page without changing the preference or opening a session.
-export function createSessionBrowser({ stars, change, redraw }) {
+export function createSessionBrowser({ stars, change, redraw, go }) {
   const key = "tether-session-machine", size = 8;
   const strip = el("session-machines"), pages = el("session-pages");
+  const computers = el("term-computers"), summary = el("session-scope");
+  const phone = matchMedia("(max-width: 720px)");
   const previous = el("session-previous"), next = el("session-next");
   let preferred, scope, drawn, page = 0;
   try { preferred = localStorage.getItem(key); } catch {}
@@ -29,7 +31,10 @@ export function createSessionBrowser({ stars, change, redraw }) {
     preferred = name;
     try { localStorage.setItem(key, name); } catch {}
   }
-  strip.onkeydown = moveAlong;
+  strip.onkeydown = e => {
+    if (e.target.matches("button")) moveAlong(e, [...strip.querySelectorAll("button")]);
+  };
+  phone.addEventListener("change", redraw);
   el("session-clear").onclick = () => change();
   function turn(delta) {
     page += delta;
@@ -41,35 +46,62 @@ export function createSessionBrowser({ stars, change, redraw }) {
 
   // A welcome can draw the strip while another view is still on screen.
   function reveal() {
-    const active = strip.querySelector('[aria-pressed="true"]');
-    if (active) strip.scrollLeft = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+    const row = strip.querySelector('[aria-pressed="true"]')?.parentElement;
+    if (!row) return;
+    if (computers.contains(strip)) {
+      if (row.offsetTop < strip.scrollTop || row.offsetTop + row.offsetHeight > strip.scrollTop + strip.clientHeight) {
+        strip.scrollTop = row.offsetTop - (strip.clientHeight - row.offsetHeight) / 2;
+      }
+    } else strip.scrollLeft = row.offsetLeft - (strip.clientWidth - row.offsetWidth) / 2;
   }
   new ResizeObserver(reveal).observe(strip);
 
-  function switches(machines, selected) {
-    const choices = machines.map(m => [m.name, m.error ? "Unavailable" : m.reported === false ? "Checking" : m.sessions.length]);
-    const stamp = JSON.stringify([choices, selected]);
+  // Keep a single set of controls. Phones browse above the list and can
+  // switch from the navigation drawer while a terminal is open.
+  function switches(machines, selected, global, viewing) {
+    const inline = phone.matches && !viewing;
+    if (inline && computers.contains(strip)) summary.after(strip);
+    if (!inline && !computers.contains(strip)) computers.append(strip);
+    computers.hidden = inline || !machines.length;
+    strip.hidden = !machines.length || (inline && global);
+    summary.hidden = inline || global || !selected;
+    const choices = machines.map(m => [m.name, m.pair_id, m.error ? "Unavailable" : m.reported === false ? "Checking" : m.sessions.length]);
+    const chosen = viewing || (!global && selected?.name);
+    const stamp = JSON.stringify([choices, chosen, global, viewing]);
     if (stamp === drawn) return;
     drawn = stamp;
-    const focus = strip.contains(document.activeElement) && document.activeElement.dataset.machine;
-    strip.replaceChildren(...choices.map(([name, count]) => {
+    const focus = strip.contains(document.activeElement) && document.activeElement;
+    strip.replaceChildren(...choices.map(([name, pair, count]) => {
+      const row = node("div", null, "term-machine");
       const b = button("", () => {
+        if (!b.isConnected) return;
         remember(name);
         change();
       }, "term-btn");
       b.dataset.machine = name;
-      b.setAttribute("aria-pressed", String(name === selected));
-      b.title = name + " · " + count + (typeof count === "number" ? (count === 1 ? " session" : " sessions") : "");
+      b.setAttribute("aria-pressed", String(name === chosen));
+      const label = name + " · " + count + (typeof count === "number" ? (count === 1 ? " session" : " sessions") : "");
+      if (name === chosen) summary.textContent = summary.title = label;
+      b.title = "Browse sessions on " + label;
       b.setAttribute("aria-label", b.title);
       b.append(node("span", name), node("small", count));
-      return b;
+      const to = { view: "machines", machine: itemKey("machine", name, pair) };
+      const details = linkTo(node("a", "↗"), to, () => go(to));
+      details.title = "View " + name + " in Machines";
+      details.setAttribute("aria-label", details.title);
+      row.append(b, details);
+      return row;
     }));
     const active = strip.querySelector('[aria-pressed="true"]');
-    if (focus) ([...strip.children].find(b => b.dataset.machine === focus) || active)?.focus({ preventScroll: true });
+    if (focus) {
+      const match = [...strip.querySelectorAll("button,a")].find(b =>
+        focus.href ? b.href === focus.href : b.dataset.machine === focus.dataset.machine);
+      (match || active)?.focus({ preventScroll: true });
+    }
     reveal();
   }
 
-  function pick(machines, query, onlyStars, link) {
+  function pick(machines, query, onlyStars, link, viewing) {
     const global = !!query || onlyStars;
     const selected = link?.m || machines.find(m => m.name === preferred)
       || machines.find(m => !m.error && m.sessions.length) || machines[0];
@@ -100,8 +132,7 @@ export function createSessionBrowser({ stars, change, redraw }) {
     page = Math.max(0, Math.min(page, Math.ceil(total / size) - 1));
     const start = page * size, end = Math.min(start + size, total);
     el("session-navigation").hidden = !global && !selected && total <= size;
-    strip.hidden = global || !selected;
-    if (!strip.hidden) switches(machines, selected.name);
+    switches(machines, selected, global, viewing);
     el("session-results").hidden = !global;
     if (global) el("session-matches").textContent = "All computers · " + total + (total === 1 ? " result" : " results");
     pages.hidden = total <= size;
@@ -121,28 +152,36 @@ export function attachCommand(session) {
   return "zellij attach -- '" + session.replaceAll("'", "'\\''") + "'";
 }
 
-// Starred sessions, as exact computer and name pairs, kept in this browser.
+// Both lists identify a session by its exact computer and name.
+const samePair = (pair, machine, session) => pair[0] === machine && pair[1] === session;
+function readPairs(key, limit) {
+  const pairs = [];
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (!Array.isArray(saved)) return pairs;
+    for (const pair of saved) {
+      if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(s => typeof s === "string" && s)) continue;
+      if (!pairs.some(p => samePair(p, ...pair))) pairs.push(pair);
+      if (pairs.length === limit) break;
+    }
+  } catch {}
+  return pairs;
+}
+
 export function createStars(changed) {
   const KEY = "tether-starred", MAX = 200;
-  let pairs = [];
-  function read() {
-    try {
-      const saved = JSON.parse(localStorage.getItem(KEY));
-      pairs = (Array.isArray(saved) ? saved : []).filter(p => typeof p?.[0] === "string" && typeof p[1] === "string").slice(0, MAX);
-    } catch { pairs = []; }
-  }
-  read();
+  let pairs = readPairs(KEY, MAX);
   addEventListener("storage", e => {
     if (e.key !== KEY && e.key !== null) return;
-    read();
+    pairs = readPairs(KEY, MAX);
     changed();
   });
-  const has = (machine, session) => pairs.some(p => p[0] === machine && p[1] === session);
+  const has = (machine, session) => pairs.some(p => samePair(p, machine, session));
   return {
     has,
     list: () => pairs.map(([machine, session]) => ({ machine, session })),
     toggle(machine, session) {
-      pairs = has(machine, session) ? pairs.filter(p => p[0] !== machine || p[1] !== session)
+      pairs = has(machine, session) ? pairs.filter(p => !samePair(p, machine, session))
         : [...pairs, [machine, session]].slice(-MAX);
       try { localStorage.setItem(KEY, JSON.stringify(pairs)); } catch {}
       changed();
@@ -179,55 +218,59 @@ export function createTypingDefault(changed) {
 }
 
 // Only names are saved. Check the live list again at the point of selection.
-export function createRecents({ available, current, choose, destination }) {
+export function createShortcuts({ stars, available, current, choose, destination }) {
   const key = "tether-recent-terminals", limit = 6;
   const strip = el("term-recents"), list = el("recent-sessions");
-  let pairs = [], drawn;
-  const same = (pair, machine, session) => pair[0] === machine && pair[1] === session;
-  function read() {
-    pairs = [];
-    try {
-      const saved = JSON.parse(localStorage.getItem(key));
-      if (!Array.isArray(saved)) return;
-      for (const pair of saved) {
-        if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(s => typeof s === "string" && s)) continue;
-        if (!pairs.some(p => same(p, ...pair))) pairs.push(pair);
-        if (pairs.length === limit) break;
-      }
-    } catch {}
-  }
-  function draw() {
-    const t = current();
-    const targets = pairs.filter(p => !same(p, t?.machine, t?.session) && available(...p));
-    const stamp = JSON.stringify(targets.map(pair => destination(...pair)));
-    if (drawn === stamp) return;
-    drawn = stamp;
-    strip.hidden = !targets.length;
-    const focused = list.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
-    list.replaceChildren(...targets.map(([machine, session]) => {
-      const b = linkTo(node("a"), destination(machine, session), () => {
+  const starred = el("term-starred"), recent = el("term-recent");
+  const drawn = new Map();
+  let pairs = readPairs(key, limit);
+  function links(box, targets, active) {
+    const items = targets.map(([machine, session]) => [machine, session, destination(machine, session)]);
+    const stamp = JSON.stringify([items, active]);
+    if (drawn.get(box) === stamp) return;
+    drawn.set(box, stamp);
+    const focused = box.contains(document.activeElement) && document.activeElement.href;
+    box.replaceChildren(...items.map(([machine, session, to]) => {
+      const b = linkTo(node("a"), to, () => {
         if (b.isConnected && available(machine, session)) choose(machine, session);
       });
       b.title = session + " on " + machine;
-      b.setAttribute("aria-label", "Switch to " + b.title);
+      b.setAttribute("aria-label", (box === list ? "Switch to " : "Open ") + b.title);
+      if (active === to.session) b.setAttribute("aria-current", "true");
       b.append(node("span", session), node("small", machine));
       return b;
     }));
-    list.scrollLeft = 0;
-    if (focused) [...list.children].find(b => b.getAttribute("aria-label") === focused)?.focus();
+    if (box === list) box.scrollLeft = 0;
+    if (focused) [...box.children].find(b => b.href === focused)?.focus({ preventScroll: true });
   }
-  list.onkeydown = e => {
+  function draw() {
+    const t = current();
+    const targets = pairs.filter(p => !samePair(p, t?.machine, t?.session) && available(...p));
+    strip.hidden = !targets.length;
+    links(list, targets);
+
+    // The viewer already has its own Recent tabs, including starred sessions.
+    const saved = stars.list().filter(({ machine, session }) => available(machine, session));
+    const others = t ? [] : targets.filter(p => !stars.has(...p));
+    starred.hidden = !saved.length;
+    recent.hidden = !others.length;
+    links(starred.querySelector("div"), saved.map(({ machine, session }) => [machine, session]),
+      t && destination(t.machine, t.session).session);
+    links(recent.querySelector("div"), others);
+    el("term-first").hidden = !!t || !!saved.length || !!others.length;
+  }
+  function navigate(e) {
     if (e.key === " " && e.target.matches("a")) {
       e.preventDefault();
       e.target.click();
       return;
     }
     moveAlong(e);
-  };
-  read();
+  }
+  for (const box of [list, starred.querySelector("div"), recent.querySelector("div")]) box.onkeydown = navigate;
   addEventListener("storage", e => {
     if (e.key !== key && e.key !== null) return;
-    read();
+    pairs = readPairs(key, limit);
     draw();
   });
   function save(next) {
@@ -238,10 +281,10 @@ export function createRecents({ available, current, choose, destination }) {
   return {
     draw,
     remember(machine, session) {
-      save([[machine, session], ...pairs.filter(p => !same(p, machine, session))]);
+      save([[machine, session], ...pairs.filter(p => !samePair(p, machine, session))]);
     },
     forget(machine, session) {
-      if (pairs.some(p => same(p, machine, session))) save(pairs.filter(p => !same(p, machine, session)));
+      if (pairs.some(p => samePair(p, machine, session))) save(pairs.filter(p => !samePair(p, machine, session)));
     },
   };
 }
