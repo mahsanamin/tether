@@ -92,7 +92,7 @@ async function check(width, theme) {
   click("nav-machines");
   const before = [sent.length, writes.length, fetched.length, w.location.href];
   const url = " --url 'ws://" + new URL(doc.baseURI).host + "/ws/terminal'";
-  const install = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/788ae0373a377ff18783f61166b15c9630fd410f.zip'";
+  const install = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/f889595987b15b527b9327012eb6ae18191ba44d.zip'";
   const tool = '"$(uv tool dir --bin)/tether-term"';
   const args = " --machine lab" + url;
   const flags = " --project 'dev-s-app=/work/dev'\\''s app'";
@@ -350,7 +350,7 @@ async function check(width, theme) {
   receive("pair_ready", {request:prep.request,id,key});
   await settle();
   const root = '"$HOME/.tether-pair-' + id, executable = root + '/bin/tether-pair"';
-  const archive = "https://github.com/mahsanamin/tether/archive/788ae0373a377ff18783f61166b15c9630fd410f.zip";
+  const archive = "https://github.com/mahsanamin/tether/archive/f889595987b15b527b9327012eb6ae18191ba44d.zip";
   const grant = "zellij --version && UV_TOOL_DIR=" + root + '/tools" UV_TOOL_BIN_DIR=' + root + '/bin" ' +
     "uv tool install --no-config --python 3.12 '" + archive + "' && " + executable +
     " grant --id " + id + " --key '" + key + "' --machine lab" + flags +
