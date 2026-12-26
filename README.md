@@ -110,6 +110,8 @@ list the folders you trust. See [SSH setup](docs/rooms.md#reach-a-computer-over-
 and [private phone access](docs/setup.md).
 
 **Protect every route with a private network or authenticated HTTPS proxy.**
+With [Tailscale Serve login](docs/setup.md#sign-in-with-tailscale-serve),
+you can restrict Tether to specific Tailscale accounts on your devices.
 Anyone with access can type as you and request agent edits. Project aliases
 choose a working directory. They do not isolate an operating system account.
 

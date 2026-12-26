@@ -26,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.formparsers import MultiPartException
 
 from server import config as config_mod
-from server import photos, room_files, room_members_ws, uploads
+from server import photos, room_files, room_members_ws, tailscale, uploads
 from server import protocol as P
 from server.chat_photos import ChatPhotos
 from server.db import Database
@@ -38,13 +38,11 @@ ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = ROOT / "web"
 DB_PATH = Path(os.environ.get("TETHER_DB") or (ROOT / "tether.db"))
 
-# M0 defaults, overridable by env until the config loader lands in T6.1.
-# Default stays on loopback (safe pre-auth). A Dockerized reverse proxy reaches
-# it via host.docker.internal on Docker Desktop for Mac. See specs.md section 8.
 CFG = config_mod.load(ROOT)
 HOST = CFG["server"]["bind"]
 PORT = CFG["server"]["port"]
 AUTH_TOKEN = CFG["server"]["auth_token"]
+TAILSCALE = "tailscale" in CFG["server"]
 _upload = Path(CFG["uploads"]["dir"])
 UPLOAD_DIR = _upload if _upload.is_absolute() else (ROOT / _upload)
 MAX_BYTES = CFG["uploads"]["max_mb"] * 1024 * 1024
@@ -92,8 +90,10 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="tether", lifespan=lifespan)
-# Refuse requests for unknown host names (DNS rebinding); see server/hosts.py.
-app.add_middleware(TrustedHostGuard, allowed=CFG["server"].get("allowed_hosts") or [])
+if not TAILSCALE:
+    app.add_middleware(
+        TrustedHostGuard, allowed=CFG["server"].get("allowed_hosts") or []
+    )
 
 
 @app.middleware("http")
@@ -523,9 +523,21 @@ async def ws_terminal(ws: WebSocket) -> None:
 # The static UI shell is mounted last so explicit routes win.
 app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
 
+# Register last so login and path stripping precede even the HTTP middleware.
+if TAILSCALE:
+    app.add_middleware(tailscale.TailscaleGuard, server=CFG["server"])
+
 
 def run() -> None:
     """Entry point for `uv run tether`."""
     import uvicorn
 
-    uvicorn.run("server.main:app", host=HOST, port=PORT)
+    # h11 preserves the complete request target for the private prefix check.
+    uvicorn.run(
+        "server.main:app",
+        host=HOST,
+        port=PORT,
+        proxy_headers=not TAILSCALE,
+        http="h11" if TAILSCALE else "auto",
+        access_log=not TAILSCALE,
+    )

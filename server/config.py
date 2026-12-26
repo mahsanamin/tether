@@ -1,8 +1,6 @@
 """Config: defaults <- config.yaml <- environment. No secrets in code.
 
-Auth is optional: a default/empty token means open access (dev). Set a real
-token (config.yaml server.auth_token or TETHER_AUTH_TOKEN) to require it on every
-WebSocket connect.
+The optional Serve login check is independent of the shared token.
 """
 
 from __future__ import annotations
@@ -12,6 +10,8 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+
+from server import tailscale
 
 DEFAULTS: dict[str, Any] = {
     "server": {
@@ -32,20 +32,45 @@ DEFAULTS: dict[str, Any] = {
 }
 
 
+class _ConfigLoader(yaml.SafeLoader):
+    """A second server or tailscale key must never silently replace the first."""
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict:
+        result = super().construct_mapping(node, deep)
+        if len(result) != len(node.value):
+            raise ValueError("Duplicate key in config.yaml.")
+        return result
+
+
 def load(root: Path) -> dict[str, Any]:
     cfg = {section: dict(vals) for section, vals in DEFAULTS.items()}
     path = root / "config.yaml"
     if path.exists():
-        data = yaml.safe_load(path.read_text()) or {}
+        text = path.read_text()
+        try:
+            data = yaml.load(text, Loader=_ConfigLoader)
+        except Exception:
+            # Explicit YAML tags can also raise Python conversion errors.
+            # Both kinds of error can include the private value.
+            raise ValueError("Invalid YAML or duplicate key in config.yaml.") from None
+        if data is None:
+            data = {}
+        if not isinstance(data, dict) or not isinstance(data.get("server", {}), dict):
+            raise ValueError("Expected a server mapping in config.yaml.")
+        if "tailscale" in data or "server.tailscale" in data:
+            raise ValueError("Put tailscale under server in config.yaml.")
         for section, vals in data.items():
             if isinstance(vals, dict):
                 cfg.setdefault(section, {}).update(vals)
 
     cfg["server"]["bind"] = os.environ.get("TETHER_HOST", cfg["server"]["bind"])
-    cfg["server"]["port"] = int(os.environ.get("TETHER_PORT", cfg["server"]["port"]))
+    cfg["server"]["port"] = os.environ.get("TETHER_PORT", cfg["server"]["port"])
     cfg["server"]["auth_token"] = os.environ.get(
         "TETHER_AUTH_TOKEN", cfg["server"]["auth_token"]
     )
+    if "tailscale" in cfg["server"]:
+        tailscale.validate(cfg["server"])
+    cfg["server"]["port"] = int(cfg["server"]["port"])
     if os.environ.get("TETHER_ALLOWED_HOSTS"):
         cfg["server"]["allowed_hosts"] = [
             h.strip() for h in os.environ["TETHER_ALLOWED_HOSTS"].split(",") if h
@@ -70,7 +95,12 @@ def load(root: Path) -> dict[str, Any]:
 def validate(cfg: dict[str, Any], upload_dir: Path) -> list[str]:
     """Return human-readable warnings; the caller decides how loud to be."""
     warnings: list[str] = []
-    if cfg["server"]["auth_token"] in ("", "change-me"):
+    if "tailscale" in cfg["server"] and not auth_required(cfg["server"]["auth_token"]):
+        warnings.append(
+            "Tailscale login is on. Token checks are off, including for local "
+            "connectors. Room invitations and room files require an owner token."
+        )
+    elif not auth_required(cfg["server"]["auth_token"]):
         warnings.append(
             "auth is OFF (no token): anyone who can reach this server can run "
             "commands on this machine. Fine when access is restricted to a "

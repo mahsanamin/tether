@@ -28,7 +28,7 @@ launch opted-in coding CLIs. Legacy routines are optional.
 | Voice transcription | Web Speech API (default, client-side) or `faster-whisper` native (optional extra: `uv sync --extra whisper`) | A media transform (audio to text), never intent. Default keeps tether model-free and the default install small |
 | Config | YAML (`pyyaml`) + environment variables | One `config.yaml`; optional shared token; `TETHER_HOST`/`TETHER_PORT` overrides |
 | Always-on | `launchd` user agent (macOS) | Native autostart + restart; lighter than a daemonized container |
-| Reachability | Reverse proxy (Nginx Proxy Manager) and/or Tailscale | tether binds `127.0.0.1`; proxy/tailnet provides private remote access |
+| Reachability | Private reverse proxy or Tailscale | Tether binds `127.0.0.1`. Optional [Serve login](setup.md#sign-in-with-tailscale-serve) checks the device account before HTTP or WebSocket routing. |
 | Routine bridge | `tether-connect` CLI + `websockets` client | Lets a routine use plain verbs instead of speaking the protocol |
 | Tests | `pytest` + `httpx` / `websockets` test clients | Async-friendly, drives the real WS and upload paths |
 | Lint + format | `ruff` | One tool for both; fast |
