@@ -992,7 +992,8 @@ async function check(width, theme) {
   assert(el("term-pick").querySelector(".term-item"), "search finds sessions");
   agent.state = "waiting";
   state();
-  assert(el("input-count").textContent === "1", "waiting attention");
+  assert(!el("input-count").textContent && el("input-shortcut").hidden && !el("waiting").childElementCount,
+    "a waiting run without a flagged final reply is still working");
   agent.state = "idle";
   state();
   agent.state = "question";
@@ -1109,7 +1110,9 @@ async function check(width, theme) {
   delete agent.tab;
   state();
   assert(!card().querySelector(".terminal-link") && action("View progress") && action("Pin a tab"), "unpin keeps progress");
-  const prompt = {session:"code",pane:"1",generation:3,question:"Proceed?",choices:["Yes","No"]};
+  const prompt = {session:"code",pane:"1",generation:"a".repeat(32),kind:"commit",
+    question:"How should Git proceed with this commit?",choices:["Write subject","Cancel"]};
+  machine.monitored = lab.monitored = true;
   machine.prompts = [prompt,{...prompt,pane:"2",question:"Long question ".repeat(40)}];
   lab.prompts = [{...prompt,kind:"subject",choices:[],question:"Subject?"}];
   const publish = () => receive("term_machines",{machines:[machine,lab]});
@@ -1117,12 +1120,19 @@ async function check(width, theme) {
   click("input-shortcut");
   const cards = () => el("git-input").querySelectorAll(".question");
   assert(cards().length === 3 && el("input-count").textContent === "3","3 distinct prompts");
+  asked("q7", "Use a queue?");
+  state();
+  assert(el("input-count").textContent === "4" && el("room-asks").textContent === "Room questions (1)" &&
+    el("git-input").querySelector("strong").textContent === "Git editor prompts (3)" &&
+    el("git-coverage").textContent.includes("2 of 2 computers"), "mixed sources have separate counts and one total");
+  Object.assign(agent, {state:"idle",question:null,question_id:null});
+  state();
   fits();
   const choice = cards()[1].querySelectorAll("button")[1];
   const before = sent.length;
   choice.click();
   choice.click();
-  assert(sent.length === before+1 && last().payload.answer==="No" && last().payload.pane==="2" && last().payload.machine==="studio","single choice");
+  assert(sent.length === before+1 && last().payload.answer==="Cancel" && last().payload.pane==="2" && last().payload.machine==="studio","single choice");
   const input = cards()[2].querySelector("input");
   input.value="Example subject";
   input.dispatchEvent(new w.Event("input"));
@@ -1130,13 +1140,28 @@ async function check(width, theme) {
   assert(cards().length===3 && input.isConnected,"preserve draft");
   cards()[2].querySelector("button").click();
   assert(last().type==="term_answer" && last().payload.machine==="lab" && last().payload.answer==="Example subject","second computer");
+  const retired = cards()[2].querySelector(".open-live");
   lab.prompts=[];
-  machine.prompts=[{...prompt,generation:4,question:"Replaced?"}];
+  machine.prompts=[{...prompt,generation:"b".repeat(32),kind:"private",question:"Private input required",choices:[]}];
   publish();
-  assert(cards().length===1 && cards()[0].textContent.includes("Replaced?"), "replaced");
+  const after = sent.length;
+  retired.click();
+  assert(sent.length === after && cards().length === 1 && cards()[0].textContent.includes("Private input required") &&
+    !cards()[0].querySelector("input,button:not(.open-live)"), "a retired button does nothing and private input stays live only");
   machine.prompts=[];
   publish();
   assert(cards().length===0 && el("input-shortcut").hidden && !el("input-count").textContent,"cleared");
+  lab.monitored = false;
+  publish();
+  const coverage = () => el("git-coverage").textContent;
+  assert(coverage().includes("1 of 2") && coverage().includes("Off on lab") && el("attention-note").textContent.includes("reported") &&
+    el("input-coverage").textContent === coverage() && el("input-sources").textContent.includes("--input-socket"),
+    "an opt-in change alone updates coverage in both views, even with no pending prompts");
+  receive("term_machines", {machines:[{...machine,reported:false},{...lab,monitored:undefined}]});
+  assert(coverage().includes("Checking studio") && coverage().includes("No status from lab"), "unknown and pending are not disabled");
+  receive("term_machines", {machines:[]});
+  assert(coverage().includes("No computers connected"), "no connected computers is explicit");
+  publish();
   click("nav-rooms");
   if (width <= 1100) click("toggle-agents");
   fill("draft","next");

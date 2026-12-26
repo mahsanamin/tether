@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -76,6 +76,34 @@ def test_relay_snapshot_and_exactly_one_delivery():
         await report("new", "register", machine="laptop")
         await report("laptop", "prompts", prompts=[item()])
         assert not machines()[0]["prompts"]
+
+    asyncio.run(check())
+
+
+def test_retired_editor_does_not_reappear_when_session_name_is_reused():
+    async def check():
+        relay = TermRelay(AsyncMock(), lambda: [])
+        c = Connector("", "desk", Zellij())
+        c.prompts = PromptSocket(c)
+
+        async def report(kind, payload):
+            await relay.connector_message(
+                "desk", {"type": kind, "payload": payload}, lambda _: True
+            )
+
+        c.send = report
+        await report("term_register", {"machine": "desk"})
+        await c._snapshot([], None)
+        # A short-lived session starts and ends between identical polls.
+        writer = Mock()
+        c.prompts.pending["build", "1"] = item(), writer
+        await c.prompts.publish()
+        await c._snapshot([], None)
+        writer.close.assert_called_once()
+        assert not c.prompts.pending
+        await c._snapshot([{"name": "build", "exited": False}], None)
+        machine = relay.machines_payload()["machines"][0]
+        assert machine["monitored"] and not machine["prompts"]
 
     asyncio.run(check())
 

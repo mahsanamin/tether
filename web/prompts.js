@@ -1,15 +1,33 @@
-import { itemKey, itemLink } from "./links.js?v=72";
+import { itemKey, itemLink } from "./links.js?v=73";
+
+// A socket report only covers commits using Tether's editor. An empty
+// prompt list alone tells us nothing about the connector's opt-in.
+export function promptCoverage(machines, connected) {
+  if (!connected) return "Git editor reporting is unknown while disconnected.";
+  if (!machines.length) return "No computers connected to report Git editor prompts.";
+  const on = [], off = [], checking = [], missing = [];
+  for (const m of machines) {
+    if (m.error) missing.push(m.name);
+    else if (m.reported === false) checking.push(m.name);
+    else if (m.monitored === true) on.push(m.name);
+    else if (m.monitored === false) off.push(m.name);
+    else missing.push(m.name);
+  }
+  const count = machines.length + (machines.length === 1 ? " computer" : " computers");
+  return [
+    "Git editor reporting on " + on.length + " of " + count + (on.length ? " (" + on.join(", ") + ")" : "") + ".",
+    off.length && "Off on " + off.join(", ") + ".",
+    checking.length && "Checking " + checking.join(", ") + ".",
+    missing.length && "No status from " + missing.join(", ") + ".",
+  ].filter(Boolean).join(" ");
+}
 
 // Keep the same input node while unrelated session snapshots arrive.
 export function createPrompts(list, send, openLive) {
-  const panel = document.createElement("li");
-  panel.className = "questions";
+  const panel = list.querySelector(".questions");
   const title = document.createElement("strong");
   title.setAttribute("aria-live", "polite");
-  const coverage = document.createElement("div");
-  coverage.className = "term-none";
-  panel.append(title, coverage);
-  list.prepend(panel);
+  panel.append(title);
   const cards = new Map();
 
   function card(machine, prompt) {
@@ -47,8 +65,9 @@ export function createPrompts(list, send, openLive) {
     }
     function submit(answer) {
       if (pending || !box.isConnected) return;
+      if (!send("term_answer", { machine, session, pane, generation, answer })) return;
       lock();
-      send("term_answer", { machine, session, pane, generation, answer });
+      return true;
     }
     if (kind === "subject") {
       const input = document.createElement("input");
@@ -60,8 +79,7 @@ export function createPrompts(list, send, openLive) {
       input.style.cssText = "width:100%;min-width:0;font-size:16px;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text)";
       actions.append(input);
       const post = button("Send to " + machine, () => {
-        if (input.value.trim()) submit(input.value);
-        input.value = "";
+        if (input.value.trim() && submit(input.value)) input.value = "";
       });
       post.disabled = true;
       input.addEventListener("input", () => {
@@ -69,7 +87,9 @@ export function createPrompts(list, send, openLive) {
       });
     }
     for (const choice of choices) button(choice, () => submit(choice));
-    const live = button("Open live", () => openLive(machine, session, pane));
+    const live = button("Open live", () => {
+      if (box.isConnected) openLive(machine, session, pane);
+    });
     live.classList.add("open-live");
     return { box, lock };
   }
@@ -95,7 +115,6 @@ export function createPrompts(list, send, openLive) {
       }
     }
     panel.hidden = !keys.size;
-    title.textContent = "Needs input (" + keys.size + ")";
-    coverage.textContent = "Git editor prompts";
+    title.textContent = "Git editor prompts (" + keys.size + ")";
   };
 }

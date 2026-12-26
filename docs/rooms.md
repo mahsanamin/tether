@@ -208,7 +208,7 @@ sessions that computer reported. Choose ↗ beside the computer to see its
 details in **Machines**. This browser remembers your choice. Use the arrows
 to page through eight sessions at a time.
 
-Open a session or choose ☆ beside it to add a sidebar shortcut. **Starred**
+In **Sessions**, open a session or choose ☆ beside it to add a shortcut. **Starred**
 and **Recent** show running sessions across computers. Check the computer
 name under each shortcut, especially if you use the same session name on
 two computers. A starred session appears just once in the sidebar, under
@@ -220,10 +220,20 @@ the session name. Choose ☆ to list a session first. **Starred only** includes
 all computers. The star stays on this browser if the session goes offline,
 until you choose **Forget**. **Clear filters** returns to one computer.
 
-**Switch session** leaves the session running and returns to the top of
-**Sessions** with the search and **Starred only** filters cleared. You can
-also choose a computer in the sidebar to go straight to its sessions.
-On a phone, open the navigation menu first.
+With a terminal open, the sidebar shows **Current session**. On a phone,
+open the navigation menu to see it. Choose ☆ to star the current session
+or the computer name to see its details in **Machines**.
+
+**Other live sessions** offers up to five shortcuts across computers,
+with stars first. It skips sessions already in the heading. Type a session
+or computer name to search all other live sessions, including recent ones.
+Use the down arrow to move from the filter to the first match. Choosing
+a result switches directly and clears the filter. Typing in the filter
+does not send keys to the terminal.
+
+**Switch session** and the sidebar's **All sessions** leave the session
+running and return to the top of **Sessions** with the search and
+**Starred only** filters cleared.
 
 The heading shows the selected session and computer. A check mark appears
 when the terminal connects and disappears if the connection closes.
@@ -947,7 +957,7 @@ process may still be running.
 
 - Type @ in the message box and pick a managed agent or joined session, or tap **To @name** next to Send. On a phone the chips above the box do the same. Only an @name at the start chooses the recipient. Otherwise the last recipient stays selected. A joined session reads its mentions in the room. Each managed chat agent has its own provider session and receives up to 12 recent messages, each limited to 2,000 characters. The room retains the latest 100 messages in SQLite. Provider transcripts can last longer.
 - Read only is the default. Codex uses its sandbox without interactive approvals. Claude uses restricted file tools and adds Edit and Write for workspace write. Use separate OS accounts for stronger isolation. Keep credentials out of messages.
-- An agent can flag a question by starting its final reply with `[NEEDS_INPUT]`. The question appears in a card above the message box in its room, with a reply box and **See in chat**. **Needs input** on the agent card takes you to it. Answer it there, or under **Needs input**, which lists questions across all rooms. Both boxes share one draft, and either sends the same follow-up. **Dismiss** asks first, then stops the agent without an answer. It takes no new messages until you choose **Start**. If the agent has an available pinned tab or a progress view, a button on the card opens it. Ordinary questions remain in the conversation. This does not approve CLI permissions or detect arbitrary shell prompts.
+- An agent can flag a question by starting its final reply with `[NEEDS_INPUT]`. The question appears in a card above the message box in its room, with a reply box and **See in chat**. **Needs input** on the agent card takes you to it. Answer it there or in [**Needs input**](needs-input.md), which lists flagged questions from open rooms and opt-in Git editor prompts. Both boxes share one draft, and either sends the same follow-up. **Dismiss** asks first, then stops the agent without an answer. It takes no new messages until you choose **Start**. If the agent has an available pinned tab or a progress view, a button on the card opens it. Ordinary questions remain in the conversation. This does not approve CLI permissions or detect arbitrary shell prompts.
 - **Stop** requests cancellation and disables new messages until **Start**. Changes already made can remain on disk. A dropped browser connection leaves a run alone. An interrupted connector run is never automatically replayed. Check the project before retrying.
 
 If a turn shows **Delivery unconfirmed**, the agent may already be working.

@@ -577,17 +577,61 @@ async function terminalSidebar(width, theme) {
     "updates retire stale links and preserve prompt input");
   lab.sessions[1].exited = false;
   s.publish();
-  links("term-recent")[1].click();
+  const labDetails = computer("lab").nextElementSibling.href;
+  const studioDetails = computer("studio").nextElementSibling.href;
+  const logs = links("term-recent")[1];
+  logs.click();
   assert(a.at() === "logs on lab" && a.viewOnly() && !el("sidebar").classList.contains("open") &&
     shown("term-recents") && !shown("term-recent"), "a direct recent opens view only and preserves viewer tabs");
   drawer();
-  links("term-starred")[1].click();
-  assert(a.at() === "build on studio" && a.viewOnly() && links("term-starred")[1].hasAttribute("aria-current"),
+  const focused = el("focus-session"), details = el("focus-machine"), filter = el("find-live");
+  assert(!shown("term-computers") && !shown("session-machines") && !shown("term-starred") && shown("term-focus") &&
+    focused.title === a.at() && focused.hasAttribute("aria-current") && focused.href === logs.href &&
+    details.href === labDetails && details.textContent.includes("lab") && details.textContent.includes("SSH"),
+    "viewer replaces computers with the confirmed session and its own computer link");
+  eq(names("term-live"), ["build on studio", ODD + " on studio"], "only other live, unambiguous, non-recent sessions");
+  assert(links("term-live")[0].href === here.href && links("term-live")[0].hasAttribute("data-starred") &&
+    el("recent-sessions").querySelector("[data-starred]").href === remote.href, "stars and their exact destinations survive the switch");
+  click("focus-star");
+  assert(el("focus-star").getAttribute("aria-pressed") === "true" && count("term_open") === 1, "pin current without attaching");
+  click("focus-star");
+  const extra = Array.from({length:35}, (_, i) => ({name:"job-" + i,exited:false}));
+  studio.sessions.push(...extra);
+  lab.sessions.push({name:"job-34",exited:false});
+  s.publish();
+  assert(links("term-live").length === 5 && names("term-live").includes("job-34 on lab") &&
+    a.text("term-live").includes("5 of 38") && shown("browse-sessions"), "a bounded set includes another computer");
+  const staleResult = links("term-live")[0];
+  filter.focus();
+  a.fill("find-live", "JOB-34");
+  staleResult.click();
+  eq(names("term-live"), ["job-34 on lab", "job-34 on studio"], "same name on two computers");
+  a.fill("find-live", "studio job-34");
+  s.publish();
+  assert(a.doc.activeElement === filter && names("term-live").join() === "job-34 on studio" &&
+    subject.isConnected && subject.value === "Keep this draft", "filter and Git draft survive unrelated snapshots");
+  a.key(filter, "ArrowDown");
+  assert(a.doc.activeElement === links("term-live")[0], "keyboard moves to a result without opening it");
+  const removed = a.doc.activeElement;
+  extra.at(-1).exited = true;
+  s.publish();
+  removed.click();
+  assert(!links("term-live").length && a.text("term-live").includes("No matching") && count("term_open") === 1 &&
+    !count("term_close") && !count("term_input") && !count("term_typing"), "stale choices and filtering never send keys or switch");
+  a.fill("find-live", "build studio");
+  a.key(links("term-live")[0], " ");
+  assert(a.at() === "build on studio" && a.viewOnly() && focused.hasAttribute("aria-current") && !filter.value &&
+    details.href === studioDetails && el("focus-star").getAttribute("aria-pressed") === "true" && !el("sidebar").classList.contains("open"),
     "switch directly to a star on another computer");
   drawer();
+  assert(el("term-list").scrollWidth <= el("term-list").clientWidth && filter.offsetHeight >= (width <= 720 ? 42 : 32),
+    "the filter and long names fit in the scrolling sidebar");
+  click("browse-sessions");
+  assert(!a.at() && count("term_open") === 2 && computer("studio").getAttribute("aria-pressed") === "true" &&
+    shown("term-empty") && shown("session-machines") && !shown("term-focus") && !el("sidebar").classList.contains("open") &&
+    !focused.hasAttribute("aria-current") && !focused.href && !details.href,
+    "All sessions restores computer browsing without another attachment");
   computer("lab").click();
-  assert(!a.at() && count("term_open") === 2 && computer("lab").getAttribute("aria-pressed") === "true" &&
-    shown("term-empty") && !el("sidebar").classList.contains("open"), "a computer in the viewer browses without attaching");
   el("term-pick").querySelector('[aria-label="Star build on lab"]').click();
   eq(names("term-starred"), ["build on studio"], "unstarring changes only the exact computer");
   eq(names("term-recent"), ["logs on lab","build on lab","shell on studio"], "unstar restores the original recency order");
@@ -595,7 +639,17 @@ async function terminalSidebar(width, theme) {
   el("term-list").querySelector(".open-live").click();
   assert(a.at() === "shell on studio" && a.viewOnly() && a.text("term-pane").includes("2") &&
     !count("term_input") && !count("term_answer") && !count("term_typing"), "prompt inspection remains separate and view only");
-  click("term-close");
+  drawer();
+  focused.click();
+  s.publish();
+  s.sync();
+  assert(a.at() === "shell on studio" && a.viewOnly() && count("term_open") === 3 && !count("term_typing"),
+    "clicking the current prompt inspection cannot turn it into an ordinary selection");
+  drawer();
+  details.click();
+  assert(shown("machines") && el("machines").querySelector("[data-linked]")?.textContent.includes("studio") &&
+    count("term_close") === 3 && !a.at(), "the persistent computer link follows only the current target");
+  click("nav-terms");
   s.machines = [{...lab, sessions:[]}];
   s.publish();
   drawer();
@@ -1327,8 +1381,11 @@ async function standalone(width, theme) {
   const extra = Array.from({length:7}, (_, i) => "project-" + i);
   studio.sessions.push(...extra.map(name => ({name,exited:false})), {name:"old",exited:true});
   const a = await browser(s, width, theme), {el, click, shown, count, text, last} = a;
-  const pick = (session, machine = "studio", list = "term-list") =>
-    el(list).querySelector('[aria-label="Open ' + session + ' on ' + machine + '"]').click();
+  const pick = (session, machine = "studio", list = "term-list") => {
+    const item = () => el(list).querySelector('[aria-label="Open ' + session + ' on ' + machine + '"]');
+    if (!item() && shown("term-live")) a.fill("find-live", machine + " " + session);
+    item().click();
+  };
   const recent = () => [...el("recent-sessions").children];
   const names = () => recent().map(b => b.title);
   const enabled = () => el("term-type").getAttribute("aria-pressed") === "true"

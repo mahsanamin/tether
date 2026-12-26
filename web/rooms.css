@@ -283,6 +283,14 @@
   #recipient-chips .chip small {display:inline;margin-left:6px;font-size:12px;color:var(--muted)}
 }
 #workspace #git-input {overflow:visible}
+#attention-note:empty,#room-coverage:empty {display:none}
+#input-sources {display:grid;gap:4px;margin:12px 0 16px;padding:12px 14px;border-radius:10px;background:var(--surface-2);font-size:14px;line-height:1.5}
+#input-sources .prompt-help summary {padding-block:4px}
+#input-sources .prompt-help p {margin:6px 0}
+#input-view #room-asks,#git-input .questions>strong {font-size:16px;line-height:22px;font-weight:650}
+#input-view #room-asks {margin:0 0 10px}
+#waiting .room-card {margin:0 0 12px}
+#git-input .questions {margin-top:4px}
 #workspace .agent-card strong {min-width:0}
 #workspace .room-page>.room-row {flex-wrap:wrap}
 #workspace .room-page>.room-row button {flex-shrink:0}

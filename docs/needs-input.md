@@ -1,12 +1,34 @@
 # Needs input
 
-Open **Needs input** to see flagged room questions and Git editor prompts.
-A room reply resumes that agent and becomes part of the conversation.
-Tether checks the question identifier before dispatch, so an old card
-cannot answer a newer question. Unsent replies stay in the current tab.
+The **Needs input** badge counts pending **Room questions** and **Git
+editor prompts** together. Each heading shows its own count. An empty
+list means the connected sources have no pending questions to report.
 Never enter credentials or other secrets here.
 
+## Room questions
+
+In an open room, a Codex or Claude chat agent can start its final reply
+with `[NEEDS_INPUT]` followed by a question. Ordinary questions stay in
+chat. A run still waiting for its result does not count. Tether never
+looks for questions in terminal output or collects permission requests.
+
+Answer in the room or in **Needs input**. Both boxes share a draft in
+this browser tab. A reply resumes that agent and becomes part of the
+conversation. Tether checks the question identifier before dispatch, so
+an old card cannot answer a newer question.
+
 ## Git commits
+
+Check **Git editor reporting** on **Needs input** or expand **Which
+questions appear in Needs input?** in **Sessions**. The count covers
+connected computers. **Off** means the connector has no active editor
+monitor. **Checking** means its first session report is pending.
+**No status** means Tether cannot verify coverage. While disconnected,
+the page cannot confirm which prompts are still open.
+
+Reporting requires a direct connector with `--input-socket` and a commit
+using Tether's editor. Enabling the socket leaves other Git commands and
+programs alone. SSH pairing alone does not enable reporting.
 
 Opt in on each trusted computer. Use a protected Tether connection and a unique machine name. Anyone with UI access can answer a public prompt. The local socket trusts processes running as your user.
 
@@ -40,4 +62,4 @@ To keep a prepared message local, use the same environment with `TETHER_PRIVATE=
 
 ## Wire format
 
-One local socket per question. The editor sends a JSON line with session, pane and kind (`commit`, `subject` or `private`). The connector assigns a fresh generation and sends a full `term_prompts` snapshot. The relay includes prompts and monitoring availability in each machine in `term_machines` and the welcome message. Both sides use fixed questions and choices. A `term_answer` carries one machine, session, pane, generation and answer. The connector writes one validated JSON string to that socket. EOF withdraws the question. Terminal bytes, chat history and keystrokes are separate from this protocol.
+One local socket per question. The editor sends a JSON line with session, pane and kind (`commit`, `subject` or `private`). The connector assigns a fresh generation and sends a full `term_prompts` snapshot. The relay includes prompts and monitoring availability in each machine in `term_machines` and the welcome message. Both sides use fixed questions and choices. A `term_answer` carries one machine, session, pane, generation and answer. The connector writes one validated JSON string to that socket. EOF or the session leaving the live list withdraws the question. Terminal bytes, chat history and keystrokes are separate from this protocol.

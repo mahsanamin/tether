@@ -38,7 +38,9 @@ uv run tether-term --machine studio --project app="$PWD"
 3. Send `@reader What does this project do? Read the README first.`
 4. Add a second agent or continue the conversation. Each message goes to one agent. Recent room history goes with it.
 
-Use **Needs input** to answer flagged agent questions and [Git editor prompts](docs/needs-input.md).
+Use **Needs input** to answer flagged agent questions and [opt-in Git
+editor prompts](docs/needs-input.md). It shows which computers report
+Git prompts even when the list is empty.
 Use **View progress** during a run to watch the agent.
 
 Choose [**Work**](docs/rooms.md#catch-up-on-room-work) to catch up on a room.
@@ -69,10 +71,12 @@ To pick your own names first, use **New room** then **Running session**.
 In an existing room, use **Add agent** then **From running session**.
 A chat agent can also have a **Pin a tab** shortcut.
 
-In **Terminals**, choose a computer in the sidebar or above the sessions
-on a phone. Choose ☆ beside a session to keep it in **Starred**.
-Use **Recent** to jump back to a session or **Switch session** to search
-all computers. Each browser tab can [return to the
+In **Terminals**, choose a computer in the sidebar or above **Sessions**
+on a phone. With a terminal open, the sidebar shows the current session
+and its computer. Choose ☆ to star it, or filter **Other live sessions**
+by session or computer. Use **Recent** in the heading to jump back or
+**Switch session** to browse the full list.
+Each browser tab can [return to the
 Zellij tab you selected](docs/rooms.md#switch-sessions-and-start-typing)
 in each session. Select **Start with typing on** if you
 want to type when you open a running session, including from a link.

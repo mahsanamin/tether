@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=72"></script>
-    <meta name="app-version" content="72" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=72" />
-    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=72" />
-    <link rel="manifest" href="/manifest.webmanifest?v=72" crossorigin="use-credentials" />
+    <script src="/appearance.js?v=73"></script>
+    <meta name="app-version" content="73" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=73" />
+    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=73" />
+    <link rel="manifest" href="/manifest.webmanifest?v=73" crossorigin="use-credentials" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=72" />
-    <link rel="stylesheet" href="/style.css?v=72" />
-    <link rel="stylesheet" href="/rooms.css?v=72" />
-    <link rel="stylesheet" href="/workspace.css?v=72" />
-    <link rel="stylesheet" href="/conversation.css?v=72" />
-    <link rel="stylesheet" href="/terminals.css?v=72" />
-    <link rel="stylesheet" href="/members.css?v=72" />
-    <link rel="stylesheet" href="/files.css?v=72" />
-    <link rel="stylesheet" href="/reports.css?v=72" />
-    <link rel="stylesheet" href="/reply.css?v=72" />
-    <link rel="stylesheet" href="/photos.css?v=72" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=73" />
+    <link rel="stylesheet" href="/style.css?v=73" />
+    <link rel="stylesheet" href="/rooms.css?v=73" />
+    <link rel="stylesheet" href="/workspace.css?v=73" />
+    <link rel="stylesheet" href="/conversation.css?v=73" />
+    <link rel="stylesheet" href="/terminals.css?v=73" />
+    <link rel="stylesheet" href="/members.css?v=73" />
+    <link rel="stylesheet" href="/files.css?v=73" />
+    <link rel="stylesheet" href="/reports.css?v=73" />
+    <link rel="stylesheet" href="/reply.css?v=73" />
+    <link rel="stylesheet" href="/photos.css?v=73" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -69,6 +69,22 @@
         </div>
         <div id="terms-pane" class="pane" hidden>
           <ul id="term-list" class="term-list" aria-label="Terminal shortcuts">
+            <li id="term-focus" hidden>
+              <h3>Current session</h3>
+              <div class="focus-session">
+                <a id="focus-session" dir="auto"></a>
+                <button id="focus-star" type="button" class="term-btn term-star" hidden></button>
+                <a id="focus-machine"><span></span><small></small></a>
+              </div>
+            </li>
+            <li id="term-live" hidden>
+              <h3>Other live sessions</h3>
+              <input id="find-live" type="search" aria-label="Find a live session or computer" placeholder="Session or computer" autocomplete="off" spellcheck="false" />
+              <div class="term-shortcuts" role="group" aria-label="Other live sessions"></div>
+              <p role="status"></p>
+              <button type="button" class="term-btn" id="browse-sessions">All sessions</button>
+            </li>
+            <li class="questions" hidden></li>
             <li id="term-computers" hidden>
               <h3>Computers</h3>
             </li>
@@ -514,9 +530,19 @@
           </section>
           <section class="room-page" id="input-view" hidden>
             <h2>Needs input</h2>
-            <p id="attention-note"></p>
+            <p id="attention-note" role="status"></p>
+            <div id="input-sources">
+              <div id="room-coverage"></div>
+              <div id="git-coverage"></div>
+              <details class="prompt-help">
+                <summary>Which questions appear here?</summary>
+                <p>Only chat agents that start their final reply with <code>[NEEDS_INPUT]</code> and Git commits using Tether’s editor can ask here. Other terminal prompts and permission requests stay in the original tool.</p>
+                <p>For Git, start a direct connector with <code>--input-socket</code> and configure <code>TETHER_INPUT_SOCKET</code> and <code>GIT_EDITOR</code> for the commit. Private prompts can only be answered in the terminal.</p>
+              </details>
+            </div>
+            <h3 id="room-asks" hidden></h3>
             <div id="waiting"></div>
-            <ul id="git-input" class="term-list"></ul>
+            <ul id="git-input" class="term-list"><li class="questions" hidden></li></ul>
           </section>
         </section>
         <div id="room-menu" role="menu" aria-label="Room menu" aria-describedby="room-menu-summary" hidden></div>
@@ -828,7 +854,9 @@
                 <button type="button" class="term-btn" id="session-next" aria-label="Next page" title="Next page">›</button>
               </div>
             </div>
-            <ul id="term-pick" class="term-list term-pick" aria-label="Terminal sessions"></ul>
+            <ul id="term-pick" class="term-list term-pick" aria-label="Terminal sessions">
+              <li class="questions" hidden></li>
+            </ul>
             <p class="hint">Switch session leaves the previous session running. You can turn typing on or off in each session.</p>
             <details class="prompt-help">
               <summary>Which questions appear in Needs input?</summary>
@@ -1068,8 +1096,8 @@
         <button type="button" class="term-btn" id="photo-share" disabled>Share photos</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=72"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=72"></script>
-    <script type="module" src="/app.js?v=72"></script>
+    <script src="/vendor/xterm/xterm.js?v=73"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=73"></script>
+    <script type="module" src="/app.js?v=73"></script>
   </body>
 </html>
