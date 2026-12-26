@@ -1,8 +1,8 @@
 // The agent chooser: which machine, coding agent and project, and how the agent
 // looks. It reads what connectors report and builds one request. It never starts
 // anything, and it never moves a choice the user made to something else.
-import { el, node } from "./dom.js?v=67";
-import { createIdentity, needsIdentity, providerMark } from "./identity.js?v=67";
+import { el, node } from "./dom.js?v=68";
+import { createIdentity, needsIdentity, providerMark } from "./identity.js?v=68";
 
 // Keep a command flag such as --project on one line.
 const phrase = text => text.split(/(--[a-z-]+)/).map((part, i) => i % 2 ? node("span", part, "flag") : part);
@@ -184,10 +184,9 @@ function modelProblem(model, provider) {
 // only narrows what is listed. The current choice always stays in the list.
 // An item can carry more text to search in find.
 const LONG = 8;
-export function searchable(select, what, always = false) {
+export function searchable(select, what) {
   const box = node("input"), count = node("span", null, "pick-count");
   box.type = "search";
-  if (always) box.id = select.id + "-search";
   box.placeholder = "Search " + what;
   box.setAttribute("aria-label", "Search " + what);
   box.autocomplete = "off";
@@ -196,14 +195,13 @@ export function searchable(select, what, always = false) {
   select.before(box);
   select.after(count);
   let items = [];
-  const candidate = i => !always || (i.value && !i.retained);
   const matches = () => {
     const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
-    return items.filter(i => candidate(i) && words.every(w => (i.find || i.label).toLowerCase().includes(w)));
+    return items.filter(i => words.every(w => (i.find || i.label).toLowerCase().includes(w)));
   };
   function draw(value) {
     const hits = matches(), filtering = !!box.value.trim();
-    const shown = items.filter(i => !filtering || hits.includes(i) || i.value === value || (always && !i.value));
+    const shown = items.filter(i => !filtering || hits.includes(i) || i.value === value);
     const groups = new Map();
     for (const i of shown) groups.set(i.group || "", [...(groups.get(i.group || "") || []), i]);
     const list = [];
@@ -225,7 +223,7 @@ export function searchable(select, what, always = false) {
     select.selectedIndex = [...select.options].findIndex(o => o.value === value && !o.disabled);
     // While searching, show the matches in place instead of behind a click.
     select.size = filtering ? Math.min(6, Math.max(2, shown.length)) : 0;
-    const total = items.filter(candidate).length;
+    const total = items.length;
     count.textContent = !filtering ? "" : hits.length ? hits.length + " of " + total + " match" : "No match. Clear the search to see all.";
   }
   function clear() {
@@ -282,7 +280,7 @@ export function searchable(select, what, always = false) {
         // An empty value is a choice of its own when it is listed.
         draw(value);
       }
-      box.hidden = !always && items.length <= LONG;
+      box.hidden = items.length <= LONG;
       if (box.hidden && box.value) clear();
     },
   };
@@ -608,7 +606,7 @@ export function createChooser(form, ctx) {
   el("open-machines").onclick = ctx.setup;
 
   function lose() {
-    const pinned = fields.terminal.value;
+    const pinned = pin.changed();
     listMachines("");
     listProjects("");
     setProvider("");
@@ -658,9 +656,7 @@ export function createChooser(form, ctx) {
       touched = !!agent;
       helpKey = historyKey = undefined;
       for (const p of Object.values(pick)) p.clear();
-      fields.terminal.replaceChildren();
       fields.start_from.replaceChildren();
-      delete fields.terminal.dataset.key;
       el("more-fields").open = false;
       appearance.open(agent, ctx.identity());
       if (mode === "edit") {

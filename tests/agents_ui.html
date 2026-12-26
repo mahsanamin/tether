@@ -75,6 +75,8 @@ async function check(width, theme) {
   const tab = name => ({name,id:(name === "shell" ? "a" : "b").repeat(32)});
   const session = name => ({name,tabs:[name],room_tabs:[tab(name)],exited:false});
   const choice = (machine, name) => JSON.stringify([machine,name,tab(name).id,name]);
+  const pinned = () => f.terminal.querySelector('[aria-selected="true"]')?.value;
+  const pin = name => [...f.terminal.querySelectorAll('[role="option"]')].find(row => row.value === choice(f.machine.value,name)).click();
   const status = (codex, claude) => ({codex:codex.code ? codex : {code:codex}, claude:claude.code ? claude : {code:claude}});
   const base = {room_tabs:true,prompts:[],sessions:[],transport:"local",reported:true,projects:["api"],agent_options:true,claude_profiles:[]};
   const codexOnly = {...base,name:"studio",providers:["codex"],provider_status:status({code:"available",version:"0.98.0"},"disabled")};
@@ -338,15 +340,15 @@ async function check(width, theme) {
     assert(!blocked() && !say() && f.claude_profile.value === "work", "profile returns");
     const count = sent.length;
     receive("rooms_state",{rooms:[room],features:["room_tabs"]});
-    set("terminal",choice("mini","logs"));
+    pin("logs");
     click("room-submit");
     assert(sent.length === count + 1 && last().type === "room_agent_add" && body() === JSON.stringify({name:"helper",machine:"mini",project:"api",provider:"claude",
       model:"opus[1m]",permission:"read-only",role:"Checks releases",claude_profile:"work",icon:"shield",terminal:"logs",tab:tab("logs"),room_id:"a"}), "one add with every choice: " + body());
     receive("room_error",{request_id:last().payload.request_id,message:"Tab unavailable on this machine"});
-    assert(dialog.open && say().includes("Tab unavailable") && f.terminal.value === choice("mini","logs"), "a refused tab keeps the entire draft");
-    set("terminal","");
+    assert(dialog.open && say().includes("Tab unavailable") && pinned() === choice("mini","logs"), "a refused tab keeps the entire draft");
+    f.terminal.querySelector(".tab-info button").click();
     click("room-submit");
-    assert(last().type === "room_agent_add" && !("terminal" in last().payload) && !("tab" in last().payload), "retry with No terminal");
+    assert(last().type === "room_agent_add" && !("terminal" in last().payload) && !("tab" in last().payload), "retry without a pin");
     ack({agent_id:"3"});
     assert(!dialog.open && sent.length === count + 2, "adding never needs a second pin request");
   }
@@ -394,7 +396,7 @@ async function check(width, theme) {
     // Duplicate copies everything, and drops write access on another destination.
     button(helper(), "Duplicate").click();
     assert([f.name.value,f.machine.value,f.project.value,f.provider.value,f.model.value,f.permission.value,f.role.value,f.claude_profile.value,f.icon.value,f.start_from.value].join("|") ===
-      "helper-copy|mini|site|claude|opus|workspace-write|Checks releases|work|shield|m15" && el("more-fields").open && !f.terminal.value, "duplicate");
+      "helper-copy|mini|site|claude|opus|workspace-write|Checks releases|work|shield|m15" && el("more-fields").open && !pinned(), "duplicate");
     fits("duplicate");
     set("machine","lab");
     assert(f.permission.value === "read-only" && f.project.value === "site" && f.provider.value === "claude" && f.claude_profile.value === "work", "same choices elsewhere, read only");
@@ -638,7 +640,7 @@ async function check(width, theme) {
     type("role","Plans the launch");
     radio("icon","spark").click();
     assert(!shown("history-field"), "a new room has no history");
-    set("terminal",choice("mini","shell"));
+    pin("shell");
     click("room-submit");
     assert(last().type === "room_create" && body() === JSON.stringify({title:"Launch",agent:{name:"first",machine:"mini",project:"api",provider:"codex",model:"",
       permission:"read-only",role:"Plans the launch",icon:"spark",terminal:"shell",tab:tab("shell")}}), "one step with every option");

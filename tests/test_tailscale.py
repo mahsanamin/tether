@@ -59,6 +59,27 @@ def write(root: Path, settings: object, **server: object) -> None:
         {"host": HOST},
         dict(SETTINGS, unexpected=True),
         *[
+            dict(SETTINGS, browser_host=h)
+            for h in (
+                None,
+                False,
+                [],
+                "",
+                "localhost",
+                "127.0.0.1",
+                "relay.tail.example",
+                "custom.example:443",
+                "https://custom.example",
+                "custom.example/",
+                "custom.example.",
+                "CUSTOM.example",
+                "*.example",
+                "user@custom.example",
+                "custom..example",
+                "custom.example\n",
+            )
+        ],
+        *[
             dict(SETTINGS, host=h)
             for h in (
                 "",
@@ -177,10 +198,20 @@ def test_effective_listener_and_opt_in(
 def site(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> ModuleType:
-    """Load a separate server.main so the real middleware order and startup apply."""
     token, legacy = getattr(request, "param", ("", False))
+    return load_site(tmp_path, monkeypatch, SETTINGS, token, legacy)
+
+
+def load_site(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: dict,
+    token: str = "",
+    legacy: bool = False,
+) -> ModuleType:
+    """Load a separate server.main so the real middleware order and startup apply."""
     monkeypatch.setenv("TETHER_AUTH_TOKEN", token)
-    write(tmp_path, SETTINGS, port=4567, legacy_routines=legacy)
+    write(tmp_path, settings, port=4567, legacy_routines=legacy)
     cfg = config.load(tmp_path)
     monkeypatch.setattr(config, "load", lambda root: cfg)
     spec = importlib.util.spec_from_file_location("test_site", main.__file__)

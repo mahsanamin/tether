@@ -94,12 +94,38 @@
 #room-modal :is(#start-field,#agent-kind) input {width:auto;flex:none;margin:3px 0 0;outline:none;box-shadow:none}
 :is(#start-field,#agent-kind) strong {font-size:14px;line-height:1.4}
 #room-modal #agent-kind {margin:14px 0}
-.tab-filters {display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:6px;margin:0 0 6px}
-.tab-filters > * {min-width:0;width:100%}
-/* WebKit ignores min-height on native dropdowns. Search results expand below. */
-.tab-filters > *, .tab-filters + select {height:42px}
-#room-modal .tab-filters [type=search] {margin:0}
-@media(max-width:540px) {.tab-filters {grid-template-columns:1fr}}
+/* Room tabs. The only dropdown chooses a session. */
+.tab-picker {min-width:0;border:0;padding:0;margin:0}
+.tab-controls {display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center;margin-bottom:10px}
+:is(#terminal-picker,#room-modal) .tab-controls label {margin:0;font-size:14px;font-weight:550}
+.tab-scope {position:relative;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:8px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);font-size:15px;line-height:1.4}
+.tab-scope::after {content:"";width:7px;height:7px;flex:none;transform:translateY(-2px) rotate(45deg);border:solid var(--muted);border-width:0 2px 2px 0}
+.tab-scope select {position:absolute;inset:0;height:100%;margin:0;opacity:0;cursor:pointer;overflow:hidden;text-overflow:ellipsis}
+.tab-scope:has(:focus-visible) {outline:2px solid var(--accent-strong);outline-offset:2px}
+.tab-body {--tab-limit:min(30dvh,264px);display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr auto}
+.tab-panel {border:1px solid var(--border);border-radius:12px;overflow:hidden}
+:is(#room-modal,#terminal-picker) .tab-panel input[type=search] {display:block;width:100%;height:44px;border:0;border-radius:0;margin:0;background:var(--surface)}
+.tab-panel:has(input:focus-visible) {border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-soft)}
+.tab-list {position:relative;overflow:auto;max-height:var(--tab-limit)}
+:is(#terminal-picker,#room-modal) .tab-list button {
+  display:flex;align-items:center;gap:10px;width:100%;min-height:44px;text-align:left;padding:9px 12px;border:0;border-top:1px solid var(--border-soft);
+  border-radius:0;line-height:1.4;font-size:15px;touch-action:manipulation;overflow-wrap:anywhere;
+}
+.tab-list bdi {white-space:pre-wrap}
+.tab-check {display:grid;place-items:center;flex:none;width:18px;height:18px;border:1.5px solid var(--muted);border-radius:50%}
+:is(#terminal-picker,#room-modal) .tab-list button[aria-selected=true] {color:var(--accent-strong);background:var(--accent-soft)}
+.tab-list button[aria-selected=true] .tab-check {color:var(--surface);background:var(--accent-strong);border-color:transparent}
+.tab-list button[aria-selected=true] .tab-check::before {content:"✓";font-size:13px;line-height:1;font-weight:800}
+.tab-list button:focus-visible {outline:2px solid var(--accent-strong);outline-offset:-2px}
+:is(#terminal-picker,#room-modal) .tab-list button:disabled {opacity:1;color:var(--muted)}
+.tab-list button:disabled .tab-check {border-style:dashed}
+.tab-place,.tab-reason,.tab-info,.tab-empty {font-size:13px;font-weight:400;color:var(--muted);line-height:1.45}
+.tab-place,.tab-reason {margin-left:auto;text-align:right}
+.tab-place {flex:none;max-width:45%}
+.tab-reason {color:var(--warn)}
+.tab-empty {display:grid;place-items:center;min-height:44px;padding:2px 10px;border-top:1px solid var(--border-soft);text-align:center}
+.tab-info {display:flex;align-items:center;gap:8px;margin-top:6px}
+#room-modal .tab-info button {flex:none;margin-left:auto;min-height:42px;color:var(--accent-strong)}
 #no-machine {margin:8px 0;padding:14px;border:1px solid var(--border);border-radius:12px}
 #no-machine p {margin:8px 0 12px;font-size:14px;line-height:1.5;color:var(--muted)}
 #no-machine-reasons {list-style:none;margin:8px 0 0;padding:0;font-size:14px;line-height:1.45}
@@ -300,8 +326,7 @@ summary {cursor:pointer}
 #terminal-picker::backdrop {background:#060b1380}
 #terminal-picker h2 {font-size:18px;margin:0 0 16px}
 #terminal-picker :is(input,select) {width:100%;font-size:16px}
-#link-machine {display:block;margin-bottom:6px;font-size:14px;font-weight:550}
-#link-note {color:var(--muted);font-size:14px;line-height:1.45}
+#link-note {margin:10px 0 16px;color:var(--muted);font-size:13px;line-height:1.45}
 #terminal-picker #unlink {margin-right:auto;color:var(--danger)}
 #terminal-picker .actions {justify-content:flex-end;flex-wrap:wrap}
 @media(max-width:720px){

@@ -1,25 +1,25 @@
-import { createPrompts } from "./prompts.js?v=67";
-import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=67";
-import { button, el, node, uuid } from "./dom.js?v=67";
-import { createConversation } from "./conversation.js?v=67";
-import { createFileCards } from "./filecards.js?v=67";
-import { createTray } from "./filetray.js?v=67";
-import { agentTab, createDock, tabTarget } from "./dock.js?v=67";
-import { offersManagement } from "./management.js?v=67";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=67";
-import { isUuid, itemLink, linkTo } from "./links.js?v=67";
-import { createQuotes } from "./quotes.js?v=67";
-import { createMembers } from "./members.js?v=67";
-import { createReply } from "./reply.js?v=67";
-import { createReuse } from "./reuse.js?v=67";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=67";
-import { createTabPicker, roomTabs, sameTab } from "./room-tabs.js?v=67";
-import { createRoomMenu } from "./roommenu.js?v=67";
-import { createSetup, PURPOSES } from "./setup.js?v=67";
-import { countText } from "./files.js?v=67";
-import { excerpt, prose, sender } from "./turns.js?v=67";
-import { usageOf } from "./usage.js?v=67";
-import { createWork, roomActions } from "./work.js?v=67";
+import { createPrompts } from "./prompts.js?v=68";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=68";
+import { button, el, node, uuid } from "./dom.js?v=68";
+import { createConversation } from "./conversation.js?v=68";
+import { createFileCards } from "./filecards.js?v=68";
+import { createTray } from "./filetray.js?v=68";
+import { agentTab, createDock, tabTarget } from "./dock.js?v=68";
+import { offersManagement } from "./management.js?v=68";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=68";
+import { isUuid, itemLink, linkTo } from "./links.js?v=68";
+import { createQuotes } from "./quotes.js?v=68";
+import { createMembers } from "./members.js?v=68";
+import { createReply } from "./reply.js?v=68";
+import { createReuse } from "./reuse.js?v=68";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=68";
+import { createTabPicker, roomTabs, sameTab } from "./room-tabs.js?v=68";
+import { createRoomMenu } from "./roommenu.js?v=68";
+import { createSetup, PURPOSES } from "./setup.js?v=68";
+import { countText } from "./files.js?v=68";
+import { excerpt, prose, sender } from "./turns.js?v=68";
+import { usageOf } from "./usage.js?v=68";
+import { createWork, roomActions } from "./work.js?v=68";
 
 const chatAgents = r => (r?.agents || []).filter(a => a.kind !== "terminal");
 
@@ -334,7 +334,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
 
   // The agent form. Joining flows can reuse it with the same calls.
   const supportsTabs = () => supports("room_tabs");
-  const tabs = select => createTabPicker(select, () => supportsTabs() ? roomTabs(machines, isProgress) : []);
+  const tabs = field => createTabPicker(field, () => supportsTabs() ? roomTabs(machines, isProgress) : []);
   const chooser = createChooser(form, {
     rooms: () => rooms, room: formRoom,
     identity: () => supports("room_agent_identity"),
@@ -1395,8 +1395,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
       return progressButton(a, tab => dock.open(tab), views.length > 1);
     }));
   }
-  const picker = el("terminal-picker"), linkSelect = el("link-session");
-  const linkTabs = tabs(linkSelect);
+  const picker = el("terminal-picker"), linkTabs = tabs(el("link-session"));
   let linking, openPin;
   function isProgress(machine, session) {
     return /^room-[a-f0-9]{16}$/.test(session)
@@ -1413,12 +1412,11 @@ export function createRooms(send, navigation, openLive, terms, token) {
     const a = room()?.agents.find(agent => agent.id === linking);
     if (!a) return picker.close();
     linkTabs.refresh();
-    el("save-link").disabled = locked() || !!linkTabs.problem() || !linkTabs.changed();
+    el("save-link").disabled = locked() || !linkTabs.value() || !linkTabs.changed();
     el("unlink").hidden = !a.terminal || a.kind === "terminal";
     el("unlink").disabled = locked();
     el("link-note").textContent = !supportsTabs() ? "Update the Tether server to choose a live tab."
-      : a.kind === "terminal" ? "Choose the tab for @" + a.name + ". It opens view only."
-      : "Optional shortcut. Messages still go to the chat agent.";
+      : openPin ? "Opens view only." : "Messages still go to the chat agent.";
   }
   function pinLabel(a) {
     return a.kind === "terminal" ? "Change tab" : a.terminal ? "Change pin" : "Pin a tab";
@@ -1431,10 +1429,8 @@ export function createRooms(send, navigation, openLive, terms, token) {
     const action = pinLabel(a);
     el("link-heading").textContent = action + " for @" + a.name;
     el("save-link").textContent = openPin ? "Save and open" : "Save";
-    el("link-machine").textContent = "Live Zellij tab on " + a.machine;
     const target = a.terminal && { machine: a.machine, session: a.terminal, tab: a.tab };
-    linkTabs.open({ host: a.machine, target, session: fromSession ? target : null, allowNone: a.kind !== "terminal" });
-    linkSelect.required = a.kind === "terminal";
+    linkTabs.open({ host: a.machine, target });
     refreshLinks();
     picker.showModal();
     linkTabs.focus();

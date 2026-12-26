@@ -525,7 +525,7 @@ app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
 
 # Register last so login and path stripping precede even the HTTP middleware.
 if TAILSCALE:
-    app.add_middleware(tailscale.TailscaleGuard, server=CFG["server"])
+    app.add_middleware(tailscale.TailscaleGuard, server=CFG["server"], web=WEB_DIR)
 
 
 def run() -> None:

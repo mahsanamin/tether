@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sign in to Tether</title>
+    <style nonce="{{nonce}}">
+      :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+      body { display: grid; place-items: center; margin: 0; min-height: 100svh;
+             background: #f7f8fa; color: #1b1f24; }
+      main { max-width: 22rem; padding: 2rem; text-align: center; }
+      h1 { margin: 0; font-size: 1.5rem; }
+      p { margin: .5rem 0 1.25rem; }
+      button { font: inherit; font-weight: 600; color: white; background: #127a4f;
+               padding: .65rem 1.25rem; border: 0; border-radius: .5rem; cursor: pointer; }
+      @media (prefers-color-scheme: dark) {
+        body { background: #0f1115; color: #e6e8ec; }
+        button { background: #3ccb8b; color: #0f1115; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Tether</h1>
+      <p role="status">Signing in with Tailscale…</p>
+      <button type="button" hidden>Try again</button>
+    </main>
+    <script type="module" nonce="{{nonce}}">
+      {{script}}
+
+      const message = document.querySelector("p"), retry = document.querySelector("button");
+      function failed() {
+        message.textContent = "Couldn’t sign in. Check your Tailscale account and allow cookies for this site.";
+        retry.hidden = false;
+      }
+      async function start() {
+        retry.hidden = true;
+        message.textContent = "Signing in with Tailscale…";
+        try {
+          if (await signIn()) {
+            // Preserve the fragment, and never treat a pasted terminal link as
+            // a user reload. Stop if the next navigation is still signed out.
+            const reload = performance.getEntriesByType("navigation")[0]?.type === "reload";
+            history.replaceState({ tetherLogin: reload ? "reload" : "link" }, "");
+            location.reload();
+            return;
+          }
+        } catch {}
+        failed();
+      }
+      retry.onclick = start;
+      addEventListener("online", () => { if (!retry.hidden) start(); });
+      if (history.state?.tetherLogin) {
+        history.replaceState(null, "");
+        failed();
+      } else start();
+    </script>
+  </body>
+</html>

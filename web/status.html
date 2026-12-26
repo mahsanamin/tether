@@ -56,6 +56,7 @@
     <h1>tether status</h1>
     <div id="out" class="muted">loading...</div>
     <script type="module">
+      import { ensureSession, serveOrigin } from "./signin.js?v=68";
       function el(tag, text, cls) {
         const e = document.createElement(tag);
         if (text != null) e.textContent = text;
@@ -96,6 +97,12 @@
           );
         }
         out.appendChild(tasks);
+      }
+      if (serveOrigin) {
+        await ensureSession();
+        document.addEventListener("visibilitychange", () => {
+          if (!document.hidden) ensureSession();
+        });
       }
       load();
       setInterval(load, 5000);

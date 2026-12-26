@@ -1,12 +1,13 @@
 // Invited sessions of a room: who they are, what they last read, the agents
 // they suggest and how to invite another one. Every change is one choice by the
 // person here. Nothing a session writes can approve, resume or start anything.
-import { providerName } from "./agents.js?v=67";
-import { button, el, node, same } from "./dom.js?v=67";
-import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=67";
-import { copyText, isUuid, itemLink } from "./links.js?v=67";
-import { decided, openWait, unread } from "./records.js?v=67";
-import { excerpt, sender } from "./turns.js?v=67";
+import { providerName } from "./agents.js?v=68";
+import { button, el, node, same } from "./dom.js?v=68";
+import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=68";
+import { copyText, isUuid, itemLink } from "./links.js?v=68";
+import { decided, openWait, unread } from "./records.js?v=68";
+import { excerpt, sender } from "./turns.js?v=68";
+import { serveOrigin } from "./signin.js?v=68";
 
 const count = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 
@@ -19,7 +20,7 @@ const count = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 export function createMembers(ctx) {
   const panel = el("room-members"), asks = el("agent-requests"), past = el("agent-decisions"), bar = el("request-notice");
   const dialog = el("invite-dialog"), form = el("invite-form"), fields = form.elements, confirm = el("member-dialog");
-  const here = address(location), opened = new Set();
+  const here = address(serveOrigin ? new URL(serveOrigin) : location), opened = new Set();
   const members = r => r?.members || [], requests = r => r?.agent_requests || [];
   const canInvite = r => ctx.isOpen(r) && ctx.supports("room_member_invite") && here.ok;
   const sends = type => ctx.supports(type) && !ctx.locked();

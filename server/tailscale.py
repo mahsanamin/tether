@@ -3,12 +3,14 @@
 import ipaddress
 import re
 import secrets
+from pathlib import Path
 from typing import Any
 from urllib.parse import unquote_to_bytes
 
 from starlette.datastructures import Headers
-from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
+
+from server.browser_login import BrowserLogin, forbid
 
 # Native health probes and Python WebSocket clients need only these headers.
 # In particular, no proxy, identity, Origin, cookie or fetch metadata is local.
@@ -65,7 +67,7 @@ def _login(value: object) -> bool:
 def validate(server: dict[str, Any]) -> None:
     """Validate the effective listener and the entire opt-in, without echoing it."""
     settings = server["tailscale"]
-    if not isinstance(settings, dict) or settings.keys() != {
+    if not isinstance(settings, dict) or settings.keys() - {"browser_host"} != {
         "host",
         "allowed_logins",
         "proxy_key",
@@ -81,6 +83,19 @@ def validate(server: dict[str, Any]) -> None:
     name, _, port = host.partition(":") if isinstance(host, str) else ("", "", "")
     if not _domain(name) or name != name.lower() or not _port(port):
         raise ValueError("server.tailscale.host must be a lowercase DNS name and port.")
+    if "browser_host" in settings:
+        browser = settings["browser_host"]
+        if (
+            not isinstance(browser, str)
+            or not _domain(browser)
+            or browser != browser.lower()
+            or browser == name
+        ):
+            # Cookies are scoped to a host, irrespective of the port.
+            raise ValueError(
+                "server.tailscale.browser_host must be a separate lowercase DNS "
+                "name without a port."
+            )
     logins = settings["allowed_logins"]
     if (
         not isinstance(logins, list)
@@ -107,10 +122,15 @@ def _browser(headers: Headers) -> bool:
 
 
 class TailscaleGuard:
-    def __init__(self, app: ASGIApp, server: dict[str, Any]) -> None:
+    def __init__(self, app: ASGIApp, server: dict[str, Any], web: Path) -> None:
         self.app = app
         settings = server["tailscale"]
         self.host = settings["host"]
+        self.browser = (
+            BrowserLogin(app, settings["browser_host"], self.host, web)
+            if "browser_host" in settings
+            else None
+        )
         self.logins = frozenset(settings["allowed_logins"])
         self.key = settings["proxy_key"].encode("ascii")
         self.prefix = b"/" + self.key + b"/"
@@ -163,11 +183,15 @@ class TailscaleGuard:
         raw = scope.get("raw_path")
         if not raw or not secrets.compare_digest(raw[: len(self.prefix)], self.prefix):
             return False
-        offset = len(self.prefix) - 1
+        return self._path(scope, len(self.prefix) - 1)
+
+    def _path(self, scope: Scope, offset: int) -> bool:
+        raw = scope.get("raw_path")
         path = scope["path"][offset:]
         query = scope.get("query_string", b"")
         if (
-            unquote_to_bytes(raw) != scope["path"].encode()
+            not raw
+            or unquote_to_bytes(raw) != scope["path"].encode()
             or not path.startswith("/")
             or "//" in path
             or any(part in (".", "..") for part in path.split("/"))
@@ -180,7 +204,7 @@ class TailscaleGuard:
 
         scope["path"] = path
         scope["raw_path"] = raw[offset:]
-        scope["scheme"] = "wss" if websocket else "https"
+        scope["scheme"] = "wss" if scope["type"] == "websocket" else "https"
         return True
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -191,18 +215,15 @@ class TailscaleGuard:
         client = scope.get("client")
         scope["headers"] = [(k.lower(), v) for k, v in scope["headers"]]
         headers = Headers(raw=scope["headers"])
-        if (
-            client
-            and _loopback(client[0])
-            and not scope.get("root_path")
-            and (self._local(scope, headers) or self._serve(scope, headers))
-        ):
-            await self.app(scope, receive, send)
-            return
-
-        # Uvicorn reads the original scope when logging HTTP and WS refusals.
-        scope.update(path="/", raw_path=b"/", query_string=b"")
-        if scope["type"] == "websocket":
-            await send({"type": "websocket.close", "code": 1008})
-        else:
-            await PlainTextResponse("Forbidden", status_code=403)(scope, receive, send)
+        if client and _loopback(client[0]) and not scope.get("root_path"):
+            if self.browser and headers.getlist("host") == [self.browser.host]:
+                if self._path(scope, 0):
+                    await self.browser(scope, receive, send)
+                    return
+            elif self._local(scope, headers) or self._serve(scope, headers):
+                if self.browser and scope["path"] == "/auth/ticket":
+                    await self.browser.issue(scope, receive, send)
+                else:
+                    await self.app(scope, receive, send)
+                return
+        await forbid(scope, receive, send)
