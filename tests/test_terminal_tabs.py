@@ -380,3 +380,58 @@ def test_switch_without_a_tab_strip_leaves_another_viewer_alone(
                 await c._detach(sid)
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "reason"),
+    [
+        ("is_held false", "is_held true", "held"),
+        ("exited false", "exited true", "exited"),
+        ("is_floating false", "is_floating true", "floating"),
+        (
+            "are_floating_panes_visible false",
+            "are_floating_panes_visible true",
+            "floating",
+        ),
+        (
+            "selectable_floating_panes_count 0",
+            "selectable_floating_panes_count 1",
+            "floating",
+        ),
+        ("selectable_tiled_panes_count 1", "selectable_tiled_panes_count 2", "split"),
+        ("is_sync_panes_active false", "is_sync_panes_active true", "synchronized"),
+        ("is_plugin false", "is_plugin true", None),
+        ("is_suppressed false", "is_suppressed true", None),
+        ("selectable_tiled_panes_count 1", "selectable_tiled_panes_count ?", None),
+    ],
+)
+def test_disabled_reason_requires_evidence_and_never_grants_access(
+    tmp_path, monkeypatch, field, value, reason
+):
+    text = tabs.METADATA.replace(field, value)
+    monkeypatch.setattr(Directory, "metadata_for", lambda *_: ("socket", text))
+    directory = Directory(tmp_path, tmp_path, "games")
+    report = directory.report("games", ["Designer"])
+    assert report.get("tab_reasons", [None]) == [reason]
+    assert report["session_tabs"] == [dict(name="Designer")]
+    assert "room_tabs" not in report
+    assert not directory.targets("games", ["Designer"], standalone=True)
+
+
+def test_only_fixed_reasons_reach_matching_unverified_rows(tmp_path):
+    async def exercise():
+        async with live(tmp_path / "db") as (h, ui, _, conn):
+            for hints, expected in (
+                (["held", None, "split", "floating"], [None, None, None, "floating"]),
+                (["held"], None),
+                ([None, None, None, "arbitrary text"], None),
+                ([None, None, None, ["held"]], None),
+            ):
+                session = dict(SESSION, tab_reasons=hints)
+                await connector(h, conn, P.TERM_SESSIONS, sessions=[session])
+                [machine] = ui.last(P.TERM_MACHINES)["machines"]
+                [row] = machine["sessions"]
+                assert row.get("tab_reasons") == expected
+                assert row["session_tabs"] == SESSION["session_tabs"]
+
+    asyncio.run(exercise())

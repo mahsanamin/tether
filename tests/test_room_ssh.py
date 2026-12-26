@@ -259,6 +259,44 @@ def test_ssh_scoped_tabs_require_an_explicit_zellij_offer(
     assert [json.loads(line) for line in processes[0].stdin.lines] == [reply]
 
 
+@pytest.mark.parametrize(
+    ("local", "remote", "tabs", "offer", "ack", "expected"),
+    [
+        (True, True, True, True, True, True),
+        (False, True, True, True, True, False),
+        (True, False, True, True, True, False),
+        (True, 1, True, True, True, False),
+        (True, True, False, True, True, False),
+        (True, True, True, None, True, False),
+        (True, True, True, 1, True, False),
+        (True, True, True, True, False, False),
+        (True, True, True, True, 1, False),
+    ],
+)
+def test_ssh_new_tab_requires_both_grants_and_a_negotiated_route(
+    monkeypatch, local, remote, tabs, offer, ack, expected
+):
+    create = dict(type="term_create_tab", payload=dict(request="a" * 32))
+
+    async def frames(self):
+        yield json.dumps(create)
+
+    monkeypatch.setattr(FakeSocket, "__aiter__", frames)
+    reply = dict(
+        type="term_registered", payload=dict(ok=True, room_tabs=True, create_tabs=ack)
+    )
+    extra = dict(backend="zellij", room_tabs=tabs, create_tabs=offer)
+    error, processes, sockets, _ = run_bridge(
+        monkeypatch, [reply], local, remote, extra=extra
+    )
+    assert isinstance(error, Finished)
+    advertised = local and remote is True and tabs and offer is True
+    assert sockets[0].sent[0]["payload"]["create_tabs"] is advertised
+    first, *rest = [json.loads(line) for line in processes[0].stdin.lines]
+    assert first["payload"].get("create_tabs", False) is expected
+    assert rest == ([create] if expected else [])
+
+
 def test_ssh_passes_the_opt_in_as_a_fixed_flag():
     plain = command("studio", "studio", [], "tether-term")
     allowed = command("studio", "studio", [], "tether-term", True)

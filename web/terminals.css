@@ -357,11 +357,13 @@
 }
 #term-tabs-dialog[open] {display:flex;flex-direction:column}
 #term-tabs-dialog::backdrop {background:#060b1399}
-#term-tabs-dialog header {display:flex;gap:12px;align-items:center;justify-content:space-between;padding:14px 16px 12px}
+#term-tabs-dialog header {display:flex;gap:8px;align-items:center;padding:14px 16px 12px}
+#term-tabs-dialog header>div {flex:1;min-width:0}
 #term-tabs-title {font-size:20px;margin:0}
 #term-tabs-target,#term-tabs-status {font-size:14px;line-height:1.4;color:var(--muted)}
 #term-tabs-target {max-height:2.8em;overflow:auto}
-#term-tabs-close {min-height:44px}
+#term-tabs-close,#term-tabs-new {min-height:44px;flex:none}
+#term-tabs-new:enabled {color:var(--accent-strong);border-color:var(--accent-line);background:var(--accent-soft)}
 #term-tabs-session {margin:8px 16px 14px;min-height:46px;font-size:15px;color:var(--accent-strong)}
 #term-tabs-filter {min-width:0;margin:0 16px 10px;padding:10px 12px;min-height:44px;font-size:16px;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:9px}
 #term-tabs-status {padding:0 16px 12px}

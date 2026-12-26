@@ -1,8 +1,8 @@
 // The unsent quote of each room, kept in this tab like a draft. Only Reply
 // starts one. It shows what will be sent and never changes the draft or who
 // gets the message.
-import { button, el, node } from "./dom.js?v=74";
-import { authorOf, quoted, quoteText } from "./turns.js?v=74";
+import { button, el, node } from "./dom.js?v=75";
+import { authorOf, quoted, quoteText } from "./turns.js?v=75";
 
 // ctx: room(), open(target) for the source, focus() for the message box,
 // changed() after any change here.

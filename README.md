@@ -82,6 +82,12 @@ even in full screen or with Zellij's tab bar hidden. Filter the list and
 tap a numbered row. **Tabs** stays available to switch again or **Show full
 session** for split panes and native controls. Each browser tab can return
 to its own verified selection in each session.
+
+Choose [**Tabs** then **New tab**](docs/rooms.md#start-a-shell-tab) to
+open a shell in that session and keep your typing choice. On a direct
+connector, add `--allow-new-tabs` for tabs only. The existing
+`--allow-new-terminals` option allows both tabs and new sessions.
+
 Select **Start with typing on** if you
 want to type when you open a running session, including from a link.
 Checking it in **More** also enables typing in that session now.

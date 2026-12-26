@@ -1,15 +1,15 @@
-import { sameTab } from "./room-tabs.js?v=74";
-import { providerFix, providerNote } from "./agents.js?v=74";
-import { copyText, itemKey, linkTo } from "./links.js?v=74";
-import { button, node } from "./dom.js?v=74";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=74";
-import { createPairing, hostProblem } from "./pairing.js?v=74";
-import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=74";
-import { createPrompts, promptCoverage } from "./prompts.js?v=74";
-import { createPhotos } from "./photos.js?v=74";
-import { createTerminalText } from "./terminal-text.js?v=74";
-import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=74";
-import { serveOrigin } from "./signin.js?v=74";
+import { sameTab } from "./room-tabs.js?v=75";
+import { providerFix, providerNote } from "./agents.js?v=75";
+import { copyText, itemKey, linkTo } from "./links.js?v=75";
+import { button, node } from "./dom.js?v=75";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=75";
+import { createPairing, hostProblem } from "./pairing.js?v=75";
+import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=75";
+import { createPrompts, promptCoverage } from "./prompts.js?v=75";
+import { createPhotos } from "./photos.js?v=75";
+import { createTerminalText } from "./terminal-text.js?v=75";
+import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=75";
+import { serveOrigin } from "./signin.js?v=75";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -1138,7 +1138,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
       && !document.hidden && available(current.machine, current.session) && !management.confirming()
       && sameRegistration(current, hostFor(current.machine))
       && sameIdentity(current.identity, identity(hostFor(current.machine), current.session)) ? current : null,
-    inventory,
+    inventory, send, notify,
     select(tab) {
       if (!tab) tabChoices.delete(tabKey(current));
       open(current.machine, current.session, null, null, {
@@ -1558,6 +1558,8 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
       photos.frame(f.type, p);
     } else if (f.type === "term_machines") {
       updateMachines(p);
+    } else if (f.type === "term_tab_created" || f.type === "term_tab_create_failed") {
+      tabs.result(f.type, p);
     } else if (f.type === "term_managed" || f.type === "term_manage_failed") {
       management.result(f.type, p);
     } else if (f.type === "term_created" || f.type === "term_create_failed") {
@@ -1755,6 +1757,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     // The socket dropped: every stream is gone on the server side.
     reset() {
       online = false;
+      tabs.interrupted();
       pairing.reset();
       progressKnown = false;
       opening = null;

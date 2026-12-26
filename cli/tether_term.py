@@ -10,8 +10,9 @@ Tether itself only relays. This connector runs commands on this machine.
     uv run tether-term                       # this machine, local tether
     uv run tether-term --url ws://HOST:4444/ws/terminal --machine laptop
 
-With --allow-new-terminals the browser may also ask for a new session. This
-connector picks its name and starts your default shell. Off by default.
+With --allow-new-tabs the browser may ask for a shell tab in an open
+standalone session. --allow-new-terminals allows both tabs and new sessions.
+The connector picks the name. Creation is off by default.
 Also passing --allow-manage-terminals permits explicitly confirmed rename
 and end requests for those new sessions while their identity can be proved.
 
@@ -19,7 +20,7 @@ Sessions open view only. Keystrokes reach the session only after you turn on
 "Type" in the browser, and this connector checks that too.
 
 Zellij uses the smallest attached screen, so a phone can shrink the desktop
-view. A 0.46.2 pane subscription leaves the existing size alone.
+view. A 0.46.1 or 0.46.2 pane subscription leaves the existing size alone.
 """
 
 from __future__ import annotations
@@ -51,7 +52,7 @@ import websockets
 from websockets.exceptions import InvalidStatus
 from websockets.headers import build_authorization_basic
 
-from cli import zellij_focus
+from cli import zellij_focus, zellij_new_tab
 from cli.prompt_socket import PromptSocket, check_directory
 from cli.terminal_identity import Instance, count_created, socket_directory, socket_root
 from cli.terminal_photos import Receiver
@@ -159,6 +160,7 @@ class Attachment:
         self.instance: Instance | None = None
         self.closed = False
         self.viewer: str | None = None
+        self.tab_source: zellij_new_tab.Source | None = None
         self.last_input = 0.0
         self.independent: str | None = None
         self.forward: asyncio.Future | None = None
@@ -548,6 +550,7 @@ class Connector:
         allow_create: bool = False,
         claude_profiles: dict[str, Path] | None = None,
         allow_manage: bool = False,
+        allow_tabs: bool = False,
     ):
         self.url = url
         self.proxy_auth: str | None = None
@@ -563,6 +566,10 @@ class Connector:
         self.known: set[str] = set()
         self.ws = None
         self.allow_create = allow_create
+        self.allow_tabs = (allow_tabs or allow_create) and bool(backend.binary)
+        self.create_tabs = False
+        self.creating_tab = False
+        self.tab_requests: set[str] = set()
         self.allow_manage = allow_manage and allow_create and bool(backend.binary)
         self.generation: str | None = None
         self.managing: asyncio.Task | None = None
@@ -600,26 +607,32 @@ class Connector:
             await self.ws.send(json.dumps({"type": type_, "payload": payload}))
 
     async def publish_sessions(self) -> None:
-        if self.changing:
+        if self.changing or self.creating_tab:
             return
         revision = self.list_revision
         self.fresh = []
         sessions, err = await self.backend.sessions()
         if revision != self.list_revision:
-            return  # a management operation superseded this poll
+            return  # a terminal change superseded this poll
         # This list can be older than a session created while it was read.
         names = {s["name"] for s in sessions}
         sessions += [s for s in self.fresh if s["name"] not in names]
         await self._snapshot(sessions, err)
 
     async def _snapshot(
-        self, sessions: list[dict], err: str | None, request: str | None = None
+        self,
+        sessions: list[dict],
+        err: str | None,
+        request: str | None = None,
+        *,
+        tab_request: str | None = None,
     ) -> None:
         for item in sessions:
             item.pop("manage_id", None)
             if not self.room_tabs or err:
                 item.pop("room_tabs", None)
                 item.pop("session_tabs", None)
+                item.pop("tab_reasons", None)
             name = item["name"]
             instance = self.backend.owned.get(name)
             if self.generation and instance and not err:
@@ -644,6 +657,7 @@ class Connector:
                     size = len(json.dumps(item))
                     item.pop("room_tabs", None)
                     item.pop("session_tabs", None)
+                    item.pop("tab_reasons", None)
                     item["tabs"] = []
                     excess -= size - len(json.dumps(item))
             encoded = json.dumps(sessions, sort_keys=True)
@@ -656,11 +670,13 @@ class Connector:
                 # editor can arrive between two otherwise identical polls.
                 self.published = None
         snapshot = (encoded, err)
-        if request or snapshot != self.published:
+        if request or tab_request or snapshot != self.published:
             self.published = snapshot
             payload = {"sessions": sessions, "error": err}
             if request:
                 payload["managed_request"] = request
+            if tab_request:
+                payload["tab_request"] = tab_request
             await self.send(P.TERM_SESSIONS, payload)
         await self._retire_streams()
 
@@ -707,6 +723,110 @@ class Connector:
         # A task, so a slow start does not hold up keys for other sessions.
         self.creating = asyncio.create_task(self._create(request))
         self.creating.add_done_callback(lambda t: t.cancelled() or t.exception())
+
+    def _tab_origin(self, p: dict) -> Attachment | TabAttachment | None:
+        att = self.streams.get(p["stream"])
+        session = p["session"]
+        if (
+            not self.allow_tabs
+            or not self.create_tabs
+            or not self.room_tabs
+            or self.ws is None
+            or self.machine != p["machine"]
+            or not att
+            or att.session != session
+            or att.progress
+            or not att.live()
+            or session in self.changing
+            or session not in self.known
+            or P.target_error(p, self.sessions)
+            or (
+                att.instance
+                and (
+                    self.backend.owned.get(session) is not att.instance
+                    or not att.instance.check(session)
+                )
+            )
+        ):
+            return None
+        if isinstance(att, TabAttachment):
+            if not att.standalone or not self._listed_tab(session, att.tab, True):
+                return None
+        elif not P.opaque_id(att.viewer):
+            return None
+        return att
+
+    async def _create_tab(self, p: dict, att: Attachment | TabAttachment) -> None:
+        def live() -> bool:
+            return self._tab_origin(p) is att
+
+        code = "unavailable"
+        try:
+            async with asyncio.timeout(zellij_new_tab.VERIFY_SECONDS):
+                # Zellij publishes the new title before the pane metadata.
+                # Hold scoped renders for this session until both agree so
+                # the temporary mismatch cannot retire a verified viewer.
+                async with contextlib.AsyncExitStack() as locks:
+                    for other in list(self.streams.values()):
+                        if (
+                            isinstance(other, TabAttachment)
+                            and other.session == att.session
+                        ):
+                            await locks.enter_async_context(other.lock)
+                    report, tab = await att.tab_source.create(self.sessions, live)
+                code = "unconfirmed"
+                if not live():
+                    raise zellij_new_tab.Unconfirmed
+                sessions = [s.copy() for s in self.sessions]
+                [row] = [s for s in sessions if s["name"] == att.session]
+                row.pop("room_tabs", None)
+                row.pop("tab_reasons", None)
+                row.update(report)
+                await self._snapshot(sessions, None, tab_request=p["request"])
+                if not live() or not self._listed_tab(att.session, tab, True):
+                    raise zellij_new_tab.Unconfirmed
+        except (zellij_new_tab.Unconfirmed, TimeoutError):
+            code = "unconfirmed"
+        except zellij_focus.UNAVAILABLE:
+            pass
+        else:
+            await self.send(P.TERM_TAB_CREATED, dict(p, tab=tab))
+            return
+        finally:
+            self.creating_tab = False
+        await self.send(P.TERM_TAB_CREATE_FAILED, dict(request=p["request"], code=code))
+
+    async def _start_create_tab(self, p: dict) -> None:
+        request = p.get("request")
+        if not P.opaque_id(request) or request in self.tab_requests:
+            return
+        code = "refused"
+        if len(self.tab_requests) < P.MAX_TAB_REQUESTS:
+            self.tab_requests.add(request)
+            if not self.allow_tabs or not self.create_tabs or not self.room_tabs:
+                code = "refused"
+            elif not P.valid_create_tab(p) or not (att := self._tab_origin(p)):
+                code = "stale"
+            elif self.changing or (self.creating and not self.creating.done()):
+                code = "busy"
+            elif not att.tab_source:
+                code = "unavailable"
+            else:
+                [row] = [s for s in self.sessions if s["name"] == att.session]
+                tabs = P.session_tabs(row)
+                if not tabs:
+                    code = "unavailable"
+                elif len(tabs) >= P.MAX_SESSION_TABS:
+                    code = "limit"
+                else:
+                    self.list_revision += 1
+                    self.creating_tab = True
+                    self.creating = asyncio.create_task(self._create_tab(p.copy(), att))
+                    self.creating.add_done_callback(
+                        lambda t: t.cancelled() or t.exception()
+                    )
+                    return
+        await self.send(P.TERM_TAB_CREATE_FAILED, dict(request=request, code=code))
 
     async def _retire_streams(self) -> None:
         stale = [
@@ -952,6 +1072,8 @@ class Connector:
             await self.photos.receive(p)
         elif t == P.TERM_CREATE:
             await self._start_create(p.get("request"))
+        elif t == P.TERM_CREATE_TAB:
+            await self._start_create_tab(p)
         elif t == P.TERM_MANAGE:
             await self._start_manage(p)
         elif (
@@ -984,6 +1106,15 @@ class Connector:
                     "term_closed", {"stream": sid, "reason": "could not attach"}
                 )
                 return
+            source = None
+            if self.create_tabs and (
+                (t == P.TERM_ATTACH and P.opaque_id(p.get("viewer")))
+                or (t == P.TERM_ATTACH_TAB and p.get("standalone") is True)
+            ):
+                if directory := self.backend.tab_dirs.get(session):
+                    source = await asyncio.to_thread(
+                        zellij_new_tab.Source.capture, directory, session
+                    )
             if t == P.TERM_ATTACH_TAB:
                 directory = self.backend.tab_dirs.get(session)
                 standalone = p.get("standalone") is True
@@ -1005,6 +1136,7 @@ class Connector:
                     instance,
                     standalone=standalone,
                 )
+                att.tab_source = source
                 self.streams[sid] = att
                 self.senders[sid] = asyncio.create_task(
                     self._watch_tab(sid, att, names)
@@ -1036,6 +1168,7 @@ class Connector:
             else:
                 att = self.backend.attach(session, rows, cols)
             att.viewer = viewer
+            att.tab_source = source
             att.progress = bool(P.PROGRESS_RE.fullmatch(session))
             att.session, att.instance = session, instance
             self.streams[sid] = att
@@ -1078,6 +1211,7 @@ class Connector:
             await self.serve(ws)
 
     async def serve(self, ws, *, stdio: bool = False) -> None:
+        offer_tabs = self.allow_tabs and (not stdio or self.allow_create)
         await ws.send(
             json.dumps(
                 {
@@ -1098,6 +1232,7 @@ class Connector:
                         if self.runner
                         else [],
                         "create": self.allow_create and bool(self.backend.binary),
+                        "create_tabs": offer_tabs,
                         "manage": self.allow_manage,
                     },
                 }
@@ -1123,6 +1258,9 @@ class Connector:
         self.room_tabs = bool(self.backend.binary) and (
             reply.get("ok") is True and reply.get("room_tabs") is True
         )
+        self.create_tabs = (
+            offer_tabs and self.room_tabs and reply.get("create_tabs") is True
+        )
         generation = reply.get("generation")
         if self.allow_manage and reply.get("ok") is True and P.opaque_id(generation):
             self.generation = generation
@@ -1137,12 +1275,15 @@ class Connector:
             self.ws = None
             self.photos.enabled = False
             self.room_tabs = False
+            self.create_tabs = False
             self.photos.clear()
             tasks = [t for t in (poller, self.creating, self.managing) if t]
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             self.creating = self.managing = None
+            self.creating_tab = False
+            self.tab_requests.clear()
             self.generation = None
             self.manage_seen.clear()
             self.changing.clear()
@@ -1283,9 +1424,14 @@ def main() -> None:
         help="Offer a named Claude configuration directory (repeatable)",
     )
     ap.add_argument(
+        "--allow-new-tabs",
+        action="store_true",
+        help="Allow new shell tabs in open standalone sessions on a direct connector",
+    )
+    ap.add_argument(
         "--allow-new-terminals",
         action="store_true",
-        help="Let the browser start a new Zellij session with your default shell",
+        help="Let the browser start new Zellij sessions and shell tabs",
     )
     ap.add_argument(
         "--allow-manage-terminals",
@@ -1308,6 +1454,7 @@ def main() -> None:
             args.allow_new_terminals,
             profile_paths(args.claude_profile),
             allow_manage=args.allow_manage_terminals,
+            allow_tabs=args.allow_new_tabs,
         )
         if args.stdio:
             from cli.ssh import remote

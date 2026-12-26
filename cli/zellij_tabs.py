@@ -12,11 +12,15 @@ import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from cli import zellij_contract as modern
 from cli.terminal_identity import Instance, socket_directory
 from cli.zellij_ipc import VERSION, Client, Connection
 from server import protocol as P
+
+if TYPE_CHECKING:
+    from cli.zellij_new_tab import Source
 
 MAX_METADATA = 1024 * 1024
 UNAVAILABLE = "The tab changed or is unavailable. Check the tab and choose it again."
@@ -63,9 +67,59 @@ def _blocks(text: str, kind: str) -> list[dict[str, str]]:
     return entries
 
 
+@dataclass
+class Layout:
+    names: list[str]
+    targets: dict[int, Target]
+    reasons: list[str | None]
+    panes: set[int]
+    tab_ids: set[int]
+
+    def room_targets(self) -> list[Target]:
+        if len(self.names) > P.MAX_ROOM_TABS:
+            return []
+        counts = Counter(self.names)
+        return [t for i, t in self.targets.items() if counts[self.names[i]] == 1]
+
+    def report(self) -> dict:
+        """Keep every display position, including disabled rows."""
+        rows = [
+            self.targets[i].tab if i in self.targets else dict(name=name)
+            for i, name in enumerate(self.names)
+        ]
+        report = dict(tabs=self.names, session_tabs=rows)
+        if any(self.reasons):
+            report["tab_reasons"] = self.reasons
+        if unique := self.room_targets():
+            report["room_tabs"] = [t.tab for t in unique]
+        return report
+
+
+def _reason(tab: dict, panes: list[dict]) -> str | None:
+    """Explain only conditions Zellij explicitly reported for a disabled row."""
+    if tab.get("is_sync_panes_active") == "true":
+        return "synchronized"
+    floating = tab.get("selectable_floating_panes_count", "")
+    tiled = tab.get("selectable_tiled_panes_count", "")
+    if tab.get("are_floating_panes_visible") == "true" or (
+        floating.isdecimal() and 0 < len(floating) <= 10 and int(floating) > 0
+    ):
+        return "floating"
+    if tiled.isdecimal() and len(tiled) <= 10 and int(tiled) > 1:
+        return "split"
+    if len(panes) == 1 and panes[0].get("is_plugin") == "false":
+        if panes[0].get("is_floating") == "true":
+            return "floating"
+        if panes[0].get("exited") == "true":
+            return "exited"
+        if panes[0].get("is_held") == "true":
+            return "held"
+    return None
+
+
 def _layout(
     text: str, identity: str, names: list[str], *, require_tab_id: bool = False
-) -> tuple[list[str], dict[int, Target]]:
+) -> Layout | None:
     """A single live, unambiguous interactive pane identifies the selected tab.
 
     QueryTabNames returns internal order, not visual position after moves.
@@ -82,7 +136,7 @@ def _layout(
         or ((require_tab_id or native) and len(set(native)) != len(tabs))
         or any(not 0 <= tid < 2**32 for tid in native)
     ):
-        return [], {}
+        return None
     result = {}
     counts = Counter(int(p["id"]) for p in panes if p["is_plugin"] == "false")
     selectable = defaultdict(list)
@@ -117,14 +171,11 @@ def _layout(
         bottom = rows - top - int(pane["pane_rows"])
         if P.valid_tab(tab) and 0 <= top < rows and 0 <= bottom < rows:
             result[index] = Target(tab, pid, top, bottom, rows, tid)
-    return ordered, result
-
-
-def _room_targets(ordered: list[str], targets: dict[int, Target]) -> list[Target]:
-    if len(ordered) > P.MAX_ROOM_TABS:
-        return []
-    counts = Counter(ordered)
-    return [target for i, target in targets.items() if counts[ordered[i]] == 1]
+    reasons = [
+        None if i in result else _reason(t, selectable[t["position"]])
+        for i, t in enumerate(tabs)
+    ]
+    return Layout(ordered, result, reasons, set(counts), set(native))
 
 
 def _targets(
@@ -135,8 +186,10 @@ def _targets(
     standalone: bool = False,
     require_tab_id: bool = False,
 ) -> list[Target]:
-    ordered, targets = _layout(text, identity, names, require_tab_id=require_tab_id)
-    return list(targets.values()) if standalone else _room_targets(ordered, targets)
+    layout = _layout(text, identity, names, require_tab_id=require_tab_id)
+    if not layout:
+        return []
+    return list(layout.targets.values()) if standalone else layout.room_targets()
 
 
 def _safe_session(name: str) -> bool:
@@ -184,13 +237,18 @@ class Directory:
     metadata: Path
     socket_id: str | None = None
 
+    def client(self, session: str) -> Client | modern.PaneClient:
+        if self.socket_id:
+            return modern.PaneClient(self.sockets / self.socket_id)
+        return Client(self.sockets / session)
+
     @classmethod
     def detect(cls, version: str, setup: str) -> Directory | None:
         sockets = socket_directory(version)
         cache = re.search(r"^\[CACHE DIR\]: (/.+)$", setup, re.M)
         if sockets and sockets.name == VERSION and cache:
             return cls(sockets, Path(cache[1]) / VERSION / "session_info")
-        if sockets and sockets.name == modern.VERSION and cache:
+        if sockets and sockets.name in modern.VERSIONS and cache:
             return cls(
                 sockets.with_name(modern.CONTRACT),
                 Path(cache[1]) / modern.CONTRACT / "session_info",
@@ -300,21 +358,12 @@ class Directory:
         """Keep every display position, even if only some panes can be verified."""
         try:
             identity, text = self.metadata_for(session)
-            ordered, targets = _layout(
+            layout = _layout(
                 text, identity, names, require_tab_id=self.socket_id is not None
             )
         except (OSError, ValueError, TypeError, KeyError, IndexError, RecursionError):
             return {}
-        if not ordered:
-            return {}
-        rows = [
-            targets[i].tab if i in targets else dict(name=name)
-            for i, name in enumerate(ordered)
-        ]
-        report = dict(tabs=ordered, session_tabs=rows)
-        if unique := _room_targets(ordered, targets):
-            report["room_tabs"] = [t.tab for t in unique]
-        return report
+        return layout.report() if layout else {}
 
     def targets(
         self, session: str, names: list[str], *, standalone: bool = False
@@ -414,14 +463,11 @@ class TabAttachment:
     ) -> None:
         self.directory, self.session, self.tab = directory, session, tab
         self.standalone = standalone
+        self.tab_source: Source | None = None
         self.rows, self.cols = rows, cols
         self.instance = instance
         self.typing = self.progress = self.ready = self.closed = False
-        self.client = (
-            modern.PaneClient(directory.sockets / directory.socket_id)
-            if directory.socket_id
-            else Client(directory.sockets / session)
-        )
+        self.client = directory.client(session)
         self.lock = asyncio.Lock()
 
     def live(self) -> bool:

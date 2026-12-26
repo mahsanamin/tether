@@ -179,6 +179,8 @@ class Bridge(Connector):
         ):
             raise ValueError("Unexpected remote Claude profiles")
         # Build a fresh registration. Only the bridge knows the Tether token.
+        tabs = payload.get("room_tabs") is True and payload.get("backend") == "zellij"
+        create = self.allow_create and payload.get("create") is True
         return {
             "type": "term_register",
             "payload": {
@@ -188,9 +190,9 @@ class Bridge(Connector):
                 "transport": "ssh",
                 "token": TOKEN,
                 "photos": payload.get("photos") is True,
-                "room_tabs": payload.get("room_tabs") is True
-                and payload.get("backend") == "zellij",
-                "create": self.allow_create and payload.get("create") is True,
+                "room_tabs": tabs,
+                "create": create,
+                "create_tabs": create and tabs and payload.get("create_tabs") is True,
                 "manage": self.allow_manage
                 and payload.get("create") is True
                 and payload.get("manage") is True,
@@ -234,13 +236,24 @@ class Bridge(Connector):
                         "Registration failed. Check machine name and Tether token."
                     )
                 await self.registered(reply)
+                offered = registration["payload"]
+                tab_creation = (
+                    offered["create_tabs"]
+                    and reply["payload"].get("ok") is True
+                    and reply["payload"].get("room_tabs") is True
+                    and reply["payload"].get("create_tabs") is True
+                )
+                if not tab_creation and "create_tabs" in reply["payload"]:
+                    del reply["payload"]["create_tabs"]
+                    first = json.dumps(reply)
                 await pipe.send(first)
 
                 async def pump(source: Any, dest: Any) -> None:
                     async for msg in source:
                         if dest is pipe:
                             kind = json.loads(msg).get("type")
-                            offered = registration["payload"]
+                            if kind == P.TERM_CREATE_TAB and not tab_creation:
+                                continue
                             if kind == P.TERM_MANAGE and not offered["manage"]:
                                 continue
                             if kind == P.TERM_PHOTO and not offered["photos"]:
@@ -286,7 +299,7 @@ def main():
     parser.add_argument(
         "--allow-new-terminals",
         action="store_true",
-        help="Let the browser start a new Zellij session on the remote computer",
+        help="Allow new Zellij sessions and shell tabs on the remote computer",
     )
     parser.add_argument(
         "--allow-manage-terminals",

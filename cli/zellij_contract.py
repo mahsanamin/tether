@@ -1,4 +1,4 @@
-"""Pane subscriptions using Zellij 0.46.2's local contract version 1.
+"""Native Zellij 0.46.1 and 0.46.2 operations on local contract version 1.
 
 These are the native list-tabs, list-panes, subscribe and pane-targeted
 write-chars messages. One socket pins all four to the same session and
@@ -14,7 +14,7 @@ from io import BytesIO
 
 from cli.zellij_ipc import LIMIT, Connection
 
-VERSION = "0.46.2"
+VERSIONS = ("0.46.1", "0.46.2")
 CONTRACT = "contract_version_1"
 SOCKET_ID = re.compile(r"[0-9a-f]{12}")
 
@@ -111,6 +111,18 @@ class PaneClient(Connection):
     async def names(self) -> list[str]:
         self.tabs = await self._list(104)
         return [t["name"] for t in self.tabs]
+
+    async def new_tab(self, name: str) -> tuple[int, int]:
+        # One tiled shell, horizontal split direction. No command, initial
+        # contents, cwd or focus flag. This dedicated socket has no other
+        # outstanding actions. Zellij returns two Log records in order.
+        pane = _field(1, b"\x08\x01")
+        [tab] = await self._query(_action(42, pane + _field(5, name.encode())))
+        [terminal] = await self._answers.get() or []
+        match = re.fullmatch(r"terminal_([0-9]{1,10})", terminal)
+        if not re.fullmatch(r"[0-9]{1,10}", tab) or not match:
+            raise ValueError("Unverified new tab")
+        return int(tab), int(match[1])
 
     def _expanded(self, tab: dict, row: dict) -> bool:
         if "is_collapsed" in row:

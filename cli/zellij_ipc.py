@@ -107,6 +107,10 @@ async def _receive(reader: asyncio.StreamReader) -> bytes | list[str] | None:
         else:
             # This includes exit, rename, session switch and config requests.
             raise ValueError("Zellij session changed")
+    elif start == b"\x92\xb1" and await reader.readexactly(17) == b"QueryTerminalSize":
+        # Broadcast after a layout change. The viewer already reports its
+        # size on attach and resize. This carries no input or output.
+        result = None
     elif start == b"\x92\xb2" and await reader.readexactly(18) == b"UnblockInputThread":
         result = None
     else:
@@ -218,3 +222,26 @@ class Client(Connection):
 
     async def names(self) -> list[str]:
         return await self._query(_frame({"Action": ["QueryTabNames", None, None]}))
+
+    async def new_tab(self, name: str) -> None:
+        # A single tiled shell. No run instruction, initial contents, cwd,
+        # focus change or target client. This release returns no tab ID.
+        pane = [
+            "Horizontal",
+            None,
+            [],
+            None,
+            None,
+            False,
+            None,
+            None,
+            False,
+            False,
+            None,
+            [],
+            False,
+            None,
+        ]
+        tab = {"NewTab": [pane, [], None, None, name, False, None]}
+        self.writer.write(_frame({"Action": [tab, None, None]}))
+        await self.writer.drain()

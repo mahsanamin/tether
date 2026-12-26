@@ -45,12 +45,6 @@ class _IncompleteLayout(ValueError):
     """The first metadata write can precede the complete tab list."""
 
 
-def _client(directory: Directory, session: str) -> legacy.Client | modern.PaneClient:
-    if directory.socket_id:
-        return modern.PaneClient(directory.sockets / directory.socket_id)
-    return legacy.Client(directory.sockets / session)
-
-
 async def _layout(
     client: legacy.Client | modern.PaneClient,
     directory: Directory,
@@ -125,7 +119,7 @@ async def remember(conn: Connector, att: Attachment) -> Focus:
     await asyncio.sleep(max(0, att.last_input + 0.18 - time.monotonic()))
     async with asyncio.timeout(1.25) as deadline:
         directory, identity = await _binding(conn, att.session)
-        async with _client(directory, att.session) as client:
+        async with directory.client(att.session) as client:
             # The session may change while the CLI finishes exiting. Save
             # the layout with this map, then identify our row by subtraction.
             while True:
@@ -222,7 +216,7 @@ async def restore(
             if identity != saved.identity:
                 raise ValueError("Session replaced")
             async with (
-                _client(directory, session) as client,
+                directory.client(session) as client,
                 AsyncExitStack() as cleanup,
             ):
                 server, upstream = await asyncio.open_unix_connection(client.path)

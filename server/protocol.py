@@ -62,6 +62,8 @@ PAIR_ERROR = "pair_error"
 TERM_REGISTER = "term_register"
 TERM_SESSIONS = "term_sessions"
 TERM_TAB_READY = "term_tab_ready"
+TERM_TAB_CREATED = "term_tab_created"  # also server -> UI
+TERM_TAB_CREATE_FAILED = "term_tab_create_failed"  # also server -> UI
 TERM_OUTPUT = "term_output"  # also server -> UI
 TERM_CLOSED = "term_closed"  # also server -> UI
 TERM_CREATED = "term_created"  # also server -> UI
@@ -76,6 +78,7 @@ TERM_DETACH = "term_detach"
 # UI -> server (input, resize and typing are also passed on to the connector)
 TERM_LIST = "term_list"
 TERM_CREATE = "term_create"  # also server -> connector
+TERM_CREATE_TAB = "term_create_tab"  # also server -> connector
 TERM_MANAGE = "term_manage"  # also server -> connector
 TERM_OPEN = "term_open"
 TERM_OPEN_TAB = "term_open_tab"
@@ -101,6 +104,8 @@ CREATED_RE = re.compile(r"term-[0-9a-f]{8}")
 MAX_MANAGE_REQUESTS = 4096  # per registration, no eviction or replay
 MAX_ROOM_TABS = 50
 MAX_SESSION_TABS = 200
+MAX_TAB_REQUESTS = 4096  # per registration, no eviction or replay
+TAB_CREATE_ERRORS = ("refused", "stale", "unavailable", "busy", "limit", "unconfirmed")
 MANAGE_ERRORS = (
     "invalid",
     "refused",
@@ -115,6 +120,22 @@ MANAGE_FIELDS = {"request", "machine", "generation", "action", "session", "manag
 
 def opaque_id(value: object) -> bool:
     return isinstance(value, str) and REQUEST_RE.fullmatch(value) is not None
+
+
+def valid_create_tab(p: dict) -> bool:
+    """Only a live stream can request a shell tab. No name, path or command."""
+    return (
+        p.keys() == {"request", "machine", "session", "stream"}
+        and opaque_id(p["request"])
+        and opaque_id(p["stream"])
+        and isinstance(p["machine"], str)
+        and re.fullmatch(r"[A-Za-z0-9._-]{1,64}", p["machine"]) is not None
+        and isinstance(p["session"], str)
+        and re.fullmatch(r"[A-Za-z0-9._][A-Za-z0-9._-]{0,127}", p["session"])
+        is not None
+        and p["session"] not in (".", "..", "help", "options", "web_server_bus")
+        and not PROGRESS_RE.fullmatch(p["session"])
+    )
 
 
 def valid_tab_name(name: object) -> bool:
@@ -176,6 +197,18 @@ def session_tabs(item: dict) -> list[dict]:
             return []
         seen.add(tab["id"])
     return [t.copy() for t in tabs]
+
+
+def tab_reasons(item: dict, tabs: list[dict]) -> list[str | None]:
+    """Optional display hints for disabled rows. Never part of a tab address."""
+    hints = item.get("tab_reasons")
+    if not isinstance(hints, list) or len(hints) != len(tabs):
+        return []
+    allowed = ("held", "exited", "floating", "split", "synchronized")
+    return [
+        hint if "id" not in tab and hint in allowed else None
+        for hint, tab in zip(hints, tabs, strict=True)
+    ]
 
 
 def managed_name(name: object, *, destination: bool = False) -> bool:
