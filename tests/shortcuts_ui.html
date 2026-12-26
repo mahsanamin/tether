@@ -303,8 +303,11 @@ async function check(width, theme) {
     if (phone) doc.getElementById("scrim").click();
     const count = writes().length, box = el("reuse-box"), reuse = f.reuse;
     const pick = (r, a) => choose(reuse, JSON.stringify([r.id, a.id]));
-    const values = () => [f.name.value,f.machine.value,f.project.value,f.provider.value,f.claude_profile.value,f.model.value,f.permission.value,f.role.value,f.icon.value,f.terminal.value].join("|");
+    const pinned = () => f.terminal.querySelector('[aria-selected="true"]')?.value;
+    const values = () => [f.name.value,f.machine.value,f.project.value,f.provider.value,f.claude_profile.value,f.model.value,f.permission.value,f.role.value,f.icon.value,pinned()].join("|");
     const src = two.agents[0];
+    state({features:[...features,"room_tabs"]});
+    publish({...studio,room_tabs:true,sessions:[{name:"build",exited:false,tabs:["Shell"],room_tabs:[{name:"Shell",id:"a".repeat(32)}]}]},lab);
     click("add-agent");
     assert(shown("reuse-field") && !box.open && f.machine.value === "studio" && doc.activeElement === f.machine, "simple form as before");
     box.open = true;
@@ -323,7 +326,8 @@ async function check(width, theme) {
     // A typed form is replaced on purpose, write access and pin included.
     type(f.name, "mine");
     choose(f.permission, "workspace-write");
-    choose(f.terminal, "build");
+    f.terminal.querySelector('[role="option"]').click();
+    assert(pinned(), "a tab was picked before copying");
     pick(two, src);
     eq(values(), "reviewer|studio|site|claude|work|opus|read-only|Checks releases|shield|", "settings only, read only, no pin");
     assert(f.start_from.value === "latest" && el("more-fields").open && !blocked(), "new messages only, model in view");

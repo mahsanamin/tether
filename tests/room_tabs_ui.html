@@ -60,11 +60,28 @@ async function check(width, theme) {
   };
   const radio = (name, value) => [...f[name]].find(r => r.value === value).click();
   const labels = input => [...input.options].map(o => o.text);
+  const rows = field => [...field.querySelectorAll('[role="option"]')];
+  const names = field => rows(field).map(row => row.querySelector("bdi").textContent).join();
+  const selected = field => field.querySelector('[aria-selected="true"]');
+  const pick = (field, name, place) => {
+    const matches = rows(field).filter(row => row.querySelector("bdi").textContent === name &&
+      row.querySelector(".tab-place")?.textContent === place);
+    assert(matches.length === 1 && !matches[0].disabled, "one selectable " + name + " in " + field.id);
+    matches[0].click();
+    assert(selected(field) === matches[0], "marked " + name);
+  };
+  const press = (input, key) => {
+    const event = new w.KeyboardEvent("keydown",{key,bubbles:true,cancelable:true});
+    input.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
   const tapSize = id => {
-    for (const suffix of ["-filter",""]) {
-      const select = el(id + suffix);
-      const height = select.getBoundingClientRect().height;
-      assert(height >= 42, select.id + " tap target is " + height + "px");
+    const field = el(id);
+    assert(field.querySelector("select,input") === el(id + "-filter") &&
+      field.querySelectorAll("select").length === 1, "session first, no tab dropdown");
+    for (const item of [el(id + "-filter"), el(id + "-search"), ...rows(field)]) {
+      const height = item.getBoundingClientRect().height;
+      assert(height >= 42, id + " tap target is " + height + "px");
     }
   };
   const fits = (node, label) => {
@@ -95,30 +112,42 @@ async function check(width, theme) {
     {stream,machine:req.machine,session:req.session,tab:req.tab});
   const idle = (a,id) => ({...a,id,state:"idle",session:null,paused:false});
   const cards = () => el("agents").children;
-  const select = f.session, filter = el("room-live-filter"), search = el("room-live-search");
+  const live = f.session, filter = el("room-live-filter"), search = el("room-live-search");
+  const pin = f.terminal, link = el("link-session"), scope = el("link-session-filter");
   receive("welcome",{legacy:false,terminals:{machines:[studio,lab]}});
   state();
   click("new-room");
   radio("start","live");
   tapSize("room-live");
-  assert(filter.value === "" && shown("room-live-search") && labels(select).length === 5 && !select.value, "all four tabs, no forced session");
+  assert(filter.value === "" && shown("room-live-search") && names(live) === "Designer,Build,Tests,Designer" && !selected(live), "all four tabs, no forced session");
   assert(!shown("agent-fields") && !shown("place-field") && !shown("setup-step") && el("room-submit").disabled, "no intermediate steps or implicit agent");
   type(search,"desig");
-  assert(labels(select).join() === "Choose a tab,Designer · Games · studio,Designer · Games · lab", "same named tabs distinguished");
-  assert(select.nextElementSibling.textContent === "2 of 4 match", "count excludes placeholder");
+  assert(names(live) === "Designer,Designer" && rows(live).map(row => row.querySelector(".tab-place").textContent).join() === "Games · studio,Games · lab", "same named tabs distinguished");
+  assert(press(search,"Enter") && doc.activeElement === rows(live)[0] && !selected(live), "ambiguous search never chooses a tab");
+  assert(press(doc.activeElement,"End") && doc.activeElement === rows(live)[1] && !selected(live), "End moves focus only");
+  assert(press(doc.activeElement,"Home") && doc.activeElement === rows(live)[0], "Home reaches first match");
+  assert(press(doc.activeElement,"Escape") && !search.value && doc.activeElement === search && dialog.open, "Escape clears the search first");
   fits(dialog,"tab search");
   type(search,"games lab");
-  assert(labels(select).join() === "Choose a tab,Designer · Games · lab", "search includes session and machine");
+  assert(names(live) === "Designer" && rows(live)[0].textContent.includes("lab"), "all sessions search includes session and machine");
   choose(filter,"Games · studio");
-  assert(!search.value && labels(select).join() === "Choose a tab,Designer · Games · studio,Build · Games · studio", "session is a filter");
-  choose(select,"Designer · Games · studio");
+  assert(!search.value && rows(live).map(row => row.textContent).join() === "Designer,Build" && !selected(live), "only actual tab names");
+  type(search,"a");
+  assert(!rows(live).length && live.querySelector(".tab-empty").textContent.includes("No matching") &&
+    press(search,"Enter") && !selected(live), "session name cannot match, empty Enter cannot submit");
+  type(search,"DES ign");
+  assert(names(live) === "Designer" && press(search,"Enter") && selected(live) === rows(live)[0] && dialog.open, "Enter chooses a unique match without submitting");
   assert(f.title.value === "Designer" && f.terminal_name.value === "Designer", "names suggested from tab");
   type(f.title,"Game room");
-  choose(select,"Build · Games · studio");
+  type(search,"");
+  pick(live,"Build");
   assert(f.title.value === "Game room" && f.terminal_name.value === "Build", "only the automatic name changes");
-  choose(select,"Designer · Games · studio");
+  choose(filter,"Tools · studio");
+  assert(!selected(live) && !f.terminal_name.value && f.title.value === "Game room" && el("room-submit").disabled, "new destination needs an explicit pick even with one tab");
+  choose(filter,"Games · studio");
+  pick(live,"Designer");
   publish({...studio,sessions:[row("Games",make("f","Designer"),build)]},lab);
-  assert(problem().includes("unavailable") && el("room-submit").disabled, "same label, replaced tab");
+  assert(problem().includes("unavailable") && el("room-submit").disabled && !selected(live) && names(live) === "Designer,Build", "replaced tab has no fallback row");
   publish(studio,lab);
   click("room-submit");
   const create = last().payload;
@@ -150,8 +179,8 @@ async function check(width, theme) {
   const initial = geometry();
   radio("agent_kind","live");
   tapSize("room-live");
-  assert(geometry() === initial && !select.value && !filter.value && !search.value, "new member keeps the modal top and starts fresh");
-  choose(select,"Designer · Games · lab");
+  assert(geometry() === initial && !selected(live) && !filter.value && !search.value, "new member keeps the modal top and starts fresh");
+  pick(live,"Designer","Games · lab");
   assert(f.terminal_name.value === "Designer-2", "avoids duplicate names across computers");
   fits(dialog,"Add agent");
   click("room-submit");
@@ -173,12 +202,12 @@ async function check(width, theme) {
   click("add-agent");
   el("more-fields").open = true;
   tapSize("agent-terminal");
-  assert(labels(f.terminal).join() === "No terminal,Designer · Games · studio,Build · Games · studio,Tests · Tools · studio" &&
-    !f.terminal.value && !el("agent-terminal-filter").value, "agent machine's tabs, No terminal by default");
+  assert(names(pin) === "Designer,Build,Tests" && !selected(pin) && !el("agent-terminal-filter").value &&
+    pin.querySelector(".tab-info button").hidden, "agent machine's tabs, no pin by default");
   type(f.name,"helper");
   type(el("agent-terminal-search"),"Games");
-  assert(labels(f.terminal).length === 3, "chat pin searches sessions too");
-  choose(f.terminal,"Build · Games · studio");
+  assert(names(pin) === "Designer,Build", "chat pin searches sessions too");
+  pick(pin,"Build","Games");
   click("room-submit");
   const chat = last().payload;
   assert(last().type === "room_agent_add" && chat.permission === "read-only" && chat.provider === "codex" && chat.terminal === "Games" && chat.tab.id === build.id, "atomic chat pin");
@@ -189,12 +218,13 @@ async function check(width, theme) {
   assert(opens().length === 4, "a chat pin is only a shortcut");
   const edit = () => cards()[2].querySelector(".edit-agent").click();
   edit();
-  assert(f.terminal.selectedOptions[0].text === "Build · Games · studio" && !shown("model-field"), "edit shows the actual pin");
+  assert(selected(pin).textContent === "Build" && el("agent-terminal-filter").selectedOptions[0].text === "Games · studio" && !shown("model-field"), "edit shows the actual pin in its session");
   choose(el("agent-terminal-filter"),"Tools · studio");
-  assert(f.terminal.selectedOptions[0].text === "Build · Games · studio (current selection)", "filtering keeps a live pin");
+  assert(!selected(pin) && names(pin) === "Tests" && pin.querySelector(".tab-info").textContent.includes("Build"), "offscreen pin stays outside the list");
   type(el("agent-terminal-search"),"studio");
-  assert(f.terminal.nextElementSibling.textContent === "1 of 1 match", "retained pin and No terminal do not count as matches");
-  choose(f.terminal,"Tests · Tools · studio");
+  assert(!rows(pin).length, "machine name cannot match within a session");
+  type(el("agent-terminal-search"),"");
+  pick(pin,"Tests");
   type(f.role,"Review releases");
   click("room-submit");
   const change = last().payload;
@@ -203,7 +233,12 @@ async function check(width, theme) {
   ack(change,"c");
   state();
   edit();
-  choose(f.terminal,"No terminal");
+  const unpin = pin.querySelector(".tab-info button");
+  unpin.click();
+  assert(!selected(pin) && unpin.textContent === "Undo", "unpin is explicit and reversible");
+  unpin.click();
+  assert(selected(pin).textContent === "Tests", "undo restores the exact pin");
+  unpin.click();
   click("room-submit");
   assert(last().type === "room_agent_update" && last().payload.terminal === "" && !("tab" in last().payload), "explicit removal");
   helper.terminal = "";
@@ -220,15 +255,34 @@ async function check(width, theme) {
   state();
   const before = opens().length;
   cards()[2].querySelector(".terminal-link").click();
-  assert(el("terminal-picker").open && el("link-session-filter").selectedOptions[0].text === "Games · studio" &&
-    el("save-link").disabled && opens().length === before, "legacy link requires a tab, never chooses a sibling");
+  assert(el("terminal-picker").open && scope.selectedOptions[0].text === "Games · studio" &&
+    names(link) === "Designer,Build" && !selected(link) && el("save-link").disabled && opens().length === before,
+    "legacy link requires a tab, never chooses a sibling or adds a session row");
   fits(el("terminal-picker"),"legacy picker");
   tapSize("link-session");
-  choose(el("link-session"),"Build · Games · studio");
+  const query = el("link-session-search");
+  const positions = () => [scope,query,el("save-link")].map(item => item.getBoundingClientRect().top).join();
+  const beforeSearch = positions();
+  type(query,"build");
+  assert(positions() === beforeSearch && names(link) === "Build", "search does not move the controls");
+  type(query,"studio");
+  assert(positions() === beforeSearch && !rows(link).length, "empty search stays in place");
+  type(query,"");
+  assert(positions() === beforeSearch, "clearing search restores the list in place");
+  const writes = sent.length;
+  pick(link,"Designer");
+  assert(!el("save-link").disabled && selected(link).querySelector(".tab-check").getAttribute("aria-hidden") === "true", "checkmark is decorative");
+  choose(scope,"Tools · studio");
   click("save-link");
-  const link = last().payload;
-  assert(last().type === "room_agent_terminal" && link.terminal === "Games" && link.tab.id === build.id, "persist before opening");
-  ack(link,"c");
+  assert(!selected(link) && names(link) === "Tests" && el("save-link").disabled && sent.length === writes, "no hidden pending choice on Save and open");
+  assert(link.querySelector(".tab-panel").offsetHeight <= query.offsetHeight + rows(link)[0].offsetHeight + 2, "short sessions use only the space they need");
+  choose(scope,"Games · studio");
+  assert(!selected(link) && el("save-link").disabled, "returning to a legacy session still needs a pick");
+  pick(link,"Build");
+  click("save-link");
+  const saved = last().payload;
+  assert(last().type === "room_agent_terminal" && saved.terminal === "Games" && saved.tab.id === build.id, "persist before opening");
+  ack(saved,"c");
   helper.tab = build;
   state();
   assert(opens().length === before + 1 && last().payload.tab.id === build.id, "opens only the new pin");
@@ -237,8 +291,14 @@ async function check(width, theme) {
   click("return-room");
   assert(el("draft").value === "@helper keep me" && text("send-to") === "To @helper", "chat draft and recipient intact");
   cards()[0].querySelector(".attach").click();
-  assert(el("unlink").hidden && el("link-session").required, "a terminal agent needs a tab");
-  choose(el("link-session"),"Tests · Tools · studio");
+  assert(el("unlink").hidden && selected(link).textContent === "Designer" && el("save-link").disabled, "a terminal agent needs a tab");
+  pick(link,"Build");
+  choose(scope,"Tools · studio");
+  assert(!selected(link) && el("save-link").disabled && names(link) === "Tests", "changing scope cannot retarget a terminal agent");
+  choose(scope,"Games · studio");
+  assert(selected(link).textContent === "Designer" && el("save-link").disabled, "the original saved tab survives browsing");
+  choose(scope,"Tools · studio");
+  pick(link,"Tests");
   click("save-link");
   const move = last().payload;
   ack(move,"a");
@@ -248,11 +308,18 @@ async function check(width, theme) {
   room.agents[0].tab = test;
   state();
   assert(opens().length === before + 1, "a mismatch cannot reopen on a later unrelated state");
+  cards()[0].querySelector(".attach").click();
+  const oneTab = positions();
+  type(query,"missing");
+  assert(positions() === oneTab && !rows(link).length && el("save-link").disabled, "a single pinned row also filters in place");
+  click("cancel-link");
   publish({...studio,room_tabs:false}, {...lab,sessions:[{...row("Games",other),tabs:["Designer","Designer"]}]});
   assert([...cards()].every(c => c.querySelector(".terminal-link").disabled), "incompatible and ambiguous pins cannot open");
   click("add-agent");
   radio("agent_kind","live");
-  assert(el("room-submit").disabled && problem().includes("No verified tabs") && labels(select).some(t => t.includes("Update connector")), "unsupported controls explain why");
+  assert(el("room-submit").disabled && problem().includes("No verified tabs") && rows(live).some(t => t.textContent.includes("Update connector")), "unsupported controls explain why");
+  choose(filter,"Games · lab");
+  assert(rows(live).length === 1 && rows(live)[0].disabled && rows(live)[0].textContent.includes("Duplicate name"), "an ambiguous name cannot be selected");
   assert(!sent.some(m => ["room_send","room_answer","room_agent_start","term_open","term_input","term_typing","term_create"].includes(m.type)), "linking cannot dispatch, create a shell or grant typing");
 }
 try {

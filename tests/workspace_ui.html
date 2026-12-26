@@ -327,7 +327,7 @@ async function check(width, theme) {
     assert(f.project.value === "api" && f.machine.value === "lab", "still the user's choice");
     choose(f.machine, "studio");
     f.name.value = "fixer";
-    choose(f.terminal, [...f.terminal.options].find(o => o.text === "Shell · shell · studio").value);
+    [...f.terminal.querySelectorAll('[role="option"]')].find(row => row.querySelector("bdi").textContent === "Shell").click();
     click("room-submit");
     assert(last().type === "room_agent_add" && last().payload.terminal === "shell", "agent and pin in one request");
     eq(sent.filter(m => m.type === "room_agent_terminal").length, 0, "no second pin request");
@@ -417,12 +417,13 @@ async function check(width, theme) {
     const count = sent.length;
     links[2].click();
     assert(dialog.open && f.start.value === "live" && f.title.value === "Designer" && f.terminal_name.value === "Designer", "sole available tab preselected");
-    eq([...f.session.options].map(o => o.text), ["Choose a tab","Designer · build · lab"], "limited to exact machine and session");
+    eq([...f.session.querySelectorAll('[role="option"]')].map(row => row.textContent), ["Designer"], "limited to exact machine and session");
     eq(JSON.parse(el("room-live-filter").value), ["lab","build"], "session preselected");
     assert(!shown("place-field") && !shown("agent-fields") && !shown("setup-step"), "no provider, project or review");
     fits("live tab");
     publish(studio, {...lab,sessions:live("other")});
-    assert(el("room-submit").disabled && say().includes("unavailable") && f.session.value.includes("lab"), "a lost tab is never swapped");
+    assert(el("room-submit").disabled && say().includes("unavailable") && !f.session.querySelector('[role="option"]') &&
+      JSON.parse(el("room-live-filter").value)[0] === "lab", "a lost tab is never swapped");
     publish(studio, lab);
     click("room-submit");
     const mine = () => db.rooms.at(-1);

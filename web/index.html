@@ -507,8 +507,7 @@
         <dialog id="terminal-picker" aria-labelledby="link-heading">
           <form id="link-form">
             <h2 id="link-heading"></h2>
-            <label id="link-machine" for="link-session"></label>
-            <select id="link-session" required></select>
+            <fieldset id="link-session" class="tab-picker" aria-label="Terminal tab"></fieldset>
             <p id="link-note"></p>
             <div class="actions">
               <button type="button" id="unlink">Unpin</button>
@@ -649,8 +648,8 @@
             <div id="setup-kept" role="status" hidden><span>Your unsaved draft is back.</span><button type="button" id="setup-restart">Start over</button></div>
             <fieldset id="brief-field" hidden><label for="room-brief" id="brief-label">What needs to be done?</label><textarea name="brief" id="room-brief" rows="4" maxlength="4096" required></textarea></fieldset>
             <fieldset id="session-field" hidden>
-              <div class="field"><label for="room-live">Live Zellij tab</label><select name="session" id="room-live" required aria-describedby="session-note"></select>
-                <small id="session-note">Opens view only. Use Enable typing in the terminal to interact with the running process. Room messages stay in chat.</small></div>
+              <fieldset name="session" id="room-live" class="tab-picker" aria-label="Live Zellij tab" aria-describedby="session-note"></fieldset>
+              <small id="session-note">Opens view only. Choose Enable typing to interact.</small>
               <div class="field"><label for="terminal-agent-name">Agent name</label><input id="terminal-agent-name" name="terminal_name" required maxlength="32" pattern="[a-zA-Z0-9_\-]+" title="Letters, numbers, - and _" autocomplete="off" autocapitalize="none" spellcheck="false" /></div>
             </fieldset>
             <label id="title-field">Room title<input name="title" required maxlength="160" placeholder="Release planning" /></label>
@@ -716,7 +715,12 @@
                 <summary>More options <span id="more-summary"></span></summary>
                 <div class="field" id="model-field"><label for="agent-model">Model</label><input name="model" id="agent-model" list="model-list" maxlength="128" autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="model-note" /><datalist id="model-list"></datalist><div id="model-choices" role="group" aria-label="Models used before"></div><small id="model-note">Leave it empty for the default, or type any model name that CLI accepts.</small></div>
                 <div class="field" id="history-field"><label for="agent-history">Room history it reads</label><select name="start_from" id="agent-history" aria-describedby="history-note"></select><small id="history-note"></small></div>
-                <div class="field" id="pin-field"><label for="agent-terminal">Pin a live terminal</label><select name="terminal" id="agent-terminal" aria-describedby="pin-note"></select><small id="pin-note">Opens this tab view only. Messages still go to the chat agent.</small></div>
+                <div class="field" id="pin-field">
+                  <fieldset name="terminal" id="agent-terminal" class="tab-picker" aria-describedby="pin-note">
+                    <legend>Pin a tab (optional)</legend>
+                  </fieldset>
+                  <small id="pin-note">Messages still go to the chat agent.</small>
+                </div>
               </details>
               <small id="start-note">Nothing starts now. The agent runs when you send it a message, and the CLI’s own sign-in is used then. Room messages go to that provider. Use trusted projects only.</small>
             </fieldset>

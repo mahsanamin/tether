@@ -358,11 +358,13 @@ bottom.
 chat agent, then review the choices. Other starting points use one form.
 Older servers only show the choices they support.
 
-To bring in a running process, search by tab, session or computer. The
-session filter is optional. Check all three names before you save. If a
-preselected session has one available tab, the form fills it in. Otherwise
-pick the tab yourself. Edit the suggested room title and agent name as
-needed. This path needs no project, provider or model.
+Under **Session**, choose a session to see its tabs and filter by tab name.
+With **All sessions**, you can also search by session or computer. Check
+the destination and tap a tab to select it. With a keyboard, move through
+the list with the arrow keys, then press Enter or Space. Escape clears a
+search first. If you came from **Terminals** and the session has just one
+available tab, the form fills it in. Edit the suggested room title and
+agent name as needed. This path needs no project, provider or model.
 
 Tether saves the room and its first agent together. If the connector no
 longer lists the selection, the form keeps your choices so you can correct
@@ -803,14 +805,15 @@ yourself.
 ## Pin a live tab
 
 A chat agent can have a terminal shortcut on its own computer. In **More
-options**, under **Pin a live terminal**, search all live tabs there or
-filter by session. Pick a tab or keep **No terminal**. The pin is saved
-with the agent and appears across browsers. Messages still go to the same
-chat provider and project.
+options**, under **Pin a tab**, choose a session and a tab, or leave the
+list unselected. **Clear pin** clears a choice before adding the agent.
+Messages still go to the same chat provider and project.
 
 On an existing chat agent, choose **Pin a tab**, **Change pin** or **Edit**.
-**Unpin** or **No terminal** removes only the shortcut. A terminal agent
-always needs a tab.
+The picker starts in the pinned session. Switching to a different session
+discards an unsaved tab choice. The saved pin stays until you pick another
+tab and save, or choose **Unpin**. In **Edit**, save to confirm removal.
+A terminal agent always needs a tab.
 
 ## Manage a room
 
