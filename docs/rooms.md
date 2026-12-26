@@ -40,8 +40,9 @@ privately in the terminal that starts the connection.
 
 Terminal access needs no project or coding CLI. Existing sessions open view
 only by default. **Allow new terminals from Tether** and **Enable coding agents** are
-separate options, both off at first. They turn off again if you switch the
-connection or the SSH host.
+separate options, both off at first. The first allows new sessions and
+[shell tabs](#start-a-shell-tab). Both options turn off again if you switch
+the connection or the SSH host.
 
 For agents, list each folder by its full path. Tether suggests a label from
 the folder name, and you can change it. The label is the project name you pick
@@ -247,9 +248,9 @@ starred sessions. On a phone, you can also swipe across **Recent** above
 the session search. With a keyboard, use the arrows, Home or End, then
 Enter or Space. Switching this way keeps full screen.
 
-On Zellij **0.43.1** and **0.46.2**, each browser tab remembers where you
-were in each session while its connector keeps running. Select a Zellij
-tab with a click or the keyboard. Switch apps, change sessions or
+On Zellij **0.43.1**, **0.46.1** and **0.46.2**, each browser tab remembers
+where you were in each session while its connector keeps running. Select
+a Zellij tab with a click or the keyboard. Switch apps, change sessions or
 reconnect and you can pick up there. Hiding the page still releases its
 terminal size. Refreshing the page or choosing **Reload the app** returns
 you to the same running session and Zellij tab. A hidden page waits until
@@ -287,14 +288,46 @@ your current typing choice. The new view waits for confirmation before
 enabling input. Unsent text is cleared when you switch. Closing the list
 without switching keeps the draft.
 
-The picker can show up to 200 tabs. Older connectors can open the unique
-titles they already verify. Rows without verified IDs say **Unavailable**.
+The picker can show up to 200 tabs. A disabled row can say **Held**,
+**Exited**, **Floating pane**, **Split panes** or **Synchronized** when
+Zellij reports that condition. Otherwise it says **Unavailable**. Choose
+**Show full session**, or close **Tabs** if you're already there, to use
+Zellij's own controls.
+
 If you see titles alone, update the connector on the session computer and
-any SSH bridge, then reconnect. Check for Zellij 0.43.1 or 0.46.2 and a
-single live terminal pane in each tab. Split, floating or synchronized
-panes can prevent verification. On 0.43.1, switching with other viewers
-also requires proof of independent focus. If verification fails, choose
-another tab or **Show full session**. Room views stay on their pinned tab.
+any SSH bridge, then reconnect. Check for Zellij 0.43.1, 0.46.1 or 0.46.2
+and a single live terminal pane in each tab. On 0.43.1, switching with
+other viewers also requires proof of independent focus. Older connectors
+can open the unique titles they already verify. Room views stay on their
+pinned tab.
+
+### Start a shell tab
+
+In a running standalone terminal, choose **Tabs** then **New tab**.
+This works in full screen and from a tab you already selected. The
+connector asks Zellij for one tab with its default shell in the current
+session. Look for a title like `Shell a12bc34de567`. Tether opens that
+exact tab after verification and keeps full screen and your typing choice.
+If you close the picker or move on, you can select the new tab later.
+
+Creation is off by default. For tabs only, start the direct connector
+on the session computer with this option.
+
+```sh
+tether-term --machine studio --allow-new-tabs
+```
+
+[Allowing new terminals](#start-a-new-terminal) also allows shell tabs.
+Over SSH, the bridge and the remote connector must both support tab
+creation and allow new terminals. A paired computer uses its saved grant.
+Anyone with access to Tether can start a shell where you enable creation.
+Rooms and agent progress views never offer **New tab**.
+
+If **New tab** is disabled, check the connector permissions, supported
+Zellij version and tab list. At 200 tabs, close one in Zellij first.
+If creation is **not confirmed**, check **Tabs** or the original computer
+before trying again. A shell may already be running. Tether never repeats
+a creation request automatically.
 
 ## Copy text, paste and open links
 
@@ -327,7 +360,9 @@ on a computer you pick. If the computer you chose allows new sessions,
 the dialog preselects it. Check the destination before choosing **Create
 terminal**. It needs no coding agent. It is off by default. Turn
 it on where the connector starts, for a direct connector or for the SSH bridge.
-Under **Machines**, **Allow new terminals from Tether** adds the option for you.
+Under **Machines**, **Allow new terminals from Tether** adds the option for
+you. This also lets you [start a shell tab](#start-a-shell-tab) in an
+existing session.
 
 ```sh
 tether-term --machine studio --allow-new-terminals
@@ -521,19 +556,20 @@ Tether does not import its private history or send room messages to it.
 ### When a tab is unavailable
 
 Use a current server and connector, including both sides of an SSH bridge.
-Focused access supports Zellij **0.43.1** and **0.46.2**. Use a unique
-tab name within the session and one live, selectable terminal pane. Split,
-floating or synchronized panes, duplicate names and unverifiable layouts
-are unavailable. A renamed, replaced or closed tab needs an explicit new
+Focused access supports Zellij **0.43.1**, **0.46.1** and **0.46.2**. Use
+a unique tab name within the session and one live, selectable terminal pane.
+Split, floating or synchronized panes, duplicate names and unverifiable
+layouts are unavailable. A renamed, replaced or closed tab needs an explicit new
 choice. A connector restart with the same live socket and tab preserves the
 selection. Check the original computer if the connector is offline.
 
 On 0.43.1, Tether attaches its own Zellij client. Like other viewers, a
 small screen can reduce the shared terminal size until you leave. If a
 different tab is in use, Tether needs independent focus. Mirroring or a
-layout without visible pane frames can prevent that check. On 0.46.2 the
-connector subscribes to the target pane at its existing size. Use the
-separate **Terminals** page for whole sessions, including older versions.
+layout without visible pane frames can prevent that check. On 0.46.1 and
+0.46.2 the connector subscribes to the target pane at its existing size.
+Use the separate **Terminals** page for whole sessions, including older
+versions.
 
 ### Existing session links
 

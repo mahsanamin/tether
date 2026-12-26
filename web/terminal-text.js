@@ -1,7 +1,7 @@
 // The terminal owns the text. Nothing here reads from, or writes to, chat.
-import { el } from "./dom.js?v=74";
-import { copyText } from "./links.js?v=74";
-import { attachTerminalMouse, listLinks } from "./terminal-links.js?v=74";
+import { el } from "./dom.js?v=75";
+import { copyText } from "./links.js?v=75";
+import { attachTerminalMouse, listLinks } from "./terminal-links.js?v=75";
 
 function visibleText(term) {
   const buffer = term.buffer.active;

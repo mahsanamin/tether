@@ -24,10 +24,10 @@ from cli import zellij_contract as modern
 from cli.zellij_tabs import Directory, _targets
 from server import protocol as P
 
-# An additional version can be tested without replacing the installed binary.
+# Test additional versions without replacing the installed binary.
 BINARIES = [None]
 if binary := os.environ.get("TETHER_TEST_ZELLIJ"):
-    BINARIES.append(binary)
+    BINARIES.extend(p for p in binary.split(os.pathsep) if p)
 
 LAYOUT = """layout {
     default_tab_template {
@@ -61,13 +61,13 @@ def desktop(
     if request.param:
         box.binary = request.param
     version = box.run("--version").stdout.strip()
-    if version not in ("zellij 0.43.1", "zellij 0.46.2"):
-        pytest.skip("Requires Zellij 0.43.1 or 0.46.2")
+    if version not in ("zellij 0.43.1", "zellij 0.46.1", "zellij 0.46.2"):
+        pytest.skip("Requires Zellij 0.43.1, 0.46.1 or 0.46.2")
     layout = box.root / "room.kdl"
     layout.write_text(LAYOUT)
     config = box.root / "cfg/config.kdl"
     with config.open("a") as file:
-        if version == "zellij 0.46.2":
+        if version in ("zellij 0.46.1", "zellij 0.46.2"):
             file.write("show_setup_screen false\n")
         if mirror:
             file.write("mirror_session true\n")
@@ -199,7 +199,7 @@ def test_actual_tab_input_and_independent_focus(
         fresh, rediscovered = await discover(desktop)
         assert tab == rediscovered
         # Also open the desktop's own tab with a fresh connector. The first
-        # pane can have ID zero, including in a protobuf oneof on 0.46.2.
+        # pane can have ID zero, including in a contract v1 protobuf oneof.
         first = next(
             t for t in P.listed_tabs(fresh.sessions[0]) if t["name"] == "Other"
         )
@@ -255,7 +255,10 @@ panes {
 
 def test_tab_discovery_requires_complete_unambiguous_metadata() -> None:
     assert Directory.detect("zellij 0.45.0", "[CACHE DIR]: /tmp") is None
-    assert Directory.detect("zellij 0.46.1", "[CACHE DIR]: /tmp") is None
+    assert Directory.detect("zellij 0.46.0", "[CACHE DIR]: /tmp") is None
+    assert Directory.detect("zellij 0.46.3", "[CACHE DIR]: /tmp") is None
+    for version in ("0.46.1", "0.46.2"):
+        assert Directory.detect(f"zellij {version}", "[CACHE DIR]: /tmp")
     text = METADATA
     names = ["Designer"]
     [target] = _targets(text, "original", names)
@@ -526,7 +529,7 @@ def test_oversize_tab_report_keeps_whole_lists_and_all_session_names():
 
 
 def test_attention_between_write_and_echo(tmp_path) -> None:
-    """Ignore session-wide 0.46.2 notices, never a different pane or closure."""
+    """Ignore session-wide contract v1 notices, never a different pane or closure."""
     from cli import zellij_contract as wire
 
     async def exercise() -> None:

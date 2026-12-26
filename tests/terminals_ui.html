@@ -2071,8 +2071,13 @@ async function standaloneTabs(width, theme) {
     name:i === 4 || i === 80 ? "Duplicate" : i === 90 ? "x".repeat(80) : "Task " + (i + 1),
     id:(i + 1).toString(16).padStart(32, "0"),
   }));
+  const hints = tabs.map(() => null);
+  for (const [i, code] of ["held", "exited", "floating", "split", "synchronized", "unknown"].entries()) {
+    delete tabs[i + 8].id;
+    hints[i + 8] = code;
+  }
   delete tabs[1].id;
-  const build = {name:"pipeline", exited:false, tabs:tabs.map(t => t.name), session_tabs:tabs};
+  const build = {name:"pipeline", exited:false, tabs:tabs.map(t => t.name), session_tabs:tabs, tab_reasons:hints};
   s.host("studio").sessions.push(build);
   const legacy = s.host("lab").sessions[0];
   legacy.tabs.push("No ID");
@@ -2087,6 +2092,9 @@ async function standaloneTabs(width, theme) {
   assert(typing() && shown("term-tabs") && el("term-tabs").offsetHeight >= 44, "Tabs is a visible touch target");
   click("term-tabs");
   assert(!shown("term-tabs-session") && rows().length === 91 && rows()[1].disabled, "unverified rows keep their places");
+  eq(rows().slice(8,14).map(b => b.querySelector("small").textContent),
+    ["Held", "Exited", "Floating pane", "Split panes", "Synchronized", "Unavailable"], "only known reasons label disabled rows");
+  assert(rows().slice(8,14).every(b => b.disabled) && text("term-tabs-status").includes("Close Tabs"), "native control guidance");
   assert(rows().every(b => b.offsetHeight >= 48) && el("term-tabs-list").scrollHeight > el("term-tabs-list").clientHeight, "large scrollable rows");
   a.key(el("term-tabs-close"), "End");
   assert(a.doc.activeElement === rows().at(-1), "keyboard can reach the last tab");
@@ -2112,6 +2120,7 @@ async function standaloneTabs(width, theme) {
   click("term-tabs");
   const selected = el("term-tabs-list").querySelector("[aria-current]");
   assert(selected === rows()[80] && el("term-tabs-list").scrollTop > 0 && shown("term-tabs-session"), "current tab revealed in the full list");
+  assert(text("term-tabs-status").includes("Show full session"), "scoped native control guidance");
   selected.click();
   assert(count("term_open_tab") === 1 && typing(), "selecting the active row does not reopen it");
   fill("term-line", "only here");
@@ -2164,6 +2173,90 @@ async function standaloneTabs(width, theme) {
   a.gone();
 }
 
+async function newTab(width, theme) {
+  const s = serverFor(true), host = s.host("studio"), row = host.sessions[0];
+  row.session_tabs = [...row.room_tabs];
+  const a = await browser(s, width, theme), {click, el, shown, text, last, count} = a;
+  const create = el("term-tabs-new");
+  const full = () => el("term-open").hasAttribute("data-full");
+  const request = () => {
+    const before = count("term_create_tab"), [stream] = a.streams.keys();
+    click("term-tabs-new");
+    click("term-tabs-new");
+    const p = last("term_create_tab");
+    assert(create.disabled && count("term_create_tab") === before + 1 && /^[0-9a-f]{32}$/.test(p.request)
+      && p.stream === stream && p.machine === "studio" && p.session === "build"
+      && Object.keys(p).length === 4 && text("term-tabs-status").includes("Creating"), "one bounded tab request");
+    return p;
+  };
+  const publish = letter => {
+    const tab = {name:"Shell",id:letter.repeat(32)};
+    // Deliberately insert before an identically named tab, never at the end.
+    row.session_tabs.unshift(tab);
+    row.tabs.unshift(tab.name);
+    s.publish();
+    return tab;
+  };
+  click("nav-terms");
+  click("start-typing");
+  a.global("build", "studio");
+  click("term-type");
+  click("term-tabs");
+  assert(create.disabled && text("term-tabs-status").includes("allow-new-tabs"), "session creation alone on an old connector is insufficient");
+  host.create = false;
+  host.create_tabs = true;
+  s.publish();
+  assert(!create.disabled && shown("term-tabs-new") && create.offsetHeight >= 44, "tab-only grant and touch target");
+  const first = request(), tab = publish("c");
+  a.receive("term_tab_created", {...first,stream:"unrelated",tab});
+  assert(!count("term_open_tab") && create.disabled, "neither a report nor a mismatched receipt switches tabs");
+  a.receive("term_tab_created", {...first,tab});
+  assert(last("term_open_tab").standalone && last("term_open_tab").tab.id === tab.id && a.viewOnly()
+    && el("start-typing").checked && !el("term-tabs-dialog").open, "exact tab preserves manual off");
+  a.receive("term_tab_created", {...first,tab});
+  assert(count("term_open_tab") === 1, "duplicate reply ignored");
+  click("start-typing");
+  click("term-type");
+  click("term-full");
+  click("term-tabs");
+  a.fill("term-tabs-filter", "unmatched");
+  const next = request(), second = publish("e");
+  a.fits("new tab pending in full screen");
+  a.slow = true;
+  a.receive("term_tab_created", {...next,tab:second});
+  const [payload] = a.slow;
+  assert(payload.tab.id === second.id && payload.standalone && full() && a.viewOnly(), "verify first, even while typing");
+  a.slow = null;
+  s.handle(a, {type:"term_open_tab", payload});
+  assert(full() && !el("start-typing").checked && [...a.streams.values()][0].typing, "manual typing follows the new tab only after confirmation");
+  click("term-tabs");
+  const failed = request();
+  a.receive("term_tab_create_failed", {...failed,code:"unconfirmed",message:"New tab not confirmed. Check the list."});
+  assert(create.disabled && text("term-tabs-status").includes("not confirmed") && full(), "honest uncertainty without retry");
+  click("term-tabs-close");
+  click("term-tabs");
+  const wrong = request();
+  a.receive("term_tab_created", {...wrong,tab});
+  assert(create.disabled && text("term-tabs-status").includes("not confirmed"), "old tab ID cannot become a new tab");
+  click("term-tabs-close");
+  click("term-tabs");
+  const late = request();
+  click("term-tabs-close");
+  a.receive("term_tab_created", {...late,tab:publish("f")});
+  assert(count("term_open_tab") === 2 && count("term_open") === 1 && !count("term_create") && !a.keys.length
+    && [...a.streams.values()][0].tab.id === second.id, "no late switch, commands, input or session fallback");
+  click("term-tabs");
+  click("term-tabs-session");
+  click("term-tabs");
+  const lost = request(), before = count("term_create_tab");
+  a.receive("term_tab_create_failed", {...lost,code:"unconfirmed",message:"New tab not confirmed. Check the list."});
+  s.machines = s.machines.filter(m => m !== host);
+  s.publish();
+  assert(!el("term-tabs-dialog").open && !el("create-notice").hidden && text("create-notice").includes("not confirmed")
+    && count("term_create_tab") === before, "the warning survives the connector closing the picker");
+  a.gone();
+}
+
 // Older peers can still use ordinary Terminals. No room pin is opened as a session.
 async function older(width, theme) {
   const server = serverFor(false), a = await browser(server, width, theme);
@@ -2192,6 +2285,7 @@ try {
   for (const width of widths) await check(width, theme).catch(e => { e.message = width + ": " + e.message; throw e; });
   await older(390, theme);
   for (const width of [320,390,1440]) await standaloneTabs(width, theme);
+  for (const width of [320,390,1440]) await newTab(width, theme);
   for (const width of [320,390,1440]) await sessionBrowser(width, theme);
   for (const width of [390,1440]) await terminalSidebar(width, theme);
   for (const width of [390,1440]) await photos(width, theme);

@@ -1,8 +1,8 @@
 // Rooms can show one agent at a time. A session-only link has no authority
 // to attach a tab. The owner must choose and save its target first.
-import { button, el, node, options } from "./dom.js?v=74";
-import { itemKey } from "./links.js?v=74";
-import { sameTab } from "./room-tabs.js?v=74";
+import { button, el, node, options } from "./dom.js?v=75";
+import { itemKey } from "./links.js?v=75";
+import { sameTab } from "./room-tabs.js?v=75";
 
 export function agentTab(a, progress) {
   return {

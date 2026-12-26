@@ -11,8 +11,9 @@ opens on Rooms. The legacy routine path requires explicit opt-in.
   to one chat agent chosen by the owner. Only the connector launches the coding CLI.
   A terminal agent opens an existing Zellij tab for direct interaction.
 - **Terminals** opens existing Zellij sessions through a connector on each
-  machine. A connector started with `--allow-new-terminals` can also create
-  one. A second opt-in, `--allow-manage-terminals`, permits confirmed
+  machine. A direct connector can allow shell tabs in those sessions with
+  `--allow-new-tabs`. The broader `--allow-new-terminals` permits both tabs
+  and new sessions. Adding `--allow-manage-terminals` permits confirmed
   [rename and end requests](docs/terminal-management.md) for new sessions
   whose identity the connector can still verify.
 - **Legacy Chat and Taps** create tasks for external routines. A chat session is a
@@ -444,27 +445,31 @@ done by `tether-term`, a connector process that runs on each machine as the user
 connects directly or through an SSH bridge to `/ws/terminal`, and lists its
 Zellij sessions. It uses a PTY for whole sessions and the local Zellij socket
 for scoped tabs. The server keeps the list and relays bytes between a browser and the
-connector that owns the session. A connector whose owner passed
-`--allow-new-terminals` also starts a new session on request. Management
-requires separate permission. Output is base64 text. Every stream starts
-with typing off. Only a `term_typing` request can enable input for that stream.
+connector that owns the session. The connector requires explicit permission
+for new shell tabs, new sessions and management. Output is base64 text.
+Every stream starts with typing off. Only a `term_typing` request can enable
+input for that stream.
 
 | direction | type | payload | meaning |
 |---|---|---|---|
-| connector to server | `term_register` | `{ token, machine, backend?, create?, manage?, photos?, room_tabs?, transport?, projects?, providers?, provider_status?, agent_options?, claude_profiles?, pair_id?, pair_ticket? }` | the connector uses the routine token rule. `create`, `manage`, `photos` and `room_tabs` are separate offers |
-| connector to server | `term_sessions` | `{ sessions[], error?, managed_request? }` | each session has `{ name, tabs[], exited, created, manage_id?, room_tabs?, session_tabs? }`. A management result follows its tagged list |
+| connector to server | `term_register` | `{ token, machine, backend?, create?, create_tabs?, manage?, photos?, room_tabs?, transport?, projects?, providers?, provider_status?, agent_options?, claude_profiles?, pair_id?, pair_ticket? }` | the connector uses the routine token rule. `create`, `create_tabs`, `manage`, `photos` and `room_tabs` are separate offers |
+| connector to server | `term_sessions` | `{ sessions[], error?, managed_request?, tab_request? }` | each session has `{ name, tabs[], exited, created, manage_id?, room_tabs?, session_tabs?, tab_reasons? }`. Management and tab creation results follow their tagged lists |
 | connector to server | `term_output` | `{ stream, data }` | bytes from an attached session |
 | connector to server | `term_closed` | `{ stream, reason? }` | the attachment ended |
 | connector to server | `term_created` | `{ request, session }` | a new session is running and listed |
 | connector to server | `term_create_failed` | `{ request, code }` | no new session is confirmed |
 | server to connector | `term_create` | `{ request }` | start one new session; `request` is chosen by the server |
-| server to connector | `term_registered` | `{ ok, generation?, photos?, room_tabs? }` | registration accepted. Only management registrations get a generation |
+| server to connector | `term_registered` | `{ ok, generation?, photos?, room_tabs?, create_tabs? }` | registration accepted. Only management registrations get a generation |
 | server to connector | `term_attach` / `term_detach` | `{ stream, session, cols, rows, manage_id?, viewer? }` / `{ stream }` | open or close an attachment |
 | server to connector | `term_attach_tab` | `{ stream, session, tab, cols, rows, manage_id?, standalone? }` | verify a scoped tab before use |
 | connector to server | `term_tab_ready` | `{ stream, session, tab }` | exact checked target, required before output |
 | server to connector | `term_input` / `term_resize` / `term_typing` | `{ stream, data }` / `{ stream, cols, rows }` / `{ stream, on }` | keys, size, and whether keys are allowed |
 | UI to server | `term_list` | `{}` | ask for the machine list again |
 | UI to server | `term_create` | `{ machine, request }` | ask one machine for a new session; `request` is 32 random hex digits |
+| UI to server to connector | `term_create_tab` | `{ request, machine, session, stream }` | request one shell tab on an open standalone stream. The relay substitutes its own request ID |
+| connector to server to UI | `term_tab_created` | `{ request, machine, session, stream, tab }` | exact verified target after a fresh list. The relay restores the browser request ID |
+| connector to server | `term_tab_create_failed` | `{ request, code }` | refused or unconfirmed |
+| server to UI | `term_tab_create_failed` | `{ request, machine, session, stream, code, message }` | fixed explanation for the requester |
 | UI to server | `term_open` / `term_close` | `{ machine, session, cols, rows, generation?, manage_id?, photo_epoch?, viewer? }` / `{ stream }` | open a reported session or detach a stream |
 | UI to server | `term_open_tab` | `{ machine, session, tab, cols, rows, generation?, manage_id?, standalone? }` | open only a verified tab |
 | UI to server to connector | `term_photo` | `{ request, machine, session, stream, offset, size, data }` | one base64 chunk. The relay adds `extension` and `expires` on the connector hop |
@@ -543,7 +548,7 @@ reuse it from `sessionStorage`. A new page gets its own ID, even when it
 inherits a copy of that storage. The ID grants no permissions. Each
 connector keeps up to 256 selections in memory by viewer and session.
 
-On Zellij 0.43.1 and 0.46.2, the connector takes a native client and
+On Zellij 0.43.1, 0.46.1 and 0.46.2, the connector takes a native client and
 layout snapshot before detaching the PTY. It identifies the client by
 the single disappearance from `ListClients`. Hidden pages release their
 client and size. On return, the connector checks the live socket, pane,
@@ -567,6 +572,9 @@ the list and bind the same live socket, tab and pane as a room target.
 Titles may repeat. The connector reconciles the live names with the
 metadata positions and omits whole sets when the SSH report would be
 too large. Neither row numbers nor titles alone can address a tab.
+Optional `tab_reasons` aligns with this list. Only disabled rows can have
+a reason (`held`, `exited`, `floating`, `split` or `synchronized`). Other
+entries are null. Reasons are display hints and grant no access.
 
 Only `standalone: true` on both scoped open and attach selects this list.
 When the list is absent, the picker can use the existing `room_tabs`
@@ -584,6 +592,44 @@ explicitly opens the ordinary viewer. Both directions keep full screen,
 clear unsent text and preserve the current typing choice after verification.
 A manual grant carried through an explicit switch stays local to that
 view and does not change the browser preference.
+
+**New tab.** A direct connector offers `create_tabs` with
+`--allow-new-tabs` or `--allow-new-terminals`. Only the latter enables
+session creation. Manual and paired SSH bridges require their own new
+terminal grant and the same grant on the remote connector. All hops
+require an explicit Zellij `room_tabs` and `create_tabs` offer and
+acknowledgement. Older peers cannot trigger this action. The relay
+advertises the capability after a complete report.
+
+The relay checks the requesting UI, the live connector and the exact
+machine, session and stream. The connector rechecks its grant and the
+original session socket. The request needs a selected whole-session viewer
+or a ready standalone tab. Both require a complete list of 1 to 199 tabs.
+Room, photo and progress attachments are ineligible. Both peers reject
+extra fields and remember up to 4096 tab requests per registration.
+They refuse further requests at capacity. Session creation, tab creation
+and management share the same busy check.
+
+The connector sends one native NewTab action on a dedicated socket, with
+one tiled shell, a random `Shell` title and no focus change, command, path,
+initial input or client selection. Zellij [0.43.1](https://github.com/zellij-org/zellij/blob/v0.43.1/zellij-utils/src/input/actions.rs)
+returns no ID. The connector requires a unique new title in both the live
+list and matching metadata and a verified terminal pane absent before
+creation. On [0.46.1](https://github.com/zellij-org/zellij/blob/v0.46.1/zellij-utils/src/client_server_contract/common_types.proto)
+and [0.46.2](https://github.com/zellij-org/zellij/blob/v0.46.2/zellij-utils/src/client_server_contract/common_types.proto),
+the native reply must also identify the new tab and terminal by ID.
+The connector can reread the list and metadata within eight seconds.
+It never repeats the mutation.
+
+A successful connector sends `term_sessions` tagged with `tab_request`
+before the receipt. The relay requires a new verified ID and exact title
+in that snapshot and returns the result only to the requester. Only a
+still-open picker on the same stream can switch automatically, through
+the usual standalone `term_open_tab` verification. Failed checks, loss of
+the stream or acknowledgement, and the relay's 30-second deadline cannot
+trigger a second create or a fallback attachment. Failure codes are
+`refused`, `stale`, `unavailable`, `busy`, `limit` and `unconfirmed`.
+An unconfirmed tab may exist.
 
 **Start with typing on** is a browser preference, off by default. Only an
 explicit standalone selection of a running session or a confirmed new
@@ -709,17 +755,19 @@ including rename, end and new session creation, stay in Terminals.
   viewers or a temporary no-focus client and native pane frame. Uncertain
   or mirrored switches fail closed. It rechecks focus before input and
   before releasing output, filtering Zellij's bar rows from renders.
-- Zellij [0.46.2](https://github.com/zellij-org/zellij/tree/v0.46.2/zellij-utils/src/client_server_contract)
-  uses the version 1 local contract to list tabs and panes, subscribe to the
+- Zellij [0.46.1](https://github.com/zellij-org/zellij/tree/v0.46.1/zellij-utils/src/client_server_contract)
+  and [0.46.2](https://github.com/zellij-org/zellij/tree/v0.46.2/zellij-utils/src/client_server_contract)
+  use the version 1 local contract to list tabs and panes, subscribe to the
   selected pane and write by pane ID without an interactive client. A live
   session must match one owned socket by generated ID or exact session name
   and have fresh, matching metadata. Group-writable cache entries require
   an owned mode 0700 directory at or below the home or verified cache root.
-  World-writable entries and symlinks are rejected. For existing named
-  0.45.0 sessions that omit the collapse flag, the connector also checks
-  live pane counts, fullscreen state and content dimensions before use.
+  World-writable entries and symlinks are rejected. When a supported CLI
+  reaches an older session by name and the collapse flag is missing, the
+  connector also checks live pane counts, fullscreen state and content
+  dimensions. Other CLI versions cannot enable scoped access or tab creation.
   It refreshes quiet subscriptions and discards unrelated notices. Neither
-  version puts typed text in command arguments or simulates navigation keys.
+  protocol puts typed text in command arguments or simulates navigation keys.
 
 Every room attachment starts view only. The relay rejects typing and input for
 progress, even if a client requests typing directly or the display is

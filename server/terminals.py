@@ -57,6 +57,17 @@ CREATE_MESSAGES = {
     "Check the session list before you try again.",
 }
 
+TAB_MESSAGES = {
+    "refused": "This connector does not allow new tabs. Check its permissions.",
+    "stale": "This terminal changed. Open the session again before creating a tab.",
+    "unavailable": "Cannot verify this session. Check Zellij 0.43.1, 0.46.1 or 0.46.2 "
+    "and reopen the terminal.",
+    "busy": "Another terminal change is in progress. Wait for it to finish.",
+    "limit": "Close a tab in Zellij before creating another.",
+    "unconfirmed": "New tab not confirmed. It may exist. "
+    "Check the tab list before trying again.",
+}
+
 Send = Callable[[WebSocket, dict[str, Any]], Awaitable[None]]
 Invalidate = Callable[[str, set[str], str | None], Awaitable[bool]]
 
@@ -86,6 +97,8 @@ class Machine:
     prompts: list[dict] | None = None
     photo_epoch: str | None = None
     room_tabs: bool = False
+    create_tabs: bool = False
+    tab_requests: set[str] = field(default_factory=set)
 
     def visible(self) -> list[dict]:
         live = {s["name"] for s in self.sessions if not s["exited"]}
@@ -111,13 +124,26 @@ class Stream:
 
 @dataclass
 class Creation:
-    """One browser waiting for one connector to start a session."""
+    """One browser waiting for one connector to start a session or tab."""
 
     ui: WebSocket
     ui_request: str
     connector: WebSocket
     machine: str
     timer: asyncio.Task | None = None
+    stream: Stream | None = None
+    previous_ids: set[str] = field(default_factory=set)
+    snapshot: bool = False
+
+    def target(self, request: str) -> dict:
+        if self.stream:
+            return dict(
+                request=request,
+                machine=self.machine,
+                session=self.stream.session,
+                stream=self.stream.id,
+            )
+        return dict(request=request)
 
 
 def _clean_sessions(raw: Any) -> list[dict[str, Any]]:
@@ -240,6 +266,8 @@ class TermRelay:
                         item["room_tabs"] = tabs
                     if tabs := P.session_tabs(source):
                         item["session_tabs"] = tabs
+                        if any(reasons := P.tab_reasons(source, tabs)):
+                            item["tab_reasons"] = reasons
         for st in list(self.streams.values()):
             if st.connector is m.ws and not self.stream_tab_available(st):
                 await self._close_stream(st.id, "Tab unavailable", tell_connector=True)
@@ -276,6 +304,9 @@ class TermRelay:
                     await self.invalidate(m.name, lost, None)
                 m.retiring.clear()
         self.management.snapshot(m, p.get("managed_request"))
+        for rid, job in self.creations.items():
+            if job.connector is m.ws and job.stream:
+                job.snapshot = p.get("tab_request") == rid
         for job in list(self.photos.pending.values()):
             if job.stream.connector is m.ws and not self.photos._live(job.stream):
                 await self.photos.closed(job.stream)
@@ -298,6 +329,7 @@ class TermRelay:
                     "claude_profiles": m.claude_profiles,
                     "transport": m.transport,
                     **({"room_tabs": True} if m.room_tabs else {}),
+                    **({"create_tabs": True} if m.create_tabs and m.complete else {}),
                     **({"pair_id": m.pair_id} if m.pair_id else {}),
                     "create": m.create,
                     "manage": bool(m.generation),
@@ -330,6 +362,9 @@ class TermRelay:
             return
         if st.opening:
             st.opening.cancel()
+        for rid, c in list(self.creations.items()):
+            if c.stream is st and self._take_creation(rid):
+                await self._unconfirmed(c)
         await self.photos.closed(st)
         if st.sender and st.sender is not asyncio.current_task():
             st.sender.cancel()
@@ -344,7 +379,7 @@ class TermRelay:
             st.ui, P.frame(P.TERM_CLOSED, {"stream": sid, "reason": reason})
         )
 
-    # ---- new sessions ----
+    # ---- new sessions and standalone tabs ----
     async def _create_failed(
         self, ui: WebSocket, request: str, machine: str, code: str
     ) -> None:
@@ -370,7 +405,95 @@ class TermRelay:
     async def _expire_creation(self, request: str) -> None:
         await asyncio.sleep(CREATE_SECONDS)
         if c := self._take_creation(request):
+            await self._unconfirmed(c)
+
+    async def _unconfirmed(self, c: Creation) -> None:
+        if c.stream:
+            await self._tab_failed(c.ui, c.target(c.ui_request), "unconfirmed")
+        else:
             await self._create_failed(c.ui, c.ui_request, c.machine, "unconfirmed")
+
+    async def _tab_failed(self, ui: WebSocket, p: dict, code: str) -> None:
+        target = {
+            k: p[k][:128] if isinstance(p.get(k), str) else ""
+            for k in ("request", "machine", "session", "stream")
+        }
+        await self._send(
+            ui,
+            P.frame(
+                P.TERM_TAB_CREATE_FAILED,
+                dict(target, code=code, message=TAB_MESSAGES[code]),
+            ),
+        )
+
+    def _tab_source(self, m: Machine, st: Stream) -> list[dict]:
+        if (
+            self.streams.get(st.id) is not st
+            or st.connector is not m.ws
+            or not st.standalone
+            or st.opening
+            or not m.create_tabs
+            or not m.complete
+            or self.is_progress(m.name, st.session)
+            or self.changing(m, st.session)
+            or P.target_error({"session": st.session}, m.sessions)
+            or not self.stream_tab_available(st)
+        ):
+            return []
+        return next(
+            s.get("session_tabs", []) for s in m.sessions if s["name"] == st.session
+        )
+
+    async def _request_tab(self, ui: WebSocket, p: dict) -> None:
+        request = p.get("request")
+        if not P.opaque_id(request):
+            return
+        if not P.valid_create_tab(p):
+            return await self._tab_failed(ui, p, "stale")
+        m = self.machines.get(p["machine"])
+        st = self.streams.get(p["stream"])
+        if (
+            not m
+            or not st
+            or st.ui is not ui
+            or st.session != p["session"]
+            or st.connector is not m.ws
+        ):
+            return await self._tab_failed(ui, p, "stale")
+        if request in m.tab_requests:
+            return
+        if not m.create_tabs or len(m.tab_requests) >= P.MAX_TAB_REQUESTS:
+            return await self._tab_failed(ui, p, "refused")
+        m.tab_requests.add(request)
+        tabs = self._tab_source(m, st)
+        if not tabs:
+            return await self._tab_failed(ui, p, "stale")
+        if len(tabs) >= P.MAX_SESSION_TABS:
+            return await self._tab_failed(ui, p, "limit")
+        if self._creation_busy(ui, m):
+            return await self._tab_failed(ui, p, "busy")
+        await self._dispatch_creation(
+            Creation(
+                ui,
+                request,
+                m.ws,
+                m.name,
+                stream=st,
+                previous_ids={t["id"] for t in tabs if "id" in t},
+            )
+        )
+
+    def _creation_busy(self, ui: WebSocket, m: Machine) -> bool:
+        return self.management.busy(ui, m) or any(
+            c.ui is ui or c.connector is m.ws for c in self.creations.values()
+        )
+
+    async def _dispatch_creation(self, job: Creation) -> None:
+        rid = uuid.uuid4().hex
+        self.creations[rid] = job
+        job.timer = asyncio.create_task(self._expire_creation(rid))
+        kind = P.TERM_CREATE_TAB if job.stream else P.TERM_CREATE
+        await self._send(job.connector, P.frame(kind, job.target(rid)))
 
     async def _request_create(self, ws: WebSocket, p: dict[str, Any]) -> None:
         """Only a machine and a request id are read. Nothing else is passed on."""
@@ -387,24 +510,39 @@ class TermRelay:
             code = "offline"
         elif not m.create:
             code = "refused"
-        elif self.management.busy(ws, m) or any(
-            c.ui is ws or c.connector is m.ws for c in self.creations.values()
-        ):
+        elif self._creation_busy(ws, m):
             code = "busy"
         if code:
             await self._create_failed(ws, request, name, code)
             return
-        rid = uuid.uuid4().hex
-        self.creations[rid] = c = Creation(ws, request, m.ws, m.name)
-        c.timer = asyncio.create_task(self._expire_creation(rid))
-        await self._send(m.ws, P.frame(P.TERM_CREATE, {"request": rid}))
+        await self._dispatch_creation(Creation(ws, request, m.ws, m.name))
 
     async def _finish_create(self, m: Machine, type_: str, p: dict[str, Any]) -> None:
         rid = p.get("request")
         c = self.creations.get(rid) if isinstance(rid, str) else None
         if not c or c.connector is not m.ws:
             return  # late, unknown, or from another connector
+        if bool(c.stream) != (type_ in (P.TERM_TAB_CREATED, P.TERM_TAB_CREATE_FAILED)):
+            return
         self._take_creation(rid)
+        if c.stream:
+            target = c.target(c.ui_request)
+            if type_ == P.TERM_TAB_CREATE_FAILED:
+                code = p.get("code")
+                if p.keys() != {"request", "code"} or code not in P.TAB_CREATE_ERRORS:
+                    code = "unconfirmed"
+                return await self._tab_failed(c.ui, target, code)
+            tab = p.get("tab")
+            if (
+                not c.snapshot
+                or not P.valid_tab(tab)
+                or p != dict(c.target(rid), tab=tab)
+                or tab["id"] in c.previous_ids
+                or tab not in self._tab_source(m, c.stream)
+            ):
+                return await self._unconfirmed(c)
+            await self._send(c.ui, P.frame(P.TERM_TAB_CREATED, dict(target, tab=tab)))
+            return
         if type_ == P.TERM_CREATE_FAILED:
             code = p.get("code")
             code = code if code in P.CREATE_ERRORS else "unconfirmed"
@@ -462,6 +600,16 @@ class TermRelay:
             room_tabs = p.get("room_tabs") is True and p.get("backend") == "zellij"
             if room_tabs:
                 registration["room_tabs"] = True
+            create_tabs = (
+                room_tabs
+                and p.get("create_tabs") is True
+                and (
+                    p.get("create") is True
+                    or (p.get("transport", "local") == "local" and "pair_id" not in p)
+                )
+            )
+            if create_tabs:
+                registration["create_tabs"] = True
             photo_epoch = None
             if p.get("photos") is True and p.get("backend", "zellij") == "zellij":
                 registration["photos"] = True
@@ -492,6 +640,7 @@ class TermRelay:
                 create=p.get("create") is True,
                 generation=generation,
                 room_tabs=room_tabs,
+                create_tabs=create_tabs,
                 photo_epoch=photo_epoch,
             )
             self.by_ws[ws] = name
@@ -534,7 +683,12 @@ class TermRelay:
             await self.management.result(m, type_, p)
             return
 
-        if type_ in (P.TERM_CREATED, P.TERM_CREATE_FAILED):
+        if type_ in (
+            P.TERM_CREATED,
+            P.TERM_CREATE_FAILED,
+            P.TERM_TAB_CREATED,
+            P.TERM_TAB_CREATE_FAILED,
+        ):
             await self._finish_create(m, type_, p)
             return
 
@@ -605,7 +759,7 @@ class TermRelay:
                 await self._close_stream(sid, reason, tell_connector=False)
             for rid in [r for r, c in self.creations.items() if c.connector is ws]:
                 if c := self._take_creation(rid):
-                    await self._create_failed(c.ui, c.ui_request, name, "unconfirmed")
+                    await self._unconfirmed(c)
 
     async def connector_disconnect(self, ws: WebSocket) -> None:
         if ws in self.by_ws:
@@ -645,6 +799,9 @@ class TermRelay:
 
         if type_ == P.TERM_CREATE:
             await self._request_create(ws, p)
+            return
+        if type_ == P.TERM_CREATE_TAB:
+            await self._request_tab(ws, p)
             return
 
         if type_ == P.TERM_MANAGE:
@@ -746,6 +903,8 @@ class TermRelay:
                 and not self.is_progress(m.name, session)
                 and P.opaque_id(viewer)
             )
+            if remember:
+                st.standalone = True
             await self._send(
                 m.ws,
                 P.frame(

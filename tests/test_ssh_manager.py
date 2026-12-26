@@ -173,6 +173,13 @@ def test_registration_requires_the_expected_computer_and_access(store: Store) ->
     local = bridge._registration(P.frame(P.TERM_REGISTER, payload))["payload"]
     assert local["pair_id"] == RID and local["pair_ticket"] == ticket
     assert local["token"] == ssh.TOKEN and local["transport"] == "ssh"
+    for allowed in (False, True):
+        paired = paired_ssh.PairedBridge(
+            URL, store, record(create=allowed), ticket, connected
+        )
+        offer = dict(hello, create=allowed, room_tabs=True, create_tabs=True)
+        forwarded = paired._registration(P.frame(P.TERM_REGISTER, offer))
+        assert forwarded["payload"]["create_tabs"] is allowed
     with pytest.raises(ValueError):
         asyncio.run(bridge.registered(P.frame(P.TERM_REGISTERED, {"ok": False})))
 

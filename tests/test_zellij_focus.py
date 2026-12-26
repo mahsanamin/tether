@@ -158,8 +158,8 @@ def test_solo_repeated_title_and_closed_tab_during_exit(
     if binary:
         sandbox.binary = binary
     version = sandbox.run("--version").stdout.strip()
-    if version not in ("zellij 0.43.1", "zellij 0.46.2"):
-        pytest.skip("Requires Zellij 0.43.1 or 0.46.2")
+    if version not in ("zellij 0.43.1", "zellij 0.46.1", "zellij 0.46.2"):
+        pytest.skip("Requires Zellij 0.43.1, 0.46.1 or 0.46.2")
     layout = sandbox.root / "solo.kdl"
     retire = sandbox.root / "retire"
     layout.write_text(
@@ -173,7 +173,7 @@ def test_solo_repeated_title_and_closed_tab_during_exit(
     )
     with (sandbox.root / "cfg/config.kdl").open("a") as config:
         config.write(f'default_layout "{layout}"\n')
-        if version == "zellij 0.46.2":
+        if version in ("zellij 0.46.1", "zellij 0.46.2"):
             config.write("show_setup_screen false\n")
     sandbox.run("attach", "--create-background", "unrelated").check_returncode()
     sandbox.wait_for("unrelated", present=True)

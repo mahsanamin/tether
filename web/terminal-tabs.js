@@ -1,9 +1,14 @@
 // A standalone choice always carries the connector's exact ID and name.
 // Older connectors can identify unique room tabs, even in a partial list.
-import { button, el, node } from "./dom.js?v=74";
-import { sameTab } from "./room-tabs.js?v=74";
-import { matches } from "./picker.js?v=74";
+import { button, el, node } from "./dom.js?v=75";
+import { requestId } from "./management.js?v=75";
+import { sameTab } from "./room-tabs.js?v=75";
+import { matches } from "./picker.js?v=75";
 
+const labels = new Map([
+  ["held", "Held"], ["exited", "Exited"], ["floating", "Floating pane"],
+  ["split", "Split panes"], ["synchronized", "Synchronized"],
+]);
 const validId = id => typeof id === "string" && /^[a-f0-9]{32}$/.test(id);
 const validName = name => typeof name === "string" && name && name === name.trim()
   && [...name].length <= 80 && !/[\p{C}\p{Zl}\p{Zp}]/u.test(name);
@@ -36,29 +41,95 @@ export function terminalTabs(machine, session) {
     });
   const tabs = !valid ? unavailable : standalone ? source
     : unavailable.map(t => source.find(s => s.name === t.name) || t);
+  const reasons = valid && standalone && Array.isArray(row.tab_reasons) && row.tab_reasons.length === tabs.length
+    ? tabs.map((t, i) => t.id ? null : labels.get(row.tab_reasons[i])) : [];
   const missing = tabs.filter(t => !t.id).length;
-  const help = !missing ? "" : missing === tabs.length
-    ? "The connector reported titles without verified tab IDs. Update the connector and any SSH bridge. Check for Zellij 0.43.1 or 0.46.2 and one live terminal pane per tab."
+  const help = !missing || reasons.some(Boolean) ? "" : missing === tabs.length
+    ? "The connector reported titles without verified tab IDs. Update the connector and any SSH bridge. Check for Zellij 0.43.1, 0.46.1 or 0.46.2 and one live terminal pane per tab."
     : !standalone && new Set(names).size < names.length
     ? "Update the connector to switch between tabs with the same title. Only verified tabs can open."
     : "Only verified tabs can open. Check for split, floating or synchronized panes.";
-  return { tabs, standalone, help };
+  const createHelp = machine.create_tabs !== true
+    ? machine.transport === "ssh"
+      ? "New tab needs updated connectors with new terminals allowed on both ends of SSH."
+      : "To create tabs, update the connector and enable --allow-new-tabs."
+    : !valid || !standalone ? "New tab needs a current Zellij tab list."
+    : tabs.length >= 200 ? "Close a tab in Zellij before creating another." : "";
+  return { tabs, standalone, help, createHelp, reasons };
 }
 
-export function createTerminalTabs({ current, inventory, select }) {
+export function createTerminalTabs({ current, inventory, select, send, notify }) {
   const trigger = el("term-tabs"), dialog = el("term-tabs-dialog");
   const filter = el("term-tabs-filter"), list = el("term-tabs-list"), status = el("term-tabs-status");
-  let owner, stamp;
+  const create = el("term-tabs-new");
+  const uncertain = "New tab not confirmed. It may exist. Check the tab list before trying again.";
+  let owner, stamp, pending, outcome, unsure;
 
   function dismiss() {
+    if (pending) pending.switchOnSuccess = false;
+    // Losing the stream can close this dialog immediately after the warning.
+    if (owner && unsure && (!owner.stream || current() !== owner)) {
+      notify(owner.session + " on " + owner.machine + ". " + outcome);
+    }
     if (dialog.open) dialog.close();
     owner = null;
   }
 
+  function result(type, p) {
+    if (!pending || !Object.entries(pending.target).every(([k, v]) => p[k] === v)) return;
+    const job = pending;
+    clearTimeout(job.timer);
+    pending = null;
+    const here = current() === job.view && job.view.stream === p.stream;
+    const state = here ? inventory(job.view) : null;
+    const tab = type === "term_tab_created" && state?.standalone && validId(p.tab?.id)
+      && Object.keys(p.tab).length === 2 && !job.ids.has(p.tab.id)
+      && state.tabs.find(t => sameTab(t, p.tab));
+    if (tab && job.switchOnSuccess && dialog.open && owner === job.view) {
+      dismiss();
+      select(tab);
+      return;
+    }
+    const failed = type === "term_tab_create_failed";
+    const message = tab ? tab.name + " was created. Choose it in Tabs."
+      : failed && p.message ? p.message : uncertain;
+    if (here && dialog.open && owner === job.view) {
+      outcome = message;
+      unsure = !tab && (!failed || p.code === "unconfirmed");
+      draw();
+    } else {
+      notify(p.session + " on " + p.machine + ". " + message);
+      draw();
+    }
+  }
+
+  function interrupted() {
+    if (pending) result("term_tab_create_failed", { ...pending.target, code: "unconfirmed", message: uncertain });
+  }
+
+  create.onclick = () => {
+    if (pending || unsure || !dialog.open || !owner?.stream || current() !== owner) return;
+    const { tabs, createHelp } = inventory(owner);
+    if (createHelp !== "") return draw();
+    const { machine, session, stream } = owner;
+    const target = { request: requestId(), machine, session, stream };
+    pending = { target, view: owner, ids: new Set(tabs.map(t => t.id)), switchOnSuccess: true,
+      timer: setTimeout(interrupted, 40000) };
+    draw();
+    if (!send("term_create_tab", target)) result("term_tab_create_failed",
+      { ...target, code: "offline", message: "Offline. No tab was requested." });
+  };
+
   function draw(reveal = false) {
     if (!dialog.open || !owner) return;
-    const { tabs, help } = inventory(owner);
-    const next = JSON.stringify([tabs, help, filter.value, owner.stream]);
+    const { tabs, help, createHelp, reasons = [] } = inventory(owner);
+    create.disabled = !!pending || unsure || !owner.stream || createHelp !== "";
+    const native = reasons.some(Boolean) ? owner.tab
+      ? "Choose Show full session to use Zellij controls for disabled tabs."
+      : "Close Tabs to use Zellij controls for disabled tabs." : "";
+    const feedback = pending ? (pending.view === owner ? "Creating a new shell tab…" : "Another tab is being created.")
+      : outcome || help || [native, createHelp].filter(Boolean).join(" ");
+    const next = JSON.stringify([tabs, reasons, feedback, filter.value, owner.stream]);
     if (stamp === next) return;
     stamp = next;
     const before = list.contains(document.activeElement) && document.activeElement.value;
@@ -80,7 +151,7 @@ export function createTerminalTabs({ current, inventory, select }) {
       row.disabled = !tab.id;
       row.value = tab.id || "";
       row.append(node("span", number, "term-tab-number"), node("bdi", tab.name));
-      if (!tab.id) row.append(node("small", "Unavailable"));
+      if (!tab.id) row.append(node("small", reasons[index] || "Unavailable"));
       else if (owner.stream && sameTab(owner.tab, tab)) {
         selected = row;
         row.setAttribute("aria-current", "true");
@@ -91,7 +162,7 @@ export function createTerminalTabs({ current, inventory, select }) {
     });
     const count = list.childElementCount;
     list.hidden = !count;
-    status.textContent = query && !count ? "No matching tabs. Try another name." : help
+    status.textContent = (query && !count && !pending && !outcome ? "No matching tabs. Try another name." : feedback)
       || (query ? count + " of " + tabs.length + " tabs" : tabs.length === 1 ? "1 tab" : tabs.length + " tabs");
     if (before) (focused || el("term-tabs-close")).focus({ preventScroll: true });
     if (reveal || query) list.scrollTop = 0;
@@ -110,6 +181,8 @@ export function createTerminalTabs({ current, inventory, select }) {
     const t = current();
     if (!t || trigger.disabled || dialog.open) return;
     owner = t;
+    outcome = "";
+    unsure = false;
     el("term-more").open = false;
     el("term-tabs-target").textContent = t.session + " on " + t.machine;
     el("term-tabs-session").hidden = !t.tab;
@@ -143,5 +216,5 @@ export function createTerminalTabs({ current, inventory, select }) {
       : index < 0 ? buttons.length - 1 : Math.max(0, index - 1);
     buttons[next]?.focus();
   };
-  return { update, dismiss };
+  return { update, dismiss, result, interrupted };
 }
