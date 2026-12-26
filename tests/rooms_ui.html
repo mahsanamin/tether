@@ -100,10 +100,9 @@ async function check(width, theme) {
   const tab = name => ({name,id:(name === "shell" ? "a" : "b").repeat(32)});
   const session = name => ({name,tabs:[name],room_tabs:[tab(name)],exited:false});
   const tabChoice = (machine, name) => JSON.stringify([machine,name,tab(name).id,name]);
-  const pickTab = (select, name) => {
-    select.value = tabChoice("studio", name);
-    select.dispatchEvent(new w.Event("change", {bubbles:true}));
-  };
+  const tabRows = field => [...field.querySelectorAll('[role="option"]')];
+  const pinned = field => field.querySelector('[aria-selected="true"]')?.value;
+  const pickTab = (field, name) => tabRows(field).find(row => row.value === tabChoice("studio", name)).click();
   const machine = {name:"studio",room_tabs:true,sessions:[session("code"),session("shell")],providers:["codex"],projects:["demo"],prompts:[]};
   const welcome = () => receive("welcome",{legacy:false,terminals:{machines:[machine]}});
   welcome();
@@ -114,11 +113,12 @@ async function check(width, theme) {
     // Create room: empty by default, or with one agent and an optional pin.
     const f = el("room-form").elements, note = () => el("form-error").textContent;
     const set = (name, value) => {
-      f[name].value = name === "terminal" && value ? tabChoice(f.machine.value,value) : value;
+      if (name === "terminal") return value ? pickTab(f.terminal, value) : f.terminal.querySelector(".tab-info button").click();
+      f[name].value = value;
       f[name].dispatchEvent(new w.Event("change",{bubbles:true}));
     };
     const start = value => [...f.start].find(r => r.value === value).click();
-    const names = input => [...input.options].map(o => o.value && input === f.terminal ? JSON.parse(o.value)[1] : o.value).join();
+    const names = field => tabRows(field).map(row => JSON.parse(row.value)[1]).join();
     const terms = (...machines) => receive("term_machines",{machines});
     const count = sent.length;
     const studio = {...machine,transport:"local",projects:["demo","site"],sessions:[session("code"),session("shell"),
@@ -140,10 +140,10 @@ async function check(width, theme) {
     terms(studio, lab);
     assert(f.machine.value === "studio" && !note() && !el("room-submit").disabled && el("agent-fields").offsetHeight, "first machine appears");
     assert([...f.machine.options].map(o => o.text).join() === "studio · local,lab · SSH", "local and SSH machines");
-    assert(names(f.terminal) === ",code,shell" && !f.terminal.value && f.permission.value === "read-only", "live sessions, no pin, read only");
+    assert(names(f.terminal) === "code,shell" && !pinned(f.terminal) && f.permission.value === "read-only", "live sessions, no pin, read only");
     set("terminal","code");
     set("machine","lab");
-    assert(!f.terminal.value && names(f.terminal) === ",code", "a pin never follows to another machine");
+    assert(!pinned(f.terminal) && names(f.terminal) === "code", "a pin never follows to another machine");
     set("machine","studio");
     set("permission","workspace-write");
     set("project","site");
@@ -152,14 +152,15 @@ async function check(width, theme) {
     // A pinned session that ends is named, and blocks saving until changed.
     set("terminal","code");
     terms({...studio,sessions:[session("shell")]}, lab);
-    assert(note().includes("tab is unavailable") && el("room-submit").disabled && f.terminal.value === tabChoice("studio","code"), "stale pin");
+    assert(note().includes("tab is unavailable") && el("room-submit").disabled && !pinned(f.terminal) &&
+      names(f.terminal) === "shell" && f.terminal.querySelector(".tab-info").textContent.includes("code"), "stale pin");
     set("terminal","");
-    assert(!note() && !el("room-submit").disabled && names(f.terminal) === ",shell", "stale pin cleared");
+    assert(!note() && !el("room-submit").disabled && names(f.terminal) === "shell", "stale pin cleared");
     // The selected machine leaves. Nothing else is picked in its place.
     set("terminal","shell");
     set("permission","workspace-write");
     terms(lab);
-    assert(!f.machine.value && !f.terminal.value && f.permission.value === "read-only" &&
+    assert(!f.machine.value && !pinned(f.terminal) && f.permission.value === "read-only" &&
       note().includes("machine and terminal again"), "machine leaves");
     f.title.value = "Release planning";
     f.name.value = "reviewer";
@@ -199,7 +200,7 @@ async function check(width, theme) {
     el("room-form").dispatchEvent(new w.Event("submit",{cancelable:true}));
     assert(sent.length === count + 1, "repeat submission ignored");
     receive("room_error",{request_id,message:"Terminal unavailable on this machine"});
-    assert(dialog.open && note().includes("Terminal unavailable") && f.name.value === "reviewer" && f.terminal.value === tabChoice("studio","shell"), "refused setup keeps its choices");
+    assert(dialog.open && note().includes("Terminal unavailable") && f.name.value === "reviewer" && pinned(f.terminal) === tabChoice("studio","shell"), "refused setup keeps its choices");
     set("terminal","");
     assert(!note() && !el("room-submit").disabled, "changing a choice clears the refusal");
     start("empty");
@@ -216,7 +217,7 @@ async function check(width, theme) {
     // Add agent has the same chooser, with the pin under More options.
     if (width <= 1100) click("toggle-agents");
     click("add-agent");
-    assert(!el("start-field").offsetHeight && !el("more-fields").open && !f.terminal.value && names(f.terminal) === ",code,shell" && el("agent-fields").offsetHeight, "Add agent has no pin by default");
+    assert(!el("start-field").offsetHeight && !el("more-fields").open && !pinned(f.terminal) && names(f.terminal) === "code,shell" && el("agent-fields").offsetHeight, "Add agent has no pin by default");
     click("room-cancel");
     terms(machine);
     receive("rooms_state",{rooms:[]});
@@ -1087,7 +1088,11 @@ async function check(width, theme) {
   state();
   assert(qbox.hidden, "no cards left");
   action("Change pin").click();
-  assert(el("link-session").value === tabChoice("studio","shell") && el("save-link").textContent === "Save", "current pin");
+  assert(pinned(el("link-session")) === tabChoice("studio","shell") && el("save-link").textContent === "Save" && el("save-link").disabled, "current pin");
+  const scope = el("link-session-filter");
+  scope.value = JSON.stringify(["studio","code"]);
+  scope.dispatchEvent(new w.Event("change",{bubbles:true}));
+  assert(!pinned(el("link-session")) && el("save-link").disabled, "session filter never repins");
   pickTab(el("link-session"), "code");
   click("save-link");
   assert(last().type === "room_agent_terminal" && last().payload.terminal === "code", "change pin");
