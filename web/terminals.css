@@ -346,3 +346,40 @@
   #term-view .term-bar {gap:4px;padding-inline:6px}
   #term-view .term-bar .term-btn {padding-inline:6px;font-size:12px}
 }
+
+/* Standalone tab picker. Only the rows scroll, including in full screen. */
+#term-view #term-note[data-tab] {max-width:100%;white-space:nowrap}
+#term-view #term-tabs {min-height:44px;min-width:44px;color:var(--accent-strong);border-color:var(--accent-line);background:var(--accent-soft)}
+#term-tabs-dialog {
+  width:min(470px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 32px);
+  padding:0;border:1px solid var(--border);border-radius:var(--r-lg);
+  color:var(--text);background:var(--surface);box-shadow:var(--shadow-modal);overflow-wrap:anywhere;
+}
+#term-tabs-dialog[open] {display:flex;flex-direction:column}
+#term-tabs-dialog::backdrop {background:#060b1399}
+#term-tabs-dialog header {display:flex;gap:12px;align-items:center;justify-content:space-between;padding:14px 16px 12px}
+#term-tabs-title {font-size:20px;margin:0}
+#term-tabs-target,#term-tabs-status {font-size:14px;line-height:1.4;color:var(--muted)}
+#term-tabs-target {max-height:2.8em;overflow:auto}
+#term-tabs-close {min-height:44px}
+#term-tabs-session {margin:8px 16px 14px;min-height:46px;font-size:15px;color:var(--accent-strong)}
+#term-tabs-filter {min-width:0;margin:0 16px 10px;padding:10px 12px;min-height:44px;font-size:16px;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:9px}
+#term-tabs-status {padding:0 16px 12px}
+#term-tabs-list {overflow:auto;overscroll-behavior:contain;padding:4px 8px 8px;border-top:1px solid var(--border);max-height:62dvh}
+#term-tabs-list button {
+  display:flex;align-items:center;gap:12px;text-align:start;width:100%;min-height:56px;padding:10px;
+  border:0;background:transparent;font-size:16px;line-height:1.4;font-weight:550;border-radius:10px;cursor:pointer;
+}
+.term-tab-number {flex:none;min-width:32px;padding:5px;text-align:center;font-size:14px;font-variant-numeric:tabular-nums;border-radius:8px;color:var(--muted);background:var(--surface-2)}
+#term-tabs-list bdi {flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+#term-tabs-list small {font-size:13px;font-weight:500;color:var(--muted)}
+#term-tabs-list button:disabled {color:var(--muted);cursor:default}
+#term-tabs-list button:enabled:is(:hover,:focus-visible) {background:var(--surface-2)}
+#term-tabs-list button[aria-current] {background:var(--accent-soft)}
+#term-tabs-list [aria-current] small {color:var(--accent-strong);font-weight:650}
+#term-tabs-list [aria-current] .term-tab-number {background:#116e4b;color:white}
+#term-tabs-dialog :focus-visible,#term-tabs:focus-visible {outline:2px solid var(--accent-strong);outline-offset:-2px}
+@media(max-width:380px) {
+  #term-view .term-controls:has(#term-tabs:not([hidden])) .term-btn {padding-inline:4px}
+  #term-view .term-controls:has(#term-tabs:not([hidden])) #term-more>summary::after {display:none}
+}

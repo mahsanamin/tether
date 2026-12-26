@@ -1,4 +1,4 @@
-"""Bind one Room attachment to a verified live Zellij tab on the connector."""
+"""Bind a scoped attachment to a verified live Zellij tab on the connector."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import os
 import re
 import stat
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -63,36 +63,42 @@ def _blocks(text: str, kind: str) -> list[dict[str, str]]:
     return entries
 
 
-def _targets(text: str, identity: str, names: list[str]) -> list[Target]:
+def _layout(
+    text: str, identity: str, names: list[str], *, require_tab_id: bool = False
+) -> tuple[list[str], dict[int, Target]]:
     """A single live, unambiguous interactive pane identifies the selected tab.
 
     QueryTabNames returns internal order, not visual position after moves.
     Resolve pane IDs through metadata, comparing exact names with the live list.
     """
-    tabs = _blocks(text, "tab")
+    tabs = sorted(_blocks(text, "tab"), key=lambda t: int(t["position"]))
     panes = _blocks(text, "pane")
-    if not 0 < len(names) <= 50 or sorted(names) != sorted(
-        json.loads(t["name"]) for t in tabs
+    ordered = [json.loads(t["name"]) for t in tabs]
+    native = [int(t["tab_id"]) for t in tabs if "tab_id" in t]
+    if (
+        not 0 < len(names) <= P.MAX_SESSION_TABS
+        or sorted(names) != sorted(ordered)
+        or any(t["position"] != str(i) for i, t in enumerate(tabs))
+        or ((require_tab_id or native) and len(set(native)) != len(tabs))
+        or any(not 0 <= tid < 2**32 for tid in native)
     ):
-        return []
-    result = []
-    for t in tabs:
-        name = json.loads(t["name"])
+        return [], {}
+    result = {}
+    counts = Counter(int(p["id"]) for p in panes if p["is_plugin"] == "false")
+    selectable = defaultdict(list)
+    for p in panes:
+        if p["is_selectable"] == "true" and p["is_suppressed"] == "false":
+            selectable[p["tab_position"]].append(p)
+    for index, t in enumerate(tabs):
+        name = ordered[index]
         if (
-            names.count(name) != 1
-            or t["is_sync_panes_active"] != "false"
+            t["is_sync_panes_active"] != "false"
             or t["are_floating_panes_visible"] != "false"
             or t["selectable_tiled_panes_count"] != "1"
             or t["selectable_floating_panes_count"] != "0"
         ):
             continue
-        matches = [
-            p
-            for p in panes
-            if p["tab_position"] == t["position"]
-            and p["is_selectable"] == "true"
-            and p["is_suppressed"] == "false"
-        ]
+        matches = selectable[t["position"]]
         if len(matches) != 1 or any(
             matches[0][k] != "false"
             for k in ("is_plugin", "is_suppressed", "is_floating", "exited", "is_held")
@@ -100,11 +106,7 @@ def _targets(text: str, identity: str, names: list[str]) -> list[Target]:
             continue
         pane = matches[0]
         pid = int(pane["id"])
-        if (
-            not 0 <= pid < 2**32
-            or sum(p["id"] == pane["id"] and p["is_plugin"] == "false" for p in panes)
-            != 1
-        ):
+        if not 0 <= pid < 2**32 or counts[pid] != 1:
             continue
         tid = int(t["tab_id"]) if "tab_id" in t else None
         digest = hashlib.blake2s(
@@ -114,8 +116,27 @@ def _targets(text: str, identity: str, names: list[str]) -> list[Target]:
         rows, top = int(t["display_area_rows"]), int(pane["pane_y"])
         bottom = rows - top - int(pane["pane_rows"])
         if P.valid_tab(tab) and 0 <= top < rows and 0 <= bottom < rows:
-            result.append(Target(tab, pid, top, bottom, rows, tid))
-    return result
+            result[index] = Target(tab, pid, top, bottom, rows, tid)
+    return ordered, result
+
+
+def _room_targets(ordered: list[str], targets: dict[int, Target]) -> list[Target]:
+    if len(ordered) > P.MAX_ROOM_TABS:
+        return []
+    counts = Counter(ordered)
+    return [target for i, target in targets.items() if counts[ordered[i]] == 1]
+
+
+def _targets(
+    text: str,
+    identity: str,
+    names: list[str],
+    *,
+    standalone: bool = False,
+    require_tab_id: bool = False,
+) -> list[Target]:
+    ordered, targets = _layout(text, identity, names, require_tab_id=require_tab_id)
+    return list(targets.values()) if standalone else _room_targets(ordered, targets)
 
 
 def _safe_session(name: str) -> bool:
@@ -275,10 +296,38 @@ class Directory:
         identity = f"{session}:{socket}:{info.st_dev}:{info.st_ino}:{info.st_ctime_ns}"
         return identity, data.decode()
 
-    def targets(self, session: str, names: list[str]) -> list[Target]:
+    def report(self, session: str, names: list[str]) -> dict:
+        """Keep every display position, even if only some panes can be verified."""
         try:
             identity, text = self.metadata_for(session)
-            return _targets(text, identity, names)
+            ordered, targets = _layout(
+                text, identity, names, require_tab_id=self.socket_id is not None
+            )
+        except (OSError, ValueError, TypeError, KeyError, IndexError, RecursionError):
+            return {}
+        if not ordered:
+            return {}
+        rows = [
+            targets[i].tab if i in targets else dict(name=name)
+            for i, name in enumerate(ordered)
+        ]
+        report = dict(tabs=ordered, session_tabs=rows)
+        if unique := _room_targets(ordered, targets):
+            report["room_tabs"] = [t.tab for t in unique]
+        return report
+
+    def targets(
+        self, session: str, names: list[str], *, standalone: bool = False
+    ) -> list[Target]:
+        try:
+            identity, text = self.metadata_for(session)
+            return _targets(
+                text,
+                identity,
+                names,
+                standalone=standalone,
+                require_tab_id=self.socket_id is not None,
+            )
         except (OSError, ValueError, TypeError, KeyError, IndexError, RecursionError):
             return []
 
@@ -360,8 +409,11 @@ class TabAttachment:
         rows: int,
         cols: int,
         instance: Instance | None,
+        *,
+        standalone: bool = False,
     ) -> None:
         self.directory, self.session, self.tab = directory, session, tab
+        self.standalone = standalone
         self.rows, self.cols = rows, cols
         self.instance = instance
         self.typing = self.progress = self.ready = self.closed = False
@@ -375,9 +427,12 @@ class TabAttachment:
     def live(self) -> bool:
         return self.ready and not self.closed and not self.client.closed
 
-    async def _targets(self) -> list[Target]:
-        names = await self.client.names()
-        return await asyncio.to_thread(self.directory.targets, self.session, names)
+    async def _targets(self, names: list[str] | None = None) -> list[Target]:
+        if names is None:
+            names = await self.client.names()
+        return await asyncio.to_thread(
+            self.directory.targets, self.session, names, standalone=self.standalone
+        )
 
     def _selected(self, targets: list[Target]) -> Target:
         hits = [t for t in targets if t.tab == self.tab]
@@ -388,9 +443,7 @@ class TabAttachment:
     async def check_target(self, names: list[str]) -> None:
         # Check the owned socket and current metadata before connecting. The
         # second check uses the live listing on that connection.
-        self._selected(
-            await asyncio.to_thread(self.directory.targets, self.session, names)
-        )
+        self._selected(await self._targets(names))
 
     async def start(self) -> None:
         if isinstance(self.client, modern.PaneClient):
@@ -425,7 +478,9 @@ class TabAttachment:
         if isinstance(self.client, modern.PaneClient):
             if target.tab_id is None:
                 raise TabUnavailable(UNAVAILABLE)
-            await self.client.verify(self.tab["name"], target.tab_id, target.pane)
+            await self.client.verify(
+                self.tab["name"], target.tab_id, target.pane, standalone=self.standalone
+            )
             return target
         if (await self.client.clients()).get(self.owner) != target.pane:
             raise TabUnavailable(UNAVAILABLE)

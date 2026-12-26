@@ -56,10 +56,11 @@ function serverFor(modern) {
     if (type === "rooms_list" && !s.holdRooms) return void queueMicrotask(() => c.receive("rooms_state", {rooms:list(),...(modern && p.features ? {features:FEATURES} : {})}));
     if (type === "term_open" || type === "term_open_tab") {
       if (type === "term_open_tab") {
-        assert(!("viewer" in p), "a Room tab never uses standalone focus");
+        assert(!("viewer" in p), "a scoped tab never uses whole-session focus");
         const row = s.host(p.machine)?.sessions.find(t => t.name === p.session);
-        assert(modern && row?.room_tabs.some(t => t.id === p.tab.id && t.name === p.tab.name), "exact advertised tab");
-      } else assert(!p.tab,"plain open cannot carry a tab");
+        const tabs = p.standalone === true ? row?.session_tabs : row?.room_tabs;
+        assert(modern && tabs?.some(t => t.id && t.id === p.tab.id && t.name === p.tab.name), "exact advertised tab");
+      } else assert(!p.tab && !("standalone" in p),"plain open cannot carry a tab");
       if (c.slow) return void (c.slow = [p]);
       const id = "s" + ++s.serial;
       c.streams.set(id, {...p,typing:false});
@@ -204,7 +205,8 @@ async function check(width, theme) {
   a.pick("@Designer");
   assert(a.at() === "build on lab" && a.viewOnly() && a.text("term-name") === "Designer · build · lab" &&
     a.text("term-note") === "@Designer · View only" && !a.shown("term-close") && a.shown("return-room"), "active agent and one way back");
-  assert(a.last("term_open_tab").tab.id === release.agents[2].tab.id && !a.count("term_open"), "scoped stream");
+  assert(a.last("term_open_tab").tab.id === release.agents[2].tab.id && !a.count("term_open")
+    && !a.shown("term-tabs") && !("standalone" in a.last("term_open_tab")), "Room stream stays pinned");
   a.el("term-more").open = true;
   assert(!a.shown("term-attach") && !a.shown("term-manage") && !a.shown("term-room"), "no whole session controls");
   a.el("term-more").open = false;
@@ -324,7 +326,7 @@ async function check(width, theme) {
   assert(a.viewOnly() && a.at() === PROGRESS + " on studio", "progress opened from card");
   a.click("nav-terms");
   a.global(PROGRESS,"studio");
-  assert(standalone() && !a.shown("term-type") && !a.shown("term-room") && a.viewOnly(), "progress is still read only in Terminals");
+  assert(standalone() && !a.shown("term-type") && !a.shown("term-room") && !a.shown("term-tabs") && a.viewOnly(), "progress is still read only in Terminals");
   a.click("term-close");
 
   // The attach command: one quoted name, for the computer that has it.
@@ -2063,6 +2065,105 @@ async function storageOff(theme) {
   a.gone();
 }
 
+async function standaloneTabs(width, theme) {
+  const s = serverFor(true);
+  const tabs = Array.from({length:91}, (_, i) => ({
+    name:i === 4 || i === 80 ? "Duplicate" : i === 90 ? "x".repeat(80) : "Task " + (i + 1),
+    id:(i + 1).toString(16).padStart(32, "0"),
+  }));
+  delete tabs[1].id;
+  const build = {name:"pipeline", exited:false, tabs:tabs.map(t => t.name), session_tabs:tabs};
+  s.host("studio").sessions.push(build);
+  const legacy = s.host("lab").sessions[0];
+  legacy.tabs.push("No ID");
+  const a = await browser(s, width, theme), {click, el, shown, text, fill, last, count} = a;
+  const rows = () => [...el("term-tabs-list").children];
+  const full = () => el("term-open").hasAttribute("data-full");
+  const typing = () => [...a.streams.values()][0]?.typing && el("term-type").getAttribute("aria-pressed") === "true";
+  click("nav-terms");
+  click("start-typing");
+  a.global("pipeline", "studio");
+  const viewer = last("term_open").viewer, address = a.w.location.hash;
+  assert(typing() && shown("term-tabs") && el("term-tabs").offsetHeight >= 44, "Tabs is a visible touch target");
+  click("term-tabs");
+  assert(!shown("term-tabs-session") && rows().length === 91 && rows()[1].disabled, "unverified rows keep their places");
+  assert(rows().every(b => b.offsetHeight >= 48) && el("term-tabs-list").scrollHeight > el("term-tabs-list").clientHeight, "large scrollable rows");
+  a.key(el("term-tabs-close"), "End");
+  assert(a.doc.activeElement === rows().at(-1), "keyboard can reach the last tab");
+  a.fits("long standalone tab titles");
+  click("term-tabs-close");
+  click("term-full");
+  fill("term-line", "local draft");
+  click("term-tabs");
+  a.key(el("term-tabs-filter"), "Escape");
+  assert(full() && !shown("term-tabs-dialog") && el("term-line").value === "local draft", "dismissing Tabs leaves the view intact");
+  click("term-tabs");
+  fill("term-tabs-filter", "duplicate");
+  assert(rows().length === 2 && rows()[1].firstChild.textContent === "81", "duplicates retain their visual positions");
+  a.slow = true;
+  rows()[1].click();
+  const [payload] = a.slow;
+  assert(payload.standalone === true && payload.tab.id === tabs[80].id && a.viewOnly() && full()
+    && !el("term-line").value && !a.keys.length && !el("term-tabs-dialog").open, "no keys or grant during verification");
+  a.slow = null;
+  s.handle(a, {type:"term_open_tab", payload});
+  assert(typing() && full() && a.identifies() && text("term-note").includes("81") && a.w.location.hash === address, "verified tab keeps the standalone context");
+  if (width <= 720) assert(shown("term-keys") && shown("term-text"), "mobile controls follow the new grant");
+  click("term-tabs");
+  const selected = el("term-tabs-list").querySelector("[aria-current]");
+  assert(selected === rows()[80] && el("term-tabs-list").scrollTop > 0 && shown("term-tabs-session"), "current tab revealed in the full list");
+  selected.click();
+  assert(count("term_open_tab") === 1 && typing(), "selecting the active row does not reopen it");
+  fill("term-line", "only here");
+  click("term-send");
+  eq(a.keys.splice(0), [["studio","pipeline","only here"]], "only explicit text goes to the selected tab");
+  a.hide(true);
+  a.hide(false);
+  assert(last("term_open_tab").tab.id === tabs[80].id && typing(), "a visible return verifies the same ID");
+  if (!full()) click("term-full");
+  click("term-type");
+  click("term-tabs");
+  rows()[4].click();
+  assert(last("term_open_tab").tab.id === tabs[4].id && a.viewOnly() && full(), "manual off follows the next switch");
+  click("term-tabs");
+  click("term-tabs-session");
+  assert(last("term_open").viewer === viewer && full() && a.viewOnly() && el("start-typing").checked, "return to native controls keeps manual off");
+  a.global("build", "lab");
+  click("term-tabs");
+  assert(rows().length === 2 && rows()[1].disabled && !rows()[0].disabled, "partial room_tabs support");
+  rows()[0].click();
+  assert(!("standalone" in last("term_open_tab")) && last("term_open_tab").tab.id === legacy.room_tabs[0].id && typing(), "legacy verified ID uses the existing scoped request");
+  a.global("pipeline", "studio");
+  assert(![...a.streams.values()][0].tab && typing(), "full session clears the remembered tab without changing the preference");
+  click("start-typing");
+  if (!typing()) click("term-type");
+  click("term-tabs");
+  rows().at(-1).click();
+  assert(typing() && !el("start-typing").checked, "the current grant follows the switch without setting a preference");
+  a.fits("selected long tab");
+  click("term-tabs");
+  click("term-tabs-session");
+  assert(typing() && !el("start-typing").checked, "the current grant follows the return to the full session");
+
+  click("term-tabs");
+  const removed = rows()[4];
+  delete tabs[4].id;
+  s.publish();
+  removed.click();
+  assert(rows()[4].disabled && el("term-tabs-dialog").open, "a retired row cannot open a replacement by position");
+  rows()[80].click();
+  assert(typing(), "another verified row remains selectable");
+  const whole = count("term_open");
+  delete build.session_tabs;
+  s.publish();
+  assert(a.viewOnly() && !a.streams.size && count("term_open") === whole, "a missing ID does not fall back to a whole session");
+  click("term-tabs");
+  assert(rows().every(b => b.disabled) && text("term-tabs-status").includes("verified tab IDs") && shown("term-tabs-session"), "titles only explain how to recover");
+  click("term-tabs-session");
+  assert(a.at() === "pipeline on studio" && a.viewOnly() && !a.keys.length, "recovery is explicit and sends no keys");
+  a.gone();
+}
+
 // Older peers can still use ordinary Terminals. No room pin is opened as a session.
 async function older(width, theme) {
   const server = serverFor(false), a = await browser(server, width, theme);
@@ -2076,6 +2177,9 @@ async function older(width, theme) {
   a.el("create-machine").dispatchEvent(new a.w.Event("change"));
   a.click("create-submit");
   assert(a.streams.size === 1 && a.viewOnly(), "old standalone open");
+  a.click("term-tabs");
+  assert(a.shown("term-tabs-dialog") && a.text("term-tabs-status").includes("Update"), "older connector guidance");
+  a.click("term-tabs-close");
   a.click("term-type");
   assert([...a.streams.values()][0].typing, "old standalone manual grant");
   a.click("term-close");
@@ -2087,6 +2191,7 @@ try {
   const widths = [390, 900, 1440];
   for (const width of widths) await check(width, theme).catch(e => { e.message = width + ": " + e.message; throw e; });
   await older(390, theme);
+  for (const width of [320,390,1440]) await standaloneTabs(width, theme);
   for (const width of [320,390,1440]) await sessionBrowser(width, theme);
   for (const width of [390,1440]) await terminalSidebar(width, theme);
   for (const width of [390,1440]) await photos(width, theme);

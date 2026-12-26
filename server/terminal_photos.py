@@ -61,7 +61,7 @@ class TerminalPhotos:
             m
             and m.ws is st.connector
             and not st.opening
-            and (not st.tab or self.relay.has_tab(st.machine, st.session, st.tab))
+            and self.relay.stream_tab_available(st)
             and m.photo_epoch
             and m.complete
             and self.relay.streams.get(st.id) is st

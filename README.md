@@ -76,9 +76,13 @@ on a phone. With a terminal open, the sidebar shows the current session
 and its computer. Choose ☆ to star it, or filter **Other live sessions**
 by session or computer. Use **Recent** in the heading to jump back or
 **Switch session** to browse the full list.
-Each browser tab can [return to the
-Zellij tab you selected](docs/rooms.md#switch-sessions-and-start-typing)
-in each session. Select **Start with typing on** if you
+
+Choose [**Tabs**](docs/rooms.md#switch-zellij-tabs) in an open terminal,
+even in full screen or with Zellij's tab bar hidden. Filter the list and
+tap a numbered row. **Tabs** stays available to switch again or **Show full
+session** for split panes and native controls. Each browser tab can return
+to its own verified selection in each session.
+Select **Start with typing on** if you
 want to type when you open a running session, including from a link.
 Checking it in **More** also enables typing in that session now.
 Typing returns after switching apps, reconnecting or reloading the same

@@ -3,7 +3,7 @@ sessions you want to see in tether.
 
 It dials out to tether (so the machine needs no open port and tether holds no SSH
 keys) and reports the machine's Zellij sessions every few seconds. A whole
-session uses `zellij attach <session>` in a pseudo-terminal. A focused room
+session uses `zellij attach <session>` in a pseudo-terminal. A focused
 tab uses the local Zellij socket and verifies the selected terminal pane.
 Tether itself only relays. This connector runs commands on this machine.
 
@@ -324,14 +324,14 @@ class Zellij:
                 except OSError:
                     return
                 names = tabs.splitlines()
-                s["tabs"] = [t.strip()[:80] for t in names if t.strip()][:50]
+                s["tabs"] = [t.strip()[:80] for t in names if t.strip()][
+                    : P.MAX_SESSION_TABS
+                ]
                 directory = self.tab_dirs.get(s["name"])
                 if directory and names == s["tabs"]:
-                    targets = await asyncio.to_thread(
-                        directory.targets, s["name"], names
+                    s.update(
+                        await asyncio.to_thread(directory.report, s["name"], names)
                     )
-                    if targets:
-                        s["room_tabs"] = [t.tab for t in targets]
 
         await asyncio.gather(*(list_tabs(s) for s in sessions[:200]))
         return sessions, None
@@ -619,6 +619,7 @@ class Connector:
             item.pop("manage_id", None)
             if not self.room_tabs or err:
                 item.pop("room_tabs", None)
+                item.pop("session_tabs", None)
             name = item["name"]
             instance = self.backend.owned.get(name)
             if self.generation and instance and not err:
@@ -642,6 +643,7 @@ class Connector:
                 if item.get("tabs"):
                     size = len(json.dumps(item))
                     item.pop("room_tabs", None)
+                    item.pop("session_tabs", None)
                     item["tabs"] = []
                     excess -= size - len(json.dumps(item))
             encoded = json.dumps(sessions, sort_keys=True)
@@ -713,7 +715,7 @@ class Connector:
             if att.session in self.changing
             or (
                 isinstance(att, TabAttachment)
-                and not self._listed_tab(att.session, att.tab)
+                and not self._listed_tab(att.session, att.tab, att.standalone)
             )
             or (
                 att.instance and self.backend.owned.get(att.session) is not att.instance
@@ -878,16 +880,15 @@ class Connector:
             if len(self.focus) > 256:
                 self.focus.popitem(last=False)
 
-    def _listed_tab(self, session: str, tab: object) -> bool:
+    def _listed_tab(self, session: str, tab: object, standalone: bool = False) -> bool:
+        listing = P.session_tabs if standalone else P.listed_tabs
         return bool(
             self.room_tabs
             and P.valid_tab(tab)
             and session not in self.changing
             and not P.PROGRESS_RE.fullmatch(session)
             and not P.target_error({"session": session}, self.sessions)
-            and any(
-                s["name"] == session and tab in P.listed_tabs(s) for s in self.sessions
-            )
+            and any(s["name"] == session and tab in listing(s) for s in self.sessions)
         )
 
     async def _watch_tab(self, sid: str, att: TabAttachment, names: list[str]) -> None:
@@ -897,7 +898,7 @@ class Connector:
                 await att.check_target(names)
                 async with att.client:
                     await att.start()
-                    if not self._listed_tab(att.session, att.tab):
+                    if not self._listed_tab(att.session, att.tab, att.standalone):
                         return
                     att.client.query_timeout = 2
                     timer.reschedule(None)
@@ -977,7 +978,7 @@ class Connector:
                 or sid in self.streams
                 or len(self.streams) >= MAX_STREAMS
                 or not _valid_size(rows, cols)
-                or (t == P.TERM_ATTACH and "tab" in p)
+                or (t == P.TERM_ATTACH and ("tab" in p or "standalone" in p))
             ):
                 await self.send(
                     "term_closed", {"stream": sid, "reason": "could not attach"}
@@ -985,16 +986,24 @@ class Connector:
                 return
             if t == P.TERM_ATTACH_TAB:
                 directory = self.backend.tab_dirs.get(session)
+                standalone = p.get("standalone") is True
                 if not (
                     directory
-                    and self._listed_tab(session, p.get("tab"))
+                    and ("standalone" not in p or standalone)
+                    and self._listed_tab(session, p.get("tab"), standalone)
                     and P.opaque_id(p.get("stream"))
                 ):
                     await self.send(P.TERM_CLOSED, dict(stream=sid, reason=UNAVAILABLE))
                     return
                 names = next(s["tabs"] for s in self.sessions if s["name"] == session)
                 att = TabAttachment(
-                    directory, session, p["tab"].copy(), rows, cols, instance
+                    directory,
+                    session,
+                    p["tab"].copy(),
+                    rows,
+                    cols,
+                    instance,
+                    standalone=standalone,
                 )
                 self.streams[sid] = att
                 self.senders[sid] = asyncio.create_task(
