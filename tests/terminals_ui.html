@@ -148,6 +148,13 @@ async function browser(server, width, theme, {local = new Map(), session = new M
   c.count = type => c.sent.filter(f => f.type === type).length;
   c.last = type => c.sent.filter(f => f.type === type).at(-1)?.payload;
   c.at = () => [...c.streams.values()].map(s => s.session + " on " + s.machine).join();
+  c.identifies = (target = c.at()) => {
+    const heading = c.el("term-current");
+    return c.shown("term-current") && !heading.closest("[inert]") && !c.shown("session-title") && !c.shown("term-name")
+      && c.el("term-open").getAttribute("aria-labelledby") === heading.id && heading.getAttribute("aria-label") === target
+      && c.text("term-session") + " on " + c.text("term-machine") === target
+      && heading.getAttribute("aria-current") === (c.at() ? "true" : null);
+  };
   c.viewOnly = () => c.el("term-type").getAttribute("aria-pressed") === "false" && !c.shown("term-keys") && !c.shown("term-text") && ![...c.streams.values()].some(s => s.typing);
   c.room = id => c.el("room-list").querySelector('[data-room="' + id + '"]').click();
   c.pick = label => {
@@ -160,7 +167,8 @@ async function browser(server, width, theme, {local = new Map(), session = new M
     assert(doc.documentElement.scrollWidth <= width, label + ": page overflow");
     if (c.shown("term-open")) {
       assert(doc.querySelector(".term-bar").offsetHeight <= 190, label + ": tall terminal bar");
-      assert(doc.querySelector(".term-label").offsetWidth >= 120, label + ": squeezed session name");
+      if (c.shown("term-current")) assert(c.el("term-session").clientWidth && c.el("term-machine").clientWidth, label + ": squeezed identity");
+      else assert(doc.querySelector(".term-label").offsetWidth >= 120, label + ": squeezed Room name");
     }
     for (const n of doc.querySelectorAll("#room-terminals :is(button,select),.term-bar :is(button,summary),#term-text *,dialog[open] button")) {
       const r = n.getBoundingClientRect();
@@ -283,14 +291,13 @@ async function check(width, theme) {
   a.click("return-room");
   a.click("nav-terms");
   a.global("build","studio");
-  // The top bar identifies a standalone terminal. The toolbar takes over when it is covered or in a room.
-  const title = a.el("session-title"), label = a.doc.querySelector(".term-label");
-  const standalone = () => a.shown("session-title") && !title.closest("[inert]") && title.textContent === a.at()
-    && title.scrollWidth <= title.clientWidth && !a.shown("term-name") && a.shown("term-note");
+  // The same heading moves inside the full screen focus boundary.
+  const title = a.el("term-current"), label = a.doc.querySelector(".term-label");
+  const standalone = () => a.identifies() && title.closest(".topbar") && a.shown("term-note");
   assert(standalone() && label.innerText === "View only" && label.offsetHeight === a.el("term-note").offsetHeight, "one title and no empty name row");
   a.fits("terminals");
   a.click("term-full");
-  assert(title.closest("[inert]") && a.shown("term-name") && a.text("term-name") === "build · studio", "full screen shows the complete identity");
+  assert(a.identifies() && a.el("term-open").contains(title), "full screen shows the complete identity");
   a.click("term-full");
   assert(standalone(), "leaving full screen restores a single top title");
   a.click("term-room");
@@ -374,7 +381,7 @@ async function check(width, theme) {
   a.el("term-pick").querySelector(".open-live").click();
   assert(standalone() && label.innerText.includes("Select pane 2"), "the pane hint stays visible without repeating the title");
   a.click("term-close");
-  assert(a.text("session-title") === "Terminals", "detach restores the picker title");
+  assert(a.shown("session-title") && a.text("session-title") === "Terminals" && !a.shown("term-current"), "detach restores the picker title");
 
   // A reload shows only the room's saved agents and never attaches.
   a.click("nav-rooms");
@@ -1069,6 +1076,47 @@ async function photoBatches(a, s, large, photo, until, wait) {
   assert(a.keys.length === keys + 1 && !count("room_send") && !count("user_message"), "no extra input or turns");
 }
 
+async function terminalHeading(width, theme) {
+  const s = serverFor(true), studio = s.host("studio");
+  const machine = "studio-" + "backup-".repeat(7) + "vm", session = "release-" + "project-".repeat(8);
+  s.machines.push({...studio, name:machine, sessions:[{name:session, exited:false}]});
+  const others = [session, ...[1,2,3,4].map(i => session + i)];
+  studio.sessions.push(...others.map(name => ({name,exited:false})));
+  const pairs = [["offline",session], ...others.map(name => ["studio",name])];
+  const local = new Map([["tether-recent-terminals",JSON.stringify(pairs)]]);
+  const a = await browser(s, width, theme, {local}), {el, doc, click} = a;
+  click("nav-terms");
+  a.global(session, machine);
+  const title = el("term-current"), links = el("recent-sessions"), bar = doc.querySelector(".topbar");
+  assert(a.identifies() && title.title === a.at() && title.querySelector('svg[aria-hidden="true"]'), "complete name and decorative glyph");
+  // The new choice displaces the oldest of six before current and offline are filtered.
+  eq([...links.children].map(link => link.title), others.slice(0,4).map(name => name + " on studio"), "only other live targets are shortcuts");
+  assert(!links.querySelector("[aria-current]") && !links.contains(title), "current target stays outside the scrolling links");
+  assert(el("term-machine").clientWidth >= 90 && title.offsetHeight <= 56, "two legible, bounded lines with global Photo");
+  studio.prompts = [{session:"build",pane:"2",generation:1,question:"Proceed?",choices:["Yes","No"]}];
+  s.publish();
+  assert(a.shown("input-shortcut") && el("term-machine").clientWidth >= 56 && title.offsetHeight <= 56, "Needs input leaves the name readable");
+  a.fits("long terminal names at " + width);
+  if (width >= 1024 || width === 667) {
+    assert(bar.contains(links) && bar.offsetHeight <= 75 && doc.querySelector(".term-bar").offsetHeight <= 60,
+      "heading, shortcuts and controls take two rows at " + width);
+  }
+  const left = title.getBoundingClientRect().left;
+  links.firstChild.focus();
+  a.key(doc.activeElement, "End");
+  // WebKit scrolls the focused link into view after the key handler returns.
+  for (let i = 0; i < 50 && !links.scrollLeft; i++) await new Promise(done => setTimeout(done, 10));
+  assert(doc.activeElement === links.lastChild && links.scrollLeft > 0 && title.getBoundingClientRect().left === left
+    && a.at() === session + " on " + machine, "only shortcuts scroll when focus moves");
+  click("term-full");
+  links.lastChild.focus();
+  a.key(doc.activeElement, "Home");
+  assert(doc.activeElement === links.firstChild && a.identifies(), "full screen shortcuts keep keyboard navigation");
+  a.key(doc.activeElement, " ");
+  assert(a.at() === session + " on studio" && a.identifies() && el("term-open").contains(title), "keyboard switches computers in full screen");
+  a.gone();
+}
+
 // Use the same relay as the dock tests, including its one-stream assertion.
 async function standalone(width, theme) {
   const s = serverFor(true), studio = s.host("studio"), lab = s.host("lab");
@@ -1097,7 +1145,7 @@ async function standalone(width, theme) {
   pick("build", "studio", "term-pick");
   const viewer = last("term_open").viewer;
   assert(/^[0-9a-f]{32}$/.test(viewer), "a standalone page has an opaque viewer ID");
-  assert(a.viewOnly() && !shown("term-recents") && text("term-close") === "Switch session", "single standalone session");
+  assert(a.identifies() && a.viewOnly() && !shown("term-recents") && text("term-close") === "Switch session", "single standalone session");
   openMore();
   const pref = el("start-typing");
   assert(shown("start-typing") && el("term-more").contains(pref), "the same preference moves to More");
@@ -1106,7 +1154,7 @@ async function standalone(width, theme) {
   click("start-typing");
   eq(last("term_typing"), {stream:[...a.streams.keys()][0], on:true}, "checking More grants the current session");
   assert(count("term_typing") === 1 && a.doc.activeElement === pref, "one grant without moving focus");
-  assert(enabled() && !shown("term-note") && !a.doc.querySelector(".term-label").offsetHeight, "no empty status row");
+  assert(a.identifies() && enabled() && !shown("term-note") && !a.doc.querySelector(".term-label").offsetHeight, "no empty status row");
   click("term-type");
   assert(a.viewOnly() && pref.checked && !last("term_typing").on, "manual off does not change the default");
   click("term-close");
@@ -1123,6 +1171,7 @@ async function standalone(width, theme) {
   assert(count("term_open") === before && el("term-type").disabled && a.viewOnly(), "same pending target opens once");
   a.receive("term_opened", {machine:"studio",session:"build",stream:"wrong"});
   assert(last("term_close").stream === "wrong" && grants() === allowed, "wrong computer does not enable typing");
+  assert(a.identifies("build on lab") && text("term-note").includes("Opening"), "a pending choice is named but not marked live");
   resolve();
   assert(enabled() && grants() === allowed + 1 && last("term_typing").stream === [...a.streams.keys()][0], "confirmed picker choice");
   if (width <= 720) {
@@ -1134,10 +1183,11 @@ async function standalone(width, theme) {
   pick("build", "lab");
   assert(count("term_open") === before && enabled(), "active sidebar choice is a no-op");
   click("term-full");
-  assert(recent()[0].getAttribute("aria-label") === "Switch to build on studio", "recent names both parts");
+  assert(a.identifies() && recent()[0].getAttribute("aria-label") === "Switch to build on studio"
+    && !recent()[0].closest("[inert]"), "full screen keeps the other computer reachable");
   recent()[0].click();
   assert(last("term_open").viewer === viewer, "recent returns to the same viewer");
-  assert(a.at() === "build on studio" && enabled() && !el("term-line").value && el("term-open").hasAttribute("data-full"),
+  assert(a.identifies() && a.at() === "build on studio" && enabled() && !el("term-line").value && el("term-open").hasAttribute("data-full"),
     "quick switch keeps full screen and clears previous text");
   eq(names(), ["build on lab"], "same name on a different machine stays distinct");
   click("term-full");
@@ -1147,7 +1197,7 @@ async function standalone(width, theme) {
   const races = count("term_open"), prior = grants();
   pick("project-1");
   pick("shell");
-  assert(count("term_open") === races && a.viewOnly(), "serial opens while switching fast");
+  assert(count("term_open") === races && a.viewOnly() && a.identifies("shell on studio"), "serial opens show only the latest target");
   resolve();
   assert(a.at() === "shell on studio" && enabled() && grants() === prior + 1 && !names().some(n => n.startsWith("project-")),
     "only the final choice gets typing or history");
@@ -1155,7 +1205,9 @@ async function standalone(width, theme) {
   pick("project-2");
   a.slow = null;
   a.receive("term_error", {message:"Unavailable now"});
-  assert(text("term-note") === "Unavailable now" && a.viewOnly() && el("term-type").disabled, "failed choice stays off");
+  s.sync();
+  assert(a.identifies("project-2 on studio") && shown("term-note") && text("term-note") === "Unavailable now"
+    && a.viewOnly() && el("term-type").disabled, "failed choice keeps its error and no live marker");
   click("term-close");
   assert(!names().includes("project-2 on studio"), "no failed history");
   a.slow = true;
@@ -1193,8 +1245,9 @@ async function standalone(width, theme) {
       && a.doc.activeElement !== el("term-line"), "restore desktop focus only");
   }
   a.drop();
+  assert(!shown("term-current"), "no stale heading after disconnect");
   await a.join();
-  assert(enabled() && grants() === returns + 3 && a.at() === "logs on lab" && pref.checked, "reconnect honors opt-in");
+  assert(a.identifies() && enabled() && grants() === returns + 3 && a.at() === "logs on lab" && pref.checked, "reconnect honors opt-in");
   assert(el("term-screen").contains(a.doc.activeElement) === (width > 720), "reconnect keeps the keyboard on desktop only");
   click("term-type");
   a.hide(true);
@@ -1243,7 +1296,8 @@ async function standalone(width, theme) {
   click("show-terminals");
   a.pick("@Designer");
   openMore();
-  assert(a.viewOnly() && shown("return-room") && !shown("term-close") && !shown("start-typing") && !shown("term-recents"), "room view ignores standalone typing preference");
+  assert(a.viewOnly() && shown("return-room") && !shown("term-close") && !shown("start-typing") && !shown("term-recents")
+    && !shown("term-current") && el("term-open").getAttribute("aria-labelledby") === "term-name", "Room keeps its own label and controls");
   click("return-room");
   assert(a.viewOnly() && !a.at() && !shown("room-terminals"), "back to chat releases the stream");
   click("nav-terms");
@@ -1343,6 +1397,7 @@ async function typingRaces(width, theme) {
   cycle();
   a.receive("term_opened",{machine:"studio",session:"build",stream:first});
   s.sync();
+  assert(a.identifies("build on studio") && a.text("term-note").includes("Reconnecting"), "an old stream cannot select the heading");
   check([first,second], "an old same-name stream cannot confirm a new open");
   resolve();
   const third = stream();
@@ -1461,6 +1516,7 @@ async function typingIdentity(width, theme) {
   const [closed] = a.streams.keys();
   a.streams.delete(closed);
   a.receive("term_closed",{stream:closed,reason:"ended"});
+  assert(a.identifies("logs on lab") && a.shown("term-note") && a.text("term-note").includes("ended"), "closed stream loses its check and keeps its reason");
   const opens = a.count("term_open");
   a.hide(true);
   a.hide(false);
@@ -1764,6 +1820,7 @@ try {
   for (const width of [390,1440]) await management(width, theme);
   await changedSessions(theme);
   await createdSession(theme);
+  for (const width of [320,390,667,721,1024,1440]) await terminalHeading(width, theme);
   for (const width of [390,1440]) {
     await standalone(width, theme);
     await typingRaces(width, theme);

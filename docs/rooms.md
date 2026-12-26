@@ -205,10 +205,15 @@ and **Starred only** filters cleared. Search by computer, session or Zellij
 tab. Each word must match. Choose ☆ to list a session first. The star stays
 on this browser if the session goes offline, until you choose **Forget**.
 
-**Recent** shows the last six sessions you successfully opened here, newest
-first. It hides the one on screen and skips unavailable sessions and agent
-progress. Swipe across the row on a phone. With a keyboard, use the arrows,
-Home or End, then Enter or Space. Switching this way keeps full screen.
+The heading shows the selected session and computer. A check mark appears
+when the terminal connects and disappears if the connection closes.
+The heading stays in place while you scroll through **Recent**, even in
+full screen.
+
+**Recent** lists the last six sessions you successfully opened here, newest
+first. It skips the session on screen, unavailable sessions and agent
+progress. Swipe across the shortcuts on a phone. With a keyboard, use the
+arrows, Home or End, then Enter or Space. Switching this way keeps full screen.
 
 On Zellij **0.43.1** and **0.46.2**, each browser tab remembers where you
 were in each session while its connector keeps running. Select a Zellij

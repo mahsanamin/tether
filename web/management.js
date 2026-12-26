@@ -1,6 +1,6 @@
 // One explicit change to a live Zellij session. The list identifies the
 // session. Only the reply to this browser's request confirms the change.
-import { el } from "./dom.js?v=66";
+import { el } from "./dom.js?v=67";
 
 export function requestId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)),
