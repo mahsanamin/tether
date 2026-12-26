@@ -10,6 +10,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 from server import protocol as P
 from server import room_members as members
+from server import session_chat
 from server.room_records import Data, Invalid
 from server.rooms import (
     CloseCodes,
@@ -51,9 +52,13 @@ def _authorized(room: Data, mid: str) -> Data:
     raise Invalid("Room access denied.", "unauthorized")
 
 
-async def _save_member(rooms: Rooms, original: Data, member: Data) -> None:
+async def _save_member(
+    rooms: Rooms, original: Data, member: Data, key: str | None = None
+) -> None:
     updated = [member if m["id"] == member["id"] else m for m in original["members"]]
-    await rooms._save(dict(original, members=updated))
+    await rooms._save(
+        dict(original, members=updated), member_key=key, joining=member["id"]
+    )
     original["members"] = updated
 
 
@@ -64,7 +69,11 @@ async def _join(rooms: Rooms, ws: WebSocket, data: Data, ack: Data) -> bool:
     room_id = members.uuid_string(data.get("room_id"))
     conn = rooms.hub.db.conn
     denied = Invalid("Room access denied.", "unauthorized")
-    if not mid or not room_id or data.keys() != {"room_id", "member_id", "secret"}:
+    if (
+        not mid
+        or not room_id
+        or data.keys() - {"claim"} != {"room_id", "member_id", "secret"}
+    ):
         raise denied
     # A first connection after restart must not initialize the store or
     # recover interrupted agent runs until its invitation has been verified.
@@ -72,8 +81,20 @@ async def _join(rooms: Rooms, ws: WebSocket, data: Data, ack: Data) -> bool:
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='room_records'"
     ):
         raise denied
+    key = None
     if not await members.key_matches(conn, mid, data["secret"]):
-        raise denied
+        # A new key is possible only for an unclaimed terminal invitation.
+        # Never replace a file invitation or an already approved session key.
+        if (
+            "claim" not in data
+            or not rooms.loaded
+            or await conn.execute_fetchall(
+                "SELECT 1 FROM room_records WHERE kind='member_key' AND id=?", (mid,)
+            )
+        ):
+            raise denied
+        room = find(rooms.rooms, room_id, "room")
+        key = await session_chat.enroll(rooms, ws, room, _authorized(room, mid), data)
     if not rooms.loaded:
         rows = await conn.execute_fetchall(
             "SELECT body FROM room_records WHERE kind='room' AND id=?", (room_id,)
@@ -84,13 +105,18 @@ async def _join(rooms: Rooms, ws: WebSocket, data: Data, ack: Data) -> bool:
         await rooms._load()
     original = find(rooms.rooms, room_id, "room")
     member = _authorized(original, mid)
+    session_chat.check_claim(ws, member, data)
     identity = (room_id, mid)
     if list(rooms.member_sockets.values()).count(identity) >= MAX_CONNECTIONS:
         raise Invalid("Too many connections for this member.", "limit")
     changed = member["state"] == "invited"
     if changed:
+        if "terminal_agent_id" in member:
+            session_chat.check_pending(rooms, original, member)
         member = dict(member, state="joined")
-        await _save_member(rooms, original, member)
+        member.pop("join_until", None)
+        await _save_member(rooms, original, member, key)
+        rooms.chat_proposals.pop(mid, None)
     rooms.member_sockets[ws] = identity
     ack.update(
         room_id=room_id,
@@ -179,7 +205,7 @@ async def _request(
     rooms: Rooms, ws: WebSocket, action: str, data: Data, rid: str
 ) -> tuple[Data, bool]:
     ack = dict(request_id=rid)
-    if not members.enabled(rooms.hub.auth_token):
+    if not rooms.members_enabled(ws):
         raise Invalid("Room access denied.", "unauthorized")
     if ws not in rooms.member_sockets:
         if action != "room_join":
@@ -261,7 +287,7 @@ async def _handle(rooms: Rooms, ws: WebSocket, frame: Any, closing: CloseCodes) 
             )
         reply, changed = await _request(rooms, ws, action, data, rid)
     except Invalid as exc:
-        if not joined and exc.code != "limit":
+        if not joined and exc.code not in ("limit", "join_pending"):
             exc = Invalid("Room access denied.", "unauthorized")
         if not joined or exc.code == "unauthorized":
             closing[ws] = 1008

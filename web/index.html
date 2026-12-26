@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=71"></script>
-    <meta name="app-version" content="71" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=71" />
-    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=71" />
-    <link rel="manifest" href="/manifest.webmanifest?v=71" crossorigin="use-credentials" />
+    <script src="/appearance.js?v=72"></script>
+    <meta name="app-version" content="72" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=72" />
+    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=72" />
+    <link rel="manifest" href="/manifest.webmanifest?v=72" crossorigin="use-credentials" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=71" />
-    <link rel="stylesheet" href="/style.css?v=71" />
-    <link rel="stylesheet" href="/rooms.css?v=71" />
-    <link rel="stylesheet" href="/workspace.css?v=71" />
-    <link rel="stylesheet" href="/conversation.css?v=71" />
-    <link rel="stylesheet" href="/terminals.css?v=71" />
-    <link rel="stylesheet" href="/members.css?v=71" />
-    <link rel="stylesheet" href="/files.css?v=71" />
-    <link rel="stylesheet" href="/reports.css?v=71" />
-    <link rel="stylesheet" href="/reply.css?v=71" />
-    <link rel="stylesheet" href="/photos.css?v=71" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=72" />
+    <link rel="stylesheet" href="/style.css?v=72" />
+    <link rel="stylesheet" href="/rooms.css?v=72" />
+    <link rel="stylesheet" href="/workspace.css?v=72" />
+    <link rel="stylesheet" href="/conversation.css?v=72" />
+    <link rel="stylesheet" href="/terminals.css?v=72" />
+    <link rel="stylesheet" href="/members.css?v=72" />
+    <link rel="stylesheet" href="/files.css?v=72" />
+    <link rel="stylesheet" href="/reports.css?v=72" />
+    <link rel="stylesheet" href="/reply.css?v=72" />
+    <link rel="stylesheet" href="/photos.css?v=72" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -541,6 +541,39 @@
             <button type="button" class="term-btn" id="session-rooms-cancel">Cancel</button>
           </div>
         </dialog>
+        <dialog id="join-chat" aria-labelledby="join-title">
+          <h2 id="join-title">Join chat</h2>
+          <p id="join-where"></p>
+          <form id="join-form" autocomplete="off">
+            <fieldset id="join-options">
+              <legend>Which session is running in this tab?</legend>
+              <label><input type="radio" name="kind" value="codex" checked /> Codex</label>
+              <label><input type="radio" name="kind" value="claude" /> Claude Code</label>
+              <label for="join-name">Name in chat</label>
+              <input id="join-name" name="name" maxlength="32" autocapitalize="none" spellcheck="false" required />
+              <label for="join-start">What it can read</label>
+              <select id="join-start" name="start">
+                <option value="latest">New messages only</option>
+                <option value="recent">The last 12 messages and new ones</option>
+              </select>
+              <p>The session can read and post in this room. Its model provider can see the messages it reads. You paste the prompt yourself.</p>
+            </fieldset>
+          </form>
+          <div id="join-guide" hidden>
+            <p id="join-instructions"></p>
+            <textarea id="join-prompt" aria-label="Prompt for the running session" readonly spellcheck="false"></textarea>
+            <p id="join-compare" hidden></p>
+          </div>
+          <p id="join-status" role="status"></p>
+          <div class="actions">
+            <button type="button" class="term-btn" id="join-close">Cancel</button>
+            <button type="button" class="term-btn" id="join-retry" hidden>Retry</button>
+            <button type="submit" class="term-btn go" form="join-form" id="join-submit">Create join prompt</button>
+            <button type="button" class="term-btn go" id="join-copy" hidden>Copy prompt</button>
+            <button type="button" class="term-btn go" id="join-confirm" hidden>Confirm match</button>
+            <button type="button" class="term-btn go" id="join-message" hidden>Message session</button>
+          </div>
+        </dialog>
         <dialog id="share-dialog" aria-labelledby="share-title" aria-describedby="share-text">
           <h2 id="share-title"></h2>
           <p id="share-text"></p>
@@ -816,6 +849,7 @@
                 <svg width="20" height="20" aria-hidden="true"><use href="#photo-icon"/></svg>
               </button>
               <button id="term-room" class="term-btn" type="button" disabled>Create room</button>
+              <button id="term-join-chat" class="term-btn" type="button" hidden>Join chat</button>
               <button id="term-type" class="term-btn" type="button" aria-pressed="false">Enable typing</button>
               <div class="term-controls">
                 <button id="term-full" class="term-btn" type="button" aria-pressed="false">Full screen</button>
@@ -1034,8 +1068,8 @@
         <button type="button" class="term-btn" id="photo-share" disabled>Share photos</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=71"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=71"></script>
-    <script type="module" src="/app.js?v=71"></script>
+    <script src="/vendor/xterm/xterm.js?v=72"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=72"></script>
+    <script type="module" src="/app.js?v=72"></script>
   </body>
 </html>

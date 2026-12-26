@@ -190,6 +190,8 @@ class BrowserLogin:
     async def _socket(
         self, scope: Scope, receive: Receive, send: Send, access: _Access
     ) -> None:
+        scope["tether.login"] = access.login
+
         # Deliver a normal disconnect to the hub, including on an idle socket.
         async def read() -> Message:
             while (remaining := access.until - monotonic()) > 0:

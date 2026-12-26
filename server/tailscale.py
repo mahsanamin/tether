@@ -183,7 +183,11 @@ class TailscaleGuard:
         raw = scope.get("raw_path")
         if not raw or not secrets.compare_digest(raw[: len(self.prefix)], self.prefix):
             return False
-        return self._path(scope, len(self.prefix) - 1)
+        if not self._path(scope, len(self.prefix) - 1):
+            return False
+        # Only the verified Serve hop can supply a native member login.
+        scope["tether.login"] = login[0]
+        return True
 
     def _path(self, scope: Scope, offset: int) -> bool:
         raw = scope.get("raw_path")

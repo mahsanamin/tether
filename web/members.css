@@ -1,6 +1,6 @@
 /* Invited sessions, their agent requests, room notes and the join guide. */
 :is(#room-members,#agent-requests,#request-notice,#note-actions,#note-hint,#hold-agents,#invite-form,#guide,#invite-file,#agent-decisions)[hidden],
-:is(#invite-dialog,#member-dialog) [hidden] {display:none}
+:is(#invite-dialog,#member-dialog,#join-chat) [hidden] {display:none}
 
 /* Notes */
 #workspace .room-row:has(>#send-to) {flex-wrap:wrap}
@@ -29,6 +29,7 @@ html[data-keyboard] #note-hint {display:none}
 #workspace :is(#room-members,#agent-requests) p {margin:6px 0 0;color:var(--muted);font-size:13px;line-height:1.45}
 #workspace #invite-session {padding:5px 10px;font-size:13px;white-space:nowrap}
 .member-row {padding:12px 0;border-bottom:1px solid var(--border-soft)}
+.member-row.linked-chat {padding:0;border:0}
 .member-row strong {overflow-wrap:anywhere}
 .member-row small {display:block;margin-top:4px;color:var(--muted);font-size:13px;line-height:1.4;overflow-wrap:anywhere}
 .member-row .actions {margin-top:8px;gap:6px;flex-wrap:wrap}
@@ -59,16 +60,16 @@ html[data-keyboard] #note-hint {display:none}
 #room-modal #write-field input {flex:none;width:auto;margin:3px 0 0}
 
 /* Dialogs */
-:is(#invite-dialog,#member-dialog) {width:min(94vw,420px);max-height:92dvh;padding:22px;overflow:auto;border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-modal);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+:is(#invite-dialog,#member-dialog,#join-chat) {width:min(94vw,420px);max-height:92dvh;padding:22px;overflow:auto;border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-modal);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
 #invite-dialog {width:min(94vw,600px)}
-:is(#invite-dialog,#member-dialog)::backdrop {background:#060b1380}
-:is(#invite-dialog,#member-dialog) h2 {margin:0;font-size:19px}
-:is(#invite-dialog,#member-dialog) p {margin:8px 0 0}
+:is(#invite-dialog,#member-dialog,#join-chat)::backdrop {background:#060b1380}
+:is(#invite-dialog,#member-dialog,#join-chat) h2 {margin:0;font-size:19px}
+:is(#invite-dialog,#member-dialog,#join-chat) p {margin:8px 0 0}
 #invite-where {color:var(--muted);font-size:13px}
 #invite-dialog .invite-warning {padding:9px 12px;border-left:3px solid var(--warn);border-radius:6px;background:var(--surface-2)}
-:is(#invite-dialog,#member-dialog) .actions {justify-content:flex-end;flex-wrap:wrap;margin-top:18px}
-:is(#invite-dialog,#member-dialog) .term-btn {min-height:42px}
-:is(#invite-dialog,#member-dialog) .term-btn:disabled {opacity:.55;cursor:default}
+:is(#invite-dialog,#member-dialog,#join-chat) .actions {justify-content:flex-end;flex-wrap:wrap;margin-top:18px}
+:is(#invite-dialog,#member-dialog,#join-chat) .term-btn {min-height:42px}
+:is(#invite-dialog,#member-dialog,#join-chat) .term-btn:disabled {opacity:.55;cursor:default}
 #member-confirm,#invite-dialog .go {background:#14764f;border-color:transparent;color:white}
 #member-note:empty,#invite-status:empty {display:none}
 #member-note,#invite-status {color:var(--warn)}
@@ -95,3 +96,19 @@ html[data-keyboard] #note-hint {display:none}
   #request-notice {margin-inline:10px}
   .guide-block .copy-block {min-height:36px}
 }
+
+/* Joining from a running session. Keep the copy action visible on phones. */
+#join-chat {width:min(94vw,550px)}
+#join-where,#join-status,#join-options p {color:var(--muted);font-size:13px}
+#join-chat fieldset {min-width:0;margin:16px 0 0;padding:0;border:0}
+#join-chat legend,#join-options label[for] {display:block;margin:14px 0 5px;font-weight:600}
+#join-options label:has(input) {display:inline-flex;align-items:center;gap:6px;min-height:36px;margin-right:20px}
+#join-name,#join-start,#join-prompt {display:block;width:100%;padding:10px;border:1px solid var(--border);border-radius:9px;background:var(--surface-2);color:var(--text);font:16px var(--font)}
+#join-prompt {height:clamp(120px,34dvh,320px);resize:vertical;margin-top:12px;font:14px/1.5 var(--font);overflow-wrap:anywhere}
+#join-chat .actions {position:sticky;bottom:-22px;margin:14px -22px -22px;padding:12px 22px 16px;background:var(--surface);border-top:1px solid var(--border-soft)}
+#join-chat .go {background:#14764f;border-color:transparent;color:white}
+#join-compare {padding:12px;background:var(--accent-soft);border-radius:10px;font-weight:600}
+#workspace .agent-card .actions {flex-wrap:wrap}
+#workspace .join-chat,#workspace .message-session,.term-pick .term-join {color:var(--accent-strong)}
+#term-join-chat[hidden] {display:none}
+html[data-keyboard] #term-join-chat {display:none}

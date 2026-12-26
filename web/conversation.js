@@ -2,11 +2,11 @@
 // folding, previews of linked messages, the message menu, and where the reader
 // is. A message already on screen is never rebuilt for unrelated news, so a
 // selection, focus or an open fold survives. It shows messages. It never sends.
-import { accent, portrait, tone } from "./identity.js?v=71";
-import { button, el, node, same } from "./dom.js?v=71";
-import { copyText, isUuid, linkTo, roomLink } from "./links.js?v=71";
-import { sessionMark } from "./members.js?v=71";
-import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=71";
+import { accent, portrait, tone } from "./identity.js?v=72";
+import { button, el, node, same } from "./dom.js?v=72";
+import { copyText, isUuid, linkTo, roomLink } from "./links.js?v=72";
+import { sessionMark } from "./members.js?v=72";
+import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=72";
 
 const LONG_CHARS = 1600, LONG_LINES = 20, GAP = 5 * 60000, NEAR = 64;
 
@@ -27,6 +27,7 @@ export function byline(m, r) {
   const { kind, id } = sender(m), self = kind === "owner", session = kind === "member";
   const agent = session ? null : r.agents.find(a => a.id === (self ? m.agent_id : id));
   if (session) return { session, label: m.author, tag: r.members?.some(o => o.id === id) ? "session" : "removed session" };
+  if (self && m.recipient_id) return { self, label: "You", tag: "" };
   return { agent, self, tag: self && m.author_kind && !m.agent_id ? "note" : "", label: self && agent ? "You → @" + agent.name
     : self && m.agent_id ? "You → removed agent" : !self && !agent ? m.author + " (removed)" : m.author };
 }
@@ -224,7 +225,8 @@ export function createConversation(ctx) {
         line.append(node("span", "New"));
         return line;
       } });
-      const joined = !!last && !starts && today === day && same(sender(last), sender(m)) && last.author === m.author && last.agent_id === m.agent_id
+      const joined = !!last && !starts && today === day && same(sender(last), sender(m)) && last.author === m.author
+        && last.agent_id === m.agent_id && last.recipient_id === m.recipient_id
         && Math.abs(date(m) - date(last)) < GAP;
       const key = m.id || "at " + i, old = rows.get(key);
       const targets = old?.text === m.text ? old.targets : messageLinks((sender(m).kind === "owner" && splitQuote(m.text)?.text) || m.text);

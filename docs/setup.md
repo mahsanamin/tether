@@ -23,7 +23,10 @@ Browser speech services and external routines may send data to their providers.
 Use this option to open Tether with the Tailscale account on your device.
 Every listed login reaches the same workspace. With token checks off, each
 has full owner access immediately. If you set a token, Tether still asks for
-it on a new browser. Room files and invitations still need a real owner token.
+it on a new browser. Room files still require a private owner token.
+[Join chat](rooms.md#join-chat-from-a-running-session) and member invitations
+also work with Serve login alone. The running session connects through the
+configured Serve address, including when you use a custom browser hostname.
 
 1. Keep the server on `127.0.0.1:4444`. Remove any old proxy upstream to
    Tether. Use Serve on your private tailnet and keep the backend private.

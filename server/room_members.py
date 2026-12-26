@@ -110,23 +110,23 @@ def member_in(room: Data, member_id: Any) -> Data | None:
     return next((m for m in room["members"] if m["id"] == member_id), None)
 
 
-def check_name(room: Data, name: str) -> None:
+def check_name(room: Data, name: str, terminal_id: str | None = None) -> None:
     if any(
-        item["name"].lower() == name.lower()
+        item["id"] != terminal_id and item["name"].lower() == name.lower()
         for group in ("agents", "members")
         for item in room[group]
     ):
         raise Invalid("That name is already in use.", "name_conflict")
 
 
-def _name(room: Data, name: Any) -> str:
+def _name(room: Data, name: Any, terminal_id: str | None = None) -> str:
     if (
         not isinstance(name, str)
         or not re.fullmatch("[a-zA-Z0-9_-]{1,32}", name)
         or name.lower() in RESERVED
     ):
         raise Invalid("Choose a different display name.", "invalid_member")
-    check_name(room, name)
+    check_name(room, name, terminal_id)
     return name
 
 
@@ -229,7 +229,25 @@ async def owner_retry(
     if not room or room["status"] != "open":
         raise stale
     member = member_in(room, ack.get("member_id"))
-    if action in ("room_create_member", "room_member_invite"):
+    if action == "room_session_invite":
+        if (
+            not member
+            or any(
+                member.get(k) != data.get(k, "latest" if k == "start_from" else None)
+                for k in ("name", "kind", "tab_id", "start_from")
+            )
+            or member.get("terminal_agent_id") != data.get("agent_id")
+        ):
+            raise stale
+        return reply
+    if action == "room_session_confirm":
+        if (
+            not member
+            or not member.get("terminal_agent_id")
+            or data.get("code") != ack.get("code")
+        ):
+            raise stale
+    elif action in ("room_create_member", "room_member_invite"):
         invite = data["member"] if action == "room_create_member" else data
         if (
             not member
@@ -243,10 +261,14 @@ async def owner_retry(
     elif action == "room_member_lead":
         if not member or member["lead"] is not data.get("lead"):
             raise stale
-    elif action == "room_note":
+    elif action in ("room_note", "room_member_message"):
+        text = data.get("text")
+        if action == "room_member_message":
+            if not member or member["state"] != "joined":
+                raise stale
+            text = f"@{member['name']} {text}"
         if not any(
-            m["id"] == ack["message_id"] and m["text"] == data.get("text")
-            for m in room["messages"]
+            m["id"] == ack["message_id"] and m["text"] == text for m in room["messages"]
         ):
             raise stale
     elif action == "room_agent_request_approve":
@@ -268,7 +290,7 @@ async def owner_retry(
     return reply
 
 
-def invite(room: Data, data: Any) -> str:
+def invite(room: Data, data: Any, *, terminal_id: str | None = None) -> str:
     if (
         not isinstance(data, dict)
         or data.keys() - {"name", "kind", "secret", "start_from"}
@@ -277,7 +299,7 @@ def invite(room: Data, data: Any) -> str:
         raise Invalid("Check the invitation fields.", "invalid_member")
     if len(room["members"]) >= MAX_MEMBERS:
         raise Invalid("Remove an invitation or member first.", "limit")
-    name = _name(room, data.get("name"))
+    name = _name(room, data.get("name"), terminal_id)
     start = data.get("start_from", "latest")
     ids = [m["id"] for m in room["messages"]]
     if start == "latest":

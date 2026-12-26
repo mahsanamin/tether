@@ -1,8 +1,8 @@
 // The unsent quote of each room, kept in this tab like a draft. Only Reply
 // starts one. It shows what will be sent and never changes the draft or who
 // gets the message.
-import { button, el, node } from "./dom.js?v=71";
-import { authorOf, quoted, quoteText } from "./turns.js?v=71";
+import { button, el, node } from "./dom.js?v=72";
+import { authorOf, quoted, quoteText } from "./turns.js?v=72";
 
 // ctx: room(), open(target) for the source, focus() for the message box,
 // changed() after any change here.
@@ -36,7 +36,7 @@ export function createQuotes(ctx) {
     return b;
   }
   // solo: there is no agent here, so the quote can only go into a note.
-  function render(to, solo) {
+  function render(to, solo, session) {
     const r = ctx.room(), q = current(), offer = offers.get(r?.id), here = !!q && r.messages.some(m => m.id === q.message);
     const next = JSON.stringify([q, offer, here]);
     box.hidden = !q;
@@ -72,7 +72,7 @@ export function createQuotes(ctx) {
         }
       }
     }
-    const who = q && el("quote-to"), text = solo ? "Goes into your note. No agent gets it now." : to ? "Goes only to @" + to + "." : "Choose who gets this message.";
+    const who = q && el("quote-to"), text = solo ? "Goes into your note. No agent gets it now." : session ? "Posted in this room for @" + to + "." : to ? "Goes only to @" + to + "." : "Choose who gets this message.";
     if (who && who.textContent !== text) who.textContent = text;
   }
   return {

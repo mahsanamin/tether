@@ -1,7 +1,7 @@
 // The room list tools: search, status filters and hiding the list on a desktop.
 // They only choose what is listed. The open room never changes from here.
-import { button, el, node } from "./dom.js?v=71";
-import { linkTo } from "./links.js?v=71";
+import { button, el, node } from "./dom.js?v=72";
+import { linkTo } from "./links.js?v=72";
 
 export const statusOf = r => r.status || "open";
 const LABELS = { open: "Open", closed: "Closed", archived: "Archived" };

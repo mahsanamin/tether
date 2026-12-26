@@ -58,6 +58,13 @@ one. The saved tab opens view only. Choose **Enable typing** to interact
 with the process and **Back to chat** to leave it running. Room messages
 never go to a terminal.
 
+For a running Codex or Claude Code session, choose
+[**Join chat**](docs/rooms.md#join-chat-from-a-running-session) in Terminals
+or on its card in an existing room. Copy one prompt into that conversation.
+Once it joins, select **Message** or address it by @name. It reads and
+replies through the room CLI while it is listening. No restart, invitation
+download, MCP setup or project grant is needed.
+
 To pick your own names first, use **New room** then **Running session**.
 In an existing room, use **Add agent** then **From running session**.
 A chat agent can also have a **Pin a tab** shortcut.

@@ -98,7 +98,8 @@ def validate(cfg: dict[str, Any], upload_dir: Path) -> list[str]:
     if "tailscale" in cfg["server"] and not auth_required(cfg["server"]["auth_token"]):
         warnings.append(
             "Tailscale login is on. Token checks are off, including for local "
-            "connectors. Room invitations and room files require an owner token."
+            "connectors. Room invitations use Tailscale login. Room files still "
+            "require an owner token."
         )
     elif not auth_required(cfg["server"]["auth_token"]):
         warnings.append(
