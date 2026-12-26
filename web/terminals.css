@@ -2,12 +2,12 @@
 :is(#term-text,#term-attach,#starred-only)[hidden] {display:none}
 
 /* The open terminal */
-/* Only a standalone terminal has its name in the top bar. */
-#main:has(#term-view > #term-open:not([hidden])) #session-title {white-space:normal;overflow-wrap:anywhere;line-height:1.25}
-#term-view > #term-open:not([data-full]) #term-name, #term-pane:empty, #term-note:empty {display:none}
-#term-view #term-open:not([data-full]) .term-label:has(#term-pane:empty):has(#term-note:empty) {display:none}
+#term-name:empty, #term-pane:empty, #term-note:empty {display:none}
+#term-view .term-label:has(#term-pane:empty):has(#term-note:empty) {display:none}
+/* Contain xterm's previous dimensions until the resize observer refits it. */
+#term-view #term-screen {overflow:clip}
 .term-context,.term-controls {display:contents}
-#term-view .term-bar {justify-content:flex-end}
+#term-view .term-bar {justify-content:flex-end;padding-block:6px}
 #term-view #term-type.on {background:#116e4b;border-color:transparent;color:white}
 #term-type.on::before {content:"";display:inline-block;vertical-align:-1px;margin-right:6px;width:18px;height:11px;border-radius:10px;background:radial-gradient(circle at 12px 50%,white 3px,transparent 4px),#ffffff4d}
 .term-bar {position:relative;flex-wrap:wrap}
@@ -72,15 +72,42 @@
 #session-filters #start-typing:enabled + span small {display:none}
 #typing-default:has(:disabled) #typing-scope {color:var(--warn)}
 
-/* Recents are shortcuts to other sessions. Keep the title and the tools fixed
-   while the links scroll within the available width. */
+/* Only the shortcuts scroll. A pending or closed stream keeps its name,
+   but only a confirmed stream gets the selected outline and check. */
+#term-empty #term-heading {display:contents}
+.topbar:has(#term-heading) {flex:none;padding-block:max(6px,env(safe-area-inset-top)) 6px}
+#term-heading {display:flex;align-items:center;gap:12px;flex:1;min-width:0}
+#term-open > #term-heading {flex:none;padding:6px 16px;border-bottom:1px solid var(--border)}
+#term-current {
+  display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:10px;
+  flex:none;min-width:0;max-width:min(360px,45%);margin:0;padding:5px 12px;
+  background:var(--surface-2);border:1px solid var(--border);border-radius:10px;
+  font-size:17px;line-height:20px;font-weight:700;text-align:start;
+}
+#term-current:has(+ [hidden]) {max-width:100%}
+#term-current svg {grid-row:1/3;color:var(--muted)}
+#term-current[aria-current] {background:var(--accent-soft);border-color:var(--accent-line)}
+#term-current[aria-current] svg {color:var(--accent-strong)}
+#term-current[aria-current]::after {
+  content:"";grid-area:1/3/3/4;width:10px;height:5px;transform:translateY(-2px) rotate(-45deg);
+  border:solid var(--accent-strong);border-width:0 0 2px 2px;
+}
+#term-current :is(span,small) {grid-column:2;white-space:pre;max-height:1lh;overflow:hidden;text-overflow:ellipsis}
+#term-machine {font-size:13px;line-height:16px;font-weight:500;color:color-mix(in srgb,var(--text) 35%,var(--muted))}
 #term-recents {display:flex;align-items:center;gap:12px;min-width:0;flex:none}
 #term-recents>span {flex:none;font-size:12px;font-weight:600;color:var(--muted)}
 #term-empty #term-recents {margin-bottom:12px}
-#term-open #term-recents {padding:0 16px;background:var(--surface);border-bottom:1px solid var(--border)}
+#term-current:not([hidden]) + #term-recents {flex:1;gap:8px;padding-left:12px;border-left:1px solid var(--border)}
+:is(.topbar,#term-open) #recent-sessions {padding:2px 0}
+:is(.topbar,#term-open) #recent-sessions a {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:0;line-height:16px;
+  padding:4px 10px;max-width:190px;border-color:transparent;
+}
+:is(.topbar,#term-open) #recent-sessions small {max-width:none}
 #recent-sessions {display:flex;gap:6px;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;padding:5px 0}
 #recent-sessions a {display:flex;align-items:baseline;gap:8px;flex:none;max-width:min(240px,65vw);padding:7px 12px;white-space:nowrap;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);font-size:13px;font-weight:600;cursor:pointer}
 #recent-sessions a:is(:hover,:focus-visible) {background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-strong)}
+:is(.topbar,#term-open) #recent-sessions a:is(:hover,:focus-visible) {background:var(--surface-3);color:var(--text)}
 #recent-sessions a:focus-visible {outline:2px solid var(--accent-strong);outline-offset:-2px}
 #recent-sessions :is(span,small) {overflow:hidden;text-overflow:ellipsis}
 #recent-sessions small {flex-shrink:0;max-width:115px;font-size:12px;font-weight:450;color:var(--muted)}
@@ -130,8 +157,30 @@
 #manage-notice[data-state=success] {background:var(--accent-soft)}
 #create-options .setup-check {margin-left:20px}
 
+/* The sidebar takes 272px just above the phone breakpoint. */
+@media(max-width:619px), (min-width:721px) and (max-width:840px) {
+  .topbar:has(#term-heading),#term-open > #term-heading {flex-wrap:wrap;row-gap:2px}
+  .topbar #term-heading {display:contents}
+  .topbar #term-current {flex:1 1 0;max-width:360px}
+  #term-open #term-current {max-width:100%}
+  #term-current:not([hidden]) + #term-recents {order:1;flex-basis:100%;padding-left:0;border-left:0}
+}
+/* Compact only the healthy connection pill. Its status text remains accessible. */
+@media(max-width:480px), (min-width:721px) and (max-width:1060px) {
+  .topbar:has(#term-heading) #status-pill.ready {flex:none;width:7px;padding:0;border:0;overflow:hidden}
+  .topbar:has(#term-heading) #status-pill.ready::before {flex:none}
+  .topbar:has(#term-heading) #photo-open span {display:none}
+}
+@media(max-width:420px) {
+  .topbar:has(#term-heading) #input-shortcut {width:54px;padding:5px 3px;line-height:1.25;text-align:center;white-space:normal}
+  .topbar #term-current {column-gap:5px;padding-inline:5px}
+}
+@media(max-width:1060px) {
+  #term-current {max-width:50%;padding-inline:8px;column-gap:7px;font-size:16px}
+  #term-current svg {width:20px}
+}
 @media(max-width:720px) {
-  #term-open #term-recents {padding-inline:12px}
+  #term-open > #term-heading {padding-inline:10px}
   #term-recents {gap:8px}
   #recent-sessions a {min-height:42px;align-items:center;padding-inline:10px}
   #session-filters {gap:4px 10px}
@@ -145,8 +194,14 @@
   html[data-keyboard] #room-terminals .term-label>span {white-space:nowrap}
   html[data-keyboard] #room-terminals :is(#term-close,#term-more,#term-note) {display:none}
 }
+/* Keep the controls together in landscape and on smaller desktops. */
+@media(min-width:620px) and (max-width:720px), (min-width:841px) and (max-width:1060px) {
+  #term-view .term-bar {gap:6px;padding-inline:10px}
+  #term-view .term-bar .term-label {flex-basis:60px}
+  #term-view .term-bar .term-btn {padding-inline:7px;font-size:13px}
+}
 /* Standalone controls fit in two rows. More stays on the right. */
-@media(max-width:840px) {
+@media(max-width:619px), (min-width:721px) and (max-width:840px) {
   #term-view .term-bar {gap:6px;padding:6px 10px}
   #term-view .term-context {display:flex;flex-direction:column;align-items:stretch;min-width:0;flex:1}
   #term-view .term-label {flex:auto;max-width:100%}

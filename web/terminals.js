@@ -1,13 +1,13 @@
-import { sameTab } from "./room-tabs.js?v=66";
-import { providerFix, providerNote } from "./agents.js?v=66";
-import { copyText, itemKey, linkTo } from "./links.js?v=66";
-import { button, node } from "./dom.js?v=66";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=66";
-import { createPairing, hostProblem } from "./pairing.js?v=66";
-import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=66";
-import { createPrompts } from "./prompts.js?v=66";
-import { createPhotos } from "./photos.js?v=66";
-import { createTerminalText } from "./terminal-text.js?v=66";
+import { sameTab } from "./room-tabs.js?v=67";
+import { providerFix, providerNote } from "./agents.js?v=67";
+import { copyText, itemKey, linkTo } from "./links.js?v=67";
+import { button, node } from "./dom.js?v=67";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=67";
+import { createPairing, hostProblem } from "./pairing.js?v=67";
+import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=67";
+import { createPrompts } from "./prompts.js?v=67";
+import { createPhotos } from "./photos.js?v=67";
+import { createTerminalText } from "./terminal-text.js?v=67";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -33,7 +33,7 @@ function b64ToBytes(b64) {
   return out;
 }
 
-export function createTerminals({ send, setTitle, onPicked, address, navigate, showView, openLive, place, isProgress, inRoom, retire, onRoom }) {
+export function createTerminals({ send, onPicked, address, navigate, showView, openLive, place, isProgress, inRoom, retire, onRoom }) {
   const listEls = [
     document.getElementById("term-list"),
     document.getElementById("term-pick"),
@@ -762,13 +762,29 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
     open(machine, session, null, null, { selected: true });
     onPicked?.();
   }
-  // The picker and the standalone display share one set of controls. They
-  // stay in the picker when the terminal display moves into a room.
+  // Keep the same shortcuts alongside the heading, inside the focus boundary
+  // in full screen. In Rooms the standalone tools stay in the hidden picker.
+  const heading = field("term-heading"), title = field("session-title"), badge = field("term-current");
+  function placeHeading() {
+    if (openEl.hasAttribute("data-full")) openEl.prepend(heading);
+    else title.after(heading);
+  }
   function standaloneTools(open) {
     const filters = field("session-filters"), pref = field("typing-default");
-    (open ? screenEl : filters).before(field("term-recents"));
-    if (open) more.querySelector(".term-menu").prepend(pref);
-    else filters.append(pref);
+    title.hidden = open;
+    badge.hidden = !open;
+    openEl.setAttribute("aria-labelledby", open ? badge.id : nameEl.id);
+    if (open) {
+      field("term-session").textContent = current.session;
+      field("term-machine").textContent = current.machine;
+      badge.title = current.session + " on " + current.machine;
+      badge.setAttribute("aria-label", badge.title);
+      placeHeading();
+      more.querySelector(".term-menu").prepend(pref);
+    } else {
+      filters.before(heading);
+      filters.append(pref);
+    }
   }
   search.addEventListener("input", renderList);
   const stars = createStars(() => {
@@ -1207,6 +1223,11 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
 
   function drawNote() {
     if (!current) return;
+    if (!current.roomTab && !current.stream) {
+      // Once an open fails or closes, leave the server's explanation in place.
+      if (lastOpen) noteEl.textContent = current.again ? "Reconnecting…" : "Opening…";
+      return;
+    }
     const label = current.roomTab?.label || (current.progress ? "Agent progress" : "");
     noteEl.textContent = [label, typing ? "" : "View only",
       current.again && !typing ? "Opened again, typing is off" : ""].filter(Boolean).join(" · ");
@@ -1282,6 +1303,7 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
     if (on === "full" in openEl.dataset) return;
     openEl.toggleAttribute("data-full", on);
     if (current?.roomTab) closeBtn.hidden = !on;
+    else if (current) placeHeading();
     fullBtn.setAttribute("aria-pressed", String(on));
     fullBtn.textContent = on ? "Exit full screen" : "Full screen";
     more.open = false;
@@ -1349,7 +1371,7 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
     (roomTab ? dock : view).append(openEl);
     emptyEl.hidden = !roomTab;
     openEl.hidden = false;
-    nameEl.textContent = [roomTab?.tab?.name, session, machine].filter(Boolean).join(" · ");
+    nameEl.textContent = roomTab ? [roomTab.tab?.name, session, machine].filter(Boolean).join(" · ") : "";
     field("term-pane").textContent = pane ? "Select pane " + pane : "";
     typeBtn.hidden = progress;
     roomBtn.hidden = progress || !!roomTab;
@@ -1361,7 +1383,6 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
     if (selected) openEl.focus({ preventScroll: true });
     startTerm(current);
     setTyping(false);
-    setTitle(`${session} on ${machine}`);
     recents.draw();
     fit.fit();
     requestOpen();
@@ -1370,6 +1391,7 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
 
   function release() {
     if (current?.stream) send("term_close", { stream: current.stream });
+    badge.removeAttribute("aria-current");
     current = null;
     line.value = "";
     clipboard.update();
@@ -1396,7 +1418,6 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
     emptyEl.hidden = false;
     standaloneTools(false);
     view.append(openEl);
-    if (active) setTitle("Terminals");
     renderList();
   }
 
@@ -1485,6 +1506,10 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
         return requestOpen();
       }
       current.stream = p.stream;
+      if (!current.roomTab) {
+        badge.setAttribute("aria-current", "true");
+        drawNote();
+      }
       if (current.again && lastOpen?.draft) {
         if (!current.progress && available(p.machine, p.session)) line.value = lastOpen.draft;
         delete lastOpen.draft;
@@ -1506,6 +1531,7 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
         current.stream = null;
         lastOpen = null;
         if (current.roomTab) return current.roomTab.detach(p.reason || "Terminal unavailable.");
+        badge.removeAttribute("aria-current");
         setTyping(false);
         typeBtn.disabled = true;
         drawMore();
@@ -1630,7 +1656,6 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
     show() {
       active = true;
       view.hidden = false;
-      setTitle(current ? `${current.session} on ${current.machine}` : "Terminals");
       send("term_list", {});
       setTimeout(refit, 0);
     },
