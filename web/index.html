@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=70"></script>
-    <meta name="app-version" content="70" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=70" />
-    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=70" />
-    <link rel="manifest" href="/manifest.webmanifest?v=70" crossorigin="use-credentials" />
+    <script src="/appearance.js?v=71"></script>
+    <meta name="app-version" content="71" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=71" />
+    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=71" />
+    <link rel="manifest" href="/manifest.webmanifest?v=71" crossorigin="use-credentials" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=70" />
-    <link rel="stylesheet" href="/style.css?v=70" />
-    <link rel="stylesheet" href="/rooms.css?v=70" />
-    <link rel="stylesheet" href="/workspace.css?v=70" />
-    <link rel="stylesheet" href="/conversation.css?v=70" />
-    <link rel="stylesheet" href="/terminals.css?v=70" />
-    <link rel="stylesheet" href="/members.css?v=70" />
-    <link rel="stylesheet" href="/files.css?v=70" />
-    <link rel="stylesheet" href="/reports.css?v=70" />
-    <link rel="stylesheet" href="/reply.css?v=70" />
-    <link rel="stylesheet" href="/photos.css?v=70" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=71" />
+    <link rel="stylesheet" href="/style.css?v=71" />
+    <link rel="stylesheet" href="/rooms.css?v=71" />
+    <link rel="stylesheet" href="/workspace.css?v=71" />
+    <link rel="stylesheet" href="/conversation.css?v=71" />
+    <link rel="stylesheet" href="/terminals.css?v=71" />
+    <link rel="stylesheet" href="/members.css?v=71" />
+    <link rel="stylesheet" href="/files.css?v=71" />
+    <link rel="stylesheet" href="/reports.css?v=71" />
+    <link rel="stylesheet" href="/reply.css?v=71" />
+    <link rel="stylesheet" href="/photos.css?v=71" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -68,7 +68,24 @@
           <ul id="session-list" class="session-list"></ul>
         </div>
         <div id="terms-pane" class="pane" hidden>
-          <ul id="term-list" class="term-list" aria-label="Terminal sessions"></ul>
+          <ul id="term-list" class="term-list" aria-label="Terminal shortcuts">
+            <li id="term-computers" hidden>
+              <h3>Computers</h3>
+            </li>
+            <li id="term-starred" hidden>
+              <h3>Starred</h3>
+              <div class="term-shortcuts" role="group" aria-label="Starred sessions"></div>
+            </li>
+            <li id="term-recent" hidden>
+              <h3>Recent</h3>
+              <div class="term-shortcuts" role="group" aria-label="Recent sessions"></div>
+            </li>
+            <li id="term-first" hidden>
+              <h3>Shortcuts</h3>
+              <p>Open a session or choose ☆ beside it to keep a shortcut here.</p>
+              <button type="button" class="term-btn">Find a session</button>
+            </li>
+          </ul>
         </div>
       </aside>
 
@@ -766,6 +783,7 @@
               </label>
             </div>
             <div id="session-navigation" hidden>
+              <span id="session-scope" hidden></span>
               <div id="session-machines" role="group" aria-label="Choose a computer"></div>
               <div id="session-results" hidden>
                 <span id="session-matches" role="status"></span>
@@ -1016,8 +1034,8 @@
         <button type="button" class="term-btn" id="photo-share" disabled>Share photos</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=70"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=70"></script>
-    <script type="module" src="/app.js?v=70"></script>
+    <script src="/vendor/xterm/xterm.js?v=71"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=71"></script>
+    <script type="module" src="/app.js?v=71"></script>
   </body>
 </html>

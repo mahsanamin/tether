@@ -201,11 +201,17 @@ input and output. Keep shell startup messages off standard output.
 
 ## Switch sessions and start typing
 
-In **Terminals**, choose a computer above the sessions. Each count shows
-how many sessions that computer reported. Swipe across the computers on a
-phone. This browser remembers your choice. Use the arrows to page through
-eight sessions at a time. The sidebar also lets you expand a computer
-without leaving a running terminal.
+In **Terminals**, choose a computer in the sidebar. On a phone, swipe
+across the computers above **Sessions**. Each count shows how many
+sessions that computer reported. Choose ↗ beside the computer to see its
+details in **Machines**. This browser remembers your choice. Use the arrows
+to page through eight sessions at a time.
+
+Open a session or choose ☆ beside it to add a sidebar shortcut. **Starred**
+and **Recent** show running sessions across computers. Check the computer
+name under each shortcut, especially if you use the same session name on
+two computers. A starred session appears just once in the sidebar, under
+**Starred**.
 
 Search checks every computer, session and Zellij tab, including tabs outside
 the preview. Each word must match. Results show the computer alongside
@@ -214,7 +220,9 @@ all computers. The star stays on this browser if the session goes offline,
 until you choose **Forget**. **Clear filters** returns to one computer.
 
 **Switch session** leaves the session running and returns to the top of
-**Sessions** with the search and **Starred only** filters cleared.
+**Sessions** with the search and **Starred only** filters cleared. You can
+also choose a computer in the sidebar to go straight to its sessions.
+On a phone, open the navigation menu first.
 
 The heading shows the selected session and computer. A check mark appears
 when the terminal connects and disappears if the connection closes.
@@ -223,8 +231,10 @@ full screen.
 
 **Recent** lists the last six sessions you successfully opened here, newest
 first. It skips the session on screen, unavailable sessions and agent
-progress. Swipe across the shortcuts on a phone. With a keyboard, use the
-arrows, Home or End, then Enter or Space. Switching this way keeps full screen.
+progress. In a terminal, **Recent** moves to the heading and includes
+starred sessions. On a phone, you can also swipe across **Recent** above
+the session search. With a keyboard, use the arrows, Home or End, then
+Enter or Space. Switching this way keeps full screen.
 
 On Zellij **0.43.1** and **0.46.2**, each browser tab remembers where you
 were in each session while its connector keeps running. Select a Zellij

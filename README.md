@@ -62,8 +62,10 @@ To pick your own names first, use **New room** then **Running session**.
 In an existing room, use **Add agent** then **From running session**.
 A chat agent can also have a **Pin a tab** shortcut.
 
-In **Terminals**, use **Recent** to jump back to a session or **Switch
-session** to search all computers. Each browser tab can [return to the
+In **Terminals**, choose a computer in the sidebar or above the sessions
+on a phone. Choose ☆ beside a session to keep it in **Starred**.
+Use **Recent** to jump back to a session or **Switch session** to search
+all computers. Each browser tab can [return to the
 Zellij tab you selected](docs/rooms.md#switch-sessions-and-start-typing)
 in each session. Select **Start with typing on** if you
 want to type when you open a running session, including from a link.

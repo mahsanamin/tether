@@ -478,14 +478,21 @@ the connector stops reading a session while its own send queue is full.
 
 **Standalone sessions.** The picker shows one computer at a time, with eight
 sessions per page. Search and starred results span computers and include
-the computer name. The browser remembers the chosen computer locally.
-This preference can preselect an eligible computer in the creation dialog.
-It never attaches a session or submits a request. The picker, sidebar and
-recent links select an exact computer and session. **Switch session** detaches the viewer and clears
-the picker filters. A recent link replaces the current stream and keeps
-full screen. The browser remembers the six most recent successful choices
-in `localStorage`, keyed by computer and session. It omits the current
-session, unavailable or exited sessions, pending changes and agent progress.
+the computer name. Computer controls appear in the sidebar or above the
+picker on phones. Each computer has a separate link to its details.
+Choosing a computer from the viewer or using **Switch session** detaches
+the viewer and clears the picker filters. The browser remembers the chosen
+computer locally. This preference can preselect an eligible computer in
+the creation dialog. It never attaches a session or submits a request.
+
+The sidebar lists live starred sessions across computers, then recent
+sessions that are not already starred. Both use the picker's exact
+computer and session links. The browser remembers the six most recent
+successful choices in `localStorage`, keyed by computer and session.
+Shortcuts omit unavailable or exited sessions, pending changes and agent
+progress. The phone picker and the viewer show a horizontal **Recent**
+list that includes stars and skips the current session. A recent link
+replaces the current stream and keeps full screen.
 Fresh links and history traversal preview the selected session. **Open**
 requires a unique live match and uses the same typing preference as the picker.
 
