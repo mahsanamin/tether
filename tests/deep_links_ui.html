@@ -36,14 +36,17 @@ const store = entries => {
 // Load the same test path in the frame so reload and history really navigate.
 // Supply the production markup and scripts after each document load.
 let source;
-async function load(frame, url) {
+async function load(frame, url, reload = () => frame.contentWindow.location.reload()) {
   await new Promise(done => {
     frame.onload = done;
     if (url) {
       frame.remove();
+      frame.local = store([["tether_token","private-token"],["tether-start-typing","true"],
+        ["tether-recent-terminals",JSON.stringify([["studio","build"],["desk","build"]])]]);
+      frame.session = store([["tether-room",last.id]]);
       frame.src = url;
       document.body.append(frame);
-    } else frame.contentWindow.location.reload();
+    } else reload();
   });
   const w = frame.contentWindow, d = frame.contentDocument;
   const root = d.documentElement, get = selector => d.querySelector(selector);
@@ -52,11 +55,11 @@ async function load(frame, url) {
   root.dataset.theme = theme;
   await Promise.all([...d.querySelectorAll("link[rel=stylesheet]")].map(l => l.sheet || new Promise(done => l.onload = done)));
   const sent = [], requests = [];
-  let socket, copied;
-  const storage = store([["tether_token","private-token"],["tether-start-typing","true"],
-    ["tether-recent-terminals",JSON.stringify([["studio","build"],["desk","build"]])]]);
-  Object.defineProperty(w, "localStorage", {value:storage});
-  Object.defineProperty(w, "sessionStorage", {value:store([["tether-room",last.id]])});
+  let socket, copied, hidden = false;
+  const hide = on => { hidden = on; d.dispatchEvent(new w.Event("visibilitychange")); };
+  Object.defineProperty(d, "hidden", {get:() => hidden});
+  Object.defineProperty(w, "localStorage", {value:frame.local});
+  Object.defineProperty(w, "sessionStorage", {value:frame.session});
   Object.defineProperty(w.navigator, "clipboard", {configurable:true, value:{writeText:async text => { copied = text; }}});
   w.fetch = async (url, init) => {
     requests.push([url, init?.method || "GET"]);
@@ -107,7 +110,101 @@ async function load(frame, url) {
     assert(copied && copied === w.location.href && !new URL(copied).search, "clean copy matches address: " + copied);
     return copied;
   };
-  return {w, d, get, el, click, sent, requests, receive, welcome, state, snapshot, start, at, safe, copy};
+  return {w, d, get, el, click, sent, requests, receive, welcome, state, snapshot, start, at, safe, copy, hide};
+}
+
+async function checkReloadLinks(frame, sessionLink, exitedLink) {
+  let b = await load(frame, sessionLink);
+  b.start();
+  b.safe();
+  const entries = b.w.history.length;
+  const viewer = frame.session.getItem("tether-terminal-viewer");
+  b = await load(frame);
+  b.welcome([other]);
+  b.state();
+  b.snapshot([]);
+  b.safe();
+  b.snapshot(hosts);
+  const opens = b.sent.filter(f => f.type === "term_open");
+  assert(opens.length === 1 && opens[0].payload.machine === "studio" && opens[0].payload.session === "build" &&
+    opens[0].payload.viewer === viewer, "reloading a pasted link waits for the matching computer");
+  b.receive("term_opened", {machine:"studio",session:"build",stream:"pasted"});
+  b.state();
+  b.snapshot(hosts);
+  assert(b.w.location.href === sessionLink && b.w.history.length === entries && !b.el("term-open").hidden &&
+    b.el("start-typing").checked && !b.sent.some(f => ["term_typing","term_input"].includes(f.type)),
+    "a pasted link alone never carries a typing grant");
+
+  b = await load(frame);
+  b.welcome([]);
+  b.click("nav-machines");
+  b.snapshot(hosts);
+  b.state();
+  b.w.history.back();
+  await b.at(new URL(sessionLink).hash);
+  b.snapshot(hosts);
+  b.state();
+  b.safe();
+
+  async function chooseSession() {
+    b = await load(frame, sessionLink);
+    b.start();
+    b.get("#term-target button").click();
+    b.receive("term_opened", {machine:"studio",session:"build",stream:"chosen"});
+    assert(b.sent.some(f => f.type === "term_typing" && f.payload.on), "verified selection before replacement");
+  }
+
+  // Each case starts with its own verified choice. A later good list must
+  // not make an unsafe match eligible again, even with the same name.
+  const progress = [{...first,agents:[{...worker,session:"build"}]}];
+  for (const [change, rooms] of [
+    [{sessions:[live,live]}], [{sessions:[{...live,exited:true}]}], [{sessions:[{...live,changing:true}]}],
+    [{error:"Unavailable"}], [{generation:"1".repeat(32)}], [{photo_epoch:"2".repeat(32)}],
+    [{transport:"ssh"}], [{pair_id:"3".repeat(32)}], [{sessions:[]}], [{},progress],
+  ]) {
+    await chooseSession();
+    b = await load(frame);
+    b.welcome([other,{...machine,...change}]);
+    b.state(rooms);
+    b.snapshot(hosts);
+    b.state();
+    b.safe();
+  }
+  await chooseSession();
+  b = await load(frame);
+  b.welcome();
+  b.snapshot([other,{...machine,sessions:[]}]);
+  b.snapshot(hosts);
+  b.state();
+  b.safe();
+
+  // An exit seen before reload also invalidates a preview or an open viewer.
+  for (const chosen of [false,true]) {
+    if (chosen) await chooseSession();
+    else {
+      b = await load(frame, sessionLink);
+      b.start();
+    }
+    b.snapshot([other,{...machine,sessions:[{...live,exited:true}]}]);
+    assert(b.el("term-target").textContent.includes("exited"), "observed exit before reload");
+    b = await load(frame);
+    b.start();
+    b.safe();
+  }
+  b = await load(frame, exitedLink);
+  b.start();
+  b = await load(frame);
+  b.start();
+  b.safe();
+
+  // A Git inspection shares the same URL but is not a standalone selection.
+  b = await load(frame, "#terminals");
+  b.start();
+  b.get("#term-pick .open-live").click();
+  assert(b.w.location.href === sessionLink && b.el("term-pane").textContent.includes("2"), "Git inspection");
+  b = await load(frame);
+  b.start();
+  b.safe();
 }
 
 async function check(width) {
@@ -253,8 +350,6 @@ async function check(width) {
   assert(await b.copy() === sessionLink, "copy exact terminal");
   fits(b);
   b.safe();
-  b = await load(frame);
-  b.start();
   const preview = () => b.get("#term-target small").textContent;
   assert(preview().includes("typing"), "the preview explains the opt-in");
   b.click("start-typing");
@@ -273,6 +368,45 @@ async function check(width) {
   const grants = () => b.sent.filter(f => f.type === "term_typing" && f.payload.on).map(f => f.payload.stream);
   assert(b.el("term-type").classList.contains("on") && grants().join() === "sample" &&
     !b.sent.some(f => f.type === "term_input"), "only explicit Open grants the exact stream");
+  const viewer = open.payload.viewer, entries = b.w.history.length;
+  const opens = () => b.sent.filter(f => f.type === "term_open").map(f => f.payload);
+  const restored = (stream, typing) => {
+    b.snapshot(hosts);
+    b.state();
+    const [request] = opens();
+    assert(opens().length === 1 && request.machine === "studio" && request.session === "build" &&
+      request.viewer === viewer && !grants().length, "one exact viewer, no grant before confirmation");
+    b.receive("term_opened", {machine:"studio",session:"build",stream});
+    b.receive("term_opened", {machine:"studio",session:"build",stream});
+    b.state();
+    b.snapshot(hosts);
+    assert(!b.el("term-open").hidden && b.el("term-empty").hidden && opens().length === 1 &&
+      b.w.location.href === sessionLink && b.w.history.length === entries, "reload keeps one stream and the exact address");
+    assert(grants().join() === (typing ? stream : "") && b.el("term-type").classList.contains("on") === typing,
+      "only a verified choice restores typing on " + stream);
+    assert(!b.el("term-line").value && !b.sent.some(f => !["hello","rooms_list","term_list","term_open",
+      "term_resize","term_typing"].includes(f.type)), "no draft, input, action or extra stream on reload");
+    fits(b);
+  };
+  b.el("term-line").value = "never replay this";
+  b = await load(frame);
+  b.welcome();
+  b.snapshot(hosts);
+  b.safe();
+  b.state();
+  restored("reload", true);
+  b.click("term-type");
+  assert(b.el("start-typing").checked, "manual off keeps the browser preference");
+  b.click("more-btn");
+  b = await load(frame, null, () => b.click("reload-btn"));
+  b.hide(true);
+  b.welcome([]);
+  b.state();
+  b.snapshot([other, {...machine,reported:false,sessions:[]}]);
+  b.snapshot(hosts);
+  b.safe();
+  b.hide(false);
+  restored("app-reload", false);
   b.click("term-close");
   await b.at("#terminals");
   b.sent.length = 0;
@@ -284,6 +418,10 @@ async function check(width) {
   b.w.history.forward();
   await b.at("#terminals");
   b.safe();
+  b = await load(frame);
+  b.start();
+  b.safe();
+  await checkReloadLinks(frame, sessionLink, exitedLink);
   b = await load(frame, sessionLink);
   b.start();
   b.click("start-typing");
