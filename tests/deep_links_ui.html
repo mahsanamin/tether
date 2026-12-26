@@ -266,6 +266,9 @@ async function check(width) {
   b.click("nav-terms");
   await b.at("#terminals");
   const rows = [...b.d.querySelectorAll("#term-pick a.term-item")];
+  assert(rows.length === 1 && rows[0].getAttribute("aria-label") === "Open build on desk", "the first computer has one session");
+  b.get('#session-machines [data-machine="studio"]').click();
+  rows.push(...b.d.querySelectorAll("#term-pick a.term-item"));
   const recent = [...b.d.querySelectorAll("#recent-sessions a")];
   assert(rows.length === 3 && recent.length === 2 && recent[0].href === rows[1].href && recent[1].href === rows[0].href,
     "picker and Recent agree on identical names on different computers");
@@ -343,6 +346,12 @@ async function check(width) {
   b.welcome([other]);
   b.state();
   assert(!b.get("#term-target button") && current(b, "terms"), "same name elsewhere is unavailable");
+  const extra = Array.from({length:20}, (_, i) => ({name:"project-" + i, exited:false, tabs:[]}));
+  b.snapshot([other, {...machine, sessions:[...extra, live]}]);
+  assert(b.get('#session-machines [aria-pressed="true"]').dataset.machine === "studio" &&
+    b.get("#term-pick [aria-current]").href === sessionLink && b.el("session-range").textContent === "17-21 of 21",
+    "an off-page link reveals the exact computer and page without attaching");
+  b.safe();
   b.snapshot(hosts);
   b.start();
   assert(b.get("#term-target strong").textContent === "build on studio" &&

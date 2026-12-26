@@ -1,14 +1,14 @@
-import { sameTab } from "./room-tabs.js?v=68";
-import { providerFix, providerNote } from "./agents.js?v=68";
-import { copyText, itemKey, linkTo } from "./links.js?v=68";
-import { button, node } from "./dom.js?v=68";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=68";
-import { createPairing, hostProblem } from "./pairing.js?v=68";
-import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=68";
-import { createPrompts } from "./prompts.js?v=68";
-import { createPhotos } from "./photos.js?v=68";
-import { createTerminalText } from "./terminal-text.js?v=68";
-import { serveOrigin } from "./signin.js?v=68";
+import { sameTab } from "./room-tabs.js?v=69";
+import { providerFix, providerNote } from "./agents.js?v=69";
+import { copyText, itemKey, linkTo } from "./links.js?v=69";
+import { button, node } from "./dom.js?v=69";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=69";
+import { createPairing, hostProblem } from "./pairing.js?v=69";
+import { attachCommand, createRecents, createSessionBrowser, createStars, createTypingDefault } from "./picker.js?v=69";
+import { createPrompts } from "./prompts.js?v=69";
+import { createPhotos } from "./photos.js?v=69";
+import { createTerminalText } from "./terminal-text.js?v=69";
+import { serveOrigin } from "./signin.js?v=69";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -35,10 +35,7 @@ function b64ToBytes(b64) {
 }
 
 export function createTerminals({ send, onPicked, address, navigate, showView, openLive, place, isProgress, inRoom, retire, onRoom }) {
-  const listEls = [
-    document.getElementById("term-list"),
-    document.getElementById("term-pick"),
-  ].filter(Boolean);
+  const sidebar = document.getElementById("term-list"), picker = document.getElementById("term-pick");
   const view = document.getElementById("term-view");
   const emptyEl = document.getElementById("term-empty");
   const openEl = document.getElementById("term-open");
@@ -598,10 +595,10 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
 
 
   // ---------- list ----------
-  const panels = new Map(listEls.map(el => [el, createPrompts(el, send, (machine, session, pane) => {
+  const panels = [sidebar, picker].map(el => createPrompts(el, send, (machine, session, pane) => {
     open(machine, session, pane);
     if (onPicked) onPicked();
-  })]));
+  }));
   const search = document.getElementById("find-session");
   const coverage = document.getElementById("input-coverage");
   const startTyping = createTypingDefault(preferenceChanged);
@@ -743,7 +740,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
       : "Opens view only.";
     const name = hit ? hit.s.name + " on " + hit.m.name : "Linked session";
     const stamp = JSON.stringify([id, name, message]);
-    if (target.dataset.key === stamp) return;
+    if (target.dataset.key === stamp) return hit;
     target.dataset.key = stamp;
     const label = node("div");
     label.append(node("strong", name), node("small", message));
@@ -753,6 +750,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     }, "term-btn"));
     target.append(linkTo(node("a", "All sessions"), { view: "terminals" }, () => navigate("terminals")));
     emptyEl.scrollTop = 0;
+    return hit;
   }
   const desktop = matchMedia("(hover: hover) and (pointer: fine) and (min-width: 721px)");
   function choose(machine, session) {
@@ -788,20 +786,32 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
       filters.append(pref);
     }
   }
-  search.addEventListener("input", renderList);
+  search.addEventListener("input", renderPicker);
   const stars = createStars(() => {
     if (!stars.list().length && starredOnly.getAttribute("aria-pressed") === "true") {
       starredOnly.setAttribute("aria-pressed", "false");
       if (active && address.current?.filter === "starred") address.replace({ view: "terminals" });
     }
-    renderList();
+    renderPicker();
   });
   const starredOnly = document.getElementById("starred-only");
+  const browser = createSessionBrowser({
+    stars, redraw: renderPicker,
+    change() {
+      if (linked() || address.current?.filter === "starred") {
+        sessionLink = null;
+        address.push({ view: "terminals" });
+      }
+      search.value = "";
+      starredOnly.setAttribute("aria-pressed", "false");
+      renderList();
+    },
+  });
   starredOnly.addEventListener("click", () => {
     const show = starredOnly.getAttribute("aria-pressed") !== "true";
     starredOnly.setAttribute("aria-pressed", String(show));
     address.push({ view: "terminals", filter: show ? "starred" : null });
-    renderList();
+    renderPicker();
   });
   // A starred session that is not listed now. It is a shortcut, so it stays
   // until it is forgotten, and it never opens anything else.
@@ -819,146 +829,148 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     li.append(text, forget);
     return li;
   }
+  // The prompt panel stays mounted so a live update cannot erase an answer.
+  function replaceRows(list, rows) {
+    const held = list.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
+    while (list.childElementCount > 1) list.lastElementChild.remove();
+    list.append(...rows);
+    if (held && !list.contains(document.activeElement)) {
+      [...list.querySelectorAll("button,a")].find(b => b.getAttribute("aria-label") === held)?.focus({ preventScroll: true });
+    }
+  }
+
+  function sessionRow(m, s, { picking, global, query } = {}) {
+    const li = node("li", null, "term-row");
+    const to = destination(m.name, s.name);
+    const changing = management.changing(m.name, s.name);
+    const item = changing ? node("button") : linkTo(node("a"), to, () => {
+      if (item.isConnected) choose(m.name, s.name);
+    });
+    item.className = "term-item";
+    if ((current && current.machine === m.name && current.session === s.name) || linked() === to.session) {
+      item.classList.add("active");
+      item.setAttribute("aria-current", "true");
+    }
+    li.title = s.name + " on " + m.name;
+    item.setAttribute("aria-label", "Open " + li.title);
+    const name = node("span", s.name, "term-item-name"), sub = node("span", null, "term-item-sub");
+    item.append(name);
+    if (global) item.append(node("span", m.name, "term-item-machine"));
+    item.append(sub);
+    const progress = isProgress(m.name, s.name);
+    if (changing) {
+      item.disabled = true;
+      sub.textContent = "Waiting for confirmation";
+    } else if (s.exited) {
+      sub.textContent = "Exited · Open to resume";
+      item.classList.add("exited");
+    } else {
+      const tabs = s.tabs || [];
+      let preview = tabs;
+      if (query) {
+        const words = query.split(/\s+/);
+        const hit = tab => words.some(word => tab.toLowerCase().includes(word));
+        preview = [...tabs].sort((a, b) => Number(hit(b)) - Number(hit(a)));
+      }
+      const labels = preview.slice(0, 2);
+      if (picking && s.manage_id && identity(m, s.name) && !progress) labels.push("Rename or end in More");
+      sub.append(node("span", labels.join(" · ") || "Running"));
+      if (tabs.length > 2) sub.append(node("small", "+" + (tabs.length - 2), "term-tab-count"));
+    }
+    item.setAttribute("aria-description", sub.textContent);
+    li.append(item);
+    if (picking && !progress) {
+      if (!s.exited) {
+        const room = button("Room", () => onRoom(m.name, s.name), "term-btn term-room");
+        room.disabled = !online || changing;
+        room.setAttribute("aria-label", "Room for " + li.title);
+        li.append(room);
+      }
+      const on = stars.has(m.name, s.name);
+      const star = button(on ? "★" : "☆", () => stars.toggle(m.name, s.name), "term-btn term-star");
+      star.disabled = changing;
+      star.title = on ? "Starred. Shown first." : "Star to show it first";
+      star.setAttribute("aria-pressed", String(on));
+      star.setAttribute("aria-label", "Star " + li.title);
+      li.append(star);
+    }
+    return li;
+  }
+
+  function emptyMessage(m) {
+    if (!m) return online ? "Your sessions will appear here once a computer connects." : "Waiting for the server…";
+    if (m.error) return m.error;
+    if (m.reported === false) return "Checking sessions on " + m.name + "…";
+    if (!m.sessions.length) return m.create ? "No sessions yet. Choose New terminal to start one."
+      : "Start a session here with zellij --session demo.";
+  }
+
+  function renderPicker() {
+    const link = drawTarget();
+    const query = search.value.trim().toLowerCase();
+    const onlyStars = starredOnly.getAttribute("aria-pressed") === "true";
+    starredOnly.hidden = !stars.list().length && !onlyStars;
+    search.hidden = !machines.length && !query && starredOnly.hidden;
+    const { selected, global, rows } = browser.pick(machines, query, onlyStars, link);
+    const items = rows.map(({ m, s, saved }) => saved ? savedRow(saved) : sessionRow(m, s, { picking: true, global, query }));
+    const message = global ? !rows.length && "No matching sessions. Try a different name." : emptyMessage(selected);
+    if (message) items.unshift(node("li", message, "term-none"));
+    replaceRows(picker, items);
+    return selected;
+  }
+
   function renderList() {
     recents.draw();
-    drawTarget();
     const monitored = machines.filter(m => m.monitored).map(m => m.name);
     coverage.textContent = monitored.length
       ? "Git editor connections enabled on " + monitored.join(", ") + "."
       : "No connected computer has Git editor monitoring enabled.";
-    search.hidden = !machines.length;
     drawCreate();
-    const query = search.value.trim().toLowerCase();
     updateSetup();
-    const saved = stars.list();
-    const onlyStars = starredOnly.getAttribute("aria-pressed") === "true";
-    starredOnly.hidden = !saved.length && !onlyStars;
-    // A new list must not drop keyboard focus.
-    const active = document.activeElement, held = listEls.find(el => el.contains(active)) && active.getAttribute("aria-label");
-    const heldIn = active?.closest(".term-list");
-    for (const el of listEls) {
-      panels.get(el)(machines);
-      while (el.childElementCount > 1) el.lastElementChild.remove();
-      if (!machines.length) {
-        const li = document.createElement("li");
-        li.className = "term-none";
-        li.textContent = online ? "Your sessions will appear here once a computer connects." : "Waiting for the server…";
-        el.appendChild(li);
-        if (el.id === "term-pick") el.append(...saved.map(savedRow));
-        continue;
-      }
-      const picking = el.id === "term-pick", filter = picking && (query || onlyStars);
-      let found = 0;
-      for (const m of machines) {
-        const sessions = filter ? m.sessions.filter(s => matches(query, [m.name, s.name, ...(s.tabs || [])])
-          && (!onlyStars || stars.has(m.name, s.name))) : [...m.sessions];
-        if (picking) sessions.sort((a, b) => Number(stars.has(m.name, b.name)) - Number(stars.has(m.name, a.name)));
-        if (filter && !sessions.length) continue;
-        found += sessions.length;
-        const head = document.createElement("li");
-        head.className = "term-machine";
-        const machine = { view: "machines", machine: itemKey("machine", m.name, m.pair_id) };
-        const name = linkTo(node("a"), machine, () => address.go(machine));
-        name.textContent = m.name;
-        const count = document.createElement("span");
-        count.className = "term-count";
-        count.textContent = m.error ? "Unavailable" : sessions.length + (sessions.length === 1 ? " session" : " sessions");
-        head.append(name, count);
-        el.appendChild(head);
-        if (m.error) {
-          const li = document.createElement("li");
-          li.className = "term-none";
-          li.textContent = m.error;
-          el.appendChild(li);
-          continue;
-        }
-        if (m.reported && !m.sessions.length) {
-          const li = document.createElement("li");
-          li.className = "term-none";
-          li.textContent = m.create ? "No sessions yet. Choose New terminal to start one."
-            : "Start a session here with zellij --session demo.";
-          el.appendChild(li);
-        }
-        for (const s of sessions) {
-          const li = document.createElement("li");
-          const to = destination(m.name, s.name);
-          const changing = management.changing(m.name, s.name);
-          const button = changing ? node("button") : linkTo(node("a"), to, () => {
-            if (button.isConnected) choose(m.name, s.name);
-          });
-          button.className = "term-item";
-          if ((current && current.machine === m.name && current.session === s.name) || linked() === to.session) {
-            button.classList.add("active");
-            button.setAttribute("aria-current", "true");
-          }
-          const n = document.createElement("span");
-          n.className = "term-item-name";
-          n.textContent = s.name;
-          button.setAttribute("aria-label", `Open ${s.name} on ${m.name}`);
-          const sub = document.createElement("span");
-          sub.className = "term-item-sub";
-          if (changing) {
-            button.disabled = true;
-            sub.textContent = "Waiting for confirmation";
-          } else if (s.exited) {
-            sub.textContent = "Exited · Open to resume";
-            button.classList.add("exited");
-          } else {
-            const tabs = [...(s.tabs || [])];
-            const hit = tab => query.split(/\s+/).some(word => tab.toLowerCase().includes(word));
-            if (picking && query) tabs.sort((a, b) => Number(hit(b)) - Number(hit(a)));
-            sub.textContent = tabs.length
-              ? `${tabs.join("  ·  ")}`
-              : "Running";
-            if (picking && s.manage_id && identity(m, s.name) && !isProgress(m.name, s.name)) {
-              const hint = "Rename or end in More";
-              button.setAttribute("aria-description", hint);
-              sub.textContent = tabs.length ? hint + " · " + sub.textContent : hint;
-            }
-          }
-          button.append(n, sub);
-          li.append(button);
-          li.title = `${s.name} on ${m.name}`;
-          // Make or open a room for this exact session, without attaching it.
-          if (el.id === "term-pick" && !s.exited && !isProgress(m.name, s.name)) {
-            const link = document.createElement("button");
-            link.type = "button";
-            link.className = "term-btn term-room";
-            link.textContent = "Room";
-            link.disabled = !online || button.disabled;
-            link.setAttribute("aria-label", `Room for ${s.name} on ${m.name}`);
-            link.addEventListener("click", () => onRoom(m.name, s.name));
-            li.append(link);
-          }
-          if (picking && !isProgress(m.name, s.name)) {
-            const star = document.createElement("button"), on = stars.has(m.name, s.name);
-            star.type = "button";
-            star.disabled = button.disabled;
-            star.className = "term-btn term-star";
-            star.textContent = on ? "★" : "☆";
-            star.title = on ? "Starred. Shown first." : "Star to show it first";
-            star.setAttribute("aria-pressed", String(on));
-            star.setAttribute("aria-label", `Star ${s.name} on ${m.name}`);
-            star.addEventListener("click", () => stars.toggle(m.name, s.name));
-            li.append(star);
-          }
-          el.appendChild(li);
-        }
-      }
-      const away = picking ? saved.filter(p => matches(query, [p.machine, p.session])
-        && !machines.some(m => m.name === p.machine && !m.error && m.sessions.some(s => s.name === p.session))) : [];
-      if (filter && !found && !away.length) {
-        const empty = document.createElement("li");
-        empty.className = "term-none";
-        empty.textContent = "No matching sessions. Try a different name.";
-        el.append(empty);
-      }
-      el.append(...away.map(savedRow));
-    }
-    if (held && !heldIn.contains(document.activeElement)) {
-      [...heldIn.querySelectorAll("button,a")].find(b => b.getAttribute("aria-label") === held)?.focus({ preventScroll: true });
-    }
+    for (const update of panels) update(machines);
+    const selected = renderPicker();
+    renderSidebar(current?.machine || selected?.name);
     drawMore();
+  }
+
+  // Follow a new selection, but keep manual expansions across live reports.
+  let sidebarMachine;
+  const expanded = new Set();
+  function renderSidebar(machine) {
+    if (machine !== sidebarMachine) {
+      sidebarMachine = machine;
+      expanded.clear();
+      if (machine) expanded.add(machine);
+    }
+    const offsets = new Map([...sidebar.querySelectorAll(".term-group ul")].map(list => [list.dataset.machine, list.scrollTop]));
+    const rows = [];
+    if (!machines.length) rows.push(node("li", emptyMessage(), "term-none"));
+    for (const m of machines) {
+      const group = node("li", null, "term-group"), head = node("div", null, "term-machine"), list = node("ul");
+      list.dataset.machine = m.name;
+      const toggle = button("", () => {
+        if (list.hidden) expanded.add(m.name);
+        else expanded.delete(m.name);
+        list.hidden = !expanded.has(m.name);
+        toggle.setAttribute("aria-expanded", String(!list.hidden));
+      });
+      list.hidden = !expanded.has(m.name);
+      toggle.setAttribute("aria-expanded", String(!list.hidden));
+      toggle.setAttribute("aria-label", "Sessions on " + m.name);
+      toggle.append(node("span", m.name), node("span", m.error ? "!" : m.sessions.length, "term-count"));
+      const to = { view: "machines", machine: itemKey("machine", m.name, m.pair_id) };
+      const details = linkTo(node("a", "↗"), to, () => address.go(to));
+      details.title = "View " + m.name + " in Machines";
+      details.setAttribute("aria-label", details.title);
+      head.append(toggle, details);
+      const message = emptyMessage(m);
+      if (message) list.append(node("li", message, "term-none"));
+      else list.append(...m.sessions.map(s => sessionRow(m, s)));
+      group.append(head, list);
+      rows.push(group);
+    }
+    replaceRows(sidebar, rows);
+    for (const list of sidebar.querySelectorAll(".term-group ul")) list.scrollTop = offsets.get(list.dataset.machine) || 0;
   }
 
   // ---------- new terminal ----------
@@ -1032,7 +1044,9 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
   function showCreate() {
     if (dialog.open) return;
     if (!creating) {
-      outcome = picked = "";
+      outcome = "";
+      const m = hostFor(browser.preferred);
+      picked = m?.create && !m.error && !linked() ? m.name : "";
       unsure = false;
     }
     clearNotice();
@@ -1358,6 +1372,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     if (selected && lastOpen?.selected && current && current.machine === machine && current.session === session
       && current.progress === progress && sameIdentity(current.identity, target.identity) && (current.stream || opening)) return;
     sessionLink = null;
+    if (selected && !again && !reload && !roomTab) browser.remember(machine);
     if (!roomTab && !again && !reload) address.push(destination(machine, session));
     const full = (again || selected) && "full" in openEl.dataset;
     release();

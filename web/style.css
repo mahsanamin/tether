@@ -1030,26 +1030,6 @@ a:focus-visible {
   gap: 2px;
 }
 
-.term-machine {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 10px 10px 4px;
-  font-size: 12px;
-  font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  color: var(--muted);
-}
-
-.term-machine:first-child {
-  padding-top: 2px;
-}
-
-.term-count {
-  font-weight: 500;
-}
-
 .term-item {
   background: transparent;
   border: 0;
@@ -1342,11 +1322,10 @@ a:focus-visible {
   padding: 10px 14px;
 }
 #connection { text-align: left; }
-.term-pick .term-item-name, .term-pick .term-item-sub, .term-label > span {
+.term-label > span {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.term-pick .term-item-name { font-size: 16px; }
 .term-label { flex-direction: column; gap: 2px; }
 @media (max-width: 520px) {
   .term-bar { flex-wrap: wrap; }
@@ -1355,24 +1334,14 @@ a:focus-visible {
 }
 
 /* Session overview */
-.term-empty {max-width:936px;padding-top:clamp(24px,5vh,56px)}
-.session-head {margin-bottom:24px}
+.term-empty {max-width:936px;padding-top:clamp(16px,3vh,32px)}
+.session-head {margin-bottom:16px}
 .session-head h2 {font-size:30px;letter-spacing:-1px;text-align:left;margin-bottom:4px}
 #connection {margin:0;font-size:14px}
 #connect-machine {background:#116e4b;border:none;min-height:44px}
 #connect-machine:hover {background:#095238}
 #connect-machine:before {content:"+ ";font-size:16px}
 .term-pick {background:none;border:0;padding:0;gap:0;overflow:visible}
-.term-pick .term-machine {text-transform:none;font-size:16px;letter-spacing:-.2px;color:var(--text);padding:16px 0 10px;gap:10px;overflow-wrap:anywhere}
-.term-pick .term-machine:before {content:"";border-radius:50%;width:8px;height:8px;background:var(--accent);flex:none}
-.term-pick .term-count {margin-left:auto;font-size:13px;color:var(--muted);white-space:nowrap}
-.term-pick .term-item {display:grid;grid-template-columns:36px minmax(0,1fr) 18px;column-gap:14px;align-items:center;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:8px}
-.term-pick .term-item:hover {border-color:var(--accent);background:var(--surface-2)}
-.term-pick .term-item:before {content:"›_";font:600 17px/36px var(--mono);color:var(--accent-strong);background:var(--accent-soft);border-radius:9px;grid-row:1/3;text-align:center}
-.term-pick .term-item.exited:before {content:"↻";color:var(--muted);background:var(--surface-2)}
-.term-pick .term-item:after {content:"›";color:var(--muted);font-size:24px;grid-area:1/3/3/4}
-.term-pick .term-item-name {font:600 16px var(--font);letter-spacing:-.2px}
-.term-pick .term-item-sub {font:13px/1.45 var(--font);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .questions {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:10px;margin-bottom:12px;overflow-wrap:anywhere}
 .questions>strong,.questions>.term-none {grid-column:1/-1}
 .questions>.term-none {padding:0;margin-top:-6px}
@@ -1383,12 +1352,11 @@ a:focus-visible {
 .question .open-live {margin-left:auto;border-color:transparent;color:var(--accent-strong);padding-inline:6px}
 .term-empty .hint {max-width:65ch}
 @media(max-width:600px){
- .term-empty {padding:24px 16px}
+ .term-empty {padding:14px 16px}
  .session-head h2 {font-size:24px}
  .session-head {margin-bottom:12px}
  #connect-machine {padding:8px 10px;font-size:13px}
  .question:not(.state) {padding:12px}
- .term-pick .term-item {padding:12px;column-gap:10px}
 }
 
 #find-session {

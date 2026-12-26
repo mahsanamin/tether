@@ -201,11 +201,20 @@ input and output. Keep shell startup messages off standard output.
 
 ## Switch sessions and start typing
 
-In **Terminals**, choose a session by name and computer. **Switch session**
-leaves it running and returns to the top of **Sessions** with the search
-and **Starred only** filters cleared. Search by computer, session or Zellij
-tab. Each word must match. Choose ☆ to list a session first. The star stays
-on this browser if the session goes offline, until you choose **Forget**.
+In **Terminals**, choose a computer above the sessions. Each count shows
+how many sessions that computer reported. Swipe across the computers on a
+phone. This browser remembers your choice. Use the arrows to page through
+eight sessions at a time. The sidebar also lets you expand a computer
+without leaving a running terminal.
+
+Search checks every computer, session and Zellij tab, including tabs outside
+the preview. Each word must match. Results show the computer alongside
+the session name. Choose ☆ to list a session first. **Starred only** includes
+all computers. The star stays on this browser if the session goes offline,
+until you choose **Forget**. **Clear filters** returns to one computer.
+
+**Switch session** leaves the session running and returns to the top of
+**Sessions** with the search and **Starred only** filters cleared.
 
 The heading shows the selected session and computer. A check mark appears
 when the terminal connects and disappears if the connection closes.
@@ -269,7 +278,9 @@ connection discards the preview.
 ## Start a new terminal
 
 **New terminal** in Terminals starts a separate Zellij session
-on a computer you pick. It needs no coding agent. It is off by default. Turn
+on a computer you pick. If the computer you chose allows new sessions,
+the dialog preselects it. Check the destination before choosing **Create
+terminal**. It needs no coding agent. It is off by default. Turn
 it on where the connector starts, for a direct connector or for the SSH bridge.
 Under **Machines**, **Allow new terminals from Tether** adds the option for you.
 
