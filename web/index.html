@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=68"></script>
-    <meta name="app-version" content="68" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=68" />
-    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=68" />
-    <link rel="manifest" href="/manifest.webmanifest?v=68" crossorigin="use-credentials" />
+    <script src="/appearance.js?v=69"></script>
+    <meta name="app-version" content="69" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=69" />
+    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=69" />
+    <link rel="manifest" href="/manifest.webmanifest?v=69" crossorigin="use-credentials" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=68" />
-    <link rel="stylesheet" href="/style.css?v=68" />
-    <link rel="stylesheet" href="/rooms.css?v=68" />
-    <link rel="stylesheet" href="/workspace.css?v=68" />
-    <link rel="stylesheet" href="/conversation.css?v=68" />
-    <link rel="stylesheet" href="/terminals.css?v=68" />
-    <link rel="stylesheet" href="/members.css?v=68" />
-    <link rel="stylesheet" href="/files.css?v=68" />
-    <link rel="stylesheet" href="/reports.css?v=68" />
-    <link rel="stylesheet" href="/reply.css?v=68" />
-    <link rel="stylesheet" href="/photos.css?v=68" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=69" />
+    <link rel="stylesheet" href="/style.css?v=69" />
+    <link rel="stylesheet" href="/rooms.css?v=69" />
+    <link rel="stylesheet" href="/workspace.css?v=69" />
+    <link rel="stylesheet" href="/conversation.css?v=69" />
+    <link rel="stylesheet" href="/terminals.css?v=69" />
+    <link rel="stylesheet" href="/members.css?v=69" />
+    <link rel="stylesheet" href="/files.css?v=69" />
+    <link rel="stylesheet" href="/reports.css?v=69" />
+    <link rel="stylesheet" href="/reply.css?v=69" />
+    <link rel="stylesheet" href="/photos.css?v=69" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -759,12 +759,24 @@
               </div>
             </div>
             <div id="session-filters">
-              <input type="search" id="find-session" aria-label="Find a session, tab or computer" placeholder="Find a session, tab or computer" autocomplete="off" spellcheck="false" />
+              <input type="search" id="find-session" aria-label="Find a session, tab or computer" placeholder="Search all sessions and tabs" autocomplete="off" spellcheck="false" />
               <button type="button" id="starred-only" class="term-btn" aria-pressed="false" hidden>★ Starred only</button>
               <label id="typing-default">
                 <input id="start-typing" type="checkbox" autocomplete="off" aria-describedby="typing-scope" />
                 <span>Start with typing on<small id="typing-scope">For running sessions you choose in Terminals and when you return to them.</small></span>
               </label>
+            </div>
+            <div id="session-navigation" hidden>
+              <div id="session-machines" role="group" aria-label="Choose a computer"></div>
+              <div id="session-results" hidden>
+                <span id="session-matches" role="status"></span>
+                <button type="button" class="term-btn" id="session-clear">Clear filters</button>
+              </div>
+              <div id="session-pages" role="group" aria-label="Session pages" hidden>
+                <button type="button" class="term-btn" id="session-previous" aria-label="Previous page" title="Previous page">‹</button>
+                <span id="session-range" role="status"></span>
+                <button type="button" class="term-btn" id="session-next" aria-label="Next page" title="Next page">›</button>
+              </div>
             </div>
             <ul id="term-pick" class="term-list term-pick" aria-label="Terminal sessions"></ul>
             <p class="hint">Switch session leaves the previous session running. You can turn typing on or off in each session.</p>
@@ -1005,8 +1017,8 @@
         <button type="button" class="term-btn" id="photo-share" disabled>Share photos</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=68"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=68"></script>
-    <script type="module" src="/app.js?v=68"></script>
+    <script src="/vendor/xterm/xterm.js?v=69"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=69"></script>
+    <script type="module" src="/app.js?v=69"></script>
   </body>
 </html>

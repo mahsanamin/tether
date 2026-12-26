@@ -1,8 +1,8 @@
 // A batch belongs to one reviewed stream. The relay still receives one file
 // at a time and only an explicit Insert can send terminal input.
-import { button as makeButton, el, node, options } from "./dom.js?v=68";
-import { sizeText } from "./files.js?v=68";
-import { requestId } from "./management.js?v=68";
+import { button as makeButton, el, node, options } from "./dom.js?v=69";
+import { sizeText } from "./files.js?v=69";
+import { requestId } from "./management.js?v=69";
 
 const CHUNK = 192 * 1024, MAX = 25 * 1024 * 1024, COUNT = 6;
 const TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];

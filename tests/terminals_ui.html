@@ -143,7 +143,12 @@ async function browser(server, width, theme, {local = new Map(), session = new M
   c.text = id => c.el(id).textContent;
   c.fill = (id, value) => { c.el(id).value = value; c.el(id).dispatchEvent(new w.Event("input", {bubbles:true})); };
   c.agents = () => [...c.el("room-agent-switch").options].filter(o => o.value).map(o => o.text);
-  c.global = (name, host) => c.el("term-pick").querySelector('[aria-label="Open ' + name + ' on ' + host + '"]').click();
+  c.computer = host => [...c.el("session-machines").children].find(b => b.dataset.machine === host);
+  c.global = (name, host) => {
+    const list = c.shown("term-open") ? "term-list" : "term-pick";
+    if (list === "term-pick" && c.computer(host).getAttribute("aria-pressed") !== "true") c.computer(host).click();
+    c.el(list).querySelector('[aria-label="Open ' + name + ' on ' + host + '"]').click();
+  };
   c.key = (target, key, extra = {}) => target.dispatchEvent(new w.KeyboardEvent("keydown", {key,bubbles:true,cancelable:true,...extra}));
   c.count = type => c.sent.filter(f => f.type === type).length;
   c.last = type => c.sent.filter(f => f.type === type).at(-1)?.payload;
@@ -361,10 +366,11 @@ async function check(width, theme) {
   assert(!names().length, "every word must match");
   a.fill("find-session", "");
   const star = label => a.el("term-pick").querySelector('.term-star[aria-label="Star ' + label + '"]');
+  assert(names().includes("Open " + PROGRESS + " on studio") && !a.el("term-pick").querySelector('[aria-label*="Star room-"]'), "progress has no star");
+  a.computer("lab").click();
   star("logs on lab").focus();
   star("logs on lab").click();
   assert(star("logs on lab").getAttribute("aria-pressed") === "true" && a.doc.activeElement === star("logs on lab") && names().indexOf("Open logs on lab") < names().indexOf("Open build on lab"), "starred first, focus kept");
-  assert(!a.el("term-pick").querySelector('[aria-label*="Star room-"]'), "progress has no star");
   a.click("starred-only");
   eq(names(), ["Open logs on lab"], "starred only");
   a.fits("picker");
@@ -409,6 +415,123 @@ async function check(width, theme) {
   again.gone();
 }
 
+async function sessionBrowser(width, theme) {
+  const s = serverFor(true), studio = s.host("studio"), lab = s.host("lab");
+  const sessions = count => Array.from({length:count}, (_, i) => ({
+    name:i ? "project-" + (i + 1) : "build", exited:false, tabs:["editor", "tests", "logs", "docs"]
+  }));
+  studio.sessions = sessions(8);
+  lab.sessions = sessions(21);
+  lab.sessions[20].tabs.push("actual-needle");
+  const empty = {...lab, name:"office", create:false, sessions:[]};
+  const remote = {...lab, name:"remote-" + "computer-".repeat(6), sessions:sessions(5)};
+  remote.sessions[0].tabs[0] = "w".repeat(80);
+  remote.sessions[1].name = "long-project-".repeat(8);
+  s.machines.push(empty, remote);
+  const a = await browser(s, width, theme), {el, click, text, shown, computer, fill} = a;
+  const strip = el("session-machines"), picker = el("term-pick");
+  const rows = () => [...picker.querySelectorAll(".term-item")];
+  const selected = () => strip.querySelector('[aria-pressed="true"]')?.dataset.machine;
+  const groups = () => [...el("term-list").querySelectorAll(".term-group ul:not([hidden])")].map(list => list.dataset.machine);
+  const sidebar = host => el("term-list").querySelector('[aria-label="Sessions on ' + host + '"]');
+  const checkSize = () => {
+    assert(el("term-empty").scrollWidth <= el("term-empty").clientWidth && picker.scrollWidth <= picker.clientWidth, "only the computer strip scrolls sideways");
+    for (const row of picker.querySelectorAll(".term-row")) {
+      assert(row.offsetHeight <= 60 && row.querySelector(".term-item-name").clientWidth > 0, "compact row with readable name");
+      for (const b of row.children) assert(b.offsetHeight >= 42 && b.offsetWidth >= 42, "session actions stay tappable");
+    }
+  };
+  click("nav-terms");
+  eq([...strip.children].map(b => b.querySelector("small").textContent), ["8","21","0","5"], "live counts for every computer");
+  assert(selected() === "studio" && rows().length === 8 && !shown("session-pages"), "one computer and no redundant pager");
+  assert(rows().every(row => row.getAttribute("aria-label").endsWith(" on studio")), "no other computer's rows");
+  assert(rows()[0].querySelector(".term-tab-count").textContent === "+2" && !rows()[0].textContent.includes("logs"), "bounded tab preview and remainder");
+  checkSize();
+  eq(groups(), ["studio"], "only the selected computer expands by default");
+  assert(el("term-list").querySelectorAll(".term-machine a[href*='#machines&machine=']").length === 4, "each sidebar group keeps its computer link");
+  sidebar("lab").click();
+  s.publish();
+  eq(groups(), ["studio","lab"], "manual expansion survives a report");
+  sidebar("studio").click();
+  eq(groups(), ["lab"], "a sidebar group can be collapsed");
+  computer("studio").focus();
+  a.key(computer("studio"), "End");
+  assert(a.doc.activeElement === computer(remote.name) && selected() === "studio", "keyboard navigation alone never selects");
+  a.key(a.doc.activeElement, "ArrowRight");
+  assert(a.doc.activeElement === computer("studio"), "computer navigation wraps");
+  computer("lab").click();
+  eq(groups(), ["lab"], "sidebar follows the picker");
+  assert(rows().length === 8 && el("session-previous").disabled && text("session-range") === "1-8 of 21", "first page");
+  const old = rows()[0];
+  click("session-next");
+  old.click();
+  assert(rows()[0].getAttribute("aria-label") === "Open project-9 on lab", "second page starts with the ninth session");
+  click("session-next");
+  s.publish();
+  assert(rows().length === 5 && text("session-range") === "17-21 of 21" && el("session-next").disabled, "last page stays put after a refresh");
+  const removed = lab.sessions.splice(10);
+  s.publish();
+  assert(rows().length === 2 && text("session-range") === "9-10 of 10" && computer("lab").textContent.includes("10"), "clamp the page and update counts after removals");
+  lab.sessions.push(...removed);
+  s.publish();
+  click("session-previous");
+  assert(rows().length === 8 && el("session-previous").disabled, "return to first page");
+  computer("office").click();
+  assert(!rows().length && !shown("session-pages") && text("term-pick").includes("zellij --session"), "empty computer has instructions");
+  click("new-terminal");
+  assert(!el("create-machine").value && el("create-submit").disabled, "a computer without creation permission is never preselected");
+  click("create-cancel");
+  empty.error = "No inventory available";
+  s.publish();
+  assert(text("term-pick").includes(empty.error) && computer("office").textContent.includes("Unavailable"), "failed reports stay distinct from zero sessions");
+  computer("studio").click();
+  fill("find-session", "LAB actual-needle project");
+  assert(rows().length === 1 && rows()[0].getAttribute("aria-label") === "Open project-21 on lab" &&
+    rows()[0].querySelector(".term-item-sub").textContent.startsWith("actual-needle"), "search includes other pages and prioritizes a hidden tab");
+  assert(shown("session-results") && !shown("session-machines") && text("session-matches").includes("All computers"), "global search has an explicit scope");
+  picker.querySelector(".term-star").click();
+  fill("find-session", "build");
+  eq(rows().map(r => r.querySelector(".term-item-machine").textContent), ["studio","lab",remote.name], "same names have visible computer context");
+  checkSize();
+  fill("find-session", "editor");
+  assert(shown("session-pages") && rows().length === 8, "large search results are also paged");
+  click("session-next");
+  fill("find-session", "absent");
+  assert(!rows().length && text("term-pick").includes("No matching"), "no matches");
+  click("session-clear");
+  assert(selected() === "studio" && rows().length === 8 && !el("find-session").value, "clearing search restores the chosen computer");
+  click("starred-only");
+  assert(rows().length === 1 && rows()[0].getAttribute("aria-label") === "Open project-21 on lab", "Starred only covers every computer");
+  click("session-clear");
+  computer("lab").click();
+  assert(rows()[0].getAttribute("aria-label") === "Open project-21 on lab", "stars sort before paging");
+  computer(remote.name).click();
+  checkSize();
+  s.machines.pop();
+  s.publish();
+  assert(selected() === "studio" && !computer(remote.name), "a missing computer falls back to a live one");
+  s.machines.push(remote);
+  s.publish();
+  assert(selected() === remote.name, "a temporary fallback never overwrites the preference");
+  assert(!a.sent.some(f => ["term_open","term_open_tab","term_create","term_typing","term_input","room_create"].includes(f.type)), "browsing sends no actions");
+  a.gone();
+
+  const b = await browser(s,width,theme,a);
+  b.click("nav-terms");
+  await new Promise(done => b.w.requestAnimationFrame(() => b.w.requestAnimationFrame(done)));
+  const saved = b.computer(remote.name), bounds = b.el("session-machines").getBoundingClientRect(), rect = saved.getBoundingClientRect();
+  assert(saved.getAttribute("aria-pressed") === "true" && rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1,
+    "a remembered computer is in view after an initially hidden render");
+  assert(!b.count("term_open") && !b.count("term_typing"), "remembering a computer never opens a session");
+  b.fill("find-session", "lab actual-needle");
+  b.el("term-pick").querySelector(".term-item").click();
+  assert(b.at() === "project-21 on lab" && b.viewOnly(), "open the exact search result");
+  b.click("term-close");
+  assert(b.computer("lab").getAttribute("aria-pressed") === "true" && !b.el("find-session").value &&
+    b.el("recent-sessions").firstElementChild.title === "project-21 on lab", "Switch session returns to that computer with recents");
+  b.gone();
+}
+
 // Use the real frame handlers. Hold the management results so lists, room
 // snapshots, disconnects and replies can arrive independently in each browser.
 async function management(width, theme) {
@@ -438,7 +561,7 @@ async function management(width, theme) {
   };
   const pick = name => {
     click("nav-terms");
-    el("term-pick").querySelector('[aria-label="Open ' + name + ' on lab"]').click();
+    a.global(name, "lab");
   };
   const fill = value => a.fill("manage-name", value);
   const accepted = p => {
@@ -506,8 +629,10 @@ async function management(width, theme) {
   assert(status() === "pending" && !shown("manage-dialog") && !a.at() && !el("term-line").value, "detached, no draft keys or early success");
   a.global("build","lab");
   const item = (name, machine) => el("term-pick").querySelector('[aria-label="Open ' + name + ' on ' + machine + '"]');
-  assert(!a.at() && item("build","lab").disabled && !item("build","studio").disabled && !item("logs","lab").disabled,
-    "only the changing session waits in the list");
+  assert(!a.at() && item("build","lab").disabled && !item("logs","lab").disabled, "only the changing session waits in the list");
+  a.fill("find-session","build");
+  assert(item("build","lab").disabled && !item("build","studio").disabled, "the same name on another computer is still available");
+  a.fill("find-session","");
   a.receive("term_managed",rename);
   assert(status() === "pending", "a reply without the new live identity cannot confirm a rename");
   click("new-terminal");
@@ -532,7 +657,7 @@ async function management(width, theme) {
   assert(release.agents[0].terminal === "build" && !release.terminals.length, "other machine's pin survives");
   assert(b.shown("manage-notice") && b.text("manage-result").includes("Nothing was requested"), "other viewer sees the cancellation");
   b.click("nav-terms");
-  b.el("term-pick").querySelector('[aria-label="Open ' + named + ' on lab"]').click();
+  b.global(named, "lab");
   ask(b,"end");
   assert(!b.shown("manage-notice") && !b.text("manage-result"), "no stale cancellation behind the new End dialog");
   b.click("manage-cancel");
@@ -569,7 +694,7 @@ async function changedSessions(theme) {
   const status = () => el("manage-notice").dataset.state;
   const open = () => {
     click("nav-terms");
-    el("term-pick").querySelector('[aria-label="Open ' + name + ' on lab"]').click();
+    a.global(name, "lab");
     el("term-more").open = true;
   };
   const ask = () => {
@@ -689,9 +814,9 @@ async function createdSession(theme) {
   const a = await browser(s,390,theme);
   a.room(R2);
   a.click("nav-terms");
+  a.computer("lab").click();
   a.click("new-terminal");
-  a.el("create-machine").value = "lab";
-  a.el("create-machine").dispatchEvent(new a.w.Event("change"));
+  assert(a.el("create-machine").value === "lab", "New terminal starts with the selected computer when allowed");
   a.click("create-submit");
   const row = lab.sessions[0];
   assert(a.last("term_open").manage_id === row.manage_id && a.viewOnly(), "a new terminal opens with its announced identity");
@@ -1165,6 +1290,7 @@ async function standalone(width, theme) {
   eq(names(), ["build on studio"], "one-click return to the previous session");
 
   a.slow = true;
+  a.computer("lab").click();
   pick("build", "lab", "term-pick");
   const before = count("term_open"), allowed = grants();
   pick("build", "lab");
@@ -1816,6 +1942,7 @@ try {
   const widths = [390, 900, 1440];
   for (const width of widths) await check(width, theme).catch(e => { e.message = width + ": " + e.message; throw e; });
   await older(390, theme);
+  for (const width of [320,390,1440]) await sessionBrowser(width, theme);
   for (const width of [390,1440]) await photos(width, theme);
   for (const width of [390,1440]) await management(width, theme);
   await changedSessions(theme);
@@ -1828,7 +1955,7 @@ try {
     await terminalText(width, theme);
   }
   await storageOff(theme);
-  result.textContent = "PASS · " + widths.join(", ") + ", two browsers, new and old server, create, rename, end, typing, recents, clipboard and links · " + theme;
+  result.textContent = "PASS · " + widths.join(", ") + ", session browser, two browsers, new and old server, create, rename, end, typing, recents, clipboard and links · " + theme;
 } catch (e) { result.textContent = e + " " + e.stack; }
 document.title = result.textContent.slice(0, 120);
 </script>

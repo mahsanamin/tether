@@ -413,6 +413,8 @@ async function check(width, theme) {
     // A running agent from global Terminals. Two machines have the same names.
     click("nav-terms");
     const links = [...el("term-pick").querySelectorAll(".term-room")];
+    el("session-machines").querySelector('[data-machine="lab"]').click();
+    links.push(...el("term-pick").querySelectorAll(".term-room"));
     eq(links.map(b => b.getAttribute("aria-label")), ["Room for build on studio","Room for shell on studio","Room for build on lab"], "no progress or ended sessions");
     const count = sent.length;
     links[2].click();
@@ -440,7 +442,7 @@ async function check(width, theme) {
     click("return-room");
     assert(last().type === "term_close" && last().payload.stream === "s1", "back detaches");
     click("nav-terms");
-    [...el("term-pick").querySelectorAll(".term-room")][2].click();
+    el("term-pick").querySelector('[aria-label="Room for build on lab"]').click();
     assert(el("session-rooms").open && text("session-rooms-list").includes("@Designer") &&
       el("session-rooms-list").childElementCount === 1, "the session offers the room once");
     fits("rooms for a session", el("session-rooms"));
