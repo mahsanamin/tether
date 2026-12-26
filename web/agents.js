@@ -1,8 +1,8 @@
 // The agent chooser: which machine, coding agent and project, and how the agent
 // looks. It reads what connectors report and builds one request. It never starts
 // anything, and it never moves a choice the user made to something else.
-import { el, node } from "./dom.js?v=69";
-import { createIdentity, needsIdentity, providerMark } from "./identity.js?v=69";
+import { el, node } from "./dom.js?v=70";
+import { createIdentity, needsIdentity, providerMark } from "./identity.js?v=70";
 
 // Keep a command flag such as --project on one line.
 const phrase = text => text.split(/(--[a-z-]+)/).map((part, i) => i % 2 ? node("span", part, "flag") : part);
@@ -149,7 +149,7 @@ export function agentProblem(a, machines) {
 
 // ---------- names and models ----------
 // Names compare without case, like the server. "You" is reserved.
-function unique(base, taken, suffix) {
+export function unique(base, taken, suffix = n => n === 1 ? "" : "-" + n) {
   const used = new Set(["you", ...taken.map(n => n.toLowerCase())]);
   for (let n = 1; ; n++) {
     const end = suffix(n), next = base.slice(0, 32 - end.length) + end;
@@ -590,17 +590,19 @@ export function createChooser(form, ctx) {
   fields.permission.onchange = permissionNote;
   fields.terminal.onchange = fields.start_from.onchange = fields.model.oninput = fields.role.oninput = draw;
   fields.name.oninput = draw;
-  el("suggest-name").onclick = () => {
+  function suggestName() {
     const value = fields.name.value.trim(), icon = fields.icon.value;
-    const number = n => n === 1 ? "" : "-" + n;
     let base = ICON_NAMES[icon];
     if (value && value !== suggested) base = value.replace(/[^A-Za-z0-9_-]/g, "") || "agent";
     else if (!base) {
-      const free = NAMES.filter(n => unique(n, taken(), number) === n);
+      const free = NAMES.filter(n => unique(n, taken()) === n);
       base = free[(free.indexOf(value) + 1) % (free.length || 1)] || NAMES[0];
     }
-    fields.name.value = suggested = unique(base, taken(), number);
+    fields.name.value = suggested = unique(base, taken());
     draw();
+  }
+  el("suggest-name").onclick = () => {
+    suggestName();
     fields.name.focus();
   };
   el("open-machines").onclick = ctx.setup;
@@ -628,7 +630,7 @@ export function createChooser(form, ctx) {
       if (!provider()) missing.push("Provider " + providerName(source.provider));
     }
     if (missing.length) notice = unavailable(missing);
-    fields.name.value = borrowed ? unique(source.name, taken(), n => n === 1 ? "" : "-" + n) : copyName(source.name, taken());
+    fields.name.value = borrowed ? unique(source.name, taken()) : copyName(source.name, taken());
     fields.model.value = source.model || "";
     fields.permission.value = !borrowed && source.permission === "workspace-write" ? "workspace-write" : "read-only";
     fields.role.value = source.role || "";
@@ -670,6 +672,9 @@ export function createChooser(form, ctx) {
       draw();
     },
     close() { mode = ""; },
+    defaultName() {
+      if (!fields.name.value && !suggested) suggestName();
+    },
     // Start from a room's default machine and project. It never replaces a
     // choice made here, and permission stays Read only.
     prefer(name, project) {

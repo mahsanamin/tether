@@ -296,7 +296,7 @@ so keep the service private. Connectors without the option still open their
 existing sessions.
 
 - The connector picks a name such as `term-3f9a0c12` and runs a fixed Zellij command. The session uses that computer's own Zellij settings and default shell, and starts in the home folder. Tether sends no command, path, name or text.
-- The terminal opens once the connector confirms it. **Start with typing on** applies only in Terminals. To use the session in a room, choose **Room** and select a tab. Nothing you write in the room is typed into it.
+- The terminal opens once the connector confirms it. **Start with typing on** applies only in Terminals. You can [open a room from the session](#open-a-room-from-terminals). Nothing you write in the room is typed into it.
 - If you close the dialog or move on before the answer arrives, a notice offers to open the terminal instead of replacing what you are looking at.
 - If the answer is lost, the terminal is **not confirmed** and may exist. Tether never tries again by itself. Check the session list first.
 - Each computer creates one terminal at a time and allows 16 running terminals started this way. Renamed sessions still count. You can close a shell on the computer or by typing `exit`.
@@ -352,6 +352,20 @@ Tether never retries automatically. A connector disconnect ends management
 of these sessions and can clear their shortcuts. They keep running. Restart
 without `--allow-manage-terminals` to leave only creation enabled.
 
+## Open a room from Terminals
+
+Use the button beside a running session or in its viewer. Tether checks
+the computer and session together.
+
+- **Open room** takes you to the one open room that uses this session. If it has a saved agent tab for this session, the tab opens view only. If several agents have tabs here, choose one.
+- **Choose room** lists each matching open room once. Choose the room you want. Closed and archived rooms stay in history.
+- **Create room** saves a room with the session's one verified tab and opens it view only. If there are several verified tabs, choose one. The room title includes the session and tab, such as `build · Codex`. A matching name or a label like `Tab #1` leaves just the session name. The agent name comes from the tab.
+- **Room help** explains why the session has no [verified tab](#when-a-tab-is-unavailable). A name in the session preview alone cannot identify a tab.
+
+A room can still open from its original session or an old shared link.
+Without a saved agent tab, you land in the room conversation. A saved tab
+that has changed stays unavailable until you check and update it.
+
 ## Create a room
 
 Choose **New room** and pick one of five starting points. The heading and
@@ -360,10 +374,10 @@ choice. Scroll inside the dialog for longer forms. The actions stay at the
 bottom.
 
 - **Empty room** needs only a title and no machine. Add agents whenever you are ready.
-- **Room with an agent** also shows the agent form below.
+- **Room with an agent** suggests a title from the project and agent name. You can edit both names. Once you type your own title, changing the project or agent leaves it alone.
 - **Task** starts with what needs to be done, and can keep a source link.
 - **Research** starts with a question you want to answer.
-- **Running session** makes an existing live tab the first agent. **Room** beside a session in **Terminals** opens the same form with the session filter set. If that session already has rooms, choose one or create another.
+- **Running session** makes an existing live tab the first agent. Use this to choose the names yourself or create another room for the same session.
 
 **Task** and **Research** have three steps. Enter the work, optionally add a
 chat agent, then review the choices. Other starting points use one form.
@@ -373,8 +387,8 @@ Under **Session**, choose a session to see its tabs and filter by tab name.
 With **All sessions**, you can also search by session or computer. Check
 the destination and tap a tab to select it. With a keyboard, move through
 the list with the arrow keys, then press Enter or Space. Escape clears a
-search first. If you came from **Terminals** and the session has just one
-available tab, the form fills it in. Edit the suggested room title and
+search first. The form suggests the tab name as the room title, or the
+session name for a label like `Tab #1`. Edit the suggested room title and
 agent name as needed. This path needs no project, provider or model.
 
 Tether saves the room and its first agent together. If the connector no
@@ -437,8 +451,7 @@ keeps the original session and any shared links. **Add a tab as an agent**
 is available for a live shared session without an agent shortcut. Removing
 an old link requires confirmation and leaves agent pins alone.
 
-In **Terminals**, **Room** lists a room once even when several agents use
-that session. **More** on an ordinary session also shows a command such as
+In **Terminals**, **More** on an ordinary session shows a command such as
 `zellij attach -- 'build'` to run on the computer named above it.
 
 ## Choose an agent
@@ -446,6 +459,12 @@ that session. **More** on an ordinary session also shows a command such as
 For chat agents, New room, **Add agent** and **Duplicate** share one form. Saving it starts
 nothing. Codex or Claude Code runs only after your first message, with the
 sign-in that CLI already has on that machine.
+
+**Add agent** and **Room with an agent** fill in an unused name. Change it
+or choose **Suggest** for another. **Add agent** uses the room's default
+machine and project when available. If a live room has no default machine,
+the form prefers the computer where the session started when it can run a
+chat agent.
 
 - **Machine and project:** machines are marked local or SSH. One that is not ready stays in the list with the reason and a link to **Machines**. Lists with more than eight entries have a search box.
 - **Agent:** Codex and Claude Code are always shown, with the version if the connector reports it. If one is unavailable, the form says why and offers other machines that have it. It never switches machines for you. Available means the CLI was found, not that it is signed in.

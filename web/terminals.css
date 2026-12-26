@@ -8,6 +8,8 @@
 #term-view #term-screen {overflow:clip}
 .term-context,.term-controls {display:contents}
 #term-view .term-bar {justify-content:flex-end;padding-block:6px}
+#term-view #room-feedback {overflow-wrap:anywhere}
+#term-view #room-feedback button {min-height:42px;padding:6px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);cursor:pointer}
 #term-view #term-type.on {background:#116e4b;border-color:transparent;color:white}
 #term-type.on::before {content:"";display:inline-block;vertical-align:-1px;margin-right:6px;width:18px;height:11px;border-radius:10px;background:radial-gradient(circle at 12px 50%,white 3px,transparent 4px),#ffffff4d}
 .term-bar {position:relative;flex-wrap:wrap}
@@ -288,6 +290,8 @@
   #new-terminal,#connect-machine {font-size:13px;padding-inline:8px}
   #session-filters #starred-only {padding-inline:7px;font-size:13px}
   #session-filters #typing-default {font-size:13px;gap:6px}
+  .term-pick .term-room {padding-inline:4px;font-size:12px}
+  #term-view .term-note {font-size:12px}
   #term-view .term-bar {gap:4px;padding-inline:6px}
   #term-view .term-bar .term-btn {padding-inline:6px;font-size:12px}
 }

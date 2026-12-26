@@ -195,6 +195,80 @@ async function check(width, theme) {
     welcome(studio, lab);
   }
   {
+    // The shortcut never treats display labels as tab addresses.
+    const generic = {name:"Tab #1",id:"c".repeat(32)}, named = {name:"You",id:"d".repeat(32)};
+    const target = {name:"release.1",exited:false,tabs:["Split",generic.name,named.name],room_tabs:[generic,named]};
+    const list = (session, changes = {}) => publish({...studio,sessions:[session],...changes},lab);
+    const pick = () => el("term-pick").querySelector(".term-room");
+    const choices = () => [...el("session-rooms-list").children];
+    const chooser = el("session-rooms");
+    const checkAction = label => {
+      const b = pick();
+      assert(b.textContent === label && b.offsetHeight >= 42 && b.scrollWidth <= b.clientWidth &&
+        el("term-pick").scrollWidth <= el("term-pick").clientWidth, label + " fits at " + width);
+      b.click();
+      assert(!dialog.open, "the terminal shortcut never opens New room");
+    };
+    click("nav-terms");
+    list(target);
+    const count = sent.length;
+    checkAction("Create room");
+    assert(chooser.open && !chooser.querySelector("select,input") && text("session-rooms-note").includes("release.1 on studio"),
+      "only choose a tab in this session");
+    eq(choices().map(b => b.textContent), [generic.name,named.name], "only usable tabs");
+    fits("compact tab chooser", chooser);
+    const stale = choices()[0];
+    list({...target,room_tabs:[{...generic,id:"e".repeat(32)}]});
+    stale.click();
+    assert(!choices().length && text("session-rooms-note").includes("changed") && sent.length === count, "an old tab cannot target its replacement");
+    click("session-rooms-cancel");
+    list({...target,room_tabs:[]});
+    checkAction("Room help");
+    assert(chooser.open && !choices().length && text("session-rooms-note").includes("No verified tabs") &&
+      text("session-rooms-note").includes("one live terminal pane"), "display names alone explain how to get a verified tab");
+    click("session-rooms-cancel");
+    list(target,{room_tabs:false});
+    checkAction("Room help");
+    assert(text("session-rooms-note").includes("Update the connector") && sent.length === count, "no downgrade for older connectors");
+    click("session-rooms-cancel");
+    db.refuse = "This tab is unavailable.";
+    list({...target,room_tabs:[generic]});
+    checkAction("Create room");
+    assert(last().type === "room_create" && last().payload.title === "release.1" && last().payload.agent.name === "Tab-1" &&
+      last().payload.agent.tab.id === generic.id && !chooser.open, "a single usable generic tab uses its session name");
+    assert(shown("room-feedback") && text("room-feedback").includes(db.refuse), "a refusal is visible in Terminals");
+    el("room-feedback").querySelector("button").click();
+    list(target);
+    checkAction("Create room");
+    choices()[1].click();
+    assert(!chooser.open && last().payload.agent.tab.id === named.id && last().payload.agent.name === "You-2" &&
+      last().payload.title === "release.1 · You" && sent.length === count + 2, "one click selects the exact tab with a valid name");
+    el("room-feedback").querySelector("button").click();
+    db.refuse = null;
+    const pair = {machine:"studio",session:target.name};
+    const origin = make("origin", "Release", {live_source:pair,terminals:[pair]});
+    const second = make("other", "Release", {terminals:[pair]});
+    make("closed", "Old", {status:"closed",terminals:[pair]});
+    make("archived", "Older", {status:"archived",live_source:pair});
+    list({...target,room_tabs:[]});
+    broadcast();
+    checkAction("Choose room");
+    assert(chooser.open && choices().length === 2 && choices()[0].textContent.includes("ID origin") &&
+      choices()[1].textContent.includes("ID other"), "only matching open rooms, once each with distinct IDs");
+    fits("compact room chooser", chooser);
+    second.status = "closed";
+    broadcast();
+    assert(!choices().length, "a closed room cannot be selected from an old list");
+    click("session-rooms-cancel");
+    checkAction("Open room");
+    assert(!chooser.open && shown("rooms-view") && session.get("tether-room") === origin.id &&
+      sent.length === count + 2, "the original room opens without a verified tab or a whole-session fallback");
+    db.rooms = [];
+    broadcast();
+    publish(studio,lab);
+    quiet();
+  }
+  {
     // A broadcast without features keeps what the connection announced.
     broadcast();
     click("new-room");
@@ -249,7 +323,7 @@ async function check(width, theme) {
     assert(caption && caption.isConnected, "editing the title keeps the pending submit click");
     start("agent");
     assert(shown("agent-fields") && text("room-submit") === "Create room" && text("setup-summary").includes("Nothing starts"), "agent path");
-    f.name.value = "reviewer";
+    assert(f.name.value === "reviewer" && f.title.value === "Quick", "a default name leaves the edited title alone");
     click("room-submit");
     const quick = last().payload;
     eq(Object.keys(quick).sort(), ["agent","request_id","title"], "agent path fields");
@@ -415,26 +489,23 @@ async function check(width, theme) {
     const links = [...el("term-pick").querySelectorAll(".term-room")];
     el("session-machines").querySelector('[data-machine="lab"]').click();
     links.push(...el("term-pick").querySelectorAll(".term-room"));
-    eq(links.map(b => b.getAttribute("aria-label")), ["Room for build on studio","Room for shell on studio","Room for build on lab"], "no progress or ended sessions");
+    eq(links.map(b => b.getAttribute("aria-label")), ["Create room for build on studio","Open room for shell on studio",
+      "Create room for build on lab"], "the existing pin is found, progress and ended sessions have no room action");
     const count = sent.length;
+    db.hold = true;
     links[2].click();
-    assert(dialog.open && f.start.value === "live" && f.title.value === "Designer" && f.terminal_name.value === "Designer", "sole available tab preselected");
-    eq([...f.session.querySelectorAll('[role="option"]')].map(row => row.textContent), ["Designer"], "limited to exact machine and session");
-    eq(JSON.parse(el("room-live-filter").value), ["lab","build"], "session preselected");
-    assert(!shown("place-field") && !shown("agent-fields") && !shown("setup-step"), "no provider, project or review");
-    fits("live tab");
-    publish(studio, {...lab,sessions:live("other")});
-    assert(el("room-submit").disabled && say().includes("unavailable") && !f.session.querySelector('[role="option"]') &&
-      JSON.parse(el("room-live-filter").value)[0] === "lab", "a lost tab is never swapped");
-    publish(studio, lab);
-    click("room-submit");
+    links[2].click();
+    assert(!dialog.open && !el("session-rooms").open && shown("room-feedback") && sent.length === count + 1 &&
+      last().type === "room_create", "one direct request on repeated clicks, no form or attachment");
+    db.hold = false;
+    serve(last());
     const mine = () => db.rooms.at(-1);
     const create = sent.slice(count).filter(m => m.type === "room_create");
     assert(create.length === 1, "one click creates the room");
     const {request_id,...made} = create[0].payload;
-    eq(made, {title:"Designer",purpose:"live",agent:{kind:"terminal",name:"Designer",machine:"lab",terminal:"build",tab:tab("build")}}, "first agent is the actual tab");
+    eq(made, {title:"build · Designer",purpose:"live",agent:{kind:"terminal",name:"Designer",machine:"lab",terminal:"build",tab:tab("build")}}, "first agent is the actual tab");
     assert(!mine().terminals.length && mine().agents.length === 1 && !mine().agents[0].provider, "no second pin or chat agent");
-    assert(!el("rooms-view").hidden && text("room-name") === "Designer", "opens the room");
+    assert(!el("rooms-view").hidden && text("room-name") === "build · Designer", "opens the room");
     assert(last().type === "term_open_tab" && last().payload.machine === "lab" && last().payload.session === "build" &&
       last().payload.tab.id === tab("build").id, "opens only the exact tab");
     receive("term_opened", {stream:"s1",machine:"lab",session:"build",tab:tab("build")});
@@ -442,12 +513,16 @@ async function check(width, theme) {
     click("return-room");
     assert(last().type === "term_close" && last().payload.stream === "s1", "back detaches");
     click("nav-terms");
-    el("term-pick").querySelector('[aria-label="Room for build on lab"]').click();
-    assert(el("session-rooms").open && text("session-rooms-list").includes("@Designer") &&
-      el("session-rooms-list").childElementCount === 1, "the session offers the room once");
-    fits("rooms for a session", el("session-rooms"));
-    el("session-rooms-list").querySelector("button").click();
-    assert(!el("session-rooms").open && text("room-name") === "Designer", "back to the room");
+    el("term-pick").querySelector('[aria-label="Open room for build on lab"]').click();
+    assert(!el("session-rooms").open && text("room-name") === "build · Designer" && last().type === "term_open_tab" &&
+      last().payload.machine === "lab" && last().payload.tab.id === tab("build").id &&
+      sent.slice(count).filter(m => m.type === "room_create").length === 1, "a single room and its exact pin reopen immediately");
+    receive("term_opened", {stream:"s2",machine:"lab",session:"build",tab:tab("build")});
+    click("return-room");
+    click("add-agent");
+    assert(f.machine.value === "lab" && f.project.value === "api" && f.permission.value === "read-only",
+      "Add agent prefers the live source when this room has no default");
+    click("room-cancel");
     // Existing rooms can have a shared link and pin. Only one opens, by tab.
     mine().terminals = [{machine:"lab",session:"build"}];
     broadcast();
