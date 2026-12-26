@@ -649,7 +649,10 @@ class Connector:
         self.known = {s["name"] for s in sessions}
         if self.prompts:
             live = {s["name"] for s in sessions if not s.get("exited")}
-            self.prompts.retire_missing(live)
+            if self.prompts.retire_missing(live):
+                # The relay prunes prompts on a session report. A short-lived
+                # editor can arrive between two otherwise identical polls.
+                self.published = None
         snapshot = (encoded, err)
         if request or snapshot != self.published:
             self.published = snapshot

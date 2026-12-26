@@ -74,10 +74,12 @@ class PromptSocket:
                 writer.write(json.dumps(request["answer"]).encode() + b"\n")
                 return
 
-    def retire_missing(self, live: set[str]) -> None:
+    def retire_missing(self, live: set[str]) -> bool:
+        before = len(self.pending)
         for key in list(self.pending):
             if key[0] not in live:
                 self.pending.pop(key)[1].close()
+        return len(self.pending) != before
 
     def disconnect(self) -> None:
         for _, writer in self.pending.values():

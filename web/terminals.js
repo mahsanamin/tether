@@ -1,14 +1,14 @@
-import { sameTab } from "./room-tabs.js?v=72";
-import { providerFix, providerNote } from "./agents.js?v=72";
-import { copyText, itemKey, linkTo } from "./links.js?v=72";
-import { button, node } from "./dom.js?v=72";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=72";
-import { createPairing, hostProblem } from "./pairing.js?v=72";
-import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault } from "./picker.js?v=72";
-import { createPrompts } from "./prompts.js?v=72";
-import { createPhotos } from "./photos.js?v=72";
-import { createTerminalText } from "./terminal-text.js?v=72";
-import { serveOrigin } from "./signin.js?v=72";
+import { sameTab } from "./room-tabs.js?v=73";
+import { providerFix, providerNote } from "./agents.js?v=73";
+import { copyText, itemKey, linkTo } from "./links.js?v=73";
+import { button, node } from "./dom.js?v=73";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=73";
+import { createPairing, hostProblem } from "./pairing.js?v=73";
+import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=73";
+import { createPrompts, promptCoverage } from "./prompts.js?v=73";
+import { createPhotos } from "./photos.js?v=73";
+import { createTerminalText } from "./terminal-text.js?v=73";
+import { serveOrigin } from "./signin.js?v=73";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -796,16 +796,14 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     renderPicker();
     shortcuts.draw();
   });
-  const shortcuts = createShortcuts({ stars, available, current: () => current, choose, destination });
+  const shortcuts = createShortcuts({
+    stars, available, current: () => current?.roomTab ? null : current, machines: () => machines,
+    choose, destination, go: to => address.go(to), onPicked,
+  });
   const starredOnly = document.getElementById("starred-only");
   const browser = createSessionBrowser({
     stars, redraw: renderPicker, go: to => address.go(to),
     change() {
-      if (current) {
-        onPicked?.();
-        closeBtn.click();
-        return;
-      }
       if (linked() || address.current?.filter === "starred") {
         sessionLink = null;
         address.push({ view: "terminals" });
@@ -911,12 +909,9 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
           li.append(join);
         }
       }
-      const on = stars.has(m.name, s.name);
-      const star = button(on ? "★" : "☆", () => stars.toggle(m.name, s.name), "term-btn term-star");
+      const star = button("", () => stars.toggle(m.name, s.name), "term-btn term-star");
       star.disabled = changing;
-      star.title = on ? "Starred. Shown first." : "Star to show it first";
-      star.setAttribute("aria-pressed", String(on));
-      star.setAttribute("aria-label", "Star " + li.title);
+      showStar(star, stars.has(m.name, s.name), m.name, s.name);
       li.append(star);
     }
     return li;
@@ -936,7 +931,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     const onlyStars = starredOnly.getAttribute("aria-pressed") === "true";
     starredOnly.hidden = !stars.list().length && !onlyStars;
     search.hidden = !machines.length && !query && starredOnly.hidden;
-    const { selected, global, rows } = browser.pick(machines, query, onlyStars, link, current?.machine);
+    const { selected, global, rows } = browser.pick(machines, query, onlyStars, link, !!current);
     const items = rows.map(({ m, s, saved }) => saved ? savedRow(saved) : sessionRow(m, s, global, query));
     const message = global ? !rows.length && "No matching sessions. Try a different name." : emptyMessage(selected);
     if (message) items.unshift(node("li", message, "term-none"));
@@ -961,10 +956,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
 
   function renderList() {
     shortcuts.draw();
-    const monitored = machines.filter(m => m.monitored).map(m => m.name);
-    coverage.textContent = monitored.length
-      ? "Git editor connections enabled on " + monitored.join(", ") + "."
-      : "No connected computer has Git editor monitoring enabled.";
+    coverage.textContent = promptCoverage(machines, online);
     drawCreate();
     updateSetup();
     for (const update of panels) update(machines);
@@ -1389,7 +1381,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
         && !progress && (running(machine, session) || (fresh && m && !m.sessions.some(s => s.name === session)));
       lastOpen = { ...target, pane, roomTab, selected: ordinary, wantsTyping: ordinary && wantsTyping };
     }
-    current = { ...target, roomTab, progress, again, stream: null, photoSelection, photoEpoch: m?.photo_epoch };
+    current = { ...target, pane, roomTab, progress, again, stream: null, photoSelection, photoEpoch: m?.photo_epoch };
     standaloneTools(!roomTab);
     (roomTab ? dock : view).append(openEl);
     emptyEl.hidden = !roomTab;
@@ -1406,7 +1398,6 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     if (selected) openEl.focus({ preventScroll: true });
     startTerm(current);
     setTyping(false);
-    shortcuts.draw();
     fit.fit();
     requestOpen();
     renderList();
@@ -1531,6 +1522,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
       current.stream = p.stream;
       if (!current.roomTab) {
         badge.setAttribute("aria-current", "true");
+        shortcuts.draw();
         drawNote();
       }
       if (current.again && lastOpen?.draft) {
@@ -1555,6 +1547,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
         lastOpen = null;
         if (current.roomTab) return current.roomTab.detach(p.reason || "Terminal unavailable.");
         badge.removeAttribute("aria-current");
+        shortcuts.draw();
         setTyping(false);
         typeBtn.disabled = true;
         drawMore();

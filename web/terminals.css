@@ -117,6 +117,7 @@
 #recent-sessions a:focus-visible {outline:2px solid var(--accent-strong);outline-offset:-2px}
 #recent-sessions :is(span,small) {overflow:hidden;text-overflow:ellipsis}
 #recent-sessions small {flex-shrink:0;max-width:115px;font-size:12px;font-weight:450;color:var(--muted)}
+:is(#recent-sessions,#term-live) [data-starred] span::before {content:"★ ";color:var(--accent-strong)}
 /* Computer choices move above the list on phones. */
 #session-navigation {
   position:sticky;top:0;z-index:1;display:flex;align-items:center;flex-wrap:wrap;
@@ -157,13 +158,39 @@
 #session-pages {margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 #session-pages button {width:44px;min-height:42px;font:24px/1 var(--font)}
 #session-pages button:disabled {cursor:default;opacity:.45}
-#session-machines :focus-visible,.term-shortcuts a:focus-visible,.term-row :focus-visible {outline:2px solid var(--accent-strong);outline-offset:-2px}
+#session-machines :focus-visible,#term-list :focus-visible,.term-row :focus-visible {outline:2px solid var(--accent-strong);outline-offset:-2px}
 
 /* The sidebar scrolls independently. Session details stay in the picker. */
 #term-list {gap:12px;border-top:1px solid var(--border);padding-top:12px;overscroll-behavior:contain}
 #term-list > li {flex:none;min-width:0}
 #term-list h3 {margin:0 10px 5px;font-size:12px;line-height:18px;font-weight:650;color:var(--muted)}
 #term-list .questions {margin:0}
+.focus-session {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
+  padding:4px 4px 4px 10px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);
+}
+.focus-session:has([aria-current]) {background:var(--accent-soft);border-color:var(--accent-line)}
+.focus-session a {min-width:0;font-size:14px;color:var(--text);text-decoration:none}
+.focus-session a:hover {text-decoration:underline;text-underline-offset:3px}
+#focus-session,#focus-machine span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#focus-session {font-weight:650;line-height:30px}
+#focus-session[aria-current] {color:var(--accent-strong)}
+#focus-star {grid-area:1/2/3/3;min-width:44px;min-height:44px;border:none;background:transparent;font-size:20px}
+#focus-star[aria-pressed=true] {color:var(--accent-strong)}
+#focus-star:hover {background:var(--surface)}
+#focus-machine {grid-column:1;display:flex;gap:6px;align-items:center;line-height:26px;font-size:13px}
+#focus-machine small {flex:none;color:var(--accent-strong);font-weight:600}
+#find-live {
+  width:100%;min-width:0;margin:2px 0 5px;padding:8px 10px;border:1px solid var(--border);
+  border-radius:8px;background:var(--bg);color:var(--text);font:14px var(--font);
+}
+#term-live p {margin:6px 10px 0;font-size:13px;line-height:1.5;color:var(--muted)}
+#term-live p:empty {display:none}
+#browse-sessions {width:100%;min-height:40px;margin-top:6px;color:var(--accent-strong)}
+@media(max-width:720px),(pointer:coarse) {
+  #find-live {font-size:16px;min-height:44px}
+  #focus-session,#focus-machine,#browse-sessions {line-height:44px;min-height:44px}
+}
 #term-computers #session-machines {max-height:clamp(132px,30vh,264px);overflow-y:auto}
 #term-computers button {border-color:transparent;font-size:14px;text-align:left}
 #term-computers small {margin-left:auto}
@@ -175,7 +202,6 @@
 .term-shortcuts :is(span,small) {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .term-shortcuts small {font-size:12px;font-weight:450;line-height:15px;color:var(--muted)}
 .term-shortcuts a:is(:hover,:focus-visible) {background:var(--surface-2)}
-.term-shortcuts a[aria-current] {background:var(--accent-soft);color:var(--accent-strong)}
 #term-first p {margin:0 10px 10px;color:var(--muted);font-size:13px;line-height:1.5}
 #term-first .term-btn {width:100%;min-height:44px;color:var(--accent-strong)}
 @media(min-width:721px) and (pointer:fine) {

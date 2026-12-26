@@ -1,11 +1,11 @@
 // A reply prepared from chosen messages of one room, to copy and use somewhere
 // else. It lives in this tab only, by room id, apart from the message box. It
 // never posts, sends, asks an agent or saves anything.
-import { button, el, node } from "./dom.js?v=72";
-import { copyText } from "./links.js?v=72";
-import { KEPT, said, writers } from "./reports.js?v=72";
-import { roomTag } from "./roomlist.js?v=72";
-import { excerpt, sender, splitQuote, tidy } from "./turns.js?v=72";
+import { button, el, node } from "./dom.js?v=73";
+import { copyText } from "./links.js?v=73";
+import { KEPT, said, writers } from "./reports.js?v=73";
+import { roomTag } from "./roomlist.js?v=73";
+import { excerpt, sender, splitQuote, tidy } from "./turns.js?v=73";
 
 const LIMIT = 100000; // characters in a draft, more than any one message holds
 const GAP = "\n\n";

@@ -1,27 +1,27 @@
-import { createPrompts } from "./prompts.js?v=72";
-import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=72";
-import { button, el, node, uuid } from "./dom.js?v=72";
-import { createConversation } from "./conversation.js?v=72";
-import { createFileCards } from "./filecards.js?v=72";
-import { createTray } from "./filetray.js?v=72";
-import { agentTab, createDock, tabTarget } from "./dock.js?v=72";
-import { offersManagement } from "./management.js?v=72";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=72";
-import { isUuid, itemLink, linkTo } from "./links.js?v=72";
-import { createQuotes } from "./quotes.js?v=72";
-import { createMembers, sessionMark } from "./members.js?v=72";
-import { openWait } from "./records.js?v=72";
-import { createSessionChat, expired, linkedSession } from "./session-chat.js?v=72";
-import { createReply } from "./reply.js?v=72";
-import { createReuse } from "./reuse.js?v=72";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=72";
-import { createTabPicker, roomTabs, sameTab } from "./room-tabs.js?v=72";
-import { createRoomMenu } from "./roommenu.js?v=72";
-import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=72";
-import { countText } from "./files.js?v=72";
-import { excerpt, prose, sender } from "./turns.js?v=72";
-import { usageOf } from "./usage.js?v=72";
-import { createWork, roomActions } from "./work.js?v=72";
+import { createPrompts, promptCoverage } from "./prompts.js?v=73";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=73";
+import { button, el, node, uuid } from "./dom.js?v=73";
+import { createConversation } from "./conversation.js?v=73";
+import { createFileCards } from "./filecards.js?v=73";
+import { createTray } from "./filetray.js?v=73";
+import { agentTab, createDock, tabTarget } from "./dock.js?v=73";
+import { offersManagement } from "./management.js?v=73";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=73";
+import { isUuid, itemLink, linkTo } from "./links.js?v=73";
+import { createQuotes } from "./quotes.js?v=73";
+import { createMembers, sessionMark } from "./members.js?v=73";
+import { openWait } from "./records.js?v=73";
+import { createSessionChat, expired, linkedSession } from "./session-chat.js?v=73";
+import { createReply } from "./reply.js?v=73";
+import { createReuse } from "./reuse.js?v=73";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=73";
+import { createTabPicker, roomTabs, sameTab } from "./room-tabs.js?v=73";
+import { createRoomMenu } from "./roommenu.js?v=73";
+import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=73";
+import { countText } from "./files.js?v=73";
+import { excerpt, prose, sender } from "./turns.js?v=73";
+import { usageOf } from "./usage.js?v=73";
+import { createWork, roomActions } from "./work.js?v=73";
 
 const chatAgents = r => (r?.agents || []).filter(a => a.kind !== "terminal");
 
@@ -1791,7 +1791,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
   function waiting(r) {
     const order = new Map(r.messages.map((m, i) => [m.id, i]));
     const at = a => order.get(a.question_id) ?? Infinity;
-    return r.agents.filter(a => a.state === "question" && a.question).sort((x, y) => at(x) - at(y));
+    return chatAgents(r).filter(a => a.state === "question" && a.question).sort((x, y) => at(x) - at(y));
   }
   // Questions in the open room, docked above the message box. A card is
   // rebuilt from room state, so it leaves as soon as its question is not current.
@@ -1896,7 +1896,10 @@ export function createRooms(send, navigation, openLive, terms, token) {
       const visible = new Set(rooms.flatMap(r => r.agents.map(a => a.question_id)));
       for (const key of answers.keys()) if (!visible.has(key)) answers.delete(key);
     }
-    const asks = online() ? rooms.filter(isOpen).flatMap(r => r.agents.filter(a => ["waiting", "question"].includes(a.state)).map(a => [r, a])) : [];
+    // "waiting" is still an active run. Only a flagged final reply creates
+    // a question, exactly as in the room itself.
+    const open = online() ? rooms.filter(isOpen) : [];
+    const asks = open.flatMap(r => waiting(r).map(a => [r, a]));
     if (dismissing && !asks.some(([, a]) => a.question_id === dismissing)) dismissing = null;
     const count = asks.length + machines.reduce((n, m) => n + (m.prompts?.length || 0), 0);
     // Unrelated news leaves these cards alone, with their focus and selection.
@@ -1939,16 +1942,20 @@ export function createRooms(send, navigation, openLive, terms, token) {
     el("input-count").textContent = count || "";
     el("input-shortcut").hidden = !count || view === "input";
     el("input-shortcut").textContent = count + " need" + (count === 1 ? "s" : "") + " input";
-    el("attention-note").textContent = !online() ? "Waiting for a connection." : count
-      ? ""
-      : "Nothing needs your input. Agent questions and Git editor prompts appear here.";
+    el("attention-note").textContent = !connected ? "Waiting for a connection."
+      : !ready ? "Checking room questions…" : count ? "" : "No pending questions reported.";
+    el("room-asks").hidden = !asks.length;
+    el("room-asks").textContent = "Room questions (" + asks.length + ")";
+    el("room-coverage").textContent = !online() ? "" : open.some(r => chatAgents(r).length)
+      ? "Rooms show only questions flagged by chat agents." : "No chat agents in open rooms.";
+    el("git-coverage").textContent = promptCoverage(machines, connected);
   }
   function providerLines(m, tag) {
     return ["codex", "claude"].flatMap(id => [node(tag, providerName(id) + " · " + providerNote(m, id)), providerHelp(m, id)]).filter(Boolean);
   }
   function updateMachines(payload) {
     const next = payload?.machines || [];
-    const shape = list => JSON.stringify(list.map(m => [m.name, m.transport, m.projects, m.providers, m.error, m.reported, m.prompts, m.provider_status,
+    const shape = list => JSON.stringify(list.map(m => [m.name, m.transport, m.projects, m.providers, m.error, m.reported, m.monitored, m.prompts, m.provider_status,
       m.agent_options, m.claude_profiles, m.generation, m.room_tabs, m.sessions.map(s => [s.name, s.exited, s.manage_id, s.changing, s.tabs, s.room_tabs])]));
     const changed = shape(machines) !== shape(next);
     machines = next;

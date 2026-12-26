@@ -230,6 +230,10 @@ lists and broadcasts retain the `{rooms}` payload.
   Replaying a request ID returns its saved receipt even after deletion.
 - `room_send` targets one chat agent. `room_answer` also checks the question ID.
   A mutation carries a request UUID and receives `room_ack` or `room_error`.
+  A final reply beginning with `[NEEDS_INPUT]` and a nonempty question
+  makes the connector set `needs_input` on the result. **Needs input**
+  counts open rooms' chat agents in `question` state with a question,
+  plus current Git editor prompts. A `waiting` run is still active.
 - The server sends `room_run` or `room_cancel` to the chosen connector.
   A run includes a nonempty `role` or `claude_profile` only on a connector
   advertising `agent_options: true`. The relay selects `context` using
@@ -489,16 +493,23 @@ registration within 10 seconds. If a browser falls more
 than 64 output frames behind, its stream is closed so other streams keep moving;
 the connector stops reading a session while its own send queue is full.
 
+**Git editor reporting.** The first `term_prompts` snapshot, even an empty
+one, sets `monitored` for that connector registration. The UI shows which
+computers report, which have reporting off and which lack a usable report.
+The relay keeps prompts only for live sessions on each session report.
+An editor retired between identical polls forces a new session report so
+reusing the name cannot revive the old question.
+
 **Standalone sessions.** The picker shows one computer at a time, with eight
 sessions per page. Search and starred results span computers and include
 the computer name. Computer controls appear in the sidebar or above the
 picker on phones. Each computer has a separate link to its details.
-Choosing a computer from the viewer or using **Switch session** detaches
-the viewer and clears the picker filters. The browser remembers the chosen
+**Switch session** or **All sessions** in the viewer detaches the stream
+and clears the picker filters. The browser remembers the chosen
 computer locally. This preference can preselect an eligible computer in
 the creation dialog. It never attaches a session or submits a request.
 
-The sidebar lists live starred sessions across computers, then recent
+The picker sidebar lists live starred sessions across computers, then recent
 sessions that are not already starred. Both use the picker's exact
 computer and session links. The browser remembers the six most recent
 successful choices in `localStorage`, keyed by computer and session.
@@ -506,6 +517,14 @@ Shortcuts omit unavailable or exited sessions, pending changes and agent
 progress. The phone picker and the viewer show a horizontal **Recent**
 list that includes stars and skips the current session. A recent link
 replaces the current stream and keeps full screen.
+
+The standalone viewer sidebar replaces computer selection with the current
+session, its star and a link to its computer. **Other live sessions** shows
+up to five eligible alternatives across computers, prioritizing stars and
+skipping entries already in **Recent**. A session or computer name filter
+includes recent matches. Switching uses the same validated links and typing
+preference as the picker. Activating the current link leaves the stream and
+its typing state alone. Git prompt cards remain available in both views.
 Fresh links and history traversal preview the selected session. **Open**
 requires a unique live match and uses the same typing preference as the picker.
 
