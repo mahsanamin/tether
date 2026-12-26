@@ -848,7 +848,21 @@ only the SSH manager. Do not load the templates directly.
 ## 9. Security
 
 - The default bind address is `127.0.0.1`. Restrict the entire service to a
-  trusted private network. The server has no per-user authorization.
+  trusted private network. All owners share the same permissions and data.
+- Optional [Tailscale Serve login](docs/setup.md#sign-in-with-tailscale-serve)
+  requires a loopback bind and a complete `server.tailscale` mapping. The
+  ASGI guard checks the socket peer with Uvicorn proxy header trust off.
+  Before any HTTP route, static file or WebSocket handshake, it requires a
+  literal private path prefix, one exact public Host including port, one
+  `X-Forwarded-Proto: https` and one exact allowlisted `Tailscale-User-Login`.
+  Forwarded addresses never prove identity. The guard removes the prefix
+  from both paths and sets the scheme to HTTPS or WSS before routing.
+  Browser writes and WebSockets require the exact HTTPS Origin. Native
+  clients can omit Origin. Existing token and invitation checks still apply.
+- The only direct exceptions in this mode are native `GET /health`,
+  `/ws/terminal` and, when enabled, `/ws/routine`. They require an actual
+  loopback peer, the exact listener IP and port in Host, and no proxy,
+  identity or browser headers. Trust local processes accordingly.
 - A blank token or `change-me` disables app token checks. The SSH manager
   always needs its local capability. A configured token
   gates browser and connector registration and routine messages. Selected
@@ -862,11 +876,10 @@ only the SSH manager. Do not load the templates directly.
   so without this any web page could reach tether on `127.0.0.1` and, with auth
   off, send messages or keystrokes. Routines and connectors send no `Origin`. A
   reverse proxy must pass the original `Host` header through (the usual default).
-- Requests (HTTP and WebSocket) for an unknown host name are refused, which stops
-  DNS rebinding (a hostile domain made to resolve to 127.0.0.1). Always allowed:
-  localhost, IP addresses, this machine's name and `.local` name, and Tailscale
-  `*.ts.net` names. A reverse-proxy domain must be listed in
-  `server.allowed_hosts` (or `TETHER_ALLOWED_HOSTS`).
+- Without Serve login, the DNS rebinding check allows localhost, IP addresses,
+  this machine's name and `.local` name, and Tailscale `*.ts.net` names.
+  List any other reverse proxy domain in `server.allowed_hosts` (or
+  `TETHER_ALLOWED_HOSTS`). These settings cannot extend Serve access.
 - Uploads are size-capped (`uploads.max_mb`) and stored on the local disk only.
 - No secrets in the frontend bundle. The token is entered once in the UI and kept
   in browser storage.

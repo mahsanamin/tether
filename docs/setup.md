@@ -18,6 +18,54 @@ The browser remembers the token locally. Chat history lives in SQLite and
 uploads live on disk. The relay does not save terminal output in chat.
 Browser speech services and external routines may send data to their providers.
 
+## Sign in with Tailscale Serve
+
+Use this option to open Tether with the Tailscale account on your device.
+Every listed login reaches the same workspace. With token checks off, each
+has full owner access immediately. If you set a token, Tether still asks for
+it on a new browser. Room files and invitations still need a real owner token.
+
+1. Keep the server on `127.0.0.1:4444`. Remove any old proxy upstream to
+   Tether. Use Serve on your private tailnet and keep the backend private.
+2. In the gitignored `config.yaml`, uncomment the `server.tailscale` block
+   from [the example](../config.example.yaml). Set `host` to the exact
+   lowercase DNS name and port sent in the public Host header, such as
+   `relay.tail.example:8443`. Choose a nondefault HTTPS port so browsers
+   include it. Leave out the scheme and path.
+3. List each full email login under `allowed_logins` with the exact spelling
+   Serve sends. No wildcards, aliases or case folding apply. Devices without
+   a user login, including tagged nodes, cannot sign in.
+4. Set `proxy_key` to 32 fresh random bytes written as 64 lowercase hex
+   digits. You can generate it privately with Python's `secrets.token_hex(32)`.
+   Quote the value. Restrict access to the file and restart with `uv run tether`
+   or the installed server job.
+5. Configure Serve at the root. Replace `PORT` with the HTTPS port and
+   `KEY` with the same private value. Keep the trailing slash.
+
+   ```sh
+   tailscale serve --bg --https=PORT http://127.0.0.1:4444/KEY/
+   ```
+
+   The command and `tailscale serve status` can reveal the key. Keep shell
+   history, logs and status output private. If exposed, replace the key in
+   both places. Never put it in a client URL.
+
+Open `https://relay.tail.example:8443/` using your own host and port.
+Verify that an allowed device connects and an unlisted account gets 403.
+For [tether-room and tether-mcp](mcp.md), set `TETHER_MCP_URL` to
+`wss://relay.tail.example:8443/ws/ui` even on the server. Create invitations
+from that same public address. Remote connectors use `/ws/terminal` and
+enabled routines use `/ws/routine` on the same WSS host. Each client needs
+an allowed device login and its usual credentials.
+
+Only native health probes (`GET /health`), terminal connectors including the
+SSH manager, and enabled routine sockets may use the loopback address
+directly. The host must be trusted because local processes can reach these
+services. Direct browser access, owner and member sockets, and proxied
+requests without the private prefix are refused. To switch back, remove the
+Serve route before removing the whole mapping and restarting. Restore a
+private access path before connecting other devices.
+
 ## Connect a phone and a second computer
 
 For one computer and a phone, follow steps 1 and 2, then open **Terminals**.
@@ -26,7 +74,8 @@ For automatic reconnection, [enable the SSH manager](#enable-the-ssh-manager)
 after step 2. For an existing SSH login, see
 [Connect over SSH](rooms.md#reach-a-computer-over-ssh).
 
-1. **On the server**, make the loopback service at `127.0.0.1:4444` reachable
+1. **On the server**, use [Serve login](#sign-in-with-tailscale-serve) or
+   make the loopback service at `127.0.0.1:4444` reachable
    through a private HTTPS reverse proxy on your trusted network. Forward
    WebSockets and preserve the original Host header. For a custom domain,
    add the hostname to `server.allowed_hosts` and restart the server.

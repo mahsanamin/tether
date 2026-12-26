@@ -13,11 +13,16 @@ server:
   # shell or terminal access can run commands as the local user.
   # Server override: TETHER_AUTH_TOKEN. Client override: TETHER_TOKEN.
   auth_token: ""
-  # Host names tether answers to, besides localhost, IP addresses, this machine's
-  # name and Tailscale *.ts.net names (those always work). Add the domain of a
-  # reverse proxy here, e.g. ["tether.example.com"]. Requests for any other name
-  # are refused, which blocks DNS-rebinding attacks from web pages.
+  # Without Serve login, allow these additional reverse proxy names besides
+  # localhost, IP addresses, this machine's name and Tailscale *.ts.net names.
   allowed_hosts: []
+  # Optional Tailscale Serve login. Omit this whole mapping to keep it off.
+  # Use the exact HTTPS host and port, exact logins and a fresh random key.
+  # Keep the key private. Only the Serve backend URL includes it. See docs/setup.md.
+  # tailscale:
+  #   host: "relay.tail.example:8443"
+  #   allowed_logins: ["owner@example.test"]
+  #   proxy_key: "replace-with-64-random-lowercase-hex-digits"
 
 uploads:
   dir: "./data/attachments"  # images and voice notes stored at real host paths
