@@ -1,14 +1,14 @@
-import { sameTab } from "./room-tabs.js?v=69";
-import { providerFix, providerNote } from "./agents.js?v=69";
-import { copyText, itemKey, linkTo } from "./links.js?v=69";
-import { button, node } from "./dom.js?v=69";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=69";
-import { createPairing, hostProblem } from "./pairing.js?v=69";
-import { attachCommand, createRecents, createSessionBrowser, createStars, createTypingDefault } from "./picker.js?v=69";
-import { createPrompts } from "./prompts.js?v=69";
-import { createPhotos } from "./photos.js?v=69";
-import { createTerminalText } from "./terminal-text.js?v=69";
-import { serveOrigin } from "./signin.js?v=69";
+import { sameTab } from "./room-tabs.js?v=70";
+import { providerFix, providerNote } from "./agents.js?v=70";
+import { copyText, itemKey, linkTo } from "./links.js?v=70";
+import { button, node } from "./dom.js?v=70";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=70";
+import { createPairing, hostProblem } from "./pairing.js?v=70";
+import { attachCommand, createRecents, createSessionBrowser, createStars, createTypingDefault } from "./picker.js?v=70";
+import { createPrompts } from "./prompts.js?v=70";
+import { createPhotos } from "./photos.js?v=70";
+import { createTerminalText } from "./terminal-text.js?v=70";
+import { serveOrigin } from "./signin.js?v=70";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -34,7 +34,7 @@ function b64ToBytes(b64) {
   return out;
 }
 
-export function createTerminals({ send, onPicked, address, navigate, showView, openLive, place, isProgress, inRoom, retire, onRoom }) {
+export function createTerminals({ send, onPicked, address, navigate, showView, openLive, place, isProgress, inRoom, retire, roomLabel, onRoom }) {
   const sidebar = document.getElementById("term-list"), picker = document.getElementById("term-pick");
   const view = document.getElementById("term-view");
   const emptyEl = document.getElementById("term-empty");
@@ -839,6 +839,13 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     }
   }
 
+  function roomButton(b, machine, session) {
+    const label = roomLabel(hostFor(machine), session);
+    if (b.textContent !== label) b.textContent = label;
+    b.disabled = !available(machine, session);
+    b.setAttribute("aria-label", label + " for " + session + " on " + machine);
+  }
+
   function sessionRow(m, s, { picking, global, query } = {}) {
     const li = node("li", null, "term-row");
     const to = destination(m.name, s.name);
@@ -881,9 +888,10 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     li.append(item);
     if (picking && !progress) {
       if (!s.exited) {
-        const room = button("Room", () => onRoom(m.name, s.name), "term-btn term-room");
-        room.disabled = !online || changing;
-        room.setAttribute("aria-label", "Room for " + li.title);
+        const room = button("", () => {
+          if (room.isConnected) onRoom(m.name, s.name);
+        }, "term-btn term-room");
+        roomButton(room, m.name, s.name);
         li.append(room);
       }
       const on = stars.has(m.name, s.name);
@@ -1268,6 +1276,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
   function drawMore() {
     management.update();
     photos.update();
+    if (current && !current.roomTab && !current.progress) roomButton(roomBtn, current.machine, current.session);
     if (!field("start-typing").disabled) typingScope.textContent = eligible()
       ? "Check to enable typing here now and when you return or choose a running session."
       : defaultScope;
@@ -1573,9 +1582,9 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     setTyping(!typing);
   });
   roomBtn.addEventListener("click", () => {
-    if (!current || !online) return;
+    if (!current || current.roomTab || current.progress || !online) return;
     setFull(false);
-    onRoom(current.machine, current.session, true);
+    onRoom(current.machine, current.session);
   });
   closeBtn.addEventListener("click", () => {
     if (current?.roomTab) return field("return-room").click();
@@ -1629,7 +1638,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
   });
 
   return {
-    open, restoreReload, changing: management.changing,
+    open, restoreReload, available, changing: management.changing,
     locate(t) {
       search.value = "";
       starredOnly.setAttribute("aria-pressed", String(t.filter === "starred"));
@@ -1659,7 +1668,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
       }
       applyChoice();
       recents.draw();
-      drawTarget();
+      renderPicker();
       drawMore();
     },
     // Is the chosen session connected, or on its way?

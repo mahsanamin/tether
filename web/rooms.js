@@ -1,25 +1,25 @@
-import { createPrompts } from "./prompts.js?v=69";
-import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=69";
-import { button, el, node, uuid } from "./dom.js?v=69";
-import { createConversation } from "./conversation.js?v=69";
-import { createFileCards } from "./filecards.js?v=69";
-import { createTray } from "./filetray.js?v=69";
-import { agentTab, createDock, tabTarget } from "./dock.js?v=69";
-import { offersManagement } from "./management.js?v=69";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=69";
-import { isUuid, itemLink, linkTo } from "./links.js?v=69";
-import { createQuotes } from "./quotes.js?v=69";
-import { createMembers } from "./members.js?v=69";
-import { createReply } from "./reply.js?v=69";
-import { createReuse } from "./reuse.js?v=69";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=69";
-import { createTabPicker, roomTabs, sameTab } from "./room-tabs.js?v=69";
-import { createRoomMenu } from "./roommenu.js?v=69";
-import { createSetup, PURPOSES } from "./setup.js?v=69";
-import { countText } from "./files.js?v=69";
-import { excerpt, prose, sender } from "./turns.js?v=69";
-import { usageOf } from "./usage.js?v=69";
-import { createWork, roomActions } from "./work.js?v=69";
+import { createPrompts } from "./prompts.js?v=70";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=70";
+import { button, el, node, uuid } from "./dom.js?v=70";
+import { createConversation } from "./conversation.js?v=70";
+import { createFileCards } from "./filecards.js?v=70";
+import { createTray } from "./filetray.js?v=70";
+import { agentTab, createDock, tabTarget } from "./dock.js?v=70";
+import { offersManagement } from "./management.js?v=70";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=70";
+import { isUuid, itemLink, linkTo } from "./links.js?v=70";
+import { createQuotes } from "./quotes.js?v=70";
+import { createMembers } from "./members.js?v=70";
+import { createReply } from "./reply.js?v=70";
+import { createReuse } from "./reuse.js?v=70";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=70";
+import { createTabPicker, roomTabs, sameTab } from "./room-tabs.js?v=70";
+import { createRoomMenu } from "./roommenu.js?v=70";
+import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=70";
+import { countText } from "./files.js?v=70";
+import { excerpt, prose, sender } from "./turns.js?v=70";
+import { usageOf } from "./usage.js?v=70";
+import { createWork, roomActions } from "./work.js?v=70";
 
 const chatAgents = r => (r?.agents || []).filter(a => a.kind !== "terminal");
 
@@ -343,7 +343,10 @@ export function createRooms(send, navigation, openLive, terms, token) {
       modal.close();
       navigate("machines");
     },
-    changed: () => feedback(),
+    changed() {
+      if (modal.open && operation === "room_create") setup.suggestAgentTitle();
+      feedback();
+    },
   });
   const setup = createSetup(form, {
     chooser,
@@ -358,12 +361,17 @@ export function createRooms(send, navigation, openLive, terms, token) {
   });
   // Copying an agent of another room fills the same form for one more agent.
   let adding = false;
+  function agentDefaults() {
+    const r = formRoom();
+    chooser.prefer(r.machine || r.live_source?.machine, r.project);
+    chooser.defaultName();
+  }
   const reuse = createReuse(form, {
     rooms: () => rooms, room: formRoom, supported: chooser.supported,
     start(settings) {
       form.reset();
       chooser.open("add", settings, !!settings);
-      if (!settings) chooser.prefer(formRoom().machine, formRoom().project);
+      if (!settings) agentDefaults();
     },
     changed() {
       failure = "";
@@ -387,7 +395,10 @@ export function createRooms(send, navigation, openLive, terms, token) {
     return ["working", "waiting", "question", "unconfirmed"].includes(a.state);
   }
   function feedback() {
+    if (roomsFor.open) checkChoice?.();
     const box = el("room-feedback");
+    const host = el(view === "terminals" && (pending || failure) ? "term-view" : "workspace");
+    if (box.parentNode !== host) host.prepend(box);
     box.replaceChildren();
     const status = !connected ? "Offline. Reconnecting…" : !ready ? "Loading rooms…" : "";
     if (status) box.append(node("span", status));
@@ -480,11 +491,12 @@ export function createRooms(send, navigation, openLive, terms, token) {
       if (["stale_request", "invalid_start_from", "name_conflict", "stale_revision", "stale_permission", "room_closed", "invalid_transition", "terminal_conflict"].includes(p.code)) refresh();
       return finish((pending.before || "") + (p.message || "Request failed. Try again."));
     }
-    const { type: action, payload, raw, done, quote, focus } = pending;
-    const here = !bar.waiting && !wanted && !document.hidden && (modal.open || focus)
-      && (view === "rooms" || (view === "terminals" && action === "room_create"));
+    const { type: action, payload, raw, done, quote, focus, direct } = pending;
+    const here = !bar.waiting && !wanted && !document.hidden && (direct
+      ? view === "terminals" && bar.current === direct && !document.querySelector("dialog[open]")
+      : view === "rooms" && (modal.open || focus));
     done?.(p);
-    if (action === "room_create") setup.saved(payload);
+    if (action === "room_create" && !direct) setup.saved(payload);
     if (action === "room_answer") answers.delete(payload.question_id);
     if (["room_send", "room_note"].includes(action)) written(payload.room_id, raw, quote);
     modal.close();
@@ -578,7 +590,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
   });
   let shownTitle, shownStatus;
   // agent is the one to remove or edit, source is the one to duplicate.
-  // session starts a New room from that exact session.
+  // session scopes Add agent to a shared session in Work.
   // request is a pending suggestion to turn into an agent.
   function edit(type, agent, source, session, request, at = selected) {
     if (locked()) return;
@@ -628,8 +640,9 @@ export function createRooms(send, navigation, openLive, terms, token) {
     if (type === "room_rename") fields.title.value = formRoom().title;
     if (choosing || updating || type === "room_create") {
       chooser.open(choosing ? "add" : updating ? "edit" : "create", agent || source);
-      if (choosing && !source) chooser.prefer(formRoom().machine, formRoom().project);
-      if (type === "room_create") setup.open(session);
+      if (adding) agentDefaults();
+      if (request) chooser.prefer(formRoom().machine, formRoom().project);
+      if (type === "room_create") setup.open();
       if (adding) {
         setup.add(session);
         if ((session || !available().length) && supportsTabs()) fields.agent_kind.value = "live";
@@ -1953,43 +1966,101 @@ export function createRooms(send, navigation, openLive, terms, token) {
   el("show-work").onclick = () => work.isOpen() ? work.close() : openWork();
   el("room-context").onclick = () => openWork();
 
-  // From Terminals: rooms that already use this exact session, or a new one.
-  const roomsFor = el("session-rooms");
-  // viewing: it is open in Terminals now, so the chosen room shows it too.
-  function forSession(machine, session, viewing) {
-    if (locked()) return;
+  // A shared link, original source and several pins can all name one room.
+  function linkedRooms(machine, session) {
     const hit = t => !!t && t.machine === machine && t.session === session;
-    const found = rooms.filter(isOpen).flatMap(r => {
-      const pins = r.agents.filter(a => a.machine === machine && a.terminal === session), shared = r.terminals?.some(hit);
-      // One room can use a session in more than one way. It is listed once.
-      const why = pins.length ? pins.map(a => "@" + a.name).join(", ")
-        : shared ? "Linked session" : hit(r.live_source) ? "Started from this session" : "";
-      const tab = pins.length === 1 ? agentTab(pins[0], false) : null;
-      return why ? [[r, why, tab]] : [];
+    return rooms.filter(isOpen).flatMap(r => {
+      const agents = r.agents.filter(a => a.machine === machine && a.terminal === session);
+      const why = agents.length ? agents.map(a => "@" + a.name).join(", ")
+        : r.terminals?.some(hit) ? "Linked session" : hit(r.live_source) ? "Started from this session" : "";
+      const pins = agents.filter(a => a.tab).map(a => agentTab(a, false));
+      return why ? [{ id: r.id, title: r.title, why, pins }] : [];
     });
-    const create = () => {
-      roomsFor.close();
-      edit("room_create", null, null, { machine, session });
-    };
-    if (!found.length && supportsTabs()) return create();
-    el("session-rooms-title").textContent = session + " on " + machine;
-    el("session-rooms-note").textContent = supportsTabs() ? "Open a room that uses this session, or make another."
-      : (found.length ? "" : "No room uses this session yet. ") + "Update the Tether server to choose a live tab for a room.";
-    el("session-rooms-list").replaceChildren(...found.map(([r, why, tab]) => {
-      const b = button("", () => {
-        roomsFor.close();
-        select(r.id, undefined, viewing && tab?.tab);
-        if (viewing && tab) dock.open(tab);
-      });
-      const twin = found.filter(([other]) => other.title === r.title).length > 1;
-      b.append(node("strong", r.title), node("small", why + (twin ? " · ID " + r.id.slice(0, 6) : "")));
-      return b;
-    }));
-    el("session-rooms-new").hidden = !supportsTabs();
-    el("session-rooms-new").onclick = create;
-    roomsFor.showModal();
+  }
+  function usableTabs(host, session) {
+    if (!host?.room_tabs || !supportsTabs() || !supports("room_update")) return [];
+    const matches = host.sessions.filter(s => s.name.toLowerCase() === session.toLowerCase());
+    if (matches.length !== 1 || matches[0].name !== session) return [];
+    return roomTabs([{ ...host, sessions: matches }], isProgress)[0]?.tabs.filter(t => !t.reason) || [];
+  }
+  function roomLabel(host, session) {
+    const count = linkedRooms(host?.name, session).length;
+    if (count) return count === 1 ? "Open room" : "Choose room";
+    return usableTabs(host, session).length ? "Create room" : "Room help";
+  }
+
+  const roomsFor = el("session-rooms"), choices = el("session-rooms-list");
+  let checkChoice;
+  function showChoices(title, note, rows = []) {
+    el("session-rooms-title").textContent = title;
+    el("session-rooms-note").textContent = note;
+    el("session-rooms-cancel").textContent = rows.length ? "Cancel" : "Close";
+    choices.replaceChildren(...rows);
+    if (!roomsFor.open) roomsFor.showModal();
+    else (choices.firstChild || el("session-rooms-cancel")).focus();
   }
   el("session-rooms-cancel").onclick = () => roomsFor.close();
+  roomsFor.onclose = () => { if (!roomsFor.open) checkChoice = null; };
+
+  function forSession(machine, session) {
+    if (locked() || view !== "terminals" || roomsFor.open || bar.waiting || document.hidden) return;
+    const direct = bar.current, place = session + " on " + machine;
+    const unavailable = reason => {
+      checkChoice = null;
+      showChoices("Room unavailable", place + ". " + reason);
+    };
+    if (!terms.available(machine, session)) return unavailable("Check that this session is still running.");
+    const found = linkedRooms(machine, session);
+    const host = () => machines.find(m => m.name === machine);
+    const tabs = () => usableTabs(host(), session);
+    // Do not turn an old choice into a new room, another pin or a replacement tab.
+    const snapshot = () => JSON.stringify([linkedRooms(machine, session), supportsTabs(), found.length ? null : tabs()]);
+    const offered = snapshot();
+    checkChoice = () => {
+      if (bar.current !== direct || bar.waiting || document.hidden || locked() || view !== "terminals"
+          || !terms.available(machine, session) || snapshot() !== offered) {
+        unavailable("The session or its rooms changed. Close this window and check the list again.");
+        return false;
+      }
+      return true;
+    };
+    function option(label, detail, choose) {
+      const b = button("", () => {
+        if (roomsFor.open && b.isConnected && checkChoice?.()) choose();
+      });
+      b.append(node("bdi", label));
+      if (detail) b.append(node("small", detail));
+      return b;
+    }
+    function enter(r, pin) {
+      roomsFor.close();
+      // Legacy links identify the room only. They cannot authorize attaching a tab.
+      select(r.id, undefined, pin);
+      if (pin) dock.open(pin);
+    }
+    function openRoom(r) {
+      if (r.pins.length <= 1) return enter(r, r.pins[0]);
+      showChoices("Choose a tab", place, r.pins.map(pin =>
+        option(pin.tab.name, pin.label, () => enter(r, pin))));
+    }
+    if (found.length === 1) return openRoom(found[0]);
+    if (found.length) return showChoices("Choose a room", place, found.map(r =>
+      option(r.title, [r.why, roomTag(r, found)].filter(Boolean).join(" · "), () => openRoom(r))));
+
+    if (!supportsTabs() || !supports("room_update")) return unavailable("Update the Tether server to create a room from a live tab.");
+    if (!host()?.room_tabs) return unavailable("Update the connector on " + machine + " to share verified Zellij tabs.");
+    const usable = tabs();
+    if (!usable.length) return unavailable("No verified tabs. Use a unique tab name with one live terminal pane. Check the connector and Zellij version, then try again.");
+    function create(t) {
+      roomsFor.close();
+      const { title: label, name } = liveNames(t);
+      const title = label.toLowerCase() === session.toLowerCase() ? session
+        : [...(session + " · " + label)].slice(0, 160).join("").trimEnd();
+      request("room_create", { title, purpose: "live", agent: terminalAgent(t, name) }, { direct });
+    }
+    if (usable.length === 1) return create(usable[0]);
+    showChoices("Choose a tab", place, usable.map(t => option(t.tab.name, "", () => create(t))));
+  }
 
   return {
     visit, locate, feedback,
@@ -2001,7 +2072,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
         || r.agents.some(a => a.machine === machine && (taken(a.terminal) || taken(a.session))));
     },
     retireTerminal: dock.retire,
-    forSession,
+    forSession, roomLabel,
     show(next) {
       view = next;
       if (next !== "rooms") { wanted = openSaved = null; notice(); talk.leave(); }

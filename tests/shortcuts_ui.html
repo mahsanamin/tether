@@ -381,7 +381,7 @@ async function check(width, theme) {
     assert(f.machine.selectedIndex === -1 && say().includes("Machine away"), "an offline machine is named, not replaced");
     // Back to the plain form.
     choose(reuse, "");
-    assert(!f.name.value && f.machine.value === "studio" && el("reuse-from").hidden && f.start_from.value === "recent", "plain form again");
+    assert(f.name.value === "tester" && f.machine.value === "studio" && el("reuse-from").hidden && f.start_from.value === "recent", "plain form again with the next free name");
     // Save. One request with the settings and nothing else.
     pick(two, src);
     hold = true;

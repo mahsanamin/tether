@@ -290,8 +290,7 @@ async function check(width, theme) {
       {id:"2",name:"writer",machine:"mini",project:"api",provider:"claude",model:"opus",permission:"read-only",state:"idle",session:null,start_from:"recent"}];
     state();
     add();
-    click("suggest-name");
-    assert(f.name.value === "builder", "a free name is suggested");
+    assert(f.name.value === "builder" && shown("suggest-name"), "a free name is filled automatically");
     click("suggest-name");
     assert(f.name.value === "tester", "another suggestion");
     type("name","Release");
@@ -635,7 +634,12 @@ async function check(width, theme) {
     terms(both);
     click("new-room");
     radio("start","agent").click();
-    f.title.value = "Launch";
+    assert(f.name.value === "reviewer" && f.title.value === "api · @reviewer", "a fresh room starts with a free agent and project title");
+    set("project","site");
+    click("suggest-name");
+    assert(f.title.value === "site · @builder", "untouched title follows the project and suggestion");
+    set("project","api");
+    type("title","Launch");
     type("name","first");
     type("role","Plans the launch");
     radio("icon","spark").click();

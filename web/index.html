@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=69"></script>
-    <meta name="app-version" content="69" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=69" />
-    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=69" />
-    <link rel="manifest" href="/manifest.webmanifest?v=69" crossorigin="use-credentials" />
+    <script src="/appearance.js?v=70"></script>
+    <meta name="app-version" content="70" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=70" />
+    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=70" />
+    <link rel="manifest" href="/manifest.webmanifest?v=70" crossorigin="use-credentials" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=69" />
-    <link rel="stylesheet" href="/style.css?v=69" />
-    <link rel="stylesheet" href="/rooms.css?v=69" />
-    <link rel="stylesheet" href="/workspace.css?v=69" />
-    <link rel="stylesheet" href="/conversation.css?v=69" />
-    <link rel="stylesheet" href="/terminals.css?v=69" />
-    <link rel="stylesheet" href="/members.css?v=69" />
-    <link rel="stylesheet" href="/files.css?v=69" />
-    <link rel="stylesheet" href="/reports.css?v=69" />
-    <link rel="stylesheet" href="/reply.css?v=69" />
-    <link rel="stylesheet" href="/photos.css?v=69" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=70" />
+    <link rel="stylesheet" href="/style.css?v=70" />
+    <link rel="stylesheet" href="/rooms.css?v=70" />
+    <link rel="stylesheet" href="/workspace.css?v=70" />
+    <link rel="stylesheet" href="/conversation.css?v=70" />
+    <link rel="stylesheet" href="/terminals.css?v=70" />
+    <link rel="stylesheet" href="/members.css?v=70" />
+    <link rel="stylesheet" href="/files.css?v=70" />
+    <link rel="stylesheet" href="/reports.css?v=70" />
+    <link rel="stylesheet" href="/reply.css?v=70" />
+    <link rel="stylesheet" href="/photos.css?v=70" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -516,13 +516,12 @@
             </div>
           </form>
         </dialog>
-        <dialog id="session-rooms" aria-labelledby="session-rooms-title">
+        <dialog id="session-rooms" aria-labelledby="session-rooms-title" aria-describedby="session-rooms-note">
           <h2 id="session-rooms-title"></h2>
-          <p id="session-rooms-note"></p>
+          <p id="session-rooms-note" role="status"></p>
           <div id="session-rooms-list"></div>
           <div class="actions">
             <button type="button" class="term-btn" id="session-rooms-cancel">Cancel</button>
-            <button type="button" class="term-btn" id="session-rooms-new">New room from this session</button>
           </div>
         </dialog>
         <dialog id="share-dialog" aria-labelledby="share-title" aria-describedby="share-text">
@@ -798,7 +797,7 @@
               <button id="term-photo" class="term-btn" type="button" aria-label="Share photos with this terminal" aria-haspopup="dialog" title="Share photos with this terminal" disabled>
                 <svg width="20" height="20" aria-hidden="true"><use href="#photo-icon"/></svg>
               </button>
-              <button id="term-room" class="term-btn" type="button">Room</button>
+              <button id="term-room" class="term-btn" type="button" disabled>Create room</button>
               <button id="term-type" class="term-btn" type="button" aria-pressed="false">Enable typing</button>
               <div class="term-controls">
                 <button id="term-full" class="term-btn" type="button" aria-pressed="false">Full screen</button>
@@ -1017,8 +1016,8 @@
         <button type="button" class="term-btn" id="photo-share" disabled>Share photos</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=69"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=69"></script>
-    <script type="module" src="/app.js?v=69"></script>
+    <script src="/vendor/xterm/xterm.js?v=70"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=70"></script>
+    <script type="module" src="/app.js?v=70"></script>
   </body>
 </html>

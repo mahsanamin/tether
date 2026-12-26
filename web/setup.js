@@ -1,12 +1,23 @@
 // New room: what it is for, where it works, who joins, and a review of what
 // will be saved. It only builds one request. Nothing here starts an agent,
 // attaches a session or sends a message.
-import { providerName } from "./agents.js?v=69";
-import { el, linkProblem, node, options } from "./dom.js?v=69";
-import { colorLabel } from "./identity.js?v=69";
+import { providerName, unique } from "./agents.js?v=70";
+import { el, linkProblem, node, options } from "./dom.js?v=70";
+import { colorLabel } from "./identity.js?v=70";
 
 export const PURPOSES = { general: "Room", task: "Task", research: "Research", live: "Running session" };
 export const briefName = purpose => ({ task: "Task", research: "Question" }[purpose] || "Brief");
+
+// A default Zellij label like "Tab #1" says less than the session name.
+export function liveNames(t, taken = []) {
+  const title = /^Tab\s*#?\d+$/i.test(t.tab.name) ? t.session : t.tab.name;
+  const clean = text => text.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+  return { title, name: unique(clean(t.tab.name) || clean(t.session) || "terminal", taken) };
+}
+
+export function terminalAgent(t, name) {
+  return { kind: "terminal", name, machine: t.machine, terminal: t.session, tab: t.tab };
+}
 
 // A default machine and project pair. It is only a suggestion for later agent
 // choices. A saved pair that is not connected stays listed, never replaced.
@@ -67,24 +78,19 @@ export function createSetup(form, ctx) {
   const live = () => start() === "live";
   const member = () => {
     const t = picker.value();
-    return t && { kind: "terminal", name: fields.terminal_name.value.trim(),
-      machine: t.machine, terminal: t.session, tab: t.tab };
+    return t && terminalAgent(t, fields.terminal_name.value.trim());
   };
   function suggestTab(creating) {
     const t = picker.value();
-    if (creating && autoTitle) fields.title.value = t?.tab.name || "";
-    if (!autoName) return;
-    let name = "";
-    if (t) {
-      const taken = new Set(["you", ...creating ? [] : ctx.names().map(n => n.toLowerCase())]);
-      const base = t.tab.name.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || t.session.replaceAll(".", "-") || "terminal";
-      name = base.slice(0, 32);
-      for (let i = 2; taken.has(name.toLowerCase()); i++) {
-        const end = "-" + i;
-        name = base.slice(0, 32 - end.length) + end;
-      }
-    }
-    fields.terminal_name.value = name;
+    const names = t && liveNames(t, creating ? [] : ctx.names());
+    if (creating && autoTitle) fields.title.value = names?.title || "";
+    if (autoName) fields.terminal_name.value = names?.name || "";
+  }
+  function suggestAgentTitle() {
+    if (!autoTitle || start() !== "agent") return;
+    const project = fields.project.value, name = fields.name.value.trim();
+    const suffix = name ? " · @" + name : "";
+    fields.title.value = project ? project.slice(0, fields.title.maxLength - suffix.length) + suffix : "";
   }
   function tabProblem(creating) {
     if (!ctx.supportsTabs()) return "Update the Tether server to choose a live tab.";
@@ -116,6 +122,10 @@ export function createSetup(form, ctx) {
   });
   for (const input of fields.start) input.addEventListener("change", () => {
     if (live()) suggestTab(true);
+    else if (start() === "agent") {
+      ctx.chooser.defaultName();
+      suggestAgentTitle();
+    }
     else if (guided()) suggest();
     else if (autoTitle) fields.title.value = "";
   });
@@ -150,12 +160,12 @@ export function createSetup(form, ctx) {
     ctx.changed();
     focus();
   }
-  function clear(session) {
+  function clear() {
     step = 1;
     autoTitle = autoName = true;
     saved = false;
     notice = "";
-    picker.open({ session });
+    picker.open();
     place.set();
   }
 
@@ -188,7 +198,7 @@ export function createSetup(form, ctx) {
   }
 
   return {
-    joins, body, guided, member, tabProblem,
+    joins, body, guided, member, tabProblem, suggestAgentTitle,
     add(session) { autoName = true; picker.open({ session }); suggestTab(false); },
     focusTab: picker.focus,
     // The agent form shows on its own step, or at once for the short path.
@@ -197,14 +207,11 @@ export function createSetup(form, ctx) {
     last: () => !guided() || step === 3,
     machines(next) { place.machines(next); },
     refresh() { picker.refresh(); },
-    // Call after form.reset() and chooser.open(). session is an exact pair.
-    open(session) {
-      clear(session);
-      const draft = session ? null : kept.text;
-      if (session) {
-        for (const input of fields.start) input.checked = input.value === "live";
-        suggestTab(true);
-      } else if (draft && ctx.supported()) {
+    // Call after form.reset() and chooser.open().
+    open() {
+      clear();
+      const draft = kept.text;
+      if (draft && ctx.supported()) {
         for (const name of ["start", "title", "brief", "source_url", "join"]) fields[name].value = draft[name];
         autoTitle = draft.autoTitle;
         place.set(draft.place);

@@ -604,6 +604,15 @@ An explicit new terminal agent opens only after the matching receipt and
 saved room state. Older shared links remain in Work. Their link, replace
 and unlink protocol remains available to older clients.
 
+The action in the Terminals list and viewer matches open rooms by exact
+machine and session across agent pins, shared links and `live_source`.
+It opens a sole match or asks which room to enter. Only a saved agent
+tab on that pair can open a scoped stream. Without a room, the action
+uses the sole verified tab or asks which verified tab to use, then sends
+one `room_create` with purpose `live` and a terminal agent. An empty
+verified list offers help. A link or history traversal only previews
+the destination. It never invokes this action.
+
 A Zellij connector offers `room_tabs: true` and requires that exact
 acknowledgement. SSH passes through the capability. The current machine
 and session must both advertise it. Session `tabs` is a display list.

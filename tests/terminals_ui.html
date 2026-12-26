@@ -305,11 +305,17 @@ async function check(width, theme) {
   assert(a.identifies() && a.el("term-open").contains(title), "full screen shows the complete identity");
   a.click("term-full");
   assert(standalone(), "leaving full screen restores a single top title");
+  assert(a.text("term-room") === "Open room", "one matching room");
   a.click("term-room");
   const found = [...a.el("session-rooms-list").children];
-  assert(found.length === 1 && found[0].textContent.includes("@builder, @reviewer"), "one room, both agents");
-  found[0].click();
-  assert(!a.at() && !a.shown("room-terminals") && a.el("draft").value === "Unsent words", "two targets require an explicit choice");
+  assert(a.el("session-rooms").open && a.text("session-rooms-title") === "Choose a tab" && found.length === 2 &&
+    found[0].textContent.includes("@builder") && found[1].textContent.includes("@reviewer"), "only this session's two saved tabs");
+  assert(a.at() === "build on studio" && !a.el("room-modal").open, "no switch until a tab is chosen");
+  found[1].click();
+  assert(a.viewOnly() && a.last("term_open_tab").tab.name === "unit tests" && a.text("term-note").includes("@reviewer"),
+    "opens the chosen agent view only");
+  a.click("return-room");
+  assert(!a.at() && !a.shown("room-terminals") && a.el("draft").value === "Unsent words", "room draft survives the switch");
   const entry = a.el("agents").querySelector(".view-progress");
   assert(entry.textContent === "View progress" && entry.getAttribute("aria-label") === "View progress of @builder on studio", "progress entry");
   entry.click();

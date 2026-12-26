@@ -51,13 +51,16 @@ to a terminal previews the destination. Choose **Open** to connect.
 Refreshing a running standalone terminal reconnects you to it. If you
 refresh a pasted standalone link from the preview, it opens view only.
 
-Already have a process running in Zellij? Choose **New room**, then
-**Running session**, or **Add agent**, then **From running session**.
-Search for the [live tab](docs/rooms.md#view-terminals-in-a-room) and check
-the computer and session. The tab becomes a named terminal agent. It opens
-view only. Choose **Enable typing** to interact with the process and **Back
-to chat** to leave it running. Room messages never go to a terminal.
-A chat agent can also have an optional **Pin a tab** shortcut.
+Already have a process running in Zellij? In **Terminals**, choose
+[**Create room** or **Open room**](docs/rooms.md#open-a-room-from-terminals)
+beside the session or in its viewer. If several rooms or tabs match, pick
+one. The saved tab opens view only. Choose **Enable typing** to interact
+with the process and **Back to chat** to leave it running. Room messages
+never go to a terminal.
+
+To pick your own names first, use **New room** then **Running session**.
+In an existing room, use **Add agent** then **From running session**.
+A chat agent can also have a **Pin a tab** shortcut.
 
 In **Terminals**, use **Recent** to jump back to a session or **Switch
 session** to search all computers. Each browser tab can [return to the
