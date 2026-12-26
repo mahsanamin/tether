@@ -1,10 +1,10 @@
 // What the provider's CLI reported for an agent's last accepted reply. The
 // server keeps it on that one agent. Each count is shown as reported: nothing
 // is added up, filled in, priced or compared with an account.
-import { providerName } from "./agents.js?v=65";
-import { isUuid } from "./links.js?v=65";
-import { node } from "./dom.js?v=65";
-import { sender } from "./turns.js?v=65";
+import { providerName } from "./agents.js?v=66";
+import { isUuid } from "./links.js?v=66";
+import { node } from "./dom.js?v=66";
+import { sender } from "./turns.js?v=66";
 
 const SHARED = { input_tokens: "Input", output_tokens: "Output" };
 const FIELDS = {

@@ -1,8 +1,8 @@
 // The agent chooser: which machine, coding agent and project, and how the agent
 // looks. It reads what connectors report and builds one request. It never starts
 // anything, and it never moves a choice the user made to something else.
-import { el, node } from "./dom.js?v=65";
-import { createIdentity, needsIdentity, providerMark } from "./identity.js?v=65";
+import { el, node } from "./dom.js?v=66";
+import { createIdentity, needsIdentity, providerMark } from "./identity.js?v=66";
 
 // Keep a command flag such as --project on one line.
 const phrase = text => text.split(/(--[a-z-]+)/).map((part, i) => i % 2 ? node("span", part, "flag") : part);

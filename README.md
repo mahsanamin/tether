@@ -48,6 +48,8 @@ Open **Links** or **Outcomes** to check the messages they came from.
 Use **More** in the top bar, then **Copy link**, to save the current page
 or selection. This also works in the installed phone app. A [saved link](docs/rooms.md#links)
 to a terminal previews the destination. Choose **Open** to connect.
+Refreshing a running standalone terminal reconnects you to it. If you
+refresh a pasted standalone link from the preview, it opens view only.
 
 Already have a process running in Zellij? Choose **New room**, then
 **Running session**, or **Add agent**, then **From running session**.
@@ -63,8 +65,9 @@ Zellij tab you selected](docs/rooms.md#switch-sessions-and-start-typing)
 in each session. Select **Start with typing on** if you
 want to type when you open a running session, including from a link.
 Checking it in **More** also enables typing in that session now.
-Typing returns after switching apps or reconnecting in the same page
-unless you turned it off. Room tabs still open view only.
+Typing returns after switching apps, reconnecting or reloading the same
+verified session in this browser tab unless you turned it off. Room tabs
+still open view only.
 [Copy text, paste and open links](docs/rooms.md#copy-text-paste-and-open-links)
 from a terminal on your phone or desktop.
 

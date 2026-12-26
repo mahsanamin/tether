@@ -1,9 +1,9 @@
-import { createRooms } from "./rooms.js?v=65";
+import { createRooms } from "./rooms.js?v=66";
 // tether chat client. One WebSocket, multiple sessions, images, voice notes,
 // live render, auto-reconnect. tether runs no LLM: this just sends and renders.
 
-import { createTerminals } from "./terminals.js?v=65";
-import { copyText, createAddress, linkTo, pageLink } from "./links.js?v=65";
+import { createTerminals } from "./terminals.js?v=66";
+import { copyText, createAddress, linkTo, pageLink } from "./links.js?v=66";
 
 const proto = location.protocol === "https:" ? "wss" : "ws";
 
@@ -1432,8 +1432,8 @@ function showView(next) {
   if (view === "terminals") terms.show();
 }
 
-// Opening a link can only display a destination. Commands such as opening
-// a stream have their own explicit controls and record the final item once.
+// Fresh links and history traversal display a destination. Only startup
+// can request restoration of a reloaded standalone terminal.
 function display(target) {
   closeMore();
   const note = document.getElementById("route-notice");
@@ -1549,6 +1549,7 @@ function connect() {
 }
 
 address.start();
+terms.restoreReload();
 connect();
 
 // ---------- reload / self-update (for the installed PWA, which has no browser

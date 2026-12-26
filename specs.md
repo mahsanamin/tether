@@ -126,7 +126,9 @@ Each user navigation records its final destination once. Initial data,
 reconnects and history traversal resolve the current destination without
 pushing another entry. Only startup without a fragment uses the last room.
 Generated links omit credentials, query parameters and form data.
-Following a link never submits an action or attaches a terminal.
+Following a link or traversing history never submits an action or attaches
+a terminal. A document reload can restore a standalone session as described
+in section 5.
 
 The [Work panel](docs/rooms.md#catch-up-on-room-work) uses the existing
 room destinations `panel=details` for Overview, `panel=links` for Links and
@@ -480,10 +482,17 @@ the picker filters. A recent link replaces the current stream and keeps
 full screen. The browser remembers the six most recent successful choices
 in `localStorage`, keyed by computer and session. It omits the current
 session, unavailable or exited sessions, pending changes and agent progress.
-Reloading the page restores shortcuts and previews the selected session
-without attaching. Its explicit **Open** action requires a unique live
-match and uses the same typing preference as the picker. An exited session
-cannot be resumed from its link.
+Fresh links and history traversal preview the selected session. **Open**
+requires a unique live match and uses the same typing preference as the picker.
+
+Only an actual reload of a validated `#terminals&session=<key>` address
+can reopen a standalone session without a click. The browser waits for
+visibility, a fresh room snapshot and a unique running match in the live
+inventory. A missing computer or an outstanding first report can arrive
+late. A reported removal, exit, replacement, pending change, ambiguous match
+or progress display cancels the return, as does navigating away. The URL
+stays unchanged. Neither the recent list nor browser storage chooses a
+destination.
 
 **Returning to a Zellij tab.** A browser page sends a random 32-hex-digit
 `viewer` only for a selected running standalone session. A reload can
@@ -511,8 +520,12 @@ explicit standalone selection of a running session or a confirmed new
 terminal can apply it. Checking it in **More** also enables typing on
 that verified stream. A storage update from another page cannot grant typing.
 
-The page remembers the choice separately from the stream. On return or
-reconnect, it waits for a unique running match, fresh room state and the
+The page remembers the choice separately from the stream. On reload, a
+one-use `sessionStorage` record binds the previous choice to the viewer,
+address and session identity. Reloading a preview or reloading without
+that record opens the session with typing off. Reloading discards drafts
+and never replays input or management requests. On return or reconnect,
+the browser waits for a unique running match, fresh room state and the
 matching `term_opened` in any order before requesting typing once for the
 new stream. It checks the computer and session names plus any connector
 generation, pairing ID, photo epoch and managed session ID. Name-only

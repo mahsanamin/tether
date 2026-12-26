@@ -1,13 +1,13 @@
-import { sameTab } from "./room-tabs.js?v=65";
-import { providerFix, providerNote } from "./agents.js?v=65";
-import { copyText, itemKey, linkTo } from "./links.js?v=65";
-import { button, node } from "./dom.js?v=65";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=65";
-import { createPairing, hostProblem } from "./pairing.js?v=65";
-import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=65";
-import { createPrompts } from "./prompts.js?v=65";
-import { createPhotos } from "./photos.js?v=65";
-import { createTerminalText } from "./terminal-text.js?v=65";
+import { sameTab } from "./room-tabs.js?v=66";
+import { providerFix, providerNote } from "./agents.js?v=66";
+import { copyText, itemKey, linkTo } from "./links.js?v=66";
+import { button, node } from "./dom.js?v=66";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=66";
+import { createPairing, hostProblem } from "./pairing.js?v=66";
+import { attachCommand, createRecents, createStars, createTypingDefault, matches } from "./picker.js?v=66";
+import { createPrompts } from "./prompts.js?v=66";
+import { createPhotos } from "./photos.js?v=66";
+import { createTerminalText } from "./terminal-text.js?v=66";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -60,13 +60,16 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
   let current = null; // one attachment, shared by Rooms and Terminals
   let opening = null; // a term_open waiting for its stream id or error
   let lastOpen = null; // this page's choice survives replacement of its stream
+  let sessionLink = null; // a preview, or a reload waiting for live data
+  const navigation = performance.getEntriesByType?.("navigation")[0]?.type;
+  const reloading = navigation ? navigation === "reload" : performance.navigation?.type === 1;
   // A reload can return to this viewer. Other pages, including a tab that
   // starts with a copy of its opener's sessionStorage, get their own ID.
   const viewer = (() => {
     const key = "tether-terminal-viewer", id = requestId();
     try {
       const previous = sessionStorage.getItem(key);
-      if (performance.getEntriesByType("navigation")[0]?.type === "reload" && /^[0-9a-f]{32}$/.test(previous)) return previous;
+      if (reloading && /^[0-9a-f]{32}$/.test(previous)) return previous;
       sessionStorage.setItem(key, id);
     } catch {}
     return id;
@@ -611,10 +614,13 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
   const recents = createRecents({ available, current: () => current, choose, destination });
   const target = field("term-target");
   const linked = () => active && !current && address.current?.session;
-  function lookup(id) {
-    const matches = machines.flatMap(m => m.sessions.filter(s => destination(m.name, s.name).session === id)
+  function sessionMatches(id) {
+    return machines.flatMap(m => m.sessions.filter(s => destination(m.name, s.name).session === id)
       .map(s => ({ m, s })));
-    return matches.length === 1 ? matches[0] : null;
+  }
+  function lookup(id) {
+    const hits = sessionMatches(id);
+    return hits.length === 1 ? hits[0] : null;
   }
   function runnable(m, s) {
     return online && m.reported && !m.error && !s.exited && !s.changing && !management.changing(m.name, s.name);
@@ -635,6 +641,92 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
   function sameRegistration(target, m) {
     return registrationFields.every(k => (!m?.reported && m?.[k] == null) || target[k] === m?.[k]);
   }
+  function sessionTarget(m, machine, session) {
+    const target = { machine, session, identity: identity(m, session) };
+    for (const k of registrationFields) target[k] = m?.[k];
+    return target;
+  }
+
+  // The URL is the only source of a destination. Keep just enough about
+  // this tab's previous view to reject a replacement and restore its opt-in.
+  const reloadKey = "tether-terminal-reload";
+  function restoreReload() {
+    const key = linked();
+    let saved;
+    try {
+      saved = JSON.parse(sessionStorage.getItem(reloadKey));
+      sessionStorage.removeItem(reloadKey);
+    } catch {}
+    if (!reloading || !sessionLink) return;
+    if (saved?.viewer !== viewer || saved.key !== key) saved = null;
+    if (saved?.blocked) {
+      sessionLink = null;
+      return;
+    }
+    sessionLink.reload = true;
+    sessionLink.target = saved?.target;
+    sessionLink.wantsTyping = !!saved?.target && saved.typing === true && startTyping();
+  }
+
+  function saveReload() {
+    const key = address.current?.session;
+    if (!active || !key || address.waiting) return;
+    const saved = { viewer, key };
+    if (lastOpen?.selected && !management.confirming()) {
+      // Never serialize the stream, draft or controls along with the identity.
+      const { machine, session, identity } = lastOpen;
+      saved.target = { machine, session, identity };
+      for (const k of registrationFields) saved.target[k] = lastOpen[k];
+      saved.typing = lastOpen.remembered && lastOpen.wantsTyping && startTyping();
+    } else if (sessionLink) {
+      saved.target = sessionLink.target;
+      saved.typing = sessionLink.wantsTyping;
+    } else {
+      // A failed or retired choice, Git inspection, photo or resumed session.
+      saved.blocked = true;
+    }
+    try { sessionStorage.setItem(reloadKey, JSON.stringify(saved)); } catch {}
+  }
+
+  // Remember the first live match even on a passive preview. Once its own
+  // computer reports it gone, a later namesake cannot revive this visit.
+  function resolveLink() {
+    if (!sessionLink || !online) return;
+    const { route, hash, target, reload, wantsTyping } = sessionLink;
+    if (address.current !== route || address.waiting || location.hash !== hash || linked() !== route.session) {
+      sessionLink = null;
+      return;
+    }
+    if (target) {
+      const hosts = machines.filter(m => m.name === target.machine);
+      const m = hosts[0];
+      if (hosts.length > 1 || m?.error || !sameRegistration(target, m)
+        || (progressKnown && isProgress(target.machine, target.session))) {
+        sessionLink = null;
+        return;
+      }
+      if (!m?.reported) return;
+    }
+    const hits = sessionMatches(route.session);
+    if (!hits.length && !target) return; // no inventory has identified this computer yet
+    if (hits.length !== 1) {
+      sessionLink = null;
+      return;
+    }
+    const [{ m, s }] = hits;
+    if (!m.reported && !m.error) return;
+    if (!running(m.name, s.name) || (progressKnown && isProgress(m.name, s.name))
+      || (target && (target.machine !== m.name || target.session !== s.name
+        || !sameIdentity(target.identity, identity(m, s.name))))) {
+      sessionLink = null;
+      return;
+    }
+    sessionLink.target ||= sessionTarget(m, m.name, s.name);
+    if (reload && progressKnown && !document.hidden) {
+      open(m.name, s.name, null, null, { selected: true, reload: true, wantsTyping });
+    }
+  }
+
   function drawTarget() {
     const id = linked();
     target.hidden = !id;
@@ -1071,6 +1163,7 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
 
   function preferenceChanged(on, local) {
     if (!on) {
+      if (sessionLink) sessionLink.wantsTyping = false;
       if (lastOpen) lastOpen.wantsTyping = false;
       if (creating) creating.wantsTyping = false;
     } else if (local && eligible()) {
@@ -1232,16 +1325,16 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
     noteEl.textContent = "Offline. Reconnecting…";
   }
 
-  function open(machine, session, pane, roomTab, { again, photoSelection, selected, fresh, wantsTyping = startTyping() } = {}) {
+  function open(machine, session, pane, roomTab, { again, photoSelection, selected, fresh, reload, wantsTyping = startTyping() } = {}) {
     if (management.changing(machine, session)) return;
     const progress = roomTab?.progress || isProgress(machine, session);
     if (roomTab && (roomTab.progress ? !!roomTab.tab : !roomTab.tab || progress)) return;
     const m = hostFor(machine);
-    const target = { machine, session, identity: identity(m, session) };
-    for (const k of registrationFields) target[k] = m?.[k];
+    const target = sessionTarget(m, machine, session);
     if (selected && lastOpen?.selected && current && current.machine === machine && current.session === session
       && current.progress === progress && sameIdentity(current.identity, target.identity) && (current.stream || opening)) return;
-    if (!roomTab && !again) address.push(destination(machine, session));
+    sessionLink = null;
+    if (!roomTab && !again && !reload) address.push(destination(machine, session));
     const full = (again || selected) && "full" in openEl.dataset;
     release();
     setFull(!!full);
@@ -1295,6 +1388,7 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
 
   function close(forget = true) {
     release();
+    sessionLink = null;
     if (forget) lastOpen = null;
     setFull(false);
     more.open = false;
@@ -1307,6 +1401,7 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
   }
 
   function reopen(room = false) {
+    if (sessionLink) return resolveLink();
     if (!online || document.hidden || current || !lastOpen) return;
     const { machine, session, pane, roomTab } = lastOpen;
     const m = hostFor(machine);
@@ -1481,20 +1576,26 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
   });
   // Leaving the document, including a return through the back-forward cache,
   // must have the same passive link behavior as a fresh load.
-  window.addEventListener("pagehide", () => { if (active) close(); });
+  window.addEventListener("pagehide", () => {
+    saveReload();
+    if (active) close();
+  });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) suspend();
     else reopen();
   });
 
   return {
-    open, changing: management.changing,
+    open, restoreReload, changing: management.changing,
     locate(t) {
       search.value = "";
       starredOnly.setAttribute("aria-pressed", String(t.filter === "starred"));
-      // Cancel a pending open and any passive foreground restore. A location
-      // can reveal a live row, never request a stream or resume a process.
+      // Cancel a pending open or restoration on every navigation.
       close();
+      if (t.session && !t.bad) {
+        sessionLink = { route: t, hash: location.hash };
+        resolveLink();
+      }
       emptyEl.scrollTop = 0;
     },
     close,
@@ -1502,6 +1603,7 @@ export function createTerminals({ send, setTitle, onPicked, address, navigate, s
     setup: openSetup,
     checkProgress() {
       progressKnown = true;
+      resolveLink();
       if (lastOpen?.selected && isProgress(lastOpen.machine, lastOpen.session)) {
         lastOpen.selected = lastOpen.wantsTyping = false;
         delete lastOpen.draft;

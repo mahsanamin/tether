@@ -214,7 +214,9 @@ On Zellij **0.43.1** and **0.46.2**, each browser tab remembers where you
 were in each session while its connector keeps running. Select a Zellij
 tab with a click or the keyboard. Switch apps, change sessions or
 reconnect and you can pick up there. Hiding the page still releases its
-terminal size. After a reload, choose **Open** to reconnect.
+terminal size. Refreshing the page or choosing **Reload the app** returns
+you to the same running session and Zellij tab. A hidden page waits until
+you bring it back. Switching away from that session cancels the return.
 
 If the tab closed, changed or cannot be verified, Tether stops the
 connection before sending any keys. Open the session again to choose
@@ -225,11 +227,12 @@ Check **Start with typing on** in **Sessions** to type when you choose a
 running session or create a new one on this browser. Checking it in **More**
 also enables typing now in the running session you opened in **Terminals**.
 
-With the setting on, switching apps or reconnecting restores typing in
-the same verified session on this page. Choose **Typing on** to turn it
-off for this view, including on return. A phone waits for a tap to show
-its keyboard. Room tabs, Git prompt inspections, resumed sessions and
-sessions opened to share a photo start view only. Agent progress stays
+With the setting on, switching apps, reconnecting or refreshing restores
+typing only for the same verified session you chose in this browser tab.
+Choose **Typing on** to turn it off for this view, including after a refresh.
+A refresh discards unsent text and never sends keys. A phone waits for a
+tap to show its keyboard. Room tabs, Git prompt inspections, resumed sessions
+and sessions opened to share a photo start view only. Agent progress stays
 read only.
 
 ## Copy text, paste and open links
@@ -486,11 +489,16 @@ has a link you can open in a new tab. Back, Forward and reload keep your
 place. Choose **Rooms** while in a room to show the room list and pick
 an **Open**, **Closed** or **Archived** filter.
 
-A terminal link shows the computer and session, or the saved tab in a
-room. Loading, refreshing or revisiting the link only shows a preview.
-**Open** in Terminals uses your [typing setting](#switch-sessions-and-start-typing).
-**Open terminal** in a room starts view only. A link cannot resume an exited session. If a
-destination is unavailable, Tether explains why and waits for it.
+A new terminal link, Back and Forward show a preview. **Open** in Terminals
+uses your [typing setting](#switch-sessions-and-start-typing). Refreshing a
+pasted standalone link opens it view only, even with that setting on.
+Room links stay at the preview on refresh. **Open terminal** in a room
+starts view only.
+
+On refresh, Tether waits for the linked computer to report its sessions.
+It opens only one exact running match. If that computer reports the session
+gone, changed or exited, choose a session yourself. Tether never resumes
+an exited session from a link or substitutes a session on another computer.
 
 A message link looks like
 `https://tether.example.com/#room=<room id>&m=<message id>`. Leave out `&m=`
