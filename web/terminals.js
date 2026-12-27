@@ -1,15 +1,15 @@
-import { sameTab } from "./room-tabs.js?v=75";
-import { providerFix, providerNote } from "./agents.js?v=75";
-import { copyText, itemKey, linkTo } from "./links.js?v=75";
-import { button, node } from "./dom.js?v=75";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=75";
-import { createPairing, hostProblem } from "./pairing.js?v=75";
-import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=75";
-import { createPrompts, promptCoverage } from "./prompts.js?v=75";
-import { createPhotos } from "./photos.js?v=75";
-import { createTerminalText } from "./terminal-text.js?v=75";
-import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=75";
-import { serveOrigin } from "./signin.js?v=75";
+import { sameTab } from "./room-tabs.js?v=76";
+import { providerFix, providerNote } from "./agents.js?v=76";
+import { copyText, itemKey, linkTo } from "./links.js?v=76";
+import { button, node } from "./dom.js?v=76";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=76";
+import { createPairing, hostProblem } from "./pairing.js?v=76";
+import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=76";
+import { createPrompts, promptCoverage } from "./prompts.js?v=76";
+import { createPhotos } from "./photos.js?v=76";
+import { createTerminalText } from "./terminal-text.js?v=76";
+import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=76";
+import { serveOrigin } from "./signin.js?v=76";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -44,6 +44,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
   const nameEl = document.getElementById("term-name");
   const noteEl = document.getElementById("term-note");
   const screenEl = document.getElementById("term-screen");
+  const interruption = document.getElementById("term-interruption");
   const typeBtn = document.getElementById("term-type");
   const closeBtn = document.getElementById("term-close");
   const roomBtn = document.getElementById("term-room");
@@ -93,7 +94,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
   const command = field("connector-command"), instructions = field("instructions");
   const status = field("setup-status"), folders = field("folders"), direct = field("direct-options");
   // Update the reviewed archive for both setup methods when the connector changes.
-  const INSTALL = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/f889595987b15b527b9327012eb6ae18191ba44d.zip'";
+  const INSTALL = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/aa8ab56dd2288647eb770f00a39cfc8eb0ad448e.zip'";
   const TOOL_PATH = '"$(uv tool dir --bin)/tether-term"';
   const copies = [...field("setup").querySelectorAll("[data-copy]")].map(button => [button, button.textContent]);
   let copyVersion = 0;
@@ -652,6 +653,13 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
   // The URL is the only source of a destination. Keep just enough about
   // this tab's previous view to reject a replacement and restore its opt-in.
   const reloadKey = "tether-terminal-reload";
+  // Only a local click can set "manual". A default grant still depends on
+  // the saved preference, including before a delayed storage event arrives.
+  function typingChoice(choice) {
+    if (choice === "manual") return choice;
+    return choice === "default" && startTyping() ? choice : "off";
+  }
+
   function restoreReload() {
     const key = linked();
     let saved;
@@ -667,7 +675,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     }
     sessionLink.reload = true;
     sessionLink.target = saved?.target;
-    sessionLink.wantsTyping = !!saved?.target && saved.typing === true && startTyping();
+    sessionLink.choice = saved?.target ? typingChoice(saved.choice ?? (saved.typing === true ? "default" : "off")) : "off";
   }
 
   function saveReload() {
@@ -680,10 +688,10 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
       saved.target = { machine, session, identity };
       if (lastOpen.tab) saved.target.tabId = lastOpen.tab.id;
       for (const k of registrationFields) saved.target[k] = lastOpen[k];
-      saved.typing = lastOpen.remembered && lastOpen.wantsTyping && startTyping();
+      saved.choice = lastOpen.remembered ? typingChoice(lastOpen.choice) : "off";
     } else if (sessionLink) {
       saved.target = sessionLink.target;
-      saved.typing = sessionLink.wantsTyping;
+      saved.choice = typingChoice(sessionLink.choice);
     } else {
       // A failed or retired choice, Git inspection, photo or resumed session.
       saved.blocked = true;
@@ -695,7 +703,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
   // computer reports it gone, a later namesake cannot revive this visit.
   function resolveLink() {
     if (!sessionLink || !online) return;
-    const { route, hash, target, reload, wantsTyping } = sessionLink;
+    const { route, hash, target, reload, choice } = sessionLink;
     if (address.current !== route || address.waiting || location.hash !== hash || linked() !== route.session) {
       sessionLink = null;
       return;
@@ -729,10 +737,11 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
       const id = sessionLink.target.tabId;
       const tab = id && terminalTabs(m, s.name).tabs.find(t => t.id === id);
       if (id && !tab) {
+        if (waitingForTabs(m, s.name)) return;
         sessionLink = null;
         return;
       }
-      open(m.name, s.name, null, null, { selected: true, reload: true, wantsTyping, tab });
+      open(m.name, s.name, null, null, { selected: true, reload: true, choice, tab });
     }
   }
 
@@ -775,6 +784,8 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
   // Keep the same shortcuts alongside the heading, inside the focus boundary
   // in full screen. In Rooms the standalone tools stay in the hidden picker.
   const heading = field("term-heading"), title = field("session-title"), badge = field("term-current");
+  const bar = openEl.querySelector(".term-bar"), controls = bar.querySelector(".term-controls");
+  const menu = more.querySelector(".term-menu");
   function placeHeading() {
     if (openEl.hasAttribute("data-full")) openEl.prepend(heading);
     else title.after(heading);
@@ -790,8 +801,10 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
       badge.title = current.session + " on " + current.machine;
       badge.setAttribute("aria-label", badge.title);
       placeHeading();
-      more.querySelector(".term-menu").prepend(pref);
+      bar.prepend(typeBtn);
+      menu.prepend(pref);
     } else {
+      controls.before(typeBtn);
       filters.before(heading);
       filters.append(pref);
     }
@@ -989,7 +1002,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     refreshList: () => online && send("term_list", {}),
     prepare() {
       setFull(false);
-      if (lastOpen) lastOpen.wantsTyping = false;
+      if (lastOpen) lastOpen.choice = "off";
       if (typing) setTyping(false);
     },
     detach: detachForChange,
@@ -1133,6 +1146,13 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
   const inventory = t => terminalTabs(hostFor(t.machine), t.session);
   const tabKey = t => JSON.stringify([t.machine, t.session, t.identity, ...registrationFields.map(k => t[k])]);
   const listed = t => inventory(t).tabs.some(tab => sameTab(tab, t.tab));
+  // A poll can return session names but no tab metadata. A real list
+  // without our ID, a renamed tab or a disabled row is a different case.
+  function waitingForTabs(m, session, name) {
+    const row = m?.sessions.find(s => s.name === session);
+    return m?.room_tabs === true && row && !("session_tabs" in row) && !row.room_tabs?.length
+      && (!name || !row.tabs?.length || row.tabs.includes(name));
+  }
   const tabs = createTerminalTabs({
     current: () => active && current && !current.roomTab && !current.progress && (lastOpen?.selected || current.tab)
       && !document.hidden && available(current.machine, current.session) && !management.confirming()
@@ -1142,12 +1162,13 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     select(tab) {
       if (!tab) tabChoices.delete(tabKey(current));
       open(current.machine, current.session, null, null, {
-        selected: true, switching: true, tab, wantsTyping: !!lastOpen?.wantsTyping,
+        selected: true, switching: true, tab, choice: lastOpen?.choice ?? "off",
       });
     },
   });
   function sendInput(data) {
-    if (online && !document.hidden && typing && current?.stream && !current.progress) {
+    if (online && !document.hidden && typing && current?.stream && !current.progress
+      && (!lastOpen?.selected || eligible(true))) {
       return send("term_input", { stream: current.stream, data });
     }
   }
@@ -1178,9 +1199,13 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
   }).observe(screenEl);
 
   function refit() {
-    if (!term || openEl.hidden) return;
+    if (!term || openEl.hidden || document.hidden || current?.paused) return;
     fitMenu();
     try {
+      // The fit addon otherwise accepts a 2 by 1 grid during a keyboard
+      // transition. The relay can't display fewer than 10 by 5 cells.
+      const proposed = fit.proposeDimensions();
+      if (!proposed || proposed.cols < 10 || proposed.rows < 5) return;
       fit.fit();
     } catch (_) {
       return;
@@ -1190,34 +1215,43 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
       send("term_resize", { stream: current.stream, rows: term.rows, cols: term.cols });
       lastSize = size;
     }
+    if (current?.stream && lastOpen?.selected) applyChoice();
   }
 
-  function eligible() {
-    return active && !document.hidden && lastOpen?.selected && current?.stream
-      && !current.progress && !management.confirming() && available(current.machine, current.session);
+  function eligible(manual = false) {
+    // A confirmed create and open can precede the first inventory row.
+    // Allow a tap on that live stream, but never restore from a receipt.
+    const fresh = manual && current?.fresh && progressKnown
+      && !hostFor(current.machine)?.sessions.some(s => s.name === current.session);
+    return active && !document.hidden && !address.waiting && lastOpen?.selected && current?.stream
+      && !current.progress && !current.roomTab && !management.confirming()
+      && (fresh || available(current.machine, current.session)) && sameRegistration(lastOpen, hostFor(current.machine))
+      && sameIdentity(lastOpen.identity, identity(hostFor(current.machine), current.session))
+      && (!current.tab || listed(current)) && screenEl.clientWidth > 0 && screenEl.clientHeight > 0;
   }
 
   // The stream, inventory and room snapshot can arrive in any order. Only
   // the original choice or a local action on a verified stream can opt in.
   function applyChoice() {
     if (!eligible()) return;
+    typeBtn.disabled = false;
     if (!lastOpen.remembered) {
       lastOpen.remembered = true;
       shortcuts.remember(current.machine, current.session);
     }
-    if (!startTyping()) lastOpen.wantsTyping = false;
-    if ((lastOpen.wantsTyping || current.keepTyping) && !typing) setTyping(true, true);
+    lastOpen.choice = typingChoice(lastOpen.choice);
+    if ((lastOpen.choice !== "off" || current.keepTyping) && !typing) setTyping(true, true);
     current.keepTyping = false;
   }
 
   function preferenceChanged(on, local) {
     if (!on) {
       if (current) current.keepTyping = false;
-      if (sessionLink) sessionLink.wantsTyping = false;
-      if (lastOpen) lastOpen.wantsTyping = false;
+      if (sessionLink) sessionLink.choice = "off";
+      if (lastOpen) lastOpen.choice = "off";
       if (creating) creating.wantsTyping = false;
     } else if (local && eligible()) {
-      lastOpen.wantsTyping = true;
+      lastOpen.choice = "default";
       applyChoice();
     }
     drawTarget();
@@ -1236,7 +1270,9 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     typeBtn.title = on ? "Turn typing off for this session" : "Turn typing on for this session";
     typeBtn.setAttribute("aria-description", typeBtn.title);
     typeBtn.classList.toggle("on", on);
-    keysEl.hidden = textForm.hidden = !on;
+    keysEl.hidden = !on;
+    line.readOnly = !on;
+    textForm.hidden = !on && !(current?.paused && line.value);
     drawNote();
     drawSend();
     if (current?.stream && revoke) {
@@ -1333,17 +1369,39 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     if (more.open && !more.contains(event.target)) more.open = false;
   });
 
-  // Full screen covers the page, so the rest of it cannot take focus. On a
-  // phone it follows the visible part of the screen above the keyboard.
+  // Follow the space above a phone keyboard even outside full screen. Leave
+  // pinch zoom to the browser. Move the same buttons so there is one action
+  // and one keyboard stop for each, including in the compact toolbar.
   let covered = [];
-  const viewport = window.visualViewport;
-  function fitFull() {
-    const on = "full" in openEl.dataset && viewport && Math.abs(viewport.scale - 1) < 0.01;
-    openEl.style.height = on ? viewport.height + "px" : "";
-    openEl.style.top = on ? viewport.offsetTop + "px" : "";
+  const viewport = window.visualViewport, layout = field("layout");
+  function fitViewport() {
+    const standalone = active && current && !current.roomTab && !openEl.hidden;
+    const full = "full" in openEl.dataset;
+    const visual = viewport && viewport.height > 0 && Math.abs(viewport.scale - 1) < 0.01;
+    const height = visual ? Math.min(viewport.height, innerHeight) : innerHeight;
+    const keyboard = standalone && !full && visual && viewport.height < innerHeight;
+    layout.toggleAttribute("data-term-viewport", !!keyboard);
+    if (keyboard) {
+      layout.style.setProperty("--term-height", height + "px");
+      layout.style.setProperty("--term-top", viewport.offsetTop + "px");
+    }
+    openEl.style.height = full && visual ? height + "px" : "";
+    openEl.style.top = full && visual ? viewport.offsetTop + "px" : "";
+    const compact = !!standalone && height <= 520 && !desktop.matches;
+    if (compact !== openEl.hasAttribute("data-compact")) {
+      openEl.toggleAttribute("data-compact", compact);
+      const extras = [field("term-photo"), roomBtn, joinBtn];
+      if (compact) menu.prepend(closeBtn, ...extras);
+      else {
+        controls.before(...extras);
+        more.before(closeBtn);
+      }
+    }
+    fitMenu();
   }
-  viewport?.addEventListener("resize", fitFull);
-  viewport?.addEventListener("scroll", fitFull);
+  window.addEventListener("resize", fitViewport);
+  viewport?.addEventListener("resize", fitViewport);
+  viewport?.addEventListener("scroll", fitViewport);
   function setFull(on) {
     if (on === "full" in openEl.dataset) return;
     openEl.toggleAttribute("data-full", on);
@@ -1360,7 +1418,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
         covered.push(other);
       }
     }
-    fitFull();
+    fitViewport();
     setTimeout(refit, 0);
   }
   fullBtn.addEventListener("click", () => {
@@ -1388,12 +1446,18 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     typeBtn.disabled = true;
     drawMore();
     noteEl.textContent = message;
+    interrupted(message);
+  }
+
+  function interrupted(message = "") {
+    interruption.textContent = message;
+    interruption.hidden = !message;
   }
 
   // term_error carries no target. Wait for the previous reply before opening
   // the latest choice, even if the user switched back to the same name.
   function requestOpen() {
-    if (opening || !current || !lastOpen || current.stream) return;
+    if (opening || !current || current.paused || !lastOpen || current.stream) return;
     const { machine, session } = current;
     if (current.tab && !listed(current)) {
       return endView("This tab is unavailable. Choose another in Tabs.");
@@ -1412,7 +1476,8 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     noteEl.textContent = "Offline. Reconnecting…";
   }
 
-  function open(machine, session, pane, roomTab, { again, photoSelection, selected, fresh, reload, switching, tab, wantsTyping = startTyping() } = {}) {
+  function open(machine, session, pane, roomTab, { again, photoSelection, selected, fresh, reload, switching, tab,
+    wantsTyping = startTyping(), choice = wantsTyping ? "default" : "off" } = {}) {
     if (management.changing(machine, session)) return;
     const progress = roomTab?.progress || isProgress(machine, session);
     if (roomTab && (roomTab.progress ? !!roomTab.tab : !roomTab.tab || progress)) return;
@@ -1425,8 +1490,8 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     if (selected && !again && !reload && !roomTab && !switching) browser.remember(machine);
     if (!roomTab && !again && !reload && !switching) address.push(destination(machine, session));
     const full = (again || selected) && "full" in openEl.dataset;
-    // A manual grant can follow this explicit switch within the same session.
-    // It never becomes a preference for future opens or reconnects.
+    // Unchecking the default leaves the live stream on until it detaches.
+    // An explicit tab switch can carry that grant, but cannot make it sticky.
     const keepTyping = switching && (typing || current.keepTyping);
     release();
     setFull(!!full);
@@ -1435,9 +1500,10 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
       const ordinary = selected && active && !document.hidden && !roomTab && !pane && !photoSelection
         && !progress && (running(machine, session) || (fresh && m && !m.sessions.some(s => s.name === session)));
       if (ordinary && !switching && !reload && !fresh) tab ||= tabChoices.get(tabKey(target));
-      lastOpen = { ...target, pane, roomTab, tab, selected: ordinary, wantsTyping: ordinary && wantsTyping };
+      lastOpen = { ...target, pane, roomTab, tab, selected: ordinary, choice: ordinary ? choice : "off",
+        remembered: switching && lastOpen?.remembered };
     }
-    current = { ...target, pane, roomTab, tab: lastOpen.tab, progress, again, keepTyping,
+    current = { ...target, pane, roomTab, tab: lastOpen.tab, progress, again, keepTyping, fresh,
       stream: null, photoSelection, photoEpoch: m?.photo_epoch };
     standaloneTools(!roomTab);
     (roomTab ? dock : view).append(openEl);
@@ -1453,9 +1519,10 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     more.open = false;
     typeBtn.disabled = true;
     if (selected) openEl.focus({ preventScroll: true });
+    fitViewport();
     startTerm(current);
     setTyping(false);
-    fit.fit();
+    refit();
     requestOpen();
     renderList();
   }
@@ -1470,7 +1537,12 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     photos.update();
     management.update();
     if (typing) setTyping(false);
-    // xterm writes asynchronously. Never paint queued output into another tab.
+    interrupted();
+    disposeTerm();
+  }
+
+  // xterm writes asynchronously. Never paint queued output into another stream.
+  function disposeTerm() {
     if (term) {
       const old = term;
       old.element.remove();
@@ -1487,6 +1559,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     setFull(false);
     more.open = false;
     openEl.hidden = true;
+    fitViewport();
     emptyEl.hidden = false;
     standaloneTools(false);
     view.append(openEl);
@@ -1495,12 +1568,18 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
 
   function reopen(room = false) {
     if (sessionLink) return resolveLink();
-    if (!online || document.hidden || current || !lastOpen) return;
+    if (!online || document.hidden || address.waiting || (current && !current.paused) || !lastOpen) return;
     const { machine, session, pane, roomTab } = lastOpen;
     const m = hostFor(machine);
     if (!sameIdentity(lastOpen.identity, identity(m, session))) return;
     if (!roomTab && (!running(machine, session) || !sameRegistration(lastOpen, m))) return;
-    if (roomTab ? room : active) open(machine, session, pane, roomTab, { again: true });
+    if (current?.paused) {
+      if (!active || !lastOpen.selected || current.waitingTabs || (current.tab && !listed(current))) return;
+      current.paused = false;
+      fitViewport();
+      drawNote();
+      requestOpen();
+    } else if (roomTab ? room : active) open(machine, session, pane, roomTab, { again: true });
   }
 
   // ---------- frames from the server ----------
@@ -1514,7 +1593,7 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     // live inventory. A reported disappearance or replacement is final.
     const awaiting = t => {
       const m = hostFor(t.machine);
-      return !current && ((welcome && !m) || (m && !m.reported && !m.error));
+      return (!current || current.paused) && ((welcome && !m) || (m && !m.reported && !m.error));
     };
     const changed = t => !sameIdentity(t.identity, identity(hostFor(t.machine), t.session));
     for (const old of managed.filter(t => !awaiting(t) && changed(t))) {
@@ -1534,12 +1613,17 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
         else lastOpen = null;
       } else if (lastOpen.tab && !awaiting(lastOpen) && !listed(lastOpen)) {
         // A fresh report can arrive before the corresponding close or reply.
-        if (current?.stream) send("term_close", { stream: current.stream });
-        if (current) endView("This tab is unavailable. Choose another in Tabs.");
-        else {
+        if (current && waitingForTabs(hostFor(machine), session, lastOpen.tab.name)) {
+          pauseViewer(true);
+        } else if (current) {
+          if (current.stream) send("term_close", { stream: current.stream });
+          endView("This tab is unavailable. Choose another in Tabs.");
+        } else {
           tabChoices.delete(tabKey(lastOpen));
           lastOpen = null;
         }
+      } else if (current?.waitingTabs && listed(current)) {
+        current.waitingTabs = false;
       } else if (current?.tab && current.stream) {
         drawNote();
       }
@@ -1588,6 +1672,13 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
         send("term_close", { stream: p.stream });
         return requestOpen();
       }
+      if (current.again && lastOpen?.selected) {
+        // Keep the old screen inert until we have a matching stream. Give
+        // the new stream its own parser, modes, callbacks and input owner.
+        disposeTerm();
+        startTerm(current);
+        interrupted("Reconnected. Waiting for terminal output…");
+      }
       current.stream = p.stream;
       if (current.tab) {
         tabChoices.set(tabKey(current), current.tab);
@@ -1603,19 +1694,27 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
         delete lastOpen.draft;
       }
       clipboard.update();
+      typeBtn.disabled = current.progress || (lastOpen?.selected && !eligible(true));
       applyChoice();
-      typeBtn.disabled = current.progress;
       drawMore();
       drawSend();
       refit();
     } else if (f.type === "term_output") {
-      if (term && current && current.stream === p.stream) {
-        term.write(b64ToBytes(p.data));
+      if (term && current?.stream && current.stream === p.stream && p.data) {
+        const owner = current;
+        term.write(b64ToBytes(p.data), () => {
+          if (owner === current && owner.stream === p.stream && !interruption.hidden) interrupted();
+        });
       }
     } else if (f.type === "term_closed") {
       if (!p.stream) return;
       seenStreams.add(p.stream);
       if (current?.stream === p.stream) {
+        // The relay retires the stream before broadcasting the new list.
+        if (current.tab && lastOpen?.selected && p.reason === "Tab unavailable") {
+          current.stream = null;
+          return pauseViewer(true);
+        }
         endView(current.roomTab ? p.reason || "Terminal unavailable." : `Closed (${p.reason || "ended"})`);
       }
     } else if (f.type === "term_error") {
@@ -1629,8 +1728,9 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
 
   // ---------- controls ----------
   typeBtn.addEventListener("click", () => {
-    if (lastOpen?.selected) lastOpen.wantsTyping = !typing && startTyping();
+    if (lastOpen?.selected && !typing && !eligible(true)) return;
     setTyping(!typing);
+    if (lastOpen?.selected) lastOpen.choice = typing ? "manual" : "off";
   });
   roomBtn.addEventListener("click", () => {
     if (!current || current.roomTab || current.progress || !online) return;
@@ -1664,15 +1764,35 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
     keysEl.appendChild(b);
   }
 
+  // Keep a standalone viewer in place during a passive interruption. Keep
+  // only the unsent line in its original field. Never buffer keystrokes.
+  function pauseViewer(waitingTabs = false) {
+    if (management.confirming()) return detachForChange();
+    if (typing) lastOpen.refocus = desktop.matches && screenEl.contains(document.activeElement);
+    const stream = current.stream;
+    // Invalidate callbacks and any open still waiting for a reply.
+    current = { ...current, stream: null, paused: true, again: true, keepTyping: false,
+      waitingTabs: waitingTabs || current.waitingTabs };
+    if (stream) send("term_close", { stream });
+    tabs.dismiss();
+    more.open = false;
+    badge.removeAttribute("aria-current");
+    typeBtn.disabled = true;
+    setTyping(false);
+    term.element.inert = true;
+    interrupted(current.waitingTabs ? "Waiting for this tab to be verified. Typing paused."
+      : "Reconnecting… Typing paused. Check the terminal before retyping.");
+    shortcuts.draw();
+    drawMore();
+  }
+
   // A hidden phone would keep the desk view shrunk. Restore ordinary views
   // on return, but never reopen the target of an interrupted confirmation.
   function suspend() {
     if (!current) return;
     if (management.confirming()) detachForChange();
+    else if (lastOpen?.selected) pauseViewer();
     else {
-      if (lastOpen?.wantsTyping && typing) {
-        lastOpen.refocus = desktop.matches && screenEl.contains(document.activeElement);
-      }
       // A link may background the page. Keep only unsent plain text, in
       // memory, with the exact target that reopen() will check on return.
       if (lastOpen && current.stream && !current.progress) lastOpen.draft = line.value;
@@ -1713,7 +1833,8 @@ export function createTerminals({ send, onPicked, address, navigate, showView, o
       progressKnown = true;
       resolveLink();
       if (lastOpen?.selected && isProgress(lastOpen.machine, lastOpen.session)) {
-        lastOpen.selected = lastOpen.wantsTyping = false;
+        lastOpen.selected = false;
+        lastOpen.choice = "off";
         delete lastOpen.draft;
         if (lastOpen.tab) {
           tabChoices.delete(tabKey(lastOpen));

@@ -1,10 +1,10 @@
-import { createRooms } from "./rooms.js?v=75";
+import { createRooms } from "./rooms.js?v=76";
 // tether chat client. One WebSocket, multiple sessions, images, voice notes,
 // live render, auto-reconnect. tether runs no LLM: this just sends and renders.
 
-import { createTerminals } from "./terminals.js?v=75";
-import { copyText, createAddress, linkTo, pageLink } from "./links.js?v=75";
-import { ensureSession, serveOrigin } from "./signin.js?v=75";
+import { createTerminals } from "./terminals.js?v=76";
+import { copyText, createAddress, linkTo, pageLink } from "./links.js?v=76";
+import { ensureSession, serveOrigin } from "./signin.js?v=76";
 
 const proto = location.protocol === "https:" ? "wss" : "ws";
 
@@ -1486,16 +1486,17 @@ async function connect() {
     reconnect = setTimeout(connect, 15000);
     return;
   }
-  ws = new WebSocket(`${proto}://${location.host}/ws/ui`);
+  const socket = ws = new WebSocket(`${proto}://${location.host}/ws/ui`);
 
-  ws.addEventListener("open", () => {
+  socket.addEventListener("open", () => {
+    if (socket !== ws) return;
     socketOpen = true;
     renderStatus();
-    ws.send(JSON.stringify({ type: "hello", payload: { token } }));
+    socket.send(JSON.stringify({ type: "hello", payload: { token } }));
   });
 
-  ws.addEventListener("message", (ev) => {
-    if (ev.currentTarget !== ws) return;
+  socket.addEventListener("message", (ev) => {
+    if (socket !== ws) return;
     const f = JSON.parse(ev.data);
     const p = f.payload || {};
     if (f.type === "welcome") {
@@ -1547,7 +1548,8 @@ async function connect() {
     }
   });
 
-  ws.addEventListener("close", () => {
+  socket.addEventListener("close", () => {
+    if (socket !== ws) return;
     socketOpen = false;
     terms.reset();
     rooms.reset();

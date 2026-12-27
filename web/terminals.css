@@ -5,9 +5,24 @@
 #term-name:empty, #term-pane:empty, #term-note:empty {display:none}
 #term-view .term-label:has(#term-pane:empty):has(#term-note:empty) {display:none}
 /* Contain xterm's previous dimensions until the resize observer refits it. */
-#term-view #term-screen {overflow:clip}
+#term-view #term-screen {position:relative;overflow:clip}
+#term-interruption {
+  position:absolute;z-index:4;top:50%;left:50%;transform:translate(-50%,-50%);
+  width:max-content;max-width:94%;padding:8px 12px;text-align:center;overflow-wrap:anywhere;
+  color:var(--text);background:var(--surface);border:1px solid var(--warn);border-radius:8px;
+  font-size:14px;font-weight:550;pointer-events:none;
+}
+#term-screen .xterm[inert] {opacity:.5}
 .term-context,.term-controls {display:contents}
 #term-view .term-bar {justify-content:flex-end;padding-block:6px}
+#term-view .term-context {display:flex;min-width:0;flex:1}
+#term-view .term-label {flex:1 1 0}
+#term-view .term-label>span {max-width:100%}
+#term-view #term-type {
+  width:120px;min-height:44px;padding-inline:4px;
+  color:var(--accent-strong);background:var(--accent-soft);border-color:var(--accent-line);font-weight:650;
+}
+#term-view #term-type:focus-visible {outline:2px solid var(--accent-strong)}
 #term-view #room-feedback {overflow-wrap:anywhere}
 #term-view #room-feedback button {min-height:42px;padding:6px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);cursor:pointer}
 #term-view #term-type.on {background:#116e4b;border-color:transparent;color:white}
@@ -330,7 +345,7 @@
 /* Standalone controls fit in two rows. More stays on the right. */
 @media(max-width:619px), (min-width:721px) and (max-width:840px) {
   #term-view .term-bar {gap:6px;padding:6px 10px}
-  #term-view .term-context {display:flex;flex-direction:column;align-items:stretch;min-width:0;flex:1}
+  #term-view #term-type {width:110px}
   #term-view .term-label {flex:auto;max-width:100%}
   #term-view .term-controls {display:flex;align-items:center;gap:inherit;flex:1 1 100%;min-width:0}
   #term-view .term-controls>button {flex:1 0 auto}
@@ -343,9 +358,23 @@
   #session-filters #typing-default {font-size:13px;gap:6px}
   .term-pick .term-room {padding-inline:4px;font-size:12px}
   #term-view .term-note {font-size:12px}
+  #term-view #term-type {width:98px}
   #term-view .term-bar {gap:4px;padding-inline:6px}
   #term-view .term-bar .term-btn {padding-inline:6px;font-size:12px}
 }
+
+/* Mobile keyboards may shrink only the visual viewport. Keep the session
+   name and the primary controls above the terminal at short heights. */
+#layout[data-term-viewport] {position:fixed;inset:var(--term-top) 0 auto;height:var(--term-height)}
+#layout:has(#term-view #term-open[data-compact]) #term-recents {display:none}
+#term-view #term-open[data-compact] .term-bar {flex-wrap:nowrap;gap:4px;padding:4px 6px}
+#term-view #term-open[data-compact] .term-controls {display:contents}
+#term-view #term-open[data-compact] .term-controls>.term-btn {flex:0 0 auto}
+#term-view #term-open[data-compact] .term-bar .term-btn {padding-inline:6px}
+#term-view #term-open[data-compact] .term-label>span {white-space:nowrap}
+#term-view #term-open[data-compact] .term-menu>.term-btn {min-height:42px;text-align:center}
+#term-view #term-open[data-compact] #term-text {padding:4px 6px 0}
+#term-view #term-open[data-compact] #term-keys {padding-top:4px}
 
 /* Standalone tab picker. Only the rows scroll, including in full screen. */
 #term-view #term-note[data-tab] {max-width:100%;white-space:nowrap}

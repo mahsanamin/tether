@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
@@ -16,7 +17,7 @@ from test_zellij_tabs import desktop as desktop
 
 from cli import zellij_ipc as ipc
 from cli.tether_term import Connector, Zellij
-from cli.zellij_tabs import Directory
+from cli.zellij_tabs import Directory, TabAttachment, Target
 from server import protocol as P
 
 FIRST = dict(name="Build", id="a" * 32)
@@ -277,6 +278,88 @@ def test_versioned_tab_id_and_legacy_list_limits(
     monkeypatch.setattr(ipc, "LIMIT", 90)
     with pytest.raises(ValueError, match="Oversize"):
         asyncio.run(read(91))
+
+
+def test_scoped_redraw_uses_native_height_until_the_next_paint(tmp_path: Path) -> None:
+    directory = Directory(tmp_path, tmp_path)
+    view = TabAttachment(directory, "games", FIRST, 32, 51, None, standalone=True)
+    target = Target(FIRST, pane=1, top=1, bottom=1, rows=10, tab_id=None)
+    delta = b"\x1b[?25l\x1b[16;2HTYPING\x1b[?25h\x1b[16;8H"
+    clear = b"\x1b[?25l\x1b[2J"
+
+    def paint(height: int) -> bytes:
+        lines = ["OTHER_TAB"] + ["pane"] * (height - 2) + ["STATUS_BAR"]
+        if height > 16:
+            lines[15] = "PROMPT"
+        return (
+            clear
+            + b"".join(
+                f"\x1b[{row};1H{text}".encode() for row, text in enumerate(lines, 1)
+            )
+            + b"\x1b[?25h"
+        )
+
+    # A cursor position or an incomplete paint cannot expand the visible area.
+    assert b"TYPING" not in view._content(target, clear + delta)
+    assert b"TYPING" not in view._content(target, clear + b"\x1b[1;1H" + delta)
+    # The other viewer caps the display at 24. Metadata still says 10.
+    out = view._content(target, paint(24))
+    assert b"PROMPT" in out and b"OTHER_TAB" not in out and b"STATUS_BAR" not in out
+    assert view._content(target, delta) == delta
+    # One socket read can contain a delta, another resize and a later delta.
+    out = view._content(target, delta + paint(8) + delta)
+    assert out.count(b"TYPING") == 1 and b"STATUS_BAR" not in out
+    assert view._content(target, clear) == clear
+
+
+@pytest.fixture
+def prompt_below_keyboard(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Grow a short viewport with the prompt below row ten in the full redraw.
+    text = tabs.LAYOUT.replace(
+        "echo ACTUAL_DESIGNER", "echo row && " * 12 + "echo ACTUAL_DESIGNER"
+    )
+    monkeypatch.setattr(tabs, "LAYOUT", text)
+
+
+@pytest.mark.usefixtures("prompt_below_keyboard")
+@pytest.mark.parametrize("mirror", [False])
+def test_standalone_resize_keeps_the_live_prompt_and_next_echo(
+    desktop: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def exercise() -> None:
+        conn, tab = await tabs.discover(desktop)
+        sid = uuid4().hex
+        params = dict(
+            stream=sid, session="unrelated", tab=tab, standalone=True, rows=10, cols=51
+        )
+        try:
+            await conn.handle(P.frame(P.TERM_ATTACH_TAB, params))
+            await tabs.wait_for(conn, b"ACTUAL_DESIGNER")
+            await conn.handle(P.frame(P.TERM_TYPING, dict(stream=sid, on=True)))
+            await conn.handle(P.frame(P.TERM_INPUT, dict(stream=sid, data="VISIBLE")))
+            await tabs.wait_for(conn, b"VISIBLE")
+            if not conn.backend.tab_dirs["unrelated"].socket_id:
+                # Reproduce the cache lag independently of its polling interval.
+                original = Directory.targets
+
+                def delayed(*args, **kwargs):
+                    return [replace(t, rows=10) for t in original(*args, **kwargs)]
+
+                monkeypatch.setattr(Directory, "targets", delayed)
+                conn.ws.frames.clear()
+            await conn.handle(
+                P.frame(P.TERM_RESIZE, dict(stream=sid, rows=24, cols=51))
+            )
+            await tabs.wait_for(conn, b"VISIBLE")
+            conn.ws.frames.clear()
+            await conn.handle(P.frame(P.TERM_INPUT, dict(stream=sid, data="_NEXT")))
+            await tabs.wait_for(conn, b"VISIBLE_NEXT")
+            data = tabs.output(conn.ws)
+            assert b"WRONG_PROCESS" not in data and b"Other" not in data
+        finally:
+            await conn._detach(sid)
+
+    asyncio.run(exercise())
 
 
 @pytest.fixture(params=[False, True])

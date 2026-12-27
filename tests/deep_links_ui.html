@@ -36,14 +36,14 @@ const store = entries => {
 // Load the same test path in the frame so reload and history really navigate.
 // Supply the production markup and scripts after each document load.
 let source;
-async function load(frame, url, reload = () => frame.contentWindow.location.reload()) {
+async function load(frame, url, reload = () => frame.contentWindow.location.reload(), inherited) {
   await new Promise(done => {
     frame.onload = done;
     if (url) {
       frame.remove();
       frame.local = store([["tether_token","private-token"],["tether-start-typing","true"],
         ["tether-recent-terminals",JSON.stringify([["studio","build"],["desk","build"]])]]);
-      frame.session = store([["tether-room",last.id]]);
+      frame.session = inherited || store([["tether-room",last.id]]);
       frame.src = url;
       document.body.append(frame);
     } else reload();
@@ -440,6 +440,40 @@ async function check(width) {
   b.receive("term_opened", {machine:"studio", session:"build", stream:"readonly"});
   assert(!b.el("term-type").classList.contains("on") && !grants().length &&
     !b.sent.some(f => f.type === "term_input"), "Open with the preference off stays view only");
+  b.click("term-type");
+  b.el("term-line").value = "private unsent text";
+  const manualViewer = opens()[0].viewer;
+  b = await load(frame);
+  b.hide(true);
+  b.start();
+  b.safe();
+  b.hide(false);
+  assert(opens().length === 1 && opens()[0].viewer === manualViewer && !grants().length, "manual on waits for a visible confirmed stream");
+  b.receive("term_opened", {machine:"studio",session:"build",stream:"manual"});
+  assert(grants().join() === "manual" && !b.el("start-typing").checked && !b.el("term-line").value &&
+    !b.sent.some(f => f.type === "term_input"), "manual on survives reload with default off and no draft or replay");
+  b.click("term-tabs");
+  b.get("#term-tabs-list button").click();
+  b.receive("term_opened", {machine:"studio",session:"build",stream:"scoped",tab});
+  assert(grants().join() === "manual,scoped", "manual on follows a verified tab");
+  b = await load(frame);
+  b.welcome([{...machine,sessions:[{name:"build",exited:false,tabs:[tab.name]}]}]);
+  b.state();
+  b.safe();
+  b.snapshot(hosts);
+  const scoped = b.sent.filter(f => f.type === "term_open_tab");
+  assert(!opens().length && scoped.length === 1 && scoped[0].payload.tab.id === tab.id && !grants().length,
+    "reload waits through a temporary gap for the exact tab ID");
+  b.receive("term_opened", {machine:"studio",session:"build",stream:"manual-tab",tab});
+  assert(grants().join() === "manual-tab" && !b.el("start-typing").checked, "manual tab grant returns only on confirmation");
+  b.w.dispatchEvent(new b.w.Event("pagehide"));
+  const record = frame.session.getItem("tether-terminal-reload");
+  assert(record && !record.includes("private unsent text"), "only choice and identity travel through reload");
+  const inherited = store([["tether-terminal-viewer",manualViewer],["tether-terminal-reload",record]]);
+  b = await load(frame, sessionLink, undefined, inherited);
+  b.start();
+  b.safe();
+  assert(frame.session.getItem("tether-terminal-viewer") !== manualViewer, "a fresh external link ignores copied reload state");
   b = await load(frame, exitedLink);
   b.start();
   b.snapshot(hosts);
