@@ -1,7 +1,7 @@
 // The terminal owns the text. Nothing here reads from, or writes to, chat.
-import { el } from "./dom.js?v=78";
-import { copyText } from "./links.js?v=78";
-import { attachTerminalMouse, listLinks } from "./terminal-links.js?v=78";
+import { el } from "./dom.js?v=79";
+import { copyText } from "./links.js?v=79";
+import { attachTerminalMouse, listLinks } from "./terminal-links.js?v=79";
 
 function visibleText(term) {
   const buffer = term.buffer.active;
@@ -19,7 +19,7 @@ function visibleText(term) {
 // other terminal keys, even if the clipboard contains a whole command block.
 const plain = text => text.replace(/\r\n|[\r\n\t\u2028\u2029]/g, " ").replace(/\p{Cc}/gu, "");
 
-export function createTerminalText({ current, typing, sendInput, desktop }) {
+export function createTerminalText({ current, typing, sendInput, desktop, snapshot }) {
   const more = el("term-more"), copy = el("term-copy"), paste = el("term-paste");
   const dialog = el("term-clipboard"), box = el("clipboard-text"), note = el("clipboard-note");
   const confirm = el("clipboard-confirm"), cancel = el("clipboard-cancel"), links = el("clipboard-links");
@@ -100,8 +100,9 @@ export function createTerminalText({ current, typing, sendInput, desktop }) {
       confirm.disabled = false;
       note.textContent = "Use your device’s Copy command on the selected text.";
     } else {
-      const screen = visibleText(term);
-      box.value = term.getSelection() || screen;
+      const history = snapshot();
+      const screen = history ?? visibleText(term);
+      box.value = history ?? (term.getSelection() || screen);
       listLinks(links, screen);
       confirm.disabled = !box.value;
       note.textContent = "Select part of the text or copy it all. You can also drag directly in the terminal and press Cmd+C or Ctrl+Shift+C.";

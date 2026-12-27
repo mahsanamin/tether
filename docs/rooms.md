@@ -303,12 +303,6 @@ your current typing choice. The new view waits for confirmation before
 enabling input. Unsent text is cleared when you switch. Closing the list
 without switching keeps the draft.
 
-On a phone, swipe down over a pane to read older output and up to return
-to the latest lines. Zellij needs mouse reporting and **Typing on** in
-the full session. If you opened an individual tab, save any unsent text
-before choosing **Tabs** then **Show full session**. A pinned room tab
-cannot scroll Zellij history.
-
 The picker can show up to 200 tabs. A disabled row can say **Held**,
 **Exited**, **Floating pane**, **Split panes** or **Synchronized** when
 Zellij reports that condition. Otherwise it says **Unavailable**. Choose
@@ -321,6 +315,26 @@ and a single live terminal pane in each tab. On 0.43.1, switching with
 other viewers also requires proof of independent focus. Older connectors
 can open the unique titles they already verify. Room views stay on their
 pinned tab.
+
+### Read recent terminal output
+
+On a phone, drag down on the terminal to read earlier lines with typing
+off. This works in a full session, an individual tab and a pinned room tab.
+Swipe up to the bottom or tap **Back to live** to see the latest output.
+While **History** is open, the text stays still as new output arrives.
+You can select text or use **More**, then **Copy & links**. Terminal input
+pauses and your unsent line stays in place.
+
+The browser keeps up to 2,000 rows of plain text in memory from the
+current view. It can only show output it saw while connected. Switching
+views, leaving the page or reconnecting clears this history. A program
+that repaints the screen can change several lines between updates.
+
+In a full session with **Typing on** and mouse reporting, a swipe still
+scrolls the pane in Zellij. Turn typing off to read locally. Individual and
+room tabs always scroll locally. To use Zellij's own history from an
+individual tab, save any unsent text before choosing **Tabs**, then
+**Show full session**.
 
 ### Start a shell tab
 
@@ -570,6 +584,7 @@ Tether does not import its private history or send room messages to it.
 - Choose **Open terminal** on the agent card or **Terminal** in the room header. With several targets, choose **Terminals** and select the agent. **Switch agent** changes the view.
 - Check the agent, tab, session and computer above the display. Use **Enable typing** to interact. On a phone, **Send text** sends the contents of the terminal text box. Press **Enter** separately.
 - **View progress** opens a chat agent's current turn read only. Progress ends with that turn.
+- [Drag down to read recent output](#read-recent-terminal-output) without enabling typing. Tap **Back to live** to follow the tab again.
 - **Full screen** covers the page. Use **Exit full screen** to return. Escape also works unless you are typing in the terminal.
 - **Back to chat** returns to the same draft and recipient. Switching agents or leaving releases the connection and typing grant. The process keeps running. Returning to a visible tab after a disconnect starts view only.
 - **Change tab** on a terminal agent saves another tab on the same computer. **Remove** removes the member from the room and leaves the process running.

@@ -6,6 +6,23 @@
 #term-view .term-label:has(#term-pane:empty):has(#term-note:empty) {display:none}
 /* Contain xterm's previous dimensions until the resize observer refits it. */
 #term-screen {position:relative;overflow:clip}
+/* Limit pull to refresh suppression to the connected, unzoomed viewer.
+   Reserve vertical drags before the browser can take the first small move. */
+html[data-terminal-scroll] {overscroll-behavior-y:contain}
+html[data-terminal-scroll] #term-screen .xterm-screen {touch-action:pan-x pinch-zoom}
+#term-history {
+  position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;
+  color:#e6e8ec;background:#0b0d11;
+}
+.term-history-bar {
+  display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 8px;
+  font-size:13px;color:var(--text);background:var(--surface-2);border-bottom:1px solid var(--border);
+}
+#term-history-live {min-height:44px;color:var(--accent-strong);border-color:var(--accent-line);font-weight:650}
+#term-history-text {
+  flex:1;min-height:0;margin:0;padding:6px 0 0 8px;overflow:auto;overscroll-behavior:contain;
+  white-space:pre;user-select:text;-webkit-user-select:text;overflow-anchor:none;
+}
 #term-interruption {
   position:absolute;z-index:4;top:50%;left:50%;transform:translate(-50%,-50%);
   width:max-content;max-width:94%;padding:8px 12px;text-align:center;overflow-wrap:anywhere;

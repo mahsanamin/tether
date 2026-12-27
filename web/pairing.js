@@ -1,8 +1,8 @@
 // Only public names and capabilities go through the owner socket. Paths are
 // shell-quoted by the setup form and appear only in the target command.
-import { button, el, node } from "./dom.js?v=78";
-import { copyText, itemKey, itemLink } from "./links.js?v=78";
-import { requestId } from "./management.js?v=78";
+import { button, el, node } from "./dom.js?v=79";
+import { copyText, itemKey, itemLink } from "./links.js?v=79";
+import { requestId } from "./management.js?v=79";
 
 const ARCHIVE = "https://github.com/mahsanamin/tether/archive/aa8ab56dd2288647eb770f00a39cfc8eb0ad448e.zip";
 const idOK = id => typeof id === "string" && /^[0-9a-f]{32}$/.test(id);

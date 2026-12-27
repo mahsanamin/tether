@@ -1,15 +1,16 @@
-import { sameTab } from "./room-tabs.js?v=78";
-import { providerFix, providerNote } from "./agents.js?v=78";
-import { copyText, itemKey, linkTo } from "./links.js?v=78";
-import { button, node, visibleViewport } from "./dom.js?v=78";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=78";
-import { createPairing, hostProblem } from "./pairing.js?v=78";
-import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=78";
-import { createPrompts, promptCoverage } from "./prompts.js?v=78";
-import { createPhotos } from "./photos.js?v=78";
-import { createTerminalText } from "./terminal-text.js?v=78";
-import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=78";
-import { serveOrigin } from "./signin.js?v=78";
+import { sameTab } from "./room-tabs.js?v=79";
+import { providerFix, providerNote } from "./agents.js?v=79";
+import { copyText, itemKey, linkTo } from "./links.js?v=79";
+import { button, node, visibleViewport } from "./dom.js?v=79";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=79";
+import { createPairing, hostProblem } from "./pairing.js?v=79";
+import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=79";
+import { createPrompts, promptCoverage } from "./prompts.js?v=79";
+import { createPhotos } from "./photos.js?v=79";
+import { attachTerminalHistory } from "./terminal-history.js?v=79";
+import { createTerminalText } from "./terminal-text.js?v=79";
+import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=79";
+import { serveOrigin } from "./signin.js?v=79";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -82,6 +83,8 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
   const seenStreams = new Set(); // a repeated reply cannot confirm a later open
   let progressKnown = false; // a fresh room snapshot identifies non-reserved progress displays
   let typing = false;
+  let historyView, reading = false;
+  const canType = () => typing && !reading;
   let term = null;
   let fit = null;
   let lastSize = "";
@@ -1012,7 +1015,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
   const photos = createPhotos({
     send, machines: () => machines, online: () => online, current: () => current,
     epoch: name => hostFor(name)?.photo_epoch, progress: isProgress,
-    changing: management.changing, typing: () => typing, opening: () => !!opening,
+    changing: management.changing, typing: canType, opening: () => !!opening,
     insert: sendInput,
     open(target) {
       showView("terminals");
@@ -1144,7 +1147,9 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
   field("new-terminal").addEventListener("click", showCreate);
 
   // ---------- terminal ----------
-  const clipboard = createTerminalText({ current: () => current, typing: () => typing, sendInput, desktop });
+  const clipboard = createTerminalText({
+    current: () => current, typing: canType, sendInput, desktop, snapshot: () => historyView?.snapshot(),
+  });
   const inventory = t => terminalTabs(hostFor(t.machine), t.session);
   const tabKey = t => JSON.stringify([t.machine, t.session, t.identity, ...registrationFields.map(k => t[k])]);
   const listed = t => inventory(t).tabs.some(tab => sameTab(tab, t.tab));
@@ -1169,53 +1174,31 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
     },
   });
   function sendInput(data) {
-    if (online && !document.hidden && typing && current?.stream && !current.progress
+    if (online && !document.hidden && canType() && current?.stream && !current.progress
       && (!lastOpen?.selected || eligible(true))) {
       return send("term_input", { stream: current.stream, data });
     }
   }
 
-  // Zellij owns history in mouse mode. xterm ignores touch there, so let
-  // its wheel handler encode the gesture using the negotiated mouse protocol.
-  function enableSwipes(view, owner) {
-    const grid = view.element.querySelector(".xterm-screen");
-    let swipe;
-    const cancel = () => { swipe = null; };
-    const allowed = () => current === owner && term === view && typing && owner.stream
-      && !document.hidden && !view.hasSelection() && Math.abs((viewport?.scale ?? 1) - 1) <= 0.01
-      && ["vt200", "drag", "any"].includes(view.modes.mouseTrackingMode);
-    view.element.addEventListener("touchstart", event => {
-      cancel();
-      if (event.touches.length !== 1 || !allowed()) return;
-      const { identifier, clientX, clientY } = event.touches[0];
-      const bounds = grid.getBoundingClientRect();
-      if (clientX < bounds.left || clientX >= bounds.right || clientY < bounds.top || clientY >= bounds.bottom) return;
-      swipe = { identifier, clientX, clientY, last: clientY, step: Math.max(12, 2 * bounds.height / view.rows) };
-    }, { passive: true });
-    view.element.addEventListener("touchmove", event => {
-      if (!swipe || !allowed() || event.touches.length !== 1 || !event.cancelable) return cancel();
-      const touch = event.touches[0];
-      if (touch.identifier !== swipe.identifier) return cancel();
-      if (!swipe.vertical) {
-        const dx = Math.abs(touch.clientX - swipe.clientX), dy = Math.abs(touch.clientY - swipe.clientY);
-        if (Math.max(dx, dy) < 6) return;
-        if (dx >= dy) return cancel();
-        swipe.vertical = true;
-      }
-      event.preventDefault();
-      const steps = Math.trunc((swipe.last - touch.clientY) / swipe.step);
-      if (!steps) return;
-      swipe.last -= steps * swipe.step;
-      // Keep the gesture in the pane under the original touch.
-      const { clientX, clientY } = swipe;
-      for (let i = 0; i < Math.min(Math.abs(steps), 6) && allowed(); i++) {
-        grid.dispatchEvent(new WheelEvent("wheel", {
-          clientX, clientY, bubbles: true, cancelable: true, deltaMode: 1, deltaY: Math.sign(steps),
-        }));
-      }
-    }, { passive: false });
-    view.element.addEventListener("touchend", cancel);
-    view.element.addEventListener("touchcancel", cancel);
+  function setReading(on) {
+    reading = on;
+    term.options.disableStdin = !canType();
+    line.readOnly = !canType();
+    keysEl.inert = on;
+    clipboard.update();
+    photos.update();
+    drawSend();
+  }
+
+  function guardScroll() {
+    document.documentElement.toggleAttribute("data-terminal-scroll", !!historyView && !!current?.stream && !document.hidden
+      && Math.abs((viewport?.scale ?? 1) - 1) <= 0.01);
+  }
+
+  function dropHistory() {
+    historyView?.dispose();
+    historyView = null;
+    guardScroll();
   }
 
   function startTerm(owner) {
@@ -1236,7 +1219,15 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
     term.loadAddon(fit);
     term.open(screenEl);
     clipboard.attach(term, owner);
-    if (!owner.tab && !owner.roomTab) enableSwipes(term, owner);
+    // Keep the ordinary desktop write path free of screen scans.
+    if (phone || navigator.maxTouchPoints || matchMedia("(any-pointer: coarse)").matches) {
+      const view = term;
+      historyView = attachTerminalHistory(view, {
+        active: () => current === owner && term === view && !!owner.stream && !document.hidden,
+        remote: () => typing && !owner.tab && !owner.roomTab && !owner.progress,
+        reading: setReading,
+      });
+    }
     term.onData(data => { if (current === owner) sendInput(data); });
   }
   function scheduleFit() {
@@ -1312,6 +1303,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
 
   function setTyping(on, automatic = false) {
     if (on && (!online || document.hidden || !current?.stream || current.progress || lastOpen?.waitForOutput)) return;
+    historyView?.back();
     if (on && !send("term_typing", { stream: current.stream, on })) return;
     // A late progress announcement must also revoke the relay's existing grant.
     const revoke = typing && !on;
@@ -1362,7 +1354,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
   // Text goes out only with Send, and never presses Enter by itself. Control
   // characters in pasted text are dropped, so it cannot carry a key press.
   function drawSend() {
-    sendBtn.disabled = !typing || !current?.stream || !line.value;
+    sendBtn.disabled = !canType() || !current?.stream || !line.value;
   }
   line.addEventListener("input", drawSend);
   textForm.addEventListener("submit", event => {
@@ -1429,6 +1421,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
   let covered = [];
   const viewport = window.visualViewport, layout = field("layout");
   function fitViewport() {
+    guardScroll();
     const standalone = active && current && !current.roomTab && !openEl.hidden;
     const full = "full" in openEl.dataset;
     const visual = visibleViewport();
@@ -1494,6 +1487,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
     clearTimeout(streamTimer);
     if (current.tab) tabChoices.delete(tabKey(current));
     current.stream = null;
+    dropHistory();
     current.keepTyping = false;
     lastOpen = null;
     if (current.roomTab) return current.roomTab.detach(message);
@@ -1670,6 +1664,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
 
   // xterm writes asynchronously. Never paint queued output into another stream.
   function disposeTerm() {
+    dropHistory();
     if (term) {
       const old = term;
       old.element.remove();
@@ -1808,6 +1803,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
       }
       lastOpen.timedOut = false;
       current.stream = p.stream;
+      guardScroll();
       current.received = false;
       waitForOutput();
       if (current.tab) {
@@ -1838,9 +1834,11 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
         let bytes;
         try { bytes = b64ToBytes(p.data); } catch { return; }
         if (!bytes.length) return;
-        if (owner.received) return term.write(bytes);
+        if (owner.received && !historyView) return term.write(bytes);
         term.write(bytes, () => {
-          if (owner !== current || owner.stream !== p.stream || owner.received) return;
+          if (owner !== current || owner.stream !== p.stream) return;
+          historyView?.capture();
+          if (owner.received) return;
           owner.received = true;
           clearTimeout(streamTimer);
           interrupted();
@@ -1923,6 +1921,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
     // Invalidate callbacks and any open still waiting for a reply.
     current = { ...current, stream: null, paused: true, again: true, keepTyping: false,
       waitingTabs: waitingTabs || current.waitingTabs };
+    dropHistory();
     if (stream) send("term_close", { stream });
     tabs.dismiss();
     more.open = false;
