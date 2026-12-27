@@ -1,10 +1,11 @@
-import { createRooms } from "./rooms.js?v=79";
+import { createRooms } from "./rooms.js?v=80";
+import { limitText, nameProblem } from "./files.js?v=80";
 // tether chat client. One WebSocket, multiple sessions, images, voice notes,
 // live render, auto-reconnect. tether runs no LLM: this just sends and renders.
 
-import { createTerminals } from "./terminals.js?v=79";
-import { copyText, createAddress, linkTo, pageLink } from "./links.js?v=79";
-import { ensureSession, serveOrigin } from "./signin.js?v=79";
+import { createTerminals } from "./terminals.js?v=80";
+import { copyText, createAddress, linkTo, pageLink } from "./links.js?v=80";
+import { ensureSession, serveOrigin } from "./signin.js?v=80";
 
 const proto = location.protocol === "https:" ? "wss" : "ws";
 
@@ -74,6 +75,9 @@ let sessionId = null;
 let sessions = [];
 let legacy, defaultSession, subscribed, hydration = 0;
 let pendingAttachments = []; // {id, kind, mime} uploaded, not yet sent
+const maxFile = 25 * 1024 * 1024;
+let uploadLimit = maxFile;
+const uploading = new Set();
 let token = "";
 try { token = localStorage.getItem("tether_token") || ""; } catch {}
 let currentTaskId = null;
@@ -214,6 +218,17 @@ function addMessage(role, content, attachments, taskId) {
       audio.src = a.url || `/attachment/${a.id}`;
       audio.controls = true;
       el.appendChild(audio);
+    } else if (a.kind === "file") {
+      if (a.unavailable || !a.id) {
+        el.append("File unavailable");
+        continue;
+      }
+      const link = document.createElement("a");
+      link.href = "/attachment/" + encodeURIComponent(a.id);
+      link.download = a.filename || "download.bin";
+      link.textContent = a.filename ? "Download " + a.filename : "Download file";
+      link.className = "att-file";
+      el.appendChild(link);
     }
   }
   if (content) {
@@ -370,28 +385,48 @@ async function deleteSession(sid) {
 
 // ---------- attachments ----------
 async function uploadFile(file, kind) {
+  const draft = pendingAttachments;
+  const error = message => {
+    if (draft === pendingAttachments) addMessage("system", file.name + " · " + message);
+    return null;
+  };
+  if (!file.size) return error("Choose a nonempty file.");
+  if (file.size > uploadLimit) return error("The file limit is " + limitText(uploadLimit) + ".");
+  const problem = nameProblem(file.name);
+  if (problem) return error(problem);
   const fd = new FormData();
   fd.append("file", file);
   fd.append("kind", kind);
-  const res = await fetch("/upload", { method: "POST", body: fd });
-  if (!res.ok) {
-    addMessage("system", `upload failed (${res.status})`);
-    return null;
-  }
-  return res.json();
+  try {
+    const res = await fetch("/upload", { method: "POST", body: fd, redirect: "error" });
+    const result = await res.json().catch(() => null);
+    if (!res.ok || !result?.attachment_id) return error(result?.error || "Upload failed (" + res.status + ").");
+    return { ...result, id: result.attachment_id };
+  } catch { return error("Upload interrupted. Try again."); }
 }
 
-on(attachBtn, "click", () => fileInput.click());
+let picking;
+on(attachBtn, "click", () => {
+  if (uploading.has(pendingAttachments)) return addMessage("system", "Wait for the current upload to finish.");
+  picking = pendingAttachments;
+  fileInput.click();
+});
 on(fileInput, "change", async () => {
-  const file = fileInput.files[0];
+  const selected = [...fileInput.files], files = picking || pendingAttachments;
+  picking = null;
   fileInput.value = "";
-  if (!file) return;
-  const files = pendingAttachments;
-  const att = await uploadFile(file, "image");
-  if (att) {
-    files.push({ ...att, id: att.attachment_id });
-    if (files === pendingAttachments) addMessage("system", `attached: ${file.name}`);
-  }
+  if (files !== pendingAttachments || uploading.has(files)) return;
+  uploading.add(files);
+  try {
+    for (const file of selected) {
+      if (files !== pendingAttachments) break;
+      const att = await uploadFile(file, "file");
+      if (att) {
+        files.push(att);
+        if (files === pendingAttachments) addMessage("system", "Attached " + file.name);
+      }
+    }
+  } finally { uploading.delete(files); }
 });
 
 // ---------- voice notes ----------
@@ -456,6 +491,7 @@ function autogrow() {
 
 on(form, "submit", (e) => {
   e.preventDefault();
+  if (uploading.has(pendingAttachments)) return addMessage("system", "Wait for the files to finish uploading, then send.");
   const text = input.value.trim();
   if (!text && !pendingAttachments.length) return;
   if (!wsSend("user_message", { text, attachment_ids: pendingAttachments.map(a => a.id) })) return;
@@ -1577,6 +1613,8 @@ async function connect() {
       showChat(true);
       if (!legacy) return;
       voiceMode = p.voice || "browser";
+      uploadLimit = Number.isSafeInteger(p.upload_bytes) ? Math.min(maxFile, p.upload_bytes) : maxFile;
+      attachBtn.title = "Attach files up to " + limitText(uploadLimit) + " each";
       widgets = p.widgets || [];
       setRoutineCount((p.routines && p.routines.count) || 0);
       renderWidgets();

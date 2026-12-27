@@ -1,7 +1,7 @@
 // The terminal owns the text. Nothing here reads from, or writes to, chat.
-import { el } from "./dom.js?v=79";
-import { copyText } from "./links.js?v=79";
-import { attachTerminalMouse, listLinks } from "./terminal-links.js?v=79";
+import { el } from "./dom.js?v=80";
+import { copyText } from "./links.js?v=80";
+import { attachTerminalMouse, listLinks } from "./terminal-links.js?v=80";
 
 function visibleText(term) {
   const buffer = term.buffer.active;
@@ -77,7 +77,7 @@ export function createTerminalText({ current, typing, sendInput, desktop, snapsh
   box.onpaste = event => {
     if (event.clipboardData?.files.length) {
       event.preventDefault();
-      note.textContent = "Use Share a photo for images. Only plain text can be pasted here.";
+      note.textContent = "Use the file sharing button for attachments. Only plain text can be pasted here.";
     }
   };
   function show(pasting, text) {

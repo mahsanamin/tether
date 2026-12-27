@@ -876,17 +876,18 @@ pick it as the recipient. Choose an agent, or add the text as a note.
 
 Choose **Attach**, paste an image or file into the message box, or drop files
 on it. **Add note** then uploads them with the text, which can be empty.
-Pasted text still goes into the box. An image pasted into a live terminal
-uses the separate [terminal photo tool](photos.md). Any accompanying text
+Pasted text still goes into the box. A file pasted into a live terminal
+uses the separate [terminal file tool](photos.md). Any accompanying text
 is kept out of the terminal.
 
 - Files are for people signed in to this Tether. No agent, invited session or terminal gets them. They can read the text of the note. While files wait in the box, **Send** is off.
-- A note holds up to 5 files, 10 MB each and 20 MB together, unless the server sets lower limits. Tether refuses scripts, web pages, programs and files that are already attached, and names each one it left out.
+- A note holds up to 5 files and 25 MiB in total, including a single 25 MiB file, unless the server sets lower limits. Tether refuses scripts, web pages, programs and files that are already attached, and names each one it left out.
 - Files wait in this tab for the room where you picked them. Changing rooms keeps them. Reloading or closing the tab drops them.
 - If the connection is lost, the note may already be in the room. **Retry** repeats the same request, so it cannot add a second note.
 
-Files need a server with a private `server.auth_token`. Without one, or with
-an older server, the page says why it cannot attach them.
+Files require a verified [Tailscale sign-in](setup.md#sign-in-with-tailscale-serve)
+or a private `server.auth_token`. If a token is configured, it is still
+required. The page explains when the server does not offer attachments.
 
 In the conversation, choose an image to view it larger, or **Download** to
 save a file. New photos expire after 4 days by default. Other files expire

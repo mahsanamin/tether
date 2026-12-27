@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=79"></script>
-    <meta name="app-version" content="79" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=79" />
-    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=79" />
-    <link rel="manifest" href="/manifest.webmanifest?v=79" crossorigin="use-credentials" />
+    <script src="/appearance.js?v=80"></script>
+    <meta name="app-version" content="80" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=80" />
+    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=80" />
+    <link rel="manifest" href="/manifest.webmanifest?v=80" crossorigin="use-credentials" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=79" />
-    <link rel="stylesheet" href="/style.css?v=79" />
-    <link rel="stylesheet" href="/rooms.css?v=79" />
-    <link rel="stylesheet" href="/workspace.css?v=79" />
-    <link rel="stylesheet" href="/conversation.css?v=79" />
-    <link rel="stylesheet" href="/terminals.css?v=79" />
-    <link rel="stylesheet" href="/members.css?v=79" />
-    <link rel="stylesheet" href="/files.css?v=79" />
-    <link rel="stylesheet" href="/reports.css?v=79" />
-    <link rel="stylesheet" href="/reply.css?v=79" />
-    <link rel="stylesheet" href="/photos.css?v=79" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=80" />
+    <link rel="stylesheet" href="/style.css?v=80" />
+    <link rel="stylesheet" href="/rooms.css?v=80" />
+    <link rel="stylesheet" href="/workspace.css?v=80" />
+    <link rel="stylesheet" href="/conversation.css?v=80" />
+    <link rel="stylesheet" href="/terminals.css?v=80" />
+    <link rel="stylesheet" href="/members.css?v=80" />
+    <link rel="stylesheet" href="/files.css?v=80" />
+    <link rel="stylesheet" href="/reports.css?v=80" />
+    <link rel="stylesheet" href="/reply.css?v=80" />
+    <link rel="stylesheet" href="/photos.css?v=80" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -113,9 +113,9 @@
 
           <button id="show-rooms" type="button" hidden>&#9776; Room list</button>
           <span id="session-title" class="title">tether</span>
-          <button id="photo-open" class="icon-btn" type="button" aria-label="Share photos with a terminal" aria-haspopup="dialog" title="Share photos with a terminal">
+          <button id="photo-open" class="icon-btn" type="button" aria-label="Share files with a terminal" aria-haspopup="dialog" title="Share files with a terminal">
             <svg width="20" height="20" aria-hidden="true"><use href="#photo-icon"/></svg>
-            <span>Photo</span>
+            <span>Files</span>
           </button>
           <a id="input-shortcut" href="#input" hidden></a>
           <span id="status-pill" class="status-pill offline" role="status">Connecting</span>
@@ -873,7 +873,7 @@
                   <span id="term-note" class="term-note" role="status"></span>
                 </div>
               </div>
-              <button id="term-photo" class="term-btn" type="button" aria-label="Share photos with this terminal" aria-haspopup="dialog" title="Share photos with this terminal" disabled>
+              <button id="term-photo" class="term-btn" type="button" aria-label="Share files with this terminal" aria-haspopup="dialog" title="Share files with this terminal" disabled>
                 <svg width="20" height="20" aria-hidden="true"><use href="#photo-icon"/></svg>
               </button>
               <button id="term-room" class="term-btn" type="button" disabled>Create room</button>
@@ -1055,13 +1055,13 @@
           <button id="widget-add" class="widget-add" type="button" title="Add a tap" aria-label="Add a tap">+</button>
         </div>
         <form id="composer" class="composer">
-          <button id="attach-btn" class="icon-btn" type="button" aria-label="Attach image">&#128206;</button>
+          <button id="attach-btn" class="icon-btn" type="button" aria-label="Attach files" title="Attach files">&#128206;</button>
           <button id="mic-btn" class="icon-btn" type="button" aria-label="Voice note">&#127908;</button>
           <textarea id="command" rows="1" placeholder="Message your machine" aria-label="Message" title="Enter sends, Shift+Enter adds a line" autocomplete="off" spellcheck="false"></textarea>
           <button id="stop-btn" class="send-btn stop" type="button" hidden>Stop</button>
           <button type="submit" class="send-btn">Send</button>
         </form>
-        <input id="file-input" type="file" accept="image/*" hidden />
+        <input id="file-input" type="file" multiple hidden />
       </main>
       <div id="modal-scrim" hidden></div>
     </div>
@@ -1082,17 +1082,17 @@
     </dialog>
     <dialog id="photo-dialog" aria-labelledby="photo-title">
       <div class="photo-heading">
-        <h2 id="photo-title">Share photos</h2>
+        <h2 id="photo-title">Share files</h2>
         <span id="photo-count" aria-live="polite"></span>
-        <button id="photo-close" type="button" class="icon-btn" aria-label="Close photo tool" title="Close">×</button>
+        <button id="photo-close" type="button" class="icon-btn" aria-label="Close file sharing" title="Close">×</button>
       </div>
       <div class="photo-body">
         <div id="photo-draft">
-          <input id="photo-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
+          <input id="photo-input" type="file" multiple hidden />
           <button id="photo-drop" type="button" aria-describedby="photo-formats" autofocus>
             <svg width="30" height="30" aria-hidden="true"><use href="#photo-icon"/></svg>
-            <strong id="photo-choose">Choose photos</strong>
-            <span id="photo-formats">Paste or drop still PNG, JPEG, WebP or GIF images</span>
+            <strong id="photo-choose">Choose files</strong>
+            <span id="photo-formats">Paste or drop documents or still images</span>
           </button>
           <button type="button" id="photo-paste" class="term-btn" hidden>Paste from clipboard</button>
         </div>
@@ -1100,9 +1100,9 @@
           <select id="photo-target"></select>
         </label>
         <strong id="photo-saved" hidden></strong>
-        <progress id="photo-progress" aria-label="Photo transfer" hidden></progress>
+        <progress id="photo-progress" aria-label="File transfer" hidden></progress>
         <p id="photo-errors" role="alert"></p>
-        <ul id="photo-list" aria-label="Photos" hidden></ul>
+        <ul id="photo-list" aria-label="Files" hidden></ul>
         <div id="photo-result" hidden>
           <label><span id="photo-path-label">File path</span>
             <textarea id="photo-path" rows="2" readonly spellcheck="false" autocapitalize="none"></textarea>
@@ -1116,15 +1116,15 @@
         </div>
       </div>
       <div class="photo-actions">
-        <button type="button" class="term-btn" id="photo-another" hidden>New photo</button>
+        <button type="button" class="term-btn" id="photo-another" hidden>New file</button>
         <button type="button" class="term-btn" id="photo-copy" hidden>Copy path</button>
         <button type="button" class="term-btn" id="photo-insert" hidden>Insert path</button>
         <button type="button" class="term-btn" id="photo-connect" hidden>Open session</button>
-        <button type="button" class="term-btn" id="photo-share" disabled>Share photos</button>
+        <button type="button" class="term-btn" id="photo-share" disabled>Share files</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=79"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=79"></script>
-    <script type="module" src="/app.js?v=79"></script>
+    <script src="/vendor/xterm/xterm.js?v=80"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=80"></script>
+    <script type="module" src="/app.js?v=80"></script>
   </body>
 </html>

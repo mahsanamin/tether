@@ -1,7 +1,6 @@
 // Files in room notes: limits, names, wording and the requests themselves.
-// Every request stays on this origin and carries the owner token in a header,
-// never in an address. Nothing here is stored or logged.
-import { isUuid } from "./links.js?v=79";
+// Every request stays on this origin. Only send a configured token in a header.
+import { isUuid } from "./links.js?v=80";
 
 const STALL = 30000;
 const RASTER = /^image\/(png|jpeg|webp)$/;
@@ -27,6 +26,7 @@ export function sizeText(n) {
   if (n < 1024 * 1000) return Math.max(1, Math.round(n / 1024)) + " KB";
   return String(Math.round(n / 1024 / 102.4) / 10) + " MB";
 }
+export const limitText = n => n >= 1048576 && n % 1048576 === 0 ? n / 1048576 + " MiB" : sizeText(n);
 export const countText = n => n + (n === 1 ? " file" : " files");
 
 // The common blocked types, to name the file at once. The server checks all
@@ -61,7 +61,7 @@ export function parse(text) {
 export function refusal(status, body) {
   const code = typeof body?.code === "string" ? body.code : "";
   const said = typeof body?.message === "string" ? body.message.slice(0, 300) : "";
-  if ([401, 403].includes(status)) return { code: "unauthorized", text: "Tether did not accept this browser's access token. Sign in again in another tab, then try here." };
+  if ([401, 403].includes(status)) return { code: "unauthorized", text: "Check your sign-in or access token in another tab, then try again here." };
   if (status === 404) return { code: "not_found", text: "Tether could not find this room or file. It may have been deleted." };
   if (status === 410) return { code: "unavailable", text: "This file is not available any more." };
   if (status === 413 && !said) return { code: "limit", text: "This is larger than the server accepts." };
@@ -77,9 +77,12 @@ export class Refused extends Error {
 
 // The referrer policy stays at its default. With "no-referrer" a browser sends
 // "Origin: null" on changes, which the server refuses.
+export function fileHeaders(token, write = false) {
+  return { ...(token ? { "X-Tether-Token": token } : {}), ...(write ? { "X-Tether-CSRF": "1" } : {}) };
+}
 function send(url, token, extra) {
   return fetch(url, { mode: "same-origin", credentials: "same-origin", cache: "no-store", redirect: "error", ...extra,
-    headers: { "X-Tether-Token": token, ...extra.headers } });
+    headers: { ...fileHeaders(token, extra.method === "DELETE"), ...extra.headers } });
 }
 // The bytes of one stored file. It fails unless all of them arrived.
 export async function load(url, token, size, signal) {
