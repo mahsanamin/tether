@@ -73,7 +73,11 @@ async function load(frame, url, reload = () => frame.contentWindow.location.relo
       socket = this;
       queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
     }
-    send(value) { sent.push(JSON.parse(value)); }
+    send(data) {
+      const f = JSON.parse(data);
+      if (f.type === "ping") return receive("pong", {});
+      sent.push(f);
+    }
   };
   for (const path of ["vendor/xterm/xterm.js", "vendor/xterm/addon-fit.js", "app.js"]) {
     const script = d.createElement("script");

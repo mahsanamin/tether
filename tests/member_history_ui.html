@@ -88,6 +88,7 @@ async function browser(width, theme) {
     }
     send(data) {
       const f = JSON.parse(data);
+      if (f.type === "ping") return receive("pong", {});
       b.sent.push(f);
       if (["hello","rooms_list","room_mark_read","term_list"].includes(f.type)) return;
       queueMicrotask(() => {

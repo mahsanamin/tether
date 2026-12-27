@@ -1,27 +1,27 @@
-import { createPrompts, promptCoverage } from "./prompts.js?v=76";
-import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=76";
-import { button, el, node, uuid } from "./dom.js?v=76";
-import { createConversation } from "./conversation.js?v=76";
-import { createFileCards } from "./filecards.js?v=76";
-import { createTray } from "./filetray.js?v=76";
-import { agentTab, createDock, tabTarget } from "./dock.js?v=76";
-import { offersManagement } from "./management.js?v=76";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=76";
-import { isUuid, itemLink, linkTo } from "./links.js?v=76";
-import { createQuotes } from "./quotes.js?v=76";
-import { createMembers, sessionMark } from "./members.js?v=76";
-import { openWait } from "./records.js?v=76";
-import { createSessionChat, expired, linkedSession } from "./session-chat.js?v=76";
-import { createReply } from "./reply.js?v=76";
-import { createReuse } from "./reuse.js?v=76";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=76";
-import { createTabPicker, roomTabs, sameTab } from "./room-tabs.js?v=76";
-import { createRoomMenu } from "./roommenu.js?v=76";
-import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=76";
-import { countText } from "./files.js?v=76";
-import { excerpt, prose, sender } from "./turns.js?v=76";
-import { usageOf } from "./usage.js?v=76";
-import { createWork, roomActions } from "./work.js?v=76";
+import { createPrompts, promptCoverage } from "./prompts.js?v=77";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=77";
+import { button, el, node, uuid, visibleViewport } from "./dom.js?v=77";
+import { createConversation } from "./conversation.js?v=77";
+import { createFileCards } from "./filecards.js?v=77";
+import { createTray } from "./filetray.js?v=77";
+import { agentTab, createDock, tabTarget } from "./dock.js?v=77";
+import { offersManagement } from "./management.js?v=77";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=77";
+import { isUuid, itemLink, linkTo } from "./links.js?v=77";
+import { createQuotes } from "./quotes.js?v=77";
+import { createMembers, sessionMark } from "./members.js?v=77";
+import { openWait } from "./records.js?v=77";
+import { createSessionChat, expired, linkedSession } from "./session-chat.js?v=77";
+import { createReply } from "./reply.js?v=77";
+import { createReuse } from "./reuse.js?v=77";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=77";
+import { createTabPicker, roomTabs, sameTab } from "./room-tabs.js?v=77";
+import { createRoomMenu } from "./roommenu.js?v=77";
+import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=77";
+import { countText } from "./files.js?v=77";
+import { excerpt, prose, sender } from "./turns.js?v=77";
+import { usageOf } from "./usage.js?v=77";
+import { createWork, roomActions } from "./work.js?v=77";
 
 const chatAgents = r => (r?.agents || []).filter(a => a.kind !== "terminal");
 
@@ -90,7 +90,14 @@ export function createRooms(send, navigation, openLive, terms, token) {
   let features = new Set(), chatSettings;
   const supports = name => features.has(name);
   const isOpen = r => !!r && statusOf(r) === "open";
-  const refresh = () => send("rooms_list", { features: true, members: true });
+  // A missing first snapshot blocks room controls and typing restoration.
+  // Repeat only the read, never an action that was awaiting confirmation.
+  let snapshotTimer;
+  function refresh() {
+    clearTimeout(snapshotTimer);
+    if (connected && !ready && !document.hidden) snapshotTimer = setTimeout(refresh, 15000);
+    send("rooms_list", { features: true, members: true });
+  }
   const locked = () => !online() || !!pending;
   function recipients(r) {
     const list = chatAgents(r);
@@ -342,7 +349,11 @@ export function createRooms(send, navigation, openLive, terms, token) {
     lastRead = merged(false);
     render();
   });
-  document.addEventListener("visibilitychange", () => render());
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearTimeout(snapshotTimer);
+    else if (connected && !ready) refresh();
+    render();
+  });
 
   // The agent form. Joining flows can reuse it with the same calls.
   const supportsTabs = () => supports("room_tabs");
@@ -1813,13 +1824,17 @@ export function createRooms(send, navigation, openLive, terms, token) {
     }
     root.dataset.roomView = "";
     // Leave pinch zoom to the browser. A keyboard changes height, not scale.
-    if (!viewport || Math.abs(viewport.scale - 1) > 0.01) return;
-    root.style.setProperty("--room-height", viewport.height + "px");
-    root.style.setProperty("--room-top", viewport.offsetTop + "px");
-    root.toggleAttribute("data-keyboard", root.clientHeight - viewport.height > 120);
+    if (document.hidden || !viewport || Math.abs(viewport.scale - 1) > 0.01) return;
+    const visual = visibleViewport();
+    root.style.setProperty("--room-height", visual ? visual.height + "px" : "100dvh");
+    root.style.setProperty("--room-top", (visual?.top || 0) + "px");
+    root.toggleAttribute("data-keyboard", !!visual && root.clientHeight - visual.height > 120);
   }
   viewport?.addEventListener("resize", fit);
   viewport?.addEventListener("scroll", fit);
+  window.addEventListener("resize", fit);
+  window.addEventListener("pageshow", fit);
+  document.addEventListener("visibilitychange", fit);
   // The phone message box grows with its text; CSS caps it, then it scrolls.
   function grow() {
     if (!narrow.matches) return draft.style.removeProperty("height");
@@ -2229,6 +2244,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
     drawMachines,
     frame(type, p) {
       if (type === "rooms_state") {
+        clearTimeout(snapshotTimer);
         rooms = p.rooms;
         // A form sends line breaks as CR LF. Show the note as it was typed.
         for (const m of rooms.flatMap(r => r.messages)) if (m.attachments?.length) m.text = m.text.replace(/\r\n/g, "\n");
@@ -2295,6 +2311,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
       } else if (type === "room_ack" || type === "room_error") response(type, p);
     },
     reset() {
+      clearTimeout(snapshotTimer);
       connected = ready = false;
       openSaved = null;
       marked.clear();

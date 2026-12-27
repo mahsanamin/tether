@@ -119,6 +119,7 @@ async function check(width, theme) {
     }
     send(data) {
       const f = JSON.parse(data);
+      if (f.type === "ping") return receive("pong", {});
       sent.push(f);
       serve(f);
     }

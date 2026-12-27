@@ -69,6 +69,7 @@ async function check(width, theme, modern) {
     }
     send(data) {
       const f = JSON.parse(data);
+      if (f.type === "ping") return receive("pong", {});
       sent.push(f);
       if (f.type === "room_mark_read") {
         rooms.find(r => r.id === f.payload.room_id).read_id = f.payload.message_id;
@@ -680,7 +681,7 @@ async function lost(width, theme) {
     static OPEN = 1;
     readyState = 1;
     constructor() { super(); socket = this; }
-    send() {}
+    send(data) { if (JSON.parse(data).type === "ping") receive("pong", {}); }
   };
   w.location.hash = "#room=" + uid("d", 1);
   const script = doc.createElement("script");
