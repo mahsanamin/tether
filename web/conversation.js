@@ -2,11 +2,11 @@
 // folding, previews of linked messages, the message menu, and where the reader
 // is. A message already on screen is never rebuilt for unrelated news, so a
 // selection, focus or an open fold survives. It shows messages. It never sends.
-import { accent, portrait, tone } from "./identity.js?v=80";
-import { button, el, node, same } from "./dom.js?v=80";
-import { copyText, isUuid, linkTo, roomLink } from "./links.js?v=80";
-import { sessionMark } from "./members.js?v=80";
-import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=80";
+import { accent, portrait, tone } from "./identity.js?v=81";
+import { button, el, node, same } from "./dom.js?v=81";
+import { copyText, isUuid, linkTo, roomLink } from "./links.js?v=81";
+import { sessionMark } from "./members.js?v=81";
+import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=81";
 
 const LONG_CHARS = 1600, LONG_LINES = 20, GAP = 5 * 60000, NEAR = 64;
 

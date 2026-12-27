@@ -1,11 +1,11 @@
-import { createRooms } from "./rooms.js?v=80";
-import { limitText, nameProblem } from "./files.js?v=80";
+import { createRooms } from "./rooms.js?v=81";
+import { limitText, nameProblem } from "./files.js?v=81";
 // tether chat client. One WebSocket, multiple sessions, images, voice notes,
 // live render, auto-reconnect. tether runs no LLM: this just sends and renders.
 
-import { createTerminals } from "./terminals.js?v=80";
-import { copyText, createAddress, linkTo, pageLink } from "./links.js?v=80";
-import { ensureSession, serveOrigin } from "./signin.js?v=80";
+import { createTerminals } from "./terminals.js?v=81";
+import { copyText, createAddress, linkTo, pageLink } from "./links.js?v=81";
+import { ensureSession, serveOrigin } from "./signin.js?v=81";
 
 const proto = location.protocol === "https:" ? "wss" : "ws";
 

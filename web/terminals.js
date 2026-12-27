@@ -1,16 +1,16 @@
-import { sameTab } from "./room-tabs.js?v=80";
-import { providerFix, providerNote } from "./agents.js?v=80";
-import { copyText, itemKey, linkTo } from "./links.js?v=80";
-import { button, node, visibleViewport } from "./dom.js?v=80";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=80";
-import { createPairing, hostProblem } from "./pairing.js?v=80";
-import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=80";
-import { createPrompts, promptCoverage } from "./prompts.js?v=80";
-import { createPhotos } from "./photos.js?v=80";
-import { attachTerminalHistory } from "./terminal-history.js?v=80";
-import { createTerminalText } from "./terminal-text.js?v=80";
-import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=80";
-import { serveOrigin } from "./signin.js?v=80";
+import { sameTab } from "./room-tabs.js?v=81";
+import { providerFix, providerNote } from "./agents.js?v=81";
+import { copyText, itemKey, linkTo } from "./links.js?v=81";
+import { button, node, visibleViewport } from "./dom.js?v=81";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=81";
+import { createPairing, hostProblem } from "./pairing.js?v=81";
+import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=81";
+import { createPrompts, promptCoverage } from "./prompts.js?v=81";
+import { createPhotos } from "./photos.js?v=81";
+import { attachTerminalHistory } from "./terminal-history.js?v=81";
+import { createTerminalText } from "./terminal-text.js?v=81";
+import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=81";
+import { serveOrigin } from "./signin.js?v=81";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -63,6 +63,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
   let current = null; // one attachment, shared by Rooms and Terminals
   let opening = null; // a term_open waiting for its stream id or error
   let streamTimer;
+  let hiddenViewer = null; // a working standalone stream kept briefly without input
   let lastOpen = null; // this page's choice survives replacement of its stream
   const tabChoices = new Map(); // confirmed standalone choices in this page
   let sessionLink = null; // a preview, or a reload waiting for live data
@@ -1267,7 +1268,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
     // Allow a tap on that live stream, but never restore from a receipt.
     const fresh = manual && current?.fresh && progressKnown
       && !hostFor(current.machine)?.sessions.some(s => s.name === current.session);
-    return active && !document.hidden && !address.waiting && lastOpen?.selected && !lastOpen.waitForOutput && current?.stream
+    return active && !document.hidden && !hiddenViewer && !address.waiting && lastOpen?.selected && !lastOpen.waitForOutput && current?.stream
       && !current.progress && !current.roomTab && !management.confirming()
       && (fresh || available(current.machine, current.session)) && sameRegistration(lastOpen, hostFor(current.machine))
       && sameIdentity(lastOpen.identity, identity(hostFor(current.machine), current.session))
@@ -1325,8 +1326,8 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
     }
     // A delayed grant must not take focus from another control. Only an
     // explicit tap should bring up a phone keyboard.
-    const focus = current?.again ? lastOpen?.refocus && document.activeElement === document.body
-      : document.activeElement === openEl;
+    const focus = lastOpen?.refocus && document.activeElement === document.body
+      || (!current?.again && document.activeElement === openEl);
     if (on && (!automatic || (desktop.matches && focus && !more.open))) {
       if (matchMedia("(pointer: coarse)").matches && line.offsetWidth) line.focus();
       else term?.focus();
@@ -1484,6 +1485,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
   }, true);
 
   function endView(message) {
+    cancelHiddenViewer();
     clearTimeout(streamTimer);
     if (current.tab) tabChoices.delete(tabKey(current));
     current.stream = null;
@@ -1647,6 +1649,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
   }
 
   function release() {
+    cancelHiddenViewer();
     clearTimeout(streamTimer);
     clearTimeout(resizeTimer);
     tabs.dismiss();
@@ -1915,6 +1918,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
   // only the unsent line in its original field. Never buffer keystrokes.
   function pauseViewer(waitingTabs = false) {
     if (management.confirming()) return detachForChange();
+    cancelHiddenViewer();
     clearTimeout(streamTimer);
     if (typing) lastOpen.refocus = desktop.matches && screenEl.contains(document.activeElement);
     const stream = current.stream;
@@ -1938,13 +1942,39 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
     drawMore();
   }
 
-  // A hidden phone would keep the desk view shrunk. Restore ordinary views
-  // on return, but never reopen the target of an interrupted confirmation.
+  function cancelHiddenViewer() {
+    clearTimeout(hiddenViewer?.timer);
+    hiddenViewer = null;
+  }
+
+  // Detaching a whole session makes the connector rediscover native focus.
+  // Keep the working client and parser across a tab switch. A hidden phone
+  // constrains other viewers' terminal size, so release it much sooner.
+  function holdViewer() {
+    if (hiddenViewer) return;
+    const delay = desktop.matches ? 15 * 60 * 1000 : 5000;
+    const hold = hiddenViewer = { until: Date.now() + delay };
+    hold.timer = setTimeout(() => {
+      if (hiddenViewer === hold && document.hidden) pauseViewer();
+    }, delay);
+    lastOpen.refocus = typing && desktop.matches && screenEl.contains(document.activeElement);
+    typeBtn.disabled = true;
+    setTyping(false);
+    term.blur();
+    line.blur();
+    term.element.inert = true;
+    tabs.dismiss();
+    more.open = false;
+    guardScroll();
+  }
+
   function suspend() {
     if (!current) return;
     if (management.confirming()) detachForChange();
-    else if (lastOpen?.selected) pauseViewer();
-    else {
+    else if (lastOpen?.selected) {
+      if (current.stream && current.received && progressKnown && lastOpen.remembered) holdViewer();
+      else pauseViewer();
+    } else {
       // A link may background the page. Keep only unsent plain text, in
       // memory, with the exact target that reopen() will check on return.
       if (lastOpen && line.value && !current.progress) lastOpen.draft = line.value;
@@ -1963,9 +1993,18 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) suspend();
     else {
+      if (hiddenViewer) {
+        // Background timers can be frozen until the document is visible.
+        if (Date.now() >= hiddenViewer.until) pauseViewer();
+        else {
+          cancelHiddenViewer();
+          term.element.inert = false;
+          applyChoice();
+        }
+      }
       fitViewport();
-      if (!retryBtn.hidden) retryBtn.disabled = !canRetry();
       reopen();
+      if (current) drawMore();
     }
   });
 
@@ -1989,6 +2028,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
       progressKnown = true;
       resolveLink();
       if (lastOpen?.selected && isProgress(lastOpen.machine, lastOpen.session)) {
+        if (hiddenViewer && !lastOpen.tab) return close();
         lastOpen.selected = false;
         lastOpen.choice = "off";
         delete lastOpen.draft;

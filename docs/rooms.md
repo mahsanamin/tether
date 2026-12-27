@@ -251,10 +251,17 @@ Enter or Space. Switching this way keeps full screen.
 On Zellij **0.43.1**, **0.46.1** and **0.46.2**, each browser tab remembers
 where you were in each session while its connector keeps running. Select
 a Zellij tab with a click or the keyboard. Switch apps, change sessions or
-reconnect and you can pick up there. Hiding the page still releases its
-terminal size. Refreshing the page or choosing **Reload the app** returns
-you to the same running session and Zellij tab. A hidden page waits until
-you bring it back. Switching away from that session cancels the return.
+reconnect and you can pick up there. Refreshing the page or choosing
+**Reload the app** returns you to the same running session and Zellij tab.
+A hidden page waits until you bring it back. Switching away from that
+session cancels the return.
+
+When you switch browser tabs or apps, typing pauses immediately. Once a
+standalone terminal has shown output, Tether keeps it connected for up to
+15 minutes on desktop or 5 seconds on a phone or tablet. Output continues
+on the same screen. After that, Tether releases the terminal size and
+checks the saved destination when you return. If the connector cannot
+verify the previous tab, open the session again and choose a tab.
 
 If tab IDs temporarily disappear, Tether pauses input and waits for the
 same verified tab. If the tab closed or changed, choose another in **Tabs**.
