@@ -88,12 +88,15 @@ open a shell in that session and keep your typing choice. On a direct
 connector, add `--allow-new-tabs` for tabs only. The existing
 `--allow-new-terminals` option allows both tabs and new sessions.
 
-Select **Start with typing on** if you
-want to type when you open a running session, including from a link.
-Checking it in **More** also enables typing in that session now.
-Typing returns after switching apps, reconnecting or reloading the same
-verified session in this browser tab unless you turned it off. Room tabs
-still open view only.
+Use **Enable typing** at the left of the terminal toolbar. Choose **Typing
+on** to turn it off. Either choice stays with this session in this browser
+tab across Zellij tab switches, app changes, reconnects and reloads. Tether
+checks the session before restoring typing. During a reconnect, check the
+terminal before retyping. Text already sent may still be there.
+
+**Start with typing on** sets the default for running sessions you open,
+including from a link. Checking it in **More** also enables typing in the
+current verified session. Room tabs still open view only.
 [Copy text, paste and open links](docs/rooms.md#copy-text-paste-and-open-links)
 from a terminal on your phone or desktop.
 

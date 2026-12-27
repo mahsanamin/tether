@@ -119,6 +119,7 @@ async function browser(server, width, theme, {local = new Map(), session = new M
   const c = {sent:[], streams:new Map(), keys:[], slow:null, copied:null, local, session, w, doc, width};
   Object.defineProperty(w.navigator, "clipboard", {configurable:true, value:{writeText: text => (c.copied = text, Promise.resolve())}});
   let hidden = false, socket;
+  c.socket = () => socket;
   Object.defineProperty(doc, "hidden", {configurable:true, get: () => hidden});
   c.receive = (type, payload) => socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload:copy(payload)})}));
   c.hide = on => { hidden = on; doc.dispatchEvent(new w.Event("visibilitychange")); };
@@ -163,7 +164,9 @@ async function browser(server, width, theme, {local = new Map(), session = new M
       && c.text("term-session") + " on " + c.text("term-machine") === target
       && heading.getAttribute("aria-current") === (c.at() ? "true" : null);
   };
-  c.viewOnly = () => c.el("term-type").getAttribute("aria-pressed") === "false" && !c.shown("term-keys") && !c.shown("term-text") && ![...c.streams.values()].some(s => s.typing);
+  c.viewOnly = () => c.el("term-type").getAttribute("aria-pressed") === "false" && !c.shown("term-keys")
+    && (!c.shown("term-text") || (c.el("term-line").value && c.el("term-line").readOnly && c.el("term-send").disabled))
+    && ![...c.streams.values()].some(s => s.typing);
   c.room = id => c.el("room-list").querySelector('[data-room="' + id + '"]').click();
   c.pick = label => {
     const p = c.el("room-agent-switch"), o = [...p.options].find(o => o.text === label);
@@ -1513,7 +1516,8 @@ async function standalone(width, theme) {
       && a.doc.activeElement !== el("term-line"), "restore desktop focus only");
   }
   a.drop();
-  assert(!shown("term-current"), "no stale heading after disconnect");
+  assert(a.identifies("logs on lab") && shown("term-interruption") && !el("term-current").hasAttribute("aria-current"),
+    "disconnect keeps the destination visible without a live marker");
   await a.join();
   assert(a.identifies() && enabled() && grants() === returns + 3 && a.at() === "logs on lab" && pref.checked, "reconnect honors opt-in");
   assert(el("term-screen").contains(a.doc.activeElement) === (width > 720), "reconnect keeps the keyboard on desktop only");
@@ -1658,12 +1662,13 @@ async function typingRaces(width, theme) {
   s.publish();
   const second = stream();
   assert(last("term_open").viewer === viewer, "the viewer survives a dropped socket");
-  assert(second && second !== first && a.viewOnly() && last("term_open").manage_id === m.sessions[0].manage_id,
+  assert(second && second !== first && a.viewOnly() && el("term-line").readOnly && el("term-send").disabled
+    && last("term_open").manage_id === m.sessions[0].manage_id,
     "late inventory opens only the same managed target");
   el("term-full").focus();
   s.sync();
-  assert(doc.activeElement === el("term-full") && !el("term-line").value && !el("clipboard-text").value,
-    "a delayed grant leaves other controls and discarded drafts alone");
+  assert(doc.activeElement === el("term-full") && el("term-line").value === "unsent text" && !el("clipboard-text").value,
+    "a delayed grant preserves only the original unsent line and leaves focus alone");
   check([first,second], "rooms after reconnect");
 
   a.slow = true;
@@ -1723,11 +1728,14 @@ async function typingRaces(width, theme) {
   click("term-type");
   allowed.push(stream());
   cycle();
+  allowed.push(stream());
   a.drop();
   await a.join();
+  assert(a.viewOnly(), "manual typing also waits for current progress information");
   s.sync();
-  assert(a.viewOnly() && a.at(), "manual typing without opt-in lasts for one stream");
-  check(allowed, "preference off on both returns");
+  allowed.push(stream());
+  assert(!a.viewOnly() && a.at() && !el("start-typing").checked, "manual typing follows the verified session");
+  check(allowed, "manual typing returns once per stream with the default off");
 
   storage(true);
   el("term-pick").querySelector(".open-live").click();
@@ -1756,6 +1764,99 @@ async function typingRaces(width, theme) {
   s.sync();
   cycle();
   check(allowed, "a progress announcement permanently cancels the intent");
+  a.gone();
+}
+
+async function terminalContinuity(width, theme) {
+  const s = serverFor(true), row = s.host("studio").sessions[0], tabs = row.room_tabs;
+  row.session_tabs = tabs;
+  const a = await browser(s, width, theme), {w, el, click, shown, count} = a;
+  let term;
+  const Terminal = w.Terminal;
+  w.Terminal = class extends Terminal {
+    constructor(options) { super(options); term = this; }
+  };
+  const stream = () => [...a.streams.keys()][0];
+  const typing = () => a.streams.get(stream())?.typing && el("term-type").getAttribute("aria-pressed") === "true";
+  const write = async text => {
+    a.receive("term_output", {stream:stream(), data:btoa(text)});
+    await new Promise(resolve => term.write("", resolve));
+  };
+  const visible = () => term.element.isConnected && term.buffer.active.getLine(0)?.translateToString(true).includes("READY");
+  const line = el("term-line");
+  click("nav-terms");
+  a.global("shell", "studio");
+  a.global("build", "studio");
+  const position = () => el("term-type").getBoundingClientRect().left;
+  const left = position();
+  click("term-type");
+  assert(typing() && position() === left && !el("start-typing").checked, "stable manual toggle with default off");
+  click("term-tabs");
+  el("term-tabs-list").firstElementChild.click();
+  assert(typing() && position() === left && a.last("term_open_tab").tab.id === tabs[0].id, "manual on follows a verified Zellij tab");
+  a.fill("term-line","sent once");
+  click("term-send");
+  await write("READY");
+  a.fill("term-line","still local");
+  if (width === 390) {
+    const frame = w.frameElement;
+    frame.style.height = "360px";
+    await new Promise(resolve => setTimeout(resolve, 250));
+    assert(el("term-screen").clientHeight >= 110 && visible() && !shown("term-recents")
+      && ["term-type","term-tabs","term-full","term-more"].every(shown) && line.value === "still local",
+      "keyboard leaves space for content and keeps typing, Tabs and full screen");
+    a.fits("short keyboard");
+    frame.style.height = "";
+    await new Promise(resolve => setTimeout(resolve, 250));
+    assert(visible() && shown("term-recents") && a.sent.filter(f => f.type === "term_resize").every(f => f.payload.rows >= 5),
+      "keyboard return keeps live content and uses valid grid heights");
+  }
+  click("term-full");
+  const first = stream(), old = a.socket(), timer = w.setTimeout.bind(w);
+  let reconnect;
+  w.setTimeout = (fn, ms, ...args) => ms === 1500 ? (reconnect = fn, 1) : timer(fn, ms, ...args);
+  a.drop();
+  w.setTimeout = timer;
+  assert(visible() && term.element.inert && shown("term-interruption") && el("term-open").hasAttribute("data-full")
+    && line.value === "still local" && line.readOnly && el("term-send").disabled && a.viewOnly(), "offline leaves an inert screen and draft");
+  el("term-text").dispatchEvent(new w.Event("submit",{cancelable:true}));
+  s.holdRooms = true;
+  reconnect();
+  await a.join();
+  assert(stream() && stream() !== first && a.viewOnly() && line.readOnly && shown("term-interruption"), "new stream waits for classification and output");
+  s.sync();
+  await write("");
+  assert(typing() && shown("term-interruption"), "an empty chunk cannot hide the reconnect notice");
+  await write("READY");
+  old.dispatchEvent(new w.Event("close"));
+  a.receive("term_closed", {stream:first, reason:"late close"});
+  assert(visible() && !shown("term-interruption") && typing() && line.value === "still local" && !line.readOnly,
+    "late socket and stream closes cannot reset the new stream");
+  await write("\x1b[2J\x1b[H");
+  assert(!visible() && !shown("term-interruption"), "an explicit terminal clear reaches xterm");
+  await write("READY");
+  const closed = stream(), opens = count("term_open_tab");
+  a.streams.delete(closed);
+  a.receive("term_closed",{stream:closed, reason:"Tab unavailable"});
+  delete row.session_tabs;
+  delete row.room_tabs;
+  s.publish();
+  a.hide(true);
+  a.hide(false);
+  assert(visible() && a.viewOnly() && !stream() && shown("term-interruption") && count("term_open_tab") === opens,
+    "title-only inventory cannot resume a retired tab");
+  row.session_tabs = tabs;
+  s.publish();
+  assert(typing() && count("term_open_tab") === opens + 1 && a.last("term_open_tab").tab.id === tabs[0].id
+    && line.value === "still local" && el("term-open").hasAttribute("data-full"), "exact ID returns with full screen and unsent text");
+  row.session_tabs = [{...tabs[0],id:"f".repeat(32)},tabs[1]];
+  s.publish();
+  row.session_tabs = tabs;
+  s.publish();
+  assert(a.viewOnly() && !stream() && !line.value && count("term_open_tab") === opens + 1, "a replaced tab permanently cancels return");
+  a.global("build","lab");
+  assert(a.viewOnly() && !line.value, "manual choice never follows a same-name session to another computer");
+  eq(a.keys, [["studio","build","sent once"]], "no interruption, resize or tab recovery replays input");
   a.gone();
 }
 
@@ -1941,11 +2042,10 @@ async function terminalText(width, theme) {
   paste("never restore a paste");
   assert(modal.open && box.value, "a paste preview is separate from the plain draft");
   a.hide(true);
-  assert(!modal.open && !box.value && !el("term-line").value && !a.at(), "background clears the stream and preview");
+  assert(!modal.open && !box.value && el("term-line").readOnly && !a.at(), "background freezes the line and clears the stream and preview");
   a.hide(false);
-  assert(a.at() === "build on studio" && a.viewOnly() && !modal.open && !box.value && !a.keys.length,
-    "returning from a link restores only the view");
-  click("term-type");
+  assert(a.at() === "build on studio" && !a.viewOnly() && !modal.open && !box.value && !a.keys.length,
+    "returning from a link restores the manual choice without a paste");
   assert(el("term-line").value === "keep this unsent line" && !a.keys.length, "same session keeps only the plain draft");
   click("term-close");
   pick("build");
@@ -1997,7 +2097,7 @@ async function terminalText(width, theme) {
   a.drop();
   await a.join();
   send.click();
-  assert(!modal.open && !box.value && a.viewOnly() && !a.keys.length, "reconnect discards a pending paste");
+  assert(!modal.open && !box.value && !a.viewOnly() && !a.keys.length, "reconnect discards a pending paste");
 
   click("term-close");
   click("nav-rooms");
@@ -2296,6 +2396,7 @@ try {
   for (const width of [390,1440]) {
     await standalone(width, theme);
     await typingRaces(width, theme);
+    await terminalContinuity(width, theme);
     await typingIdentity(width, theme);
     await terminalText(width, theme);
   }

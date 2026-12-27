@@ -36,9 +36,8 @@ class Target:
     rows: int
     tab_id: int | None
 
-    def content(self, data: bytes, rows: int) -> bytes:
+    def content(self, data: bytes, height: int) -> bytes:
         """Remove Zellij's own bars from its absolute-position render records."""
-        height = min(self.rows, rows)
 
         def keep(match: re.Match[bytes]) -> bytes:
             line = int(match[1])
@@ -50,6 +49,20 @@ class Target:
             data,
             flags=re.S,
         )
+
+
+_REDRAW = b"\x1b[?25l\x1b[2J"
+
+
+def _redraw_rows(data: bytes) -> int | None:
+    """A 0.43.1 full repaint visits column one on every native screen row."""
+    # Stop before cursor placement or another render. A partial update or a
+    # single cursor move says nothing about the actual size shared by viewers.
+    screen = data.partition(b"\x1b[?25")[0]
+    rows = {int(n) for n in re.findall(rb"\x1b\[([1-9][0-9]{0,2});1H", screen)}
+    if 5 <= len(rows) <= 300 and max(rows) == len(rows):
+        return len(rows)
+    return None
 
 
 def _blocks(text: str, kind: str) -> list[dict[str, str]]:
@@ -465,6 +478,7 @@ class TabAttachment:
         self.standalone = standalone
         self.tab_source: Source | None = None
         self.rows, self.cols = rows, cols
+        self._render_rows: int | None = None
         self.instance = instance
         self.typing = self.progress = self.ready = self.closed = False
         self.client = directory.client(session)
@@ -540,7 +554,25 @@ class TabAttachment:
             target = await self._verify()
             if isinstance(self.client, modern.PaneClient):
                 return data
-            return target.content(data, self.rows)
+            return self._content(target, data)
+
+    def _content(self, target: Target, data: bytes) -> bytes:
+        if not self.standalone:
+            return target.content(data, min(target.rows, self.rows))
+        # Cached layout metadata lags a resize. Cropping a taller repaint to
+        # the old height erases the prompt and the incremental echoes after it.
+        # A desktop client can also cap the display below our requested size.
+        # Use the actual repaint for clipping only, after target verification.
+        # The reader can coalesce several renders into one batch.
+        first, *redraws = data.split(_REDRAW)
+        parts = [
+            target.content(first, min(self._render_rows or target.rows, self.rows))
+        ]
+        for redraw in redraws:
+            self._render_rows = _redraw_rows(redraw)
+            height = min(self._render_rows or target.rows, self.rows)
+            parts.append(_REDRAW + target.content(redraw, height))
+        return b"".join(parts)
 
     async def send_input(self, data: str) -> None:
         if not self.typing or not self.live() or len(data) > 16384:

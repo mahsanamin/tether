@@ -256,22 +256,31 @@ terminal size. Refreshing the page or choosing **Reload the app** returns
 you to the same running session and Zellij tab. A hidden page waits until
 you bring it back. Switching away from that session cancels the return.
 
-If the tab closed, changed or cannot be verified, Tether stops the
-connection before sending any keys. Open the session again to choose
-a tab. A connector restart clears its saved whole-session focus.
+If tab IDs temporarily disappear, Tether pauses input and waits for the
+same verified tab. If the tab closed or changed, choose another in **Tabs**.
+A connector restart clears its saved whole-session focus.
 
-Typing starts off. **Enable typing** turns it on for one connection.
+Typing starts off. **Enable typing** is on the left of the terminal toolbar
+on phones and desktops. Choose **Typing on** to turn it off. Either choice
+sticks to the running session you selected in this browser tab, even with
+the default off. Switching Zellij tabs, switching apps, reconnecting and
+refreshing all wait for a verified match before restoring typing. Switching
+sessions or opening a link in a new browser tab leaves that choice behind.
+
+On a short phone screen, **Recent** gives way to the terminal. **Tabs** and
+**Full screen** stay visible. Find **Switch session** and photo and chat
+actions in **More**. A phone waits for a tap to show its keyboard.
+
+While reconnecting, typing pauses and the phone's unsent line stays read
+only. Check the live prompt before retyping anything you sent. Text may
+already have arrived, and Tether never sends it again. Refreshing the page
+or switching sessions or Zellij tabs clears unsent text.
+
 Check **Start with typing on** in **Sessions** to type when you choose a
 running session or create a new one on this browser. Checking it in **More**
 also enables typing now in the running session you opened in **Terminals**.
-
-With the setting on, switching apps, reconnecting or refreshing restores
-typing only for the same verified session you chose in this browser tab.
-Choose **Typing on** to turn it off for this view, including after a refresh.
-A refresh discards unsent text and never sends keys. A phone waits for a
-tap to show its keyboard. Room tabs, Git prompt inspections, resumed sessions
-and sessions opened to share a photo start view only. Agent progress stays
-read only.
+Room tabs, Git prompt inspections, resumed sessions and sessions opened to
+share a photo start view only. Agent progress stays read only.
 
 ### Switch Zellij tabs
 

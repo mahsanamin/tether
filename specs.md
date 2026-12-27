@@ -582,16 +582,24 @@ entries and omit the flag. Room pins and agents always use that original
 list, which still requires unique titles and at most 50 tab names.
 Both routes require matching `term_tab_ready` and `term_opened` replies,
 with no `viewer` on a scoped attach. A removed or changed target ends
-the stream. The browser never substitutes a different tab or sends
-navigation keys.
+the stream. When a report temporarily omits tab IDs, the standalone
+viewer pauses and waits for the exact target to return. A reported
+replacement or disabled target cancels automatic return. The browser
+never substitutes a different tab or sends navigation keys.
+
+On 0.43.1, cached layout dimensions can lag a resize. After verifying
+the target, the standalone connector uses the height of a complete native
+redraw to exclude Zellij's bars from that redraw and subsequent updates.
+Another viewer can limit the actual height. A cursor move alone cannot
+expand the visible region. Terminal clear sequences still pass through.
 
 The page remembers confirmed choices per computer, registration and
 session. Reload carries the tab ID in the one-use viewer record and
 requires a fresh match. **Show full session** clears the choice and
 explicitly opens the ordinary viewer. Both directions keep full screen,
 clear unsent text and preserve the current typing choice after verification.
-A manual grant carried through an explicit switch stays local to that
-view and does not change the browser preference.
+An explicit typing choice stays local to the active session in this
+browser tab and does not change the browser preference.
 
 **New tab.** A direct connector offers `create_tabs` with
 `--allow-new-tabs` or `--allow-new-terminals`. Only the latter enables
@@ -636,24 +644,34 @@ explicit standalone selection of a running session or a confirmed new
 terminal can apply it. Checking it in **More** also enables typing on
 that verified stream. A storage update from another page cannot grant typing.
 
-The page remembers the choice separately from the stream. On reload, a
+The page distinguishes manual on, off and a grant from the default.
+Manual on works even with the default off. Manual off persists with the
+default on. Opting out of the default cancels future automatic grants
+without interrupting a live grant. On reload, a
 one-use `sessionStorage` record binds the previous choice to the viewer,
 address and session identity. Reloading a preview or reloading without
 that record opens the session with typing off. Reloading discards drafts
 and never replays input or management requests. On return or reconnect,
 the browser waits for a unique running match, fresh room state and the
 matching `term_opened` in any order before requesting typing once for the
-new stream. It checks the computer and session names plus any connector
+visible, active stream. It checks the computer and session names plus any connector
 generation, pairing ID, photo epoch and managed session ID. Name-only
 connectors cannot distinguish replacements never observed leaving the list.
-Manual off, opting out, switching sessions, session changes or management cancel
-restoration. Room tabs, Git prompt inspections, resumed sessions and photo
+Switching sessions, session changes or management cancel restoration.
+Room tabs, Git prompt inspections, resumed sessions and photo
 attachments get no automatic grant. No input is replayed. Only a desktop
 terminal that held focus can regain it on return.
 If an open stream becomes agent progress, the browser revokes its typing
-grant. On a passive return to the same session, the browser can restore
-unsent text from the phone input box. The draft lives only in memory and
-is cleared on a switch, identity change or disconnect.
+grant.
+
+During a passive interruption the standalone viewer keeps full screen,
+the previous display marked inactive and an unsent phone line in memory.
+Input stays disabled until verified. A replacement stream gets a fresh
+terminal parser and a visible status until output arrives. Events from
+superseded sockets or streams cannot reset the current view. Switching
+targets, reloading or losing the verified identity clears the draft.
+Short mobile viewports keep typing, Tabs and full screen on one row.
+The browser skips transient fits below the relay minimum of 10 by 5 cells.
 
 **Terminal text.** In Terminals and room tabs, an ordinary mouse drag
 selects text locally in xterm, even when Zellij requests mouse reports.

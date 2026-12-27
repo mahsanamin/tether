@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=75"></script>
-    <meta name="app-version" content="75" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=75" />
-    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=75" />
-    <link rel="manifest" href="/manifest.webmanifest?v=75" crossorigin="use-credentials" />
+    <script src="/appearance.js?v=76"></script>
+    <meta name="app-version" content="76" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=76" />
+    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=76" />
+    <link rel="manifest" href="/manifest.webmanifest?v=76" crossorigin="use-credentials" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=75" />
-    <link rel="stylesheet" href="/style.css?v=75" />
-    <link rel="stylesheet" href="/rooms.css?v=75" />
-    <link rel="stylesheet" href="/workspace.css?v=75" />
-    <link rel="stylesheet" href="/conversation.css?v=75" />
-    <link rel="stylesheet" href="/terminals.css?v=75" />
-    <link rel="stylesheet" href="/members.css?v=75" />
-    <link rel="stylesheet" href="/files.css?v=75" />
-    <link rel="stylesheet" href="/reports.css?v=75" />
-    <link rel="stylesheet" href="/reply.css?v=75" />
-    <link rel="stylesheet" href="/photos.css?v=75" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=76" />
+    <link rel="stylesheet" href="/style.css?v=76" />
+    <link rel="stylesheet" href="/rooms.css?v=76" />
+    <link rel="stylesheet" href="/workspace.css?v=76" />
+    <link rel="stylesheet" href="/conversation.css?v=76" />
+    <link rel="stylesheet" href="/terminals.css?v=76" />
+    <link rel="stylesheet" href="/members.css?v=76" />
+    <link rel="stylesheet" href="/files.css?v=76" />
+    <link rel="stylesheet" href="/reports.css?v=76" />
+    <link rel="stylesheet" href="/reply.css?v=76" />
+    <link rel="stylesheet" href="/photos.css?v=76" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -919,7 +919,9 @@
               <div id="term-tabs-list" role="group" aria-label="Session tabs"></div>
               <button id="term-tabs-session" class="term-btn" type="button" hidden>Show full session</button>
             </dialog>
-            <div id="term-screen" class="term-screen"></div>
+            <div id="term-screen" class="term-screen">
+              <div id="term-interruption" role="status" hidden></div>
+            </div>
             <form id="term-text" autocomplete="off" hidden>
               <input id="term-line" maxlength="4000" aria-label="Text for this terminal" placeholder="Text for this terminal" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="send" />
               <button id="term-send" class="term-btn" title="Types the text. Press Enter below to run it.">Send text</button>
@@ -1111,8 +1113,8 @@
         <button type="button" class="term-btn" id="photo-share" disabled>Share photos</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=75"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=75"></script>
-    <script type="module" src="/app.js?v=75"></script>
+    <script src="/vendor/xterm/xterm.js?v=76"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=76"></script>
+    <script type="module" src="/app.js?v=76"></script>
   </body>
 </html>
