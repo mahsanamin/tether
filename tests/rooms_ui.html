@@ -80,7 +80,11 @@ async function check(width, theme) {
       socket = this;
       queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
     }
-    send(data) { sent.push(JSON.parse(data)); }
+    send(data) {
+      const f = JSON.parse(data);
+      if (f.type === "ping") return receive("pong", {});
+      sent.push(f);
+    }
   };
   const script = doc.createElement("script");
   script.type = "module";
@@ -388,6 +392,23 @@ async function check(width, theme) {
       viewport({scale:1, height:w.innerHeight});
       await tick();
       assert(!root.hasAttribute("data-keyboard") && shown(), "keyboard closed");
+      viewport({height:0, offsetTop:w.innerHeight});
+      await tick();
+      assert(layout.offsetHeight > 0 && layout.getBoundingClientRect().top === 0, "a zero viewport cannot hide the app");
+      pageHidden = true;
+      doc.dispatchEvent(new w.Event("visibilitychange"));
+      viewport({height:0});
+      Object.assign(vv, {height:w.innerHeight - 220, offsetTop:0});
+      pageHidden = false;
+      doc.dispatchEvent(new w.Event("visibilitychange"));
+      await tick();
+      assert(layout.offsetHeight === vv.height && root.hasAttribute("data-keyboard"), "return refits even without a resize event");
+      Object.assign(vv, {height:w.innerHeight, offsetTop:300});
+      w.dispatchEvent(new w.Event("pageshow"));
+      await tick();
+      assert(layout.offsetHeight === w.innerHeight && layout.getBoundingClientRect().top === 0
+        && !root.hasAttribute("data-keyboard"), "restored page rejects stale keyboard offsets");
+      viewport({offsetTop:0});
       hist.scrollTop = 0;
       await tick();
       viewport({height:w.innerHeight - 300});

@@ -1,6 +1,16 @@
 // Small helpers shared by the Rooms modules.
 
 export const el = id => document.getElementById(id);
+
+// Mobile browsers can briefly report a collapsed viewport or a keyboard
+// offset from the previous orientation. Never size the app to that rectangle.
+export function visibleViewport() {
+  const v = window.visualViewport;
+  if (!v || Math.abs(v.scale - 1) > 0.01 || !(innerHeight > 0) || !(v.height > 0)) return null;
+  const height = Math.min(innerHeight, v.height);
+  return { height, top: Math.max(0, Math.min(v.offsetTop || 0, innerHeight - height)) };
+}
+
 export function node(tag, text, cls) {
   const item = document.createElement(tag);
   if (text != null) item.textContent = text;

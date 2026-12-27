@@ -345,17 +345,28 @@ Every frame is JSON:
 | `user_message` | `{ text, attachment_ids[] }` | a new message (any of text/voice/image) |
 | `subscribe` | `{ session_id }` | switch the live feed to another session |
 | `cancel` | `{ task_id }` | abort an in-flight task |
-| `ping` | `{}` | keepalive |
+| `ping` | `{}` | check the admitted UI connection |
 
 ### Server to UI client
 
 | type | payload | meaning |
 |---|---|---|
 | `welcome` | `{ legacy, terminals, pairing? }` plus `session_id, sessions[], voice, widgets[], routines` in legacy mode | accepted, here is your context (`routines` is `{ count, names[] }`, `terminals` is the `term_machines` list) |
+| `pong` | `{}` | reply only to the admitted UI that sent `ping` |
 | `routines` | `{ count, names[] }` | the routines listening right now changed (one registered or left) |
 | `message_appended` | `{ message_id, role, content, attachments[], ts }` | a user or routine message landed in the session |
 | `task_status` | `{ task_id, state, claimed_by? }` | lifecycle update for a task |
 | `error` | `{ code, message }` | rejected frame or server error |
+
+The visible browser allows 15 seconds to connect and receive `welcome`.
+It probes 20 seconds after each successful check and 250 ms after returning
+to the foreground, restoring a cached page or coming online. It waits eight
+seconds for `pong`. For older relays, a socket that has never returned
+`pong` gets five more seconds for `term_list` to return `term_machines`.
+On failure the browser retires the socket without waiting for a close
+event. Retries start at 1.5 seconds and double up to 15 seconds until
+`welcome`. Checks pause while hidden. A missing initial `rooms_state`
+retries only the read every 15 seconds while visible.
 
 ### Routine client to server
 
@@ -670,8 +681,22 @@ Input stays disabled until verified. A replacement stream gets a fresh
 terminal parser and a visible status until output arrives. Events from
 superseded sockets or streams cannot reset the current view. Switching
 targets, reloading or losing the verified identity clears the draft.
+
+An open without a reply for 15 seconds gets one automatic retry on a
+fresh connection. This also bounds a wait behind a superseded request
+because `term_error` has no target. A second timeout or a refused attachment
+offers **Reconnect** for the verified target. If eight seconds pass after
+`term_opened` without a completed nonempty xterm write, the browser pauses
+typing and offers **Reconnect** without closing the stream. Input may
+already have arrived. A late write can confirm the current stream. A
+replacement must produce output before typing can resume after this
+timeout. Subsequent silence never triggers a retry. A room retry also
+requires the same open room, agent and live pin, and starts view only.
+
 Short mobile viewports keep typing, Tabs and full screen on one row.
-The browser skips transient fits below the relay minimum of 10 by 5 cells.
+The browser ignores collapsed visual viewports and clamps stale offsets.
+It retries a transient fit below 10 by 5 cells and repaints on return or
+resize even when the grid is unchanged. Only a changed grid sends a resize.
 
 **Terminal text.** In Terminals and room tabs, an ordinary mouse drag
 selects text locally in xterm, even when Zellij requests mouse reports.

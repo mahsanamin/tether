@@ -35,7 +35,11 @@ async function check(width, theme) {
       socket = this;
       queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
     }
-    send(data) { sent.push(JSON.parse(data)); }
+    send(data) {
+      const f = JSON.parse(data);
+      if (f.type === "ping") return receive("pong", {});
+      sent.push(f);
+    }
   };
   const script = doc.createElement("script");
   script.type = "module";

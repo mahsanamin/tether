@@ -64,6 +64,7 @@ async function browser(width, theme) {
     }
     send(data) {
       const f = JSON.parse(data);
+      if (f.type === "ping") return receive("pong", {});
       b.sent.push(f);
     }
   };
@@ -204,6 +205,7 @@ async function check(theme) {
   });
   main.status = "open";
   for (const a of [codex, claude, twin]) delete a.usage;
+  for (const b of both) await b.connect();
   await each("older server", b => { b.unfold(codex); assert(!b.doc.querySelector(".agent-usage") && b.card(codex).querySelector(".agent-details dl"), "an older server shows the other details only"); });
   for (const b of both) eq([b.writes(), b.calls], [[], []], "no action, request, clipboard or window");
 }

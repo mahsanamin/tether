@@ -273,6 +273,8 @@ class Hub:
         if self._auth_required() and ws not in self.ui:
             return  # ignore everything until admitted
         if type_ == P.PING:
+            if ws in self.ui:
+                await self._send(ws, P.frame(P.PONG))
             return
         if isinstance(type_, str) and type_.startswith("pair_"):
             if ws in self.ui:

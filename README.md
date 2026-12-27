@@ -91,8 +91,10 @@ connector, add `--allow-new-tabs` for tabs only. The existing
 Use **Enable typing** at the left of the terminal toolbar. Choose **Typing
 on** to turn it off. Either choice stays with this session in this browser
 tab across Zellij tab switches, app changes, reconnects and reloads. Tether
-checks the session before restoring typing. During a reconnect, check the
-terminal before retyping. Text already sent may still be there.
+checks the session before restoring typing. If a terminal opens without
+output, typing pauses after eight seconds. Choose **Reconnect** in the
+terminal to keep your unsent line. Check the prompt before retyping.
+Text already sent may still be there.
 
 **Start with typing on** sets the default for running sessions you open,
 including from a link. Checking it in **More** also enables typing in the

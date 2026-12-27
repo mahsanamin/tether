@@ -276,6 +276,12 @@ only. Check the live prompt before retyping anything you sent. Text may
 already have arrived, and Tether never sends it again. Refreshing the page
 or switching sessions or Zellij tabs clears unsent text.
 
+If the terminal fails to open or shows **No output yet** after eight
+seconds, choose **Reconnect** in the terminal. You can also wait for the
+first output if you expect the program to be quiet. Reconnect checks the
+same session and tab again. A terminal opened from a room returns view
+only. Once output arrives, a quiet prompt can stay open indefinitely.
+
 Check **Start with typing on** in **Sessions** to type when you choose a
 running session or create a new one on this browser. Checking it in **More**
 also enables typing now in the running session you opened in **Terminals**.

@@ -1,10 +1,10 @@
-import { createRooms } from "./rooms.js?v=76";
+import { createRooms } from "./rooms.js?v=77";
 // tether chat client. One WebSocket, multiple sessions, images, voice notes,
 // live render, auto-reconnect. tether runs no LLM: this just sends and renders.
 
-import { createTerminals } from "./terminals.js?v=76";
-import { copyText, createAddress, linkTo, pageLink } from "./links.js?v=76";
-import { ensureSession, serveOrigin } from "./signin.js?v=76";
+import { createTerminals } from "./terminals.js?v=77";
+import { copyText, createAddress, linkTo, pageLink } from "./links.js?v=77";
+import { ensureSession, serveOrigin } from "./signin.js?v=77";
 
 const proto = location.protocol === "https:" ? "wss" : "ws";
 
@@ -421,12 +421,7 @@ on(micBtn, "click", async () => {
       if (!att) return;
       const text = voiceMode === "browser" ? recTranscript.trim() : "";
       if (!text) addMessage("system", "voice note sent, transcribing...");
-      ws.send(
-        JSON.stringify({
-          type: "user_message",
-          payload: { text, attachment_ids: [att.id] },
-        }),
-      );
+      wsSend("user_message", { text, attachment_ids: [att.id] });
     };
     recorder.start();
     micBtn.classList.add("recording");
@@ -462,15 +457,8 @@ function autogrow() {
 on(form, "submit", (e) => {
   e.preventDefault();
   const text = input.value.trim();
-  if ((!text && pendingAttachments.length === 0) || !ws || ws.readyState !== WebSocket.OPEN) {
-    return;
-  }
-  ws.send(
-    JSON.stringify({
-      type: "user_message",
-      payload: { text, attachment_ids: pendingAttachments.map((a) => a.id) },
-    }),
-  );
+  if (!text && !pendingAttachments.length) return;
+  if (!wsSend("user_message", { text, attachment_ids: pendingAttachments.map(a => a.id) })) return;
   input.value = "";
   autogrow();
   pendingAttachments = [];
@@ -510,9 +498,7 @@ function widgetHeaders(extra) {
 }
 
 function sendWidget(command) {
-  if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: "user_message", payload: { text: command } }));
-  }
+  wsSend("user_message", { text: command });
 }
 
 async function deleteWidget(id) {
@@ -639,9 +625,7 @@ function requestHelp() {
   note.className = "wb-note";
   note.textContent = `reading ${base} --help ...`;
   wbFields.appendChild(note);
-  if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: "help_request", payload: { command: base } }));
-  }
+  wsSend("help_request", { command: base });
 }
 
 function stripFences(t) {
@@ -1055,9 +1039,7 @@ function addRetry(taskId) {
   btn.className = "retry-btn";
   btn.textContent = "Retry";
   btn.addEventListener("click", () => {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "redispatch", payload: { task_id: taskId } }));
-    }
+    wsSend("redispatch", { task_id: taskId });
   });
   el.appendChild(btn);
   messagesEl.appendChild(el);
@@ -1092,9 +1074,7 @@ function handleTaskStatus(p) {
 }
 
 on(stopBtn, "click", () => {
-  if (currentTaskId && ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: "cancel", payload: { task_id: currentTaskId } }));
-  }
+  if (currentTaskId) wsSend("cancel", { task_id: currentTaskId });
 });
 
 // ---------- directory picker (/d): type a path or click to navigate ----------
@@ -1368,15 +1348,25 @@ on(addTapBtn, "click", () => {
 
 // ---------- views: chats and terminals ----------
 function wsSend(type, payload) {
-  if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type, payload }));
-    return true;
+  const socket = ws;
+  if (!socket || (!socketOpen && type !== "hello")) return false;
+  if (socket.readyState === WebSocket.OPEN) {
+    try {
+      socket.send(JSON.stringify({ type, payload }));
+      return true;
+    } catch {
+      // This send may have reached the peer. Never queue or repeat it.
+    }
   }
+  // Finish the caller's state change before resetting the views.
+  queueMicrotask(() => recover(socket));
+  return false;
 }
 
 const address = createAddress(display, () => rooms.feedback());
 const terms = createTerminals({
   send: wsSend,
+  reconnect: () => recover(ws),
   onPicked: closeSidebar,
   address, navigate, showView,
   openLive,
@@ -1478,28 +1468,103 @@ for (const ex of document.querySelectorAll(".example")) {
 }
 
 // ---------- websocket ----------
-let reconnect;
+// A suspended browser can keep reporting OPEN long after the route is gone.
+// Check the relay, independent of how much output a terminal produces.
+let reconnect, starting = false, retryDelay = 1500;
+let watch, awaiting, knowsPong;
+function stopWatch() {
+  clearTimeout(watch);
+  watch = awaiting = null;
+}
+function checkAfter(ms, check) {
+  clearTimeout(watch);
+  if (document.hidden) return;
+  const socket = ws;
+  const timer = watch = setTimeout(() => {
+    if (socket === ws && timer === watch && !document.hidden) check(socket);
+  }, ms);
+}
+function probe() {
+  awaiting = "pong";
+  checkAfter(8000, socket => {
+    if (knowsPong) return recover(socket);
+    // Older relays ignore ping but answer a read-only inventory request.
+    awaiting = "term_machines";
+    checkAfter(5000, recover);
+    wsSend("term_list", {});
+  });
+  wsSend("ping", {});
+}
+function healthy() {
+  awaiting = null;
+  checkAfter(20000, probe);
+}
+function retry(delay = retryDelay) {
+  retryDelay = Math.min(15000, delay * 2);
+  reconnect = setTimeout(() => { if (!document.hidden) connect(); }, delay);
+}
+function disconnect(socket) {
+  if (socket !== ws || reconnect) return;
+  stopWatch();
+  socketOpen = false;
+  retry();
+  terms.reset();
+  rooms.reset();
+  renderStatus();
+}
+function recover(socket) {
+  if (!socket || socket !== ws || reconnect) return;
+  disconnect(socket);
+  // A close event might never come. Retire this socket before asking it
+  // to close, so its callbacks cannot affect the next connection.
+  ws = null;
+  socket.close();
+}
 async function connect() {
+  if (starting) return;
+  clearTimeout(reconnect);
   reconnect = null;
-  if (serveOrigin && !(await ensureSession())) {
+  ws = null;
+  starting = true;
+  const allowed = !serveOrigin || await ensureSession();
+  starting = false;
+  if (!allowed) {
     statusPill.textContent = "Check Tailscale";
-    reconnect = setTimeout(connect, 15000);
+    retry(15000);
     return;
   }
-  const socket = ws = new WebSocket(`${proto}://${location.host}/ws/ui`);
+  try {
+    ws = new WebSocket(`${proto}://${location.host}/ws/ui`);
+  } catch {
+    return retry();
+  }
+  const socket = ws;
+  knowsPong = false;
+  checkAfter(15000, recover); // Includes CONNECTING and waiting for welcome.
 
   socket.addEventListener("open", () => {
     if (socket !== ws) return;
-    socketOpen = true;
-    renderStatus();
-    socket.send(JSON.stringify({ type: "hello", payload: { token } }));
+    wsSend("hello", { token });
   });
 
   socket.addEventListener("message", (ev) => {
-    if (socket !== ws) return;
+    if (socket !== ws || socket.readyState !== WebSocket.OPEN) return;
     const f = JSON.parse(ev.data);
     const p = f.payload || {};
+    if (!socketOpen && f.type !== "welcome" && f.type !== "error") return;
+    if (f.type === "pong") {
+      knowsPong = true;
+      if (awaiting) healthy();
+      return;
+    }
+    if (awaiting === "term_machines" && f.type === awaiting) healthy();
     if (f.type === "welcome") {
+      clearTimeout(reconnect);
+      reconnect = null;
+      retryDelay = 1500;
+      socketOpen = true;
+      healthy();
+      renderStatus();
       legacy = !!p.legacy;
       document.body.classList.toggle("terminal-only", !legacy);
       sessions = legacy ? p.sessions || [] : [];
@@ -1548,14 +1613,8 @@ async function connect() {
     }
   });
 
-  socket.addEventListener("close", () => {
-    if (socket !== ws) return;
-    socketOpen = false;
-    terms.reset();
-    rooms.reset();
-    renderStatus();
-    reconnect = setTimeout(connect, 1500);
-  });
+  socket.addEventListener("error", () => recover(socket));
+  socket.addEventListener("close", () => disconnect(socket));
 }
 
 if (serveOrigin && history.state?.tetherLogin) history.replaceState(null, "");
@@ -1590,22 +1649,20 @@ async function checkForUpdate() {
   }
 }
 async function wake() {
-  if (serveOrigin) {
-    if (reconnect) {
-      clearTimeout(reconnect);
-      connect();
-    }
-    if (!(await ensureSession())) return;
-  }
+  if (document.hidden) return;
+  if (reconnect || !ws) connect();
+  else if (ws.readyState > WebSocket.OPEN) recover(ws);
+  else if (!socketOpen && !watch) checkAfter(15000, recover);
+  else if (socketOpen && !awaiting) checkAfter(250, probe);
+  if (serveOrigin && !(await ensureSession())) return;
   checkForUpdate();
 }
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) wake();
+  if (document.hidden) stopWatch();
+  else wake();
 });
-if (serveOrigin) {
-  addEventListener("online", wake);
-  addEventListener("pageshow", event => { if (event.persisted) wake(); });
-}
+addEventListener("online", wake);
+addEventListener("pageshow", event => { if (event.persisted) wake(); });
 
 // No service worker. /sw.js is now a one-time kill switch that removes any worker
 // a previous version registered; we never register one here, so assets are always

@@ -5,12 +5,19 @@
 #term-name:empty, #term-pane:empty, #term-note:empty {display:none}
 #term-view .term-label:has(#term-pane:empty):has(#term-note:empty) {display:none}
 /* Contain xterm's previous dimensions until the resize observer refits it. */
-#term-view #term-screen {position:relative;overflow:clip}
+#term-screen {position:relative;overflow:clip}
 #term-interruption {
   position:absolute;z-index:4;top:50%;left:50%;transform:translate(-50%,-50%);
   width:max-content;max-width:94%;padding:8px 12px;text-align:center;overflow-wrap:anywhere;
   color:var(--text);background:var(--surface);border:1px solid var(--warn);border-radius:8px;
   font-size:14px;font-weight:550;pointer-events:none;
+}
+#term-interruption:has(#term-retry:not([hidden])) {
+  display:flex;align-items:center;justify-content:center;gap:8px;max-height:100%;overflow:auto;
+  pointer-events:auto;
+}
+#term-retry {
+  min-height:44px;background:var(--accent);color:var(--accent-ink);font-weight:650;
 }
 #term-screen .xterm[inert] {opacity:.5}
 .term-context,.term-controls {display:contents}

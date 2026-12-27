@@ -1,8 +1,8 @@
 // Rooms can show one agent at a time. A session-only link has no authority
 // to attach a tab. The owner must choose and save its target first.
-import { button, el, node, options } from "./dom.js?v=76";
-import { itemKey } from "./links.js?v=76";
-import { sameTab } from "./room-tabs.js?v=76";
+import { button, el, node, options } from "./dom.js?v=77";
+import { itemKey } from "./links.js?v=77";
+import { sameTab } from "./room-tabs.js?v=77";
 
 export function agentTab(a, progress) {
   return {
@@ -77,7 +77,12 @@ export function createDock(ctx) {
     detach("Choose an agent to view its terminal.");
     if (t && ctx.online() && listed(t)) {
       attached = t;
-      terms.open(t.machine, t.session, null, { ...t, detach: release });
+      terms.open(t.machine, t.session, null, {
+        ...t, detach: release,
+        valid: () => attached === t && !dock.hidden && ctx.viewing() && ctx.online()
+          && ctx.room()?.id === r.id && ctx.isOpen(ctx.room())
+          && targets(ctx.room()).some(item => key(item) === key(t)) && listed(t),
+      });
     } else if (t) {
       empty.textContent = t.progress ? "Progress is unavailable. Check the chat for the result."
         : t.label + " is unavailable. Check the computer and tab, or change the tab under Agents.";

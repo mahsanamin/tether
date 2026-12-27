@@ -10,7 +10,7 @@ iframe {flex:none;border:0;height:844px;display:block}
 <div id="result">Running…</div>
 <div id="cases"></div>
 <script type="module">
-import { quoted, quoteText } from "/web/turns.js?v=76";
+import { quoted, quoteText } from "/web/turns.js?v=77";
 const result = document.querySelector("#result");
 const source = await (await fetch("/web/index.html")).text();
 const assert = (ok, label) => { if (!ok) throw Error(label); };
@@ -61,7 +61,11 @@ async function check(width, theme) {
       socket = this;
       queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
     }
-    send(data) { sent.push(JSON.parse(data)); }
+    send(data) {
+      const f = JSON.parse(data);
+      if (f.type === "ping") return receive("pong", {});
+      sent.push(f);
+    }
   };
   const make = (id, title, messages, extra = {}) => ({purpose:"general",brief:"",source_url:"",machine:"",project:"",intent:"",context:"",now:"",next:"",links:[],outcomes:[],revision:0,status:"open",terminals:[],
     live_source:null,read_id:null,id,title,agents:[],messages,members:[],agent_requests:[], ...extra});

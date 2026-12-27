@@ -23,6 +23,7 @@ PING = "ping"
 
 # server -> UI client
 WELCOME = "welcome"
+PONG = "pong"
 MESSAGE_APPENDED = "message_appended"
 TASK_STATUS = "task_status"
 SESSIONS = "sessions"

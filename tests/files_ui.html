@@ -184,6 +184,7 @@ async function check(width, theme) {
     }
     send(data) {
       const f = JSON.parse(data), {request_id, room_id} = f.payload;
+      if (f.type === "ping") return receive("pong", {});
       sent.push(f);
       if (f.type === "rooms_list" && sent.some(s => s.type === "hello") && rooms.length) queueMicrotask(announce);
       if (["room_note", "room_send"].includes(f.type)) queueMicrotask(() => {
