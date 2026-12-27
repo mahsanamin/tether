@@ -2384,40 +2384,138 @@ async function storageOff(theme) {
 }
 
 async function mobileScroll(theme) {
-  const a = await browser(serverFor(true), 390, theme), {w, click} = a;
-  click("nav-terms");
-  a.global("build", "studio");
-  click("term-type");
-  const stream = [...a.streams.keys()][0];
-  a.receive("term_output", {stream, data:btoa("\x1b[?1003h\x1b[?1006h")});
-  await new Promise(resolve => w.requestAnimationFrame(() => w.requestAnimationFrame(resolve)));
-  const grid = a.doc.querySelector("#term-screen .xterm-screen");
-  const bounds = grid.getBoundingClientRect();
-  function touch(type, dy, fingers = 1) {
-    const event = new w.Event(type, {bubbles:true, cancelable:true});
-    const point = {identifier:1, clientX:bounds.left + 20, clientY:bounds.top + 45 + dy};
+  const server = serverFor(true), build = server.host("studio").sessions[0];
+  build.session_tabs = build.room_tabs;
+  const a = await browser(server, 390, theme), {w, click, el, shown, doc} = a;
+  const Terminal = w.Terminal, history = el("term-history-text");
+  let term;
+  w.Terminal = class extends Terminal {
+    constructor(options) { super(options); term = this; }
+  };
+  const write = async data => {
+    const stream = [...a.streams.keys()][0];
+    a.receive("term_output", {stream, data:btoa(String.fromCharCode(...new TextEncoder().encode(data)))});
+    await new Promise(resolve => term.write("", resolve));
+  };
+  const grid = () => term.element.querySelector(".xterm-screen");
+  function touch(type, dy, fingers = 1, dx = 0, cancelable = true) {
+    const bounds = grid().getBoundingClientRect();
+    const event = new w.Event(type, {bubbles:true, cancelable});
+    const point = {identifier:1, clientX:bounds.left + 20 + dx, clientY:bounds.top + 45 + dy};
     Object.assign(event, {touches:Array(fingers).fill(point), changedTouches:[point]});
-    grid.dispatchEvent(event);
+    grid().dispatchEvent(event);
     return event.defaultPrevented;
   }
-  function swipe(dy, fingers = 1) {
+  function swipe(dy, fingers = 1, dx = 0) {
     touch("touchstart", 0, fingers);
-    const consumed = touch("touchmove", dy, fingers);
+    const consumed = touch("touchmove", dy, fingers, dx);
     touch("touchend", dy, 0);
     return consumed;
   }
-  assert(!swipe(3) && !swipe(55, 2) && !a.keys.length, "leave taps and pinch zoom alone");
+  const guarded = () => doc.documentElement.hasAttribute("data-terminal-scroll");
+  const mouse = "\x1b[?1003h\x1b[?1006h", alt = "\x1b[?1049h";
+  const lines = (label, count, first = 0) => Array.from({length:count}, (_,i) => label + (first + i)).join("\r\n");
+  const paint = () => new Promise(resolve => w.requestAnimationFrame(() => w.requestAnimationFrame(resolve)));
+  click("nav-terms");
+  assert(!guarded(), "the picker keeps normal page gestures");
+  a.global("build", "studio");
+  click("term-type");
+  await write(alt + mouse);
+  await paint();
+  assert(guarded() && !swipe(3) && !swipe(55, 2) && !swipe(15, 1, 50) && !a.keys.length, "leave taps, pinch and horizontal movement alone");
   Object.defineProperty(w.visualViewport, "scale", {configurable:true, value:2});
-  assert(!swipe(50) && !a.keys.length, "allow a zoomed page to pan");
+  w.visualViewport.dispatchEvent(new w.Event("resize"));
+  assert(!guarded() && !swipe(50) && !a.keys.length, "allow a zoomed page to pan");
   delete w.visualViewport.scale;
+  w.visualViewport.dispatchEvent(new w.Event("resize"));
   for (const dy of [55, -40]) {
     assert(swipe(dy), "vertical finger scroll is handled");
     const reports = a.keys.splice(0).map(k => k[2]);
     assert(reports.length && reports.length <= 6 && reports.every(data =>
       data.startsWith("\x1b[<" + (dy > 0 ? 64 : 65) + ";") && data.endsWith("M")), "wheel at the touched pane");
   }
+  touch("touchstart", 0);
   click("term-type");
-  assert(!swipe(55) && !a.keys.length, "a swipe never grants typing");
+  assert(!touch("touchmove", 45) && !a.keys.length, "a grant change cancels the old gesture");
+  await paint();
+  // A real Zellij redraw can keep the shell title and bottom border in
+  // place, replace the left edge and shift the middle five rows at a time.
+  const frame = first => "\x1b[H\x1b[2J" + ["shell", "│ROW_" + first,
+    lines(" ROW_", term.rows - 3, first + 1), "bottom border"].join("\r\n");
+  for (let i = 0; i <= 70; i += 5) await write(frame(i));
+  await write(frame(70));
+  await paint();
+  assert(term.buffer.active.type === "alternate" && !term.buffer.active.baseY, "no xterm scrollback in this view");
+  term.select(0, 0, 5);
+  assert(!swipe(55) && term.getSelection() === "shell", "a swipe leaves the active xterm selection alone");
+  term.clearSelection();
+  w.getSelection().selectAllChildren(el("term-note"));
+  assert(!swipe(55) && !shown("term-history"), "native selection takes precedence");
+  w.getSelection().removeAllRanges();
+  const before = a.sent.length;
+  touch("touchstart", 0);
+  assert(touch("touchmove", 15) && shown("term-history-live"), "view only opens a local, visibly paused screen");
+  const top = history.scrollTop;
+  touch("touchmove", 65, 1, 0, false);
+  assert(Math.abs(top - history.scrollTop - 50) <= 1, "the first drag continues pixel by pixel after a noncancelable move");
+  touch("touchcancel", 65, 0);
+  const frozen = history.textContent, position = history.scrollTop;
+  eq([...frozen.matchAll(/ROW_(\d+)/g)].map(m => Number(m[1])),
+    Array.from({length:70 + term.rows - 2}, (_,i) => i), "overlapping repaint rows appear exactly once in order");
+  await write(frame(75));
+  assert(history.textContent === frozen && history.scrollTop === position && a.viewOnly()
+    && !a.keys.length && a.sent.length === before, "reading stays put and sends no frame");
+  history.scrollTop = 0;
+  el("term-more").open = true;
+  click("term-copy");
+  assert(el("clipboard-text").value.includes("ROW_0") && !el("clipboard-text").value.includes("ROW_75"),
+    "copy reads the visible history, not the hidden live terminal");
+  click("clipboard-cancel");
+  click("term-history-live");
+  assert(!shown("term-history") && !history.textContent && !term.element.inert && a.viewOnly()
+    && term.buffer.active.getLine(1).translateToString(true).includes("ROW_75"), "return shows the latest live frame with typing still off");
+  assert(swipe(70) && shown("term-history"), "history can be opened again");
+  click("term-tabs");
+  el("term-tabs-list").firstElementChild.click();
+  assert(!history.textContent && !shown("term-history") && a.viewOnly() && a.last("term_open_tab").standalone,
+    "a different tab discards the reading view");
+  const pane = first => "\x1b[?25l\x1b[H\x1b[2J\x1b[3J" + lines("pane-", term.rows + 8, first);
+  await write(mouse + pane(0));
+  await write(pane(10));
+  await write(pane(10));
+  assert(swipe(65) && history.textContent === lines("pane-", term.rows + 18).replaceAll("\r", "")
+    && !a.keys.length, "a tall scoped pane keeps only its own observed rows");
+  click("term-type");
+  a.fill("term-line", "unsent");
+  assert(!shown("term-history") && swipe(40) && shown("term-history") && el("term-line").readOnly
+    && el("term-send").disabled && el("term-paste").disabled, "a scoped tab uses read-only history even with typing on");
+  el("term-keys").querySelector("button").click();
+  term.input("no blind keys");
+  assert(!a.keys.length && el("term-line").value === "unsent", "history blocks input and preserves the draft");
+  click("term-history-live");
+  assert(!el("term-line").readOnly && !el("term-send").disabled, "return restores the existing grant");
+  click("term-close");
+  assert(!guarded() && !history.textContent, "closing releases the root gesture guard");
+  click("nav-rooms");
+  a.room(R1);
+  click("show-terminals");
+  a.pick("@Designer");
+  await write(alt + mouse + lines("room-", 2200));
+  assert(swipe(60) && shown("term-history") && history.textContent.startsWith("room-200\n")
+    && history.textContent.endsWith("room-2199") && a.viewOnly() && !a.keys.length, "room alternate history is local and bounded");
+  assert(!JSON.stringify([...a.local,...a.session]).includes("room-2199"), "no saved terminal output");
+  a.pick("@reviewer");
+  assert(!shown("term-history") && !history.textContent, "switching room agents clears history");
+  await write(lines("normal-", 130));
+  assert(swipe(70) && history.textContent.startsWith("normal-0\n") && !history.textContent.includes("room-"),
+    "ordinary scrollback works in view only and stays separate");
+  history.dispatchEvent(new w.Event("touchstart"));
+  history.scrollTop = history.scrollHeight;
+  await paint();
+  assert(!shown("term-history") && !a.keys.length, "scrolling to the bottom returns to live");
+  swipe(75);
+  a.hide(true);
+  assert(!guarded() && !shown("term-history") && !history.textContent, "suspending a viewer forgets its text and gestures");
   a.gone();
 }
 
