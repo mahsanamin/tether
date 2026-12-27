@@ -2383,6 +2383,44 @@ async function storageOff(theme) {
   a.gone();
 }
 
+async function mobileScroll(theme) {
+  const a = await browser(serverFor(true), 390, theme), {w, click} = a;
+  click("nav-terms");
+  a.global("build", "studio");
+  click("term-type");
+  const stream = [...a.streams.keys()][0];
+  a.receive("term_output", {stream, data:btoa("\x1b[?1003h\x1b[?1006h")});
+  await new Promise(resolve => w.requestAnimationFrame(() => w.requestAnimationFrame(resolve)));
+  const grid = a.doc.querySelector("#term-screen .xterm-screen");
+  const bounds = grid.getBoundingClientRect();
+  function touch(type, dy, fingers = 1) {
+    const event = new w.Event(type, {bubbles:true, cancelable:true});
+    const point = {identifier:1, clientX:bounds.left + 20, clientY:bounds.top + 45 + dy};
+    Object.assign(event, {touches:Array(fingers).fill(point), changedTouches:[point]});
+    grid.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+  function swipe(dy, fingers = 1) {
+    touch("touchstart", 0, fingers);
+    const consumed = touch("touchmove", dy, fingers);
+    touch("touchend", dy, 0);
+    return consumed;
+  }
+  assert(!swipe(3) && !swipe(55, 2) && !a.keys.length, "leave taps and pinch zoom alone");
+  Object.defineProperty(w.visualViewport, "scale", {configurable:true, value:2});
+  assert(!swipe(50) && !a.keys.length, "allow a zoomed page to pan");
+  delete w.visualViewport.scale;
+  for (const dy of [55, -40]) {
+    assert(swipe(dy), "vertical finger scroll is handled");
+    const reports = a.keys.splice(0).map(k => k[2]);
+    assert(reports.length && reports.length <= 6 && reports.every(data =>
+      data.startsWith("\x1b[<" + (dy > 0 ? 64 : 65) + ";") && data.endsWith("M")), "wheel at the touched pane");
+  }
+  click("term-type");
+  assert(!swipe(55) && !a.keys.length, "a swipe never grants typing");
+  a.gone();
+}
+
 async function standaloneTabs(width, theme) {
   const s = serverFor(true);
   const tabs = Array.from({length:91}, (_, i) => ({
@@ -2600,6 +2638,7 @@ async function older(width, theme) {
 try {
   const theme = location.search === "?dark" ? "dark" : "light";
   const widths = [390, 900, 1440];
+  await mobileScroll(theme);
   await socketRecovery(theme);
   for (const width of [390,1440]) await streamRecovery(width, theme);
   for (const width of widths) await check(width, theme).catch(e => { e.message = width + ": " + e.message; throw e; });

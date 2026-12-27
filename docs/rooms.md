@@ -303,6 +303,12 @@ your current typing choice. The new view waits for confirmation before
 enabling input. Unsent text is cleared when you switch. Closing the list
 without switching keeps the draft.
 
+On a phone, swipe down over a pane to read older output and up to return
+to the latest lines. Zellij needs mouse reporting and **Typing on** in
+the full session. If you opened an individual tab, save any unsent text
+before choosing **Tabs** then **Show full session**. A pinned room tab
+cannot scroll Zellij history.
+
 The picker can show up to 200 tabs. A disabled row can say **Held**,
 **Exited**, **Floating pane**, **Split panes** or **Synchronized** when
 Zellij reports that condition. Otherwise it says **Unavailable**. Choose
