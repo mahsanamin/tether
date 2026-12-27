@@ -3,8 +3,8 @@
 // agents are matched by id, because a name can be used again. Nothing here is
 // a request, and nothing is guessed about whether a session is running. The one
 // live fact is an open wait, which holds only while this page is connected.
-import { providerName } from "./agents.js?v=80";
-import { sender } from "./turns.js?v=80";
+import { providerName } from "./agents.js?v=81";
+import { sender } from "./turns.js?v=81";
 
 const count = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 const alike = (a, b) => a.toLowerCase() === b.toLowerCase();

@@ -210,7 +210,7 @@ function deadlines(w) {
   const jobs = new Map(), set = w.setTimeout.bind(w), clear = w.clearTimeout.bind(w);
   let id = 0;
   w.setTimeout = (run, ms, ...args) => {
-    if (![250,1500,3000,5000,6000,8000,15000,20000].includes(ms)) return set(run, ms, ...args);
+    if (![250,1500,3000,5000,6000,8000,15000,20000,900000].includes(ms)) return set(run, ms, ...args);
     jobs.set(--id, {ms, run:() => run(...args)});
     return id;
   };
@@ -290,6 +290,7 @@ async function socketRecovery(theme) {
 async function streamRecovery(width, theme) {
   const s = serverFor(true), a = await browser(s, width, theme, {timed:true});
   const {clock, w, el, click, count, shown, last} = a;
+  const grace = width > 720 ? 900000 : 5000;
   const line = el("term-line"), retry = el("term-retry"), stream = () => [...a.streams.keys()][0];
   const Terminal = w.Terminal;
   let term;
@@ -339,8 +340,46 @@ async function streamRecovery(width, theme) {
   assert(!clock.has(8000) && stream() === live && !a.viewOnly() && count("hello") === 1,
     "a healthy quiet session needs no more output");
 
+  // A tab switch must not ask the connector to rediscover a working PTY.
+  const parser = term, before = count("term_close");
+  term.focus();
+  const sent = count("term_input");
+  for (let i = 0; i < 2; i++) {
+    a.hide(true);
+    a.hide(true);
+    assert(clock.has(grace) && stream() === live && term.element.inert && term.options.disableStdin
+      && a.viewOnly() && line.readOnly && el("term-type").disabled, "hide immediately suspends local and remote input");
+    eq(last("term_typing"), {stream:live,on:false}, "the retained stream loses its grant");
+    await output("\x1b[?1004h");
+    term.input("hidden");
+    el("term-keys").firstChild.click();
+    el("term-text").dispatchEvent(new w.Event("submit",{cancelable:true}));
+    await output("+" + i);
+    s.sync();
+    s.publish();
+    assert(a.viewOnly(), "background reports cannot restore typing");
+    a.hide(false);
+    assert(term === parser && !term.element.inert && !clock.has(grace) && count("term_close") === before
+      && stream() === live && count("term_open") === 2 && !shown("term-interruption")
+      && !a.viewOnly() && !line.readOnly && line.value === "local line" && el("term-open").hasAttribute("data-full"),
+      "return keeps the parser, live stream, typing choice, full screen and unsent line");
+    assert(el("term-screen").contains(a.doc.activeElement) === (width > 720) && count("term_input") === sent,
+      "return restores only desktop focus without focus reports or keys");
+  }
+  assert(term.buffer.active.getLine(0).translateToString(true) === "READY+0+1", "output continues on the same screen");
+  click("term-type");
+  const disabled = count("term_typing");
+  a.hide(true);
+  a.hide(false);
+  assert(a.viewOnly() && !el("term-type").disabled && count("term_typing") === disabled && stream() === live,
+    "a view-only return sends no grant");
+  click("term-type");
+
   // A refused reattachment keeps its error and draft through unrelated polls.
   a.hide(true);
+  clock.fire(grace);
+  assert(!stream() && count("term_close") === before + 1 && last("term_close").stream === live && a.viewOnly()
+    && term.element.inert && line.value === "local line", "a longer absence releases the terminal size exactly once");
   a.slow = true;
   a.hide(false);
   a.receive("term_error", {message:"Verification timed out"});
@@ -363,7 +402,11 @@ async function streamRecovery(width, theme) {
   const old = a.socket();
   a.hide(true);
   a.slow = true;
+  const now = w.Date.now;
+  w.Date.now = () => now() + grace + 1;
   a.hide(false);
+  w.Date.now = now;
+  assert(!clock.has(grace) && last("term_close").stream === quiet && !stream(), "a frozen background timer expires on return");
   clock.fire(250);
   clock.fire(15000);
   assert(old.closed && line.readOnly && line.value === "local line", "blocked opens retire their socket");
@@ -1756,7 +1799,7 @@ async function standalone(width, theme) {
   const returns = grants(), original = last("term_typing").stream;
   for (let i = 1; i <= 2; i++) {
     a.hide(true);
-    assert(!a.at() && a.viewOnly(), "a hidden page releases the stream");
+    assert(!a.at() && a.viewOnly(), "a stream still waiting for first output detaches immediately");
     a.hide(false);
     s.sync();
     s.publish();
@@ -2020,7 +2063,8 @@ async function typingRaces(width, theme) {
 async function terminalContinuity(width, theme) {
   const s = serverFor(true), row = s.host("studio").sessions[0], tabs = row.room_tabs;
   row.session_tabs = tabs;
-  const a = await browser(s, width, theme), {w, el, click, shown, count} = a;
+  const a = await browser(s, width, theme, {timed:true}), {w, el, click, shown, count} = a;
+  const grace = width > 720 ? 900000 : 5000;
   let term;
   const Terminal = w.Terminal;
   w.Terminal = class extends Terminal {
@@ -2062,16 +2106,18 @@ async function terminalContinuity(width, theme) {
       "keyboard return keeps live content and uses valid grid heights");
   }
   click("term-full");
-  const first = stream(), old = a.socket(), timer = w.setTimeout.bind(w);
-  let reconnect;
-  w.setTimeout = (fn, ms, ...args) => ms === 1500 ? (reconnect = fn, 1) : timer(fn, ms, ...args);
+  const first = stream(), old = a.socket();
+  a.hide(true);
+  a.hide(false);
+  assert(stream() === first && visible() && typing() && count("term_open_tab") === 1,
+    "a scoped tab keeps its original stream on a quick return");
+  a.hide(true);
   a.drop();
-  w.setTimeout = timer;
-  assert(visible() && term.element.inert && shown("term-interruption") && el("term-open").hasAttribute("data-full")
+  assert(!a.clock.has(grace) && visible() && term.element.inert && shown("term-interruption") && el("term-open").hasAttribute("data-full")
     && line.value === "still local" && line.readOnly && el("term-send").disabled && a.viewOnly(), "offline leaves an inert screen and draft");
   el("term-text").dispatchEvent(new w.Event("submit",{cancelable:true}));
   s.holdRooms = true;
-  reconnect();
+  a.hide(false);
   await a.join();
   assert(stream() && stream() !== first && a.viewOnly() && line.readOnly && shown("term-interruption"), "new stream waits for classification and output");
   s.sync();
@@ -2099,11 +2145,16 @@ async function terminalContinuity(width, theme) {
   s.publish();
   assert(typing() && count("term_open_tab") === opens + 1 && a.last("term_open_tab").tab.id === tabs[0].id
     && line.value === "still local" && el("term-open").hasAttribute("data-full"), "exact ID returns with full screen and unsent text");
+  await write("READY");
+  a.hide(true);
   row.session_tabs = [{...tabs[0],id:"f".repeat(32)},tabs[1]];
   s.publish();
   row.session_tabs = tabs;
   s.publish();
-  assert(a.viewOnly() && !stream() && !line.value && count("term_open_tab") === opens + 1, "a replaced tab permanently cancels return");
+  a.hide(false);
+  assert(!a.clock.has(grace) && a.viewOnly() && !stream() && !line.value && count("term_open_tab") === opens + 1
+    && shown("term-tabs") && !el("term-tabs").disabled,
+    "a replacement while hidden permanently cancels return");
   a.global("build","lab");
   assert(a.viewOnly() && !line.value, "manual choice never follows a same-name session to another computer");
   eq(a.keys, [["studio","build","sent once"]], "no interruption, resize or tab recovery replays input");
@@ -2292,7 +2343,8 @@ async function terminalText(width, theme) {
   paste("never restore a paste");
   assert(modal.open && box.value, "a paste preview is separate from the plain draft");
   a.hide(true);
-  assert(!modal.open && !box.value && el("term-line").readOnly && !a.at(), "background freezes the line and clears the stream and preview");
+  assert(!modal.open && !box.value && el("term-line").readOnly && a.at() && a.viewOnly(),
+    "background freezes the line and clears the preview even on a retained stream");
   a.hide(false);
   assert(a.at() === "build on studio" && !a.viewOnly() && !modal.open && !box.value && !a.keys.length,
     "returning from a link restores the manual choice without a paste");
@@ -2745,7 +2797,11 @@ async function newTab(width, theme) {
 
 // Older peers can still use ordinary Terminals. No room pin is opened as a session.
 async function older(width, theme) {
-  const server = serverFor(false), a = await browser(server, width, theme);
+  const server = serverFor(false), a = await browser(server, width, theme, {timed:true});
+  let term;
+  a.w.Terminal = class extends a.w.Terminal {
+    constructor(options) { super(options); term = this; }
+  };
   a.room(R1);
   a.el("agents").querySelector(".terminal-link").click();
   assert(!a.count("term_open") && !a.count("term_open_tab") && a.el("save-link").disabled, "unverified legacy shortcut stays closed");
@@ -2761,8 +2817,18 @@ async function older(width, theme) {
   a.click("term-tabs-close");
   a.click("term-type");
   assert([...a.streams.values()][0].typing, "old standalone manual grant");
-  a.click("term-close");
-  assert(!a.streams.size && !a.count("term_open_tab"), "old standalone detach");
+  const [stream] = a.streams.keys();
+  a.receive("term_output", {stream,data:btoa("READY")});
+  await new Promise(done => term.write("", done));
+  a.hide(true);
+  a.hide(false);
+  assert(a.streams.get(stream)?.typing && !a.count("term_close") && !a.keys.length,
+    "a connector without tab support keeps the live client");
+  a.hide(true);
+  a.w.dispatchEvent(new a.w.Event("pagehide"));
+  a.hide(false);
+  assert(!a.clock.has(5000) && !a.streams.size && a.count("term_close") === 1 && !a.count("term_open_tab"),
+    "leaving the document releases the retained stream without reviving it");
   a.gone();
 }
 try {

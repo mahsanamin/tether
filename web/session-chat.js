@@ -1,11 +1,11 @@
 // Room and member IDs select a pending invitation. Only the member handshake
 // can turn it into a participant. No terminal text is used or sent here.
-import { copyField, el } from "./dom.js?v=80";
-import { address, KINDS, nameProblem } from "./invites.js?v=80";
-import { isUuid } from "./links.js?v=80";
-import { openWait } from "./records.js?v=80";
-import { sameTab } from "./room-tabs.js?v=80";
-import { serveOrigin } from "./signin.js?v=80";
+import { copyField, el } from "./dom.js?v=81";
+import { address, KINDS, nameProblem } from "./invites.js?v=81";
+import { isUuid } from "./links.js?v=81";
+import { openWait } from "./records.js?v=81";
+import { sameTab } from "./room-tabs.js?v=81";
+import { serveOrigin } from "./signin.js?v=81";
 
 export const linkedSession = (room, agent) => room?.members?.find(m => m.terminal_agent_id === agent.id);
 export const expired = member => member?.state === "invited" && member.join_until * 1000 <= Date.now();

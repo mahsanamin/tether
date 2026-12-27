@@ -572,10 +572,10 @@ connector keeps up to 256 selections in memory by viewer and session.
 
 On Zellij 0.43.1, 0.46.1 and 0.46.2, the connector takes a native client and
 layout snapshot before detaching the PTY. It identifies the client by
-the single disappearance from `ListClients`. Hidden pages release their
-client and size. On return, the connector checks the live socket, pane,
-tab name and native tab ID where available. Equal titles are allowed for
-standalone sessions. Room tabs keep their own unique-name check.
+the single disappearance from `ListClients`. On reattachment, the connector
+checks the live socket, pane, tab name and native tab ID where available.
+Standalone sessions allow equal titles. Room tabs keep their own
+unique-name check.
 
 The connector gives the returning CLI a private temporary Unix socket
 to set the pane on that client's `AttachClient` request. The CLI still
@@ -584,6 +584,18 @@ requires evidence of independent tabs on the same socket. The connector
 admits output and input only after verifying the new client. If capture
 or restoration is uncertain, it closes that stream and clears the
 selection. The next explicit open starts fresh.
+
+When the page hides, a verified standalone stream with completed output
+keeps its client, size and parser for 15 minutes on a desktop with a fine
+pointer and hover above 720 px, or 5 seconds elsewhere. This limits how
+long a phone constrains another viewer. The browser immediately disables
+input, revokes any typing grant and discards pending gestures and paste
+previews. Output continues. A visible return within that time checks the
+live target before restoring the typing choice on the same stream.
+Expiry releases the stream for the usual verified return. The browser
+also checks the deadline on return in case background timers were frozen.
+Disconnects, page navigation, room views and unconfirmed opens bypass
+the grace period.
 
 **Standalone Tabs.** A running standalone viewer offers a filterable list
 inside its full screen boundary. A connector that negotiated `room_tabs`
