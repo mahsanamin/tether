@@ -314,10 +314,12 @@ or prompt includes. Older rooms start with an empty decision history.
 
 ### Room files
 
-With a configured owner token, a feature list can advertise `room_files`
-and return `room_file_limits`. An explicit multipart HTTP post appends
-one owner note with an optional caption. Only an authenticated owner can
-preview, download or remove files. See the [room file protocol](docs/room-files.md)
+A configured owner token or verified Tailscale owner login enables
+`room_files` and `room_file_limits` in a requested feature list. An
+explicit multipart HTTP post appends one owner note with an optional
+caption. Up to five files share a 25 MiB limit. A lower `uploads.max_mb`
+applies both per file and to the combined note. Only an authenticated owner
+can preview, download or remove files. See the [room file protocol](docs/room-files.md)
 for the request fields, retry rules and visibility of each message.
 Posting a file sends no turn, task or terminal input.
 
@@ -334,15 +336,24 @@ Every frame is JSON:
 ### Legacy Chat media upload (HTTP)
 
 `POST /upload` (multipart) stores an image, voice note, or file and returns
-`{ attachment_id, kind, mime, bytes }`. The id is then referenced in a
-`user_message`. `GET /attachment/{id}` serves it back for display/download.
+`{ attachment_id, kind, mime, bytes, filename? }`. The browser uploads one
+file per request with `kind=file` for the picker, including still photos.
+The server checks names and contents, processes detected images and
+reserves `kind=audio` for voice recording. New documents get a safe
+display filename. `GET /attachment/{id}` serves them as octet-stream
+attachments with sniffing disabled. Uploading does not send a message.
+An explicit `user_message` supplies the selected IDs.
+
+All file inputs are capped at 25 MiB or the lower `uploads.max_mb` value.
+The HTTP body allowance adds 64 KiB for Chat multipart fields or 256 KiB
+for Room fields and captions. A proxy limit of 26 MiB covers both.
 
 ### UI client to server
 
 | type | payload | meaning |
 |---|---|---|
 | `hello` | `{ token, session_id? }` | authenticate, optionally subscribe to a session |
-| `user_message` | `{ text, attachment_ids[] }` | a new message (any of text/voice/image) |
+| `user_message` | `{ text, attachment_ids[] }` | a new message (text, voice, images or files) |
 | `subscribe` | `{ session_id }` | switch the live feed to another session |
 | `cancel` | `{ task_id }` | abort an in-flight task |
 | `ping` | `{}` | check the admitted UI connection |
@@ -351,7 +362,7 @@ Every frame is JSON:
 
 | type | payload | meaning |
 |---|---|---|
-| `welcome` | `{ legacy, terminals, pairing? }` plus `session_id, sessions[], voice, widgets[], routines` in legacy mode | accepted, here is your context (`routines` is `{ count, names[] }`, `terminals` is the `term_machines` list) |
+| `welcome` | `{ legacy, terminals, pairing? }` plus `session_id, sessions[], voice, widgets[], routines, upload_bytes` in legacy mode | accepted, here is your context (`routines` is `{ count, names[] }`, `terminals` is the `term_machines` list) |
 | `pong` | `{}` | reply only to the admitted UI that sent `ping` |
 | `routines` | `{ count, names[] }` | the routines listening right now changed (one registered or left) |
 | `message_appended` | `{ message_id, role, content, attachments[], ts }` | a user or routine message landed in the session |
@@ -390,7 +401,7 @@ including claims, replies, status updates and heartbeats.
 | `claim_result` | `{ task_id, granted }` | claim accepted or lost to another routine |
 | `revoke` | `{ task_id, reason }` | task pulled back (e.g. cancelled, or claimed routine died) |
 
-`attachments[]` entries look like `{ id, kind, mime, url, path, transcript? }`.
+`attachments[]` entries look like `{ id, kind, mime, url, path, transcript?, filename? }`.
 `url` is for browser display; `path` is the **real host filesystem path** so a
 host-native routine can open the file directly, with no HTTP fetch and no
 container path translation. Images are read natively by a multimodal routine;
@@ -463,14 +474,14 @@ input for that stream.
 
 | direction | type | payload | meaning |
 |---|---|---|---|
-| connector to server | `term_register` | `{ token, machine, backend?, create?, create_tabs?, manage?, photos?, room_tabs?, transport?, projects?, providers?, provider_status?, agent_options?, claude_profiles?, pair_id?, pair_ticket? }` | the connector uses the routine token rule. `create`, `create_tabs`, `manage`, `photos` and `room_tabs` are separate offers |
+| connector to server | `term_register` | `{ token, machine, backend?, create?, create_tabs?, manage?, photos?, terminal_files?, room_tabs?, transport?, projects?, providers?, provider_status?, agent_options?, claude_profiles?, pair_id?, pair_ticket? }` | the connector uses the routine token rule. `create`, `create_tabs`, `manage`, `photos` and `room_tabs` are separate offers |
 | connector to server | `term_sessions` | `{ sessions[], error?, managed_request?, tab_request? }` | each session has `{ name, tabs[], exited, created, manage_id?, room_tabs?, session_tabs?, tab_reasons? }`. Management and tab creation results follow their tagged lists |
 | connector to server | `term_output` | `{ stream, data }` | bytes from an attached session |
 | connector to server | `term_closed` | `{ stream, reason? }` | the attachment ended |
 | connector to server | `term_created` | `{ request, session }` | a new session is running and listed |
 | connector to server | `term_create_failed` | `{ request, code }` | no new session is confirmed |
 | server to connector | `term_create` | `{ request }` | start one new session; `request` is chosen by the server |
-| server to connector | `term_registered` | `{ ok, generation?, photos?, room_tabs?, create_tabs? }` | registration accepted. Only management registrations get a generation |
+| server to connector | `term_registered` | `{ ok, generation?, photos?, terminal_files?, room_tabs?, create_tabs? }` | registration accepted. Only management registrations get a generation |
 | server to connector | `term_attach` / `term_detach` | `{ stream, session, cols, rows, manage_id?, viewer? }` / `{ stream }` | open or close an attachment |
 | server to connector | `term_attach_tab` | `{ stream, session, tab, cols, rows, manage_id?, standalone? }` | verify a scoped tab before use |
 | connector to server | `term_tab_ready` | `{ stream, session, tab }` | exact checked target, required before output |
@@ -483,7 +494,7 @@ input for that stream.
 | server to UI | `term_tab_create_failed` | `{ request, machine, session, stream, code, message }` | fixed explanation for the requester |
 | UI to server | `term_open` / `term_close` | `{ machine, session, cols, rows, generation?, manage_id?, photo_epoch?, viewer? }` / `{ stream }` | open a reported session or detach a stream |
 | UI to server | `term_open_tab` | `{ machine, session, tab, cols, rows, generation?, manage_id?, standalone? }` | open only a verified tab |
-| UI to server to connector | `term_photo` | `{ request, machine, session, stream, offset, size, data }` | one base64 chunk. The relay adds `extension` and `expires` on the connector hop |
+| UI to server to connector | `term_photo` | `{ request, machine, session, stream, offset, size, data, filename?, mime? }` | one base64 chunk. The relay adds `extension` and `expires` on the connector hop |
 | server to UI | `term_photo_next` | `{ request, stream, offset }` | send the next chunk at this byte offset |
 | connector to server to UI | `term_photo_ready` | `{ request, machine, session, stream, path }` | the relay adds `expires` to the private acknowledgement |
 | connector to server | `term_photo_failed` | `{ request, machine, session, stream }` | the computer could not confirm storage |
@@ -712,17 +723,21 @@ confirmation while typing is still enabled on that stream. Detaching or
 losing typing access discards the paste. No terminal text goes into browser
 storage or a room message.
 
-**[Terminal photos](docs/photos.md).** A Zellij connector offers `photos: true`
-and requires the same acknowledgement. SSH passes through that offer.
-After a complete report the machine list includes `photos`, `photo_bytes`,
-`photo_days` and a random `photo_epoch` per registration. An open from the
-photo tool must still match that epoch. Both ends check the active stream,
-computer and session. The relay also checks the UI socket. Progress displays,
+**[Terminal files](docs/photos.md).** A Zellij connector offers `photos: true`
+and requires the same acknowledgement. Documents additionally require
+`terminal_files: true` in both registration and acknowledgement. The SSH
+bridge checks both offers and acknowledgements. An older connector or
+bridge can continue sharing photos without advertising document support.
+After a complete report the machine list includes the negotiated flags,
+`photo_bytes`, `photo_days` and a random `photo_epoch` per registration.
+An open from the file tool must still match that epoch. Both ends check the
+active stream, computer and session. The relay also checks the UI socket. Progress displays,
 changing sessions, incomplete reports and detached streams are ineligible.
 
-The browser holds up to six photos for one reviewed destination. It prepares
-one thumbnail at a time. Explicit sharing starts one fresh request per file
-in selection order. Each request waits for the previous outcome. A definite
+The browser holds up to six files for one reviewed destination. It prepares
+one image thumbnail at a time and labels documents without rendering them.
+Explicit sharing starts one fresh request per file in selection order.
+Each request waits for the previous outcome. A definite
 file failure can be retried separately. A busy relay or an unconfirmed save
 pauses the batch. Continuing sends only unstarted files. No retry includes
 a confirmed or unconfirmed save. Losing the stream, changing the target or
@@ -730,10 +745,16 @@ hiding the page clears the batch.
 
 The UI sends one chunk at a time after explicit confirmation. Chunks are
 192 KiB before base64, except the last, to fit the 1 MiB WebSocket and
-SSH line limits. Off the event loop the server processes the image in
-memory and sends new chunks with a fresh request ID and an absolute Unix
-expiry in seconds (0 keeps the file). The connector verifies the image
-and saves it privately as `~/.tether-photos/<id>.<expiry>.<png|jpg>`.
+SSH line limits. For documents only, every browser chunk adds the same
+`filename` and `mime`. The relay checks the name, declared type and contents
+off the event loop using the Room file rules. Images must use the existing
+photo frames and are processed in memory. The relay sends new chunks with
+a fresh request ID, a checked extension and an absolute Unix expiry in
+seconds (0 keeps the file). It omits the original name and MIME. The
+connector rechecks contents and writes privately under `~/.tether-photos`.
+Photos use `<id>.<expiry>.<png|jpg>` and documents use
+`<id>.<expiry>.file.<suffix>`, with `bin` as the fallback suffix. Both use
+`terminal_photo_days` and the same directory quota and cleanup schedule.
 Only the requesting UI receives the confirmed absolute path. No terminal
 input is part of this protocol. The UI can copy one or all unexpired paths
 in view only. Explicit insertion requires typing on the same live stream
@@ -926,7 +947,8 @@ attachments(
   path TEXT, mime TEXT, bytes INTEGER,
   transcript TEXT NULL,                        -- audio only, when transcribed
   photo_expires INTEGER NULL,                  -- Unix seconds, 0 keeps, NULL unmanaged
-  photo_digest TEXT NULL,                      -- SHA-256 of stored photo
+  photo_digest TEXT NULL,                      -- SHA-256 of managed upload
+  filename TEXT NULL,                          -- safe display name for new documents
   created_at
 )
 
@@ -961,7 +983,7 @@ What the routine receives in `task_available`:
 
 - `text`: exactly what you typed, untouched.
 - `attachments[]`: images (by url, read natively by a compatible routine)
-  and voice notes (audio url plus a text `transcript`).
+  plus documents and voice notes (audio url plus a text `transcript`).
 - `context[]`: the recent messages in the session, so the routine has the thread.
 
 ### Voice notes
@@ -980,8 +1002,10 @@ an `audio` attachment. A routine that consumes text needs a transcript.
 
 Available attachments reach routines by URL and by real host path. New
 images use the [same processing](docs/photos.md) as Room and terminal
-photos. They expire after 4 days by default. A missing or expired managed
-image returns 410, leaves an unavailable marker in history and is omitted
+photos. They expire after 4 days by default. New documents have no
+automatic expiry and live under `uploads.dir/chat-files` with a stored
+digest and generated name. A missing, changed or expired managed upload
+returns 410, leaves an unavailable marker in history and is omitted
 from subsequent routine payloads. Older attachments keep their original
 paths and have no new cleanup deadline.
 
@@ -1053,9 +1077,12 @@ only the SSH manager. Do not load the templates directly.
 - A blank token or `change-me` disables app token checks. The SSH manager
   always needs its local capability. A configured token
   gates browser and connector registration and routine messages. Selected
-  HTTP routes check `X-Tether-Token`. Room file requests always require that
-  header, a real owner token and a matching browser origin. Legacy session
-  history, replies, uploads and attachment downloads lack that check.
+  HTTP routes check `X-Tether-Token`. Room files require that header whenever
+  a private token is configured. Serve mode also requires the verified
+  owner scope on both hostnames. Without a token, only a verified HTTPS
+  owner can access Room files. POST and DELETE in that mode require one
+  exact matching Origin and `X-Tether-CSRF: 1`. Legacy session history,
+  replies, uploads and attachment downloads lack the app token check.
   Protect all routes at the perimeter.
 - Every WebSocket (UI, member, routine, terminal) refuses a browser page from
   another site. When an `Origin` header is present, its host must match the `Host` the

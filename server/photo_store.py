@@ -10,13 +10,29 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
-from server.photos import MAX_OUTPUT
+from server import photos
+from server.room_file_types import BLOCKED
 
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-NAME = re.compile(r"([0-9a-f]{32})\.(0|[1-9][0-9]{0,10})\.(png|jpg)(\.part)?")
+NAME = re.compile(
+    r"([0-9a-f]{32})\.(0|[1-9][0-9]{0,10})\.(png|jpg|file\.[a-z0-9]{1,16})(\.part)?"
+)
 PART_SECONDS = 3600
 MAX_FILES = 4096
 CAPACITY = 512 * 1024 * 1024
+
+
+def file_suffix(extension: object) -> bool:
+    if not isinstance(extension, str) or not re.fullmatch(
+        r"file\.[a-z0-9]{1,16}", extension
+    ):
+        return False
+    suffix = extension[5:]
+    return (
+        suffix not in BLOCKED
+        and suffix not in photos.FORMATS
+        and suffix not in photos.UNSUPPORTED
+    )
 
 
 def deadline(days: int) -> int:
@@ -28,10 +44,16 @@ def expired(expires: int) -> bool:
 
 
 class PhotoStore:
-    def __init__(self, root: Path, directory: str) -> None:
+    def __init__(self, root: Path, directory: str, *, files: bool = False) -> None:
         self.root = root
         self.directory = directory
         self.path = root / directory
+        self.files = files
+
+    def _limit(self, extension: str) -> int:
+        if extension in ("jpg", "png"):
+            return photos.MAX_OUTPUT
+        return photos.MAX_INPUT if self.files and file_suffix(extension) else 0
 
     @contextmanager
     def _folder(self, *, create: bool = False) -> Iterator[int]:
@@ -46,20 +68,19 @@ class PhotoStore:
         try:
             info = os.fstat(fd)
             if info.st_uid != os.getuid() or info.st_mode & 0o077:
-                raise PermissionError("Photo storage must be private.")
+                raise PermissionError("Upload storage must be private.")
             # Multiple connectors on this account can share one photo directory.
             fcntl.flock(fd, fcntl.LOCK_EX)
             yield fd
         finally:
             os.close(fd)
 
-    @staticmethod
-    def _collect(folder: int, keep: set[str] | None = None) -> tuple[int, int]:
+    def _collect(self, folder: int, keep: set[str] | None = None) -> tuple[int, int]:
         count = used = 0
         with os.scandir(folder) as entries:
             for entry in entries:
                 match = NAME.fullmatch(entry.name)
-                if not match:
+                if not match or not self._limit(match[3]):
                     continue
                 try:
                     info = entry.stat(follow_symlinks=False)
@@ -93,13 +114,13 @@ class PhotoStore:
             not match
             or match[4]
             or expired(int(match[2]))
-            or not 0 < len(data) <= MAX_OUTPUT
+            or not 0 < len(data) <= self._limit(match[3])
         ):
-            raise ValueError("Invalid photo")
+            raise ValueError("Invalid upload")
         with self._folder(create=True) as folder:
             count, used = self._collect(folder)
             if count >= MAX_FILES or used + len(data) > CAPACITY:
-                raise OSError("Photo storage is full.")
+                raise OSError("Upload storage is full.")
             part = name + ".part"
             fd = os.open(
                 part,
@@ -135,7 +156,7 @@ class PhotoStore:
             or int(match[2]) != item["photo_expires"]
             or expired(item["photo_expires"])
             or str(self.path / name) != item["path"]
-            or not 0 < size <= MAX_OUTPUT
+            or not 0 < size <= self._limit(match[3])
         ):
             return None
         try:

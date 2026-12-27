@@ -104,7 +104,7 @@ def test_same_serve_login_exact_tab_message_wait_and_reply(
             assert ui.receive_json()["type"] == "welcome"
             features = state(ui)
             assert set(session_chat.ACTIONS) <= set(features["features"])
-            assert "room_files" not in features["features"]
+            assert "room_files" in features["features"]
             assert features["session_chat"] == dict(
                 cli=session_chat.CLI, serve_host=HOST
             )

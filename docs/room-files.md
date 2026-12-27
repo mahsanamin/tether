@@ -22,9 +22,12 @@ of captions. Anyone with the owner token has full operator access.
 
 ## Connect
 
-Set a private `server.auth_token` or `TETHER_AUTH_TOKEN`. A blank token or
-`change-me` disables room files. Keep the service private and use HTTPS for
-remote access. Keep `uploads.dir` outside the static web directory and
+Use [Tailscale Serve login](setup.md#sign-in-with-tailscale-serve) or set a
+private `server.auth_token` or `TETHER_AUTH_TOKEN`. With a blank token or
+`change-me`, only a verified Tailscale owner on the Serve address or signed-in
+custom hostname can use room files. An unauthenticated installation has no
+file access. Keep the service private and use HTTPS for remote access.
+Keep `uploads.dir` outside the static web directory and
 dedicate it to one database. The server creates a private `room-files`
 subdirectory. Leave it under the server user's control.
 
@@ -35,9 +38,13 @@ each connection. The same payload gives `room_file_limits` with `files`,
 photos. Older servers use `days` for both. Disable controls without the feature.
 Both settings of `legacy_routines` support the same API.
 
-Use same-origin HTTP requests with the owner token in `X-Tether-Token`
-for every operation. Preserve the original host and scheme at a reverse
-proxy. Omit query strings. Never put the token in a link or log it.
+Use same-origin HTTP requests. When a private token is configured, send it
+in `X-Tether-Token` on every operation, including after a Tailscale sign-in.
+With Serve enabled, every request needs the verified owner identity. Send
+`X-Tether-CSRF: 1` on POST and DELETE. With sign-in alone, writes require
+both that header and a single `Origin` matching the exact HTTPS origin.
+Preserve the original host and scheme at a reverse proxy. Omit query
+strings. Never put the token in a link or log it.
 All paths below are relative to `/api/rooms/{room_id}/files`.
 
 | Method | Path | Request |
@@ -53,7 +60,7 @@ the browser set the multipart boundary. Omit the caption or send an empty
 string for files alone. Other captions follow the plain text rules for
 `room_note`, including the 32768 character limit.
 
-Attach 1 to 5 nonempty files, up to 10 MiB each and 20 MiB combined.
+Attach 1 to 5 nonempty files, up to 25 MiB each and 25 MiB combined.
 A lower `uploads.max_mb` caps both sizes. The server checks bytes as they
 arrive. It refuses duplicate files with the same safe name and contents.
 Display names use up to 120 ASCII characters. Known executable formats,

@@ -104,7 +104,7 @@ def test_discover_and_share_one_atomic_note_with_owners(
         initial = state(ui)
         assert "room_files" in initial["features"]
         assert initial["room_file_limits"] == dict(
-            files=5, file_bytes=10 * MIB, post_bytes=20 * MIB, days=14, photo_days=4
+            files=5, file_bytes=25 * MIB, post_bytes=25 * MIB, days=14, photo_days=4
         )
         rid = str(uuid4())
         with owner(client) as other:

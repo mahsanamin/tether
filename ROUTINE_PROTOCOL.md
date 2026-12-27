@@ -79,9 +79,11 @@ offer, including its contents. Only connect trusted routines.
 | `claim_result` | `{ task_id, granted }` | whether your claim won (another routine may have taken it) |
 | `revoke` | `{ task_id, reason }` | the task was pulled back (cancelled, etc.) |
 
-`attachments[]` entries are `{ id, kind, mime, url, path, transcript? }`. `url` is
-for fetching; `path` is the real host filesystem path, so a routine on the same
-machine can open the file directly.
+`attachments[]` entries are `{ id, kind, mime, url, path, transcript?, filename? }`.
+`url` is for fetching. A routine on the same machine can open the real host
+path in `path`. New Chat documents have `kind: "file"`, a safe display
+`filename` and MIME type `application/octet-stream`. Treat their bytes and
+names as untrusted. Room notes and terminal uploads never enter this list.
 
 ## The easy path: tether-connect
 

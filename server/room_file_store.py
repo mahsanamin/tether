@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from server import photos
 from server.room_file_upload import MIB, Upload, limits
 from server.room_records import Data, Invalid
 
@@ -128,7 +129,8 @@ class Store:
 
     def _read(self, key: str, file: Data) -> bytes | None:
         size = file["size_bytes"]
-        if not 0 < size <= 10 * MIB:
+        # Previously accepted files stay readable if the operator lowers the cap.
+        if not 0 < size <= photos.MAX_INPUT:
             return None
         with self._folder() as folder:
             fd = os.open(

@@ -11,8 +11,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
-from test_room_members import TOKEN, change
+from test_room_files import CLEAN_PNG, PNG
+from test_room_members import TOKEN, change, snapshot, state
 from test_tailscale import (
+    BROWSER,
     DIRECT,
     HOST,
     KEY,
@@ -362,13 +364,89 @@ def test_existing_owner_token_still_required(
             payload = {"request_id": str(uuid4())}
             files = {"files": ("x.txt", b"hi", "text/plain")}
             assert (
-                client.post(url, headers=headers, data=payload, files=files).status_code
+                client.post(
+                    url,
+                    headers={**headers, "x-tether-csrf": "1"},
+                    data=payload,
+                    files=files,
+                ).status_code
                 == 403
             )
             assert (
                 client.post(url, headers=signed, data=payload, files=files).status_code
                 == 200
             )
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_verified_room_files_without_app_token(
+    client: TestClient, custom: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prefix, headers = PREFIX, BROWSER
+    if custom:
+        prefix, headers = "", {**SAME, "cookie": exchange(client, ticket(client))}
+    write = {**headers, "x-tether-csrf": "1"}
+    no_origin = {k: v for k, v in write.items() if k != "origin"}
+    refused = (
+        headers,
+        no_origin,
+        {**write, "origin": "https://other.example"},
+        {**write, "sec-fetch-site": "cross-site"},
+        {**write, "x-tether-csrf": "false"},
+        [*write.items(), ("x-tether-csrf", "1")],
+        [*write.items(), ("origin", headers["origin"])],
+    )
+    with client.websocket_connect(prefix + "/ws/ui", headers=dict(headers)) as ui:
+        assert ui.receive_json()["type"] == "welcome"
+        assert "room_files" in state(ui)["features"]
+        room = change(ui, "room_create", title="SSO")["room_id"]
+        url = prefix + f"/api/rooms/{room}/files"
+        for bad in refused:
+            assert client.post(url, headers=bad, content=b"bad").status_code == 403
+        assert not snapshot(ui, room)["messages"]
+        response = client.post(
+            url,
+            headers=write,
+            data={"request_id": str(uuid4())},
+            files=[
+                ("files", ("x.pdf", b"%PDF-1.7", "application/pdf")),
+                ("files", ("x.png", PNG, "image/png")),
+            ],
+        )
+        assert response.status_code == 200, response.text
+        pdf, image = snapshot(ui, room)["messages"][0]["attachments"]
+        download = url + "/" + pdf["id"]
+        preview = url + "/" + image["id"] + "/preview"
+        read = {k: v for k, v in headers.items() if k != "origin"}
+        result = client.get(download, headers=read)
+        assert result.content == b"%PDF-1.7"
+        assert result.headers["content-disposition"] == 'attachment; filename="x.pdf"'
+        assert client.get(preview, headers=read).content == CLEAN_PNG
+        for bad in refused:
+            assert client.request("DELETE", download, headers=bad).status_code == 403
+        assert (
+            client.get(
+                download, headers={**read, "sec-fetch-site": "cross-site"}
+            ).status_code
+            == 403
+        )
+        assert client.get(download + "?token=x", headers=read).status_code == 403
+        assert (
+            client.request(
+                "DELETE",
+                download,
+                headers=write,
+                json={"request_id": str(uuid4()), "confirmed": True},
+            ).status_code
+            == 200
+        )
+        assert client.get(download, headers=read).status_code == 410
+    if custom:
+        monkeypatch.setattr(login, "monotonic", lambda: float("inf"))
+    else:
+        write["tailscale-user-login"] = "outsider@example.test"
+    denied(client.get(preview, headers=write))
+    denied(client.post(url, headers=write, content=b"bad"))
 
 
 def test_expiry_capacity_and_restart(

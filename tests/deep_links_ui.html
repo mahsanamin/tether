@@ -491,6 +491,22 @@ async function check(width) {
   b.click("nav-chats");
   await b.at("#chats&session=" + chats[0].id);
   b.el("command").value = "First chat only";
+  const picker = b.el("file-input"), data = new b.w.DataTransfer(), uploads = [];
+  assert(picker.multiple && !picker.accept, "Chat accepts documents");
+  data.items.add(new b.w.File(["%PDF-1.7"], "report.pdf", {type:"application/pdf"}));
+  data.items.add(new b.w.File(["blocked"], "script.sh"));
+  const originalFetch = b.w.fetch;
+  b.w.fetch = async (url, init) => {
+    if (url !== "/upload") return originalFetch(url, init);
+    uploads.push([init.body.get("kind"), init.body.get("file").name]);
+    return {ok:true, json:async () => ({attachment_id:id(8), kind:"file", filename:"report.pdf"})};
+  };
+  picker.files = data.files;
+  picker.dispatchEvent(new b.w.Event("change"));
+  await wait(10);
+  b.w.fetch = originalFetch;
+  assert(JSON.stringify(uploads) === '[["file","report.pdf"]]' && !b.sent.some(f => f.type === "user_message"),
+    "only the document uploads and nothing sends automatically");
   b.get("#session-list li:last-child a").click();
   const chat = "#chats&session=" + chats[1].id;
   await b.at(chat);
@@ -499,6 +515,15 @@ async function check(width) {
   b.w.history.back();
   await b.at("#chats&session=" + chats[0].id);
   assert(b.el("command").value === "First chat only", "Back restores the draft without a duplicate tab entry");
+  Object.defineProperty(b.w, "Notification", {value:undefined, configurable:true});
+  b.el("composer").requestSubmit();
+  const message = b.sent.at(-1);
+  assert(message.type === "user_message" && message.payload.text === "First chat only"
+    && String(message.payload.attachment_ids) === id(8), "explicit send uses the original draft and attachment");
+  b.receive("message_appended", {role:"user", attachments:[{id:id(8), filename:"report.pdf", kind:"file", url:"https://example.invalid"}]});
+  const download = b.get("a.att-file");
+  assert(download.download === "report.pdf" && download.getAttribute("href") === "/attachment/" + id(8),
+    "Chat offers a native download from the attachment route");
   b.w.history.forward();
   await b.at(chat);
   b.start();

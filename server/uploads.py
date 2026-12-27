@@ -9,13 +9,16 @@ the optional extra: `uv sync --extra whisper`.
 from __future__ import annotations
 
 import os
+import uuid
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 from fastapi import Request
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartParser
 
 from server import photos
+from server.room_file_types import InvalidFile, file_extension, media_type, safe_name
 from server.room_file_upload import bounded_body
 from server.room_records import Invalid
 
@@ -83,12 +86,36 @@ def safe_mime(mime: str) -> str:
     return base if base in INLINE_MIMES else "application/octet-stream"
 
 
-def guess_kind(mime: str) -> str:
-    if mime.startswith("image/"):
-        return "image"
-    if mime.startswith("audio/"):
-        return "audio"
-    return "file"
+def classify(data: bytes, name: str, mime: str, requested: str) -> tuple[str, str, str]:
+    """Only a voice recording can opt into audio playback and transcription."""
+    if not data:
+        raise InvalidFile("Choose a nonempty file.")
+    base = mime.partition(";")[0].strip().lower()
+    # Older clients uploaded SVG without a kind. Keep that opaque download
+    # contract without retaining an active filename or using an image preview.
+    if (
+        not requested
+        and base == "image/svg+xml"
+        and name.lower().endswith(".svg")
+        and data.lstrip().lower().startswith(b"<svg")
+    ):
+        safe_name(name[:-4] + ".bin")
+        return "file", "download.bin", "application/octet-stream"
+    name = safe_name(name)
+    actual = media_type(name, mime, data)
+    if actual.startswith("image/") or requested == "image" or base.startswith("image/"):
+        return "image", name, actual
+    if requested in ("", "audio") and safe_mime(mime).startswith("audio/"):
+        return "audio", name, safe_mime(mime)
+    return "file", name, actual
+
+
+def save_audio(root: Path, name: str, data: bytes) -> Path:
+    path = root / f"{uuid.uuid4().hex}.{file_extension(name)}"
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(data)
+    return path
 
 
 def transcribe_audio(path: str) -> str | None:

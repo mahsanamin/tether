@@ -66,16 +66,23 @@ class Echo(Zellij):
         return Attachment(["cat"], rows, cols, None)
 
 
-@pytest.mark.parametrize(("token", "remote"), [("", False), (TOKEN, True)])
+@pytest.mark.parametrize(
+    ("token", "remote", "pdf"),
+    [("", False, False), (TOKEN, True, False), ("", False, True), (TOKEN, True, True)],
+)
 def test_delivery_only_to_attached_computer(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, token: str, remote: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, token: str, remote: bool, pdf: bool
 ) -> None:
     home, uploads = tmp_path / "connector", tmp_path / "server"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     connector = Connector("unused", "desk", Echo("unused"))
     data = PNG
-    if remote:
+    metadata = {}
+    if pdf:
+        metadata = dict(filename="Private report.PDF", mime="application/pdf")
+        data = b"%PDF-1.7\n".ljust(25 * 1024**2 if remote else 256, b"x")
+    elif remote:
         # Even the processed image exceeds the bridge's single-frame limit.
         buf = BytesIO()
         Image.frombytes(
@@ -90,7 +97,16 @@ def test_delivery_only_to_attached_computer(
         client.websocket_connect("/ws/terminal") as wrong,
     ):
         register(wrong, token, machine="other")
-        hello = P.frame(P.TERM_REGISTER, dict(machine="desk", projects=[], photos=True))
+        hello = P.frame(
+            P.TERM_REGISTER,
+            dict(
+                machine="desk",
+                backend="zellij",
+                projects=[],
+                photos=True,
+                terminal_files=pdf,
+            ),
+        )
         if remote:
             bridge = ssh.Bridge(
                 argparse.Namespace(
@@ -110,7 +126,10 @@ def test_delivery_only_to_attached_computer(
         else:
             hello["payload"]["token"] = token
         conn.send_json(hello)
-        connector.photos.enabled = conn.receive_json()["payload"]["photos"]
+        ack = conn.receive_json()["payload"]
+        connector.photos.enabled = ack["photos"]
+        connector.photos.files = ack.get("terminal_files", False)
+        assert connector.photos.files is pdf
 
         class Peer:
             async def send(self, message: str) -> None:
@@ -128,6 +147,7 @@ def test_delivery_only_to_attached_computer(
         machine = next(m for m in machines if m["name"] == "desk")
         assert machine["photo_days"] == 1 and P.opaque_id(machine["photo_epoch"])
         assert machine["transport"] == ("ssh" if remote else "local")
+        assert machine.get("terminal_files", False) is pdf
         ui.send_json(
             P.frame(P.TERM_OPEN, dict(**TARGET, photo_epoch=machine["photo_epoch"]))
         )
@@ -142,10 +162,50 @@ def test_delivery_only_to_attached_computer(
             reject(other, chunk(sid), "stale")
             reject(ui, dict(chunk(sid), session="wrong"), "stale")
             reject(ui, dict(chunk(sid), machine="other"), "stale")
+            if pdf:
+                for name, body in (
+                    ("x.exe.pdf", data[:32]),
+                    ("x.bin", b"MZ"),
+                    ("x.bin", PNG),
+                    ("a.pdf", b"bad"),
+                    ("../a", b"ok"),
+                    ("x.zip", b"<svg/>"),
+                ):
+                    reject(
+                        ui,
+                        dict(chunk(sid, body), filename=name, mime=""),
+                        "invalid_file",
+                    )
+                reject(
+                    ui, dict(chunk(sid), **metadata, size=photos.MAX_INPUT + 1), "limit"
+                )
+                for ext, body in (
+                    ("file.exe", b"ok"),
+                    ("file.pdf", b"bad"),
+                    ("file.bin", PNG),
+                    ("file.txt", b"#!/bin/sh"),
+                    ("file../x", b"bad"),
+                ):
+                    handle(
+                        P.frame(
+                            P.TERM_PHOTO,
+                            dict(chunk(sid, body), extension=ext, expires=0),
+                        )
+                    )
+                assert not connector.photos.store.path.exists()
+            else:
+                reject(
+                    ui,
+                    dict(chunk(sid, b"text"), filename="a.txt", mime=""),
+                    "photos_only",
+                )
             rid = uuid4().hex
             before = int(time.time())
             for offset in range(0, len(data), P.PHOTO_CHUNK):
-                msg = P.frame(P.TERM_PHOTO, chunk(sid, data, offset=offset, rid=rid))
+                msg = P.frame(
+                    P.TERM_PHOTO,
+                    dict(chunk(sid, data, offset=offset, rid=rid), **metadata),
+                )
                 assert len(json.dumps(msg)) < ssh.LIMIT
                 ui.send_json(msg)
                 if offset + P.PHOTO_CHUNK < len(data):
@@ -184,15 +244,20 @@ def test_delivery_only_to_attached_computer(
             assert before + 86400 <= response["expires"] <= time.time() + 86400
             path = Path(response["path"])
             assert path == home / ".tether-photos" / name
-            assert path.read_bytes() == received != data
+            assert path.read_bytes() == received
             assert path.stat().st_mode & 0o777 == 0o600
             assert path.parent.stat().st_mode & 0o777 == 0o700
-            with Image.open(path) as decoded:
-                decoded.load()
-                assert decoded.size == ((1500, 1200) if remote else (1, 1))
+            if pdf:
+                assert received == data and path.name.endswith(".file.pdf")
+                assert "Private" not in name
+            else:
+                assert received != data
+                with Image.open(path) as decoded:
+                    decoded.load()
+                    assert decoded.size == ((1500, 1200) if remote else (1, 1))
             if remote:
                 assert len(received) > ssh.LIMIT
-            else:
+            elif not pdf:
                 assert received == CLEAN_PNG
             assert not list(uploads.iterdir())
             assert not connector.streams[sid].typing
@@ -300,16 +365,19 @@ def test_connector_rechecks_and_cleans_while_offline(
     folder = store.path
     folder.mkdir(mode=0o700)
     old = folder / f"{uuid4().hex}.1.png"
+    document = folder / f"{uuid4().hex}.1.file.pdf"
+    unrelated = folder / f"{uuid4().hex}.1.pdf"
     later = folder / f"{uuid4().hex}.2.jpg"
     temp = folder / f"{uuid4().hex}.0.png.part"
     other = folder / "personal.jpg"
     keep = folder / f"{uuid4().hex}.0.png"
-    for path in (old, temp, other, keep):
+    for path in (old, temp, other, keep, document, unrelated):
         path.write_bytes(CLEAN_PNG)
     os.utime(temp, (1, 1))
 
     async def offline() -> None:
-        assert not old.exists() and not temp.exists()
+        assert not old.exists() and not temp.exists() and not document.exists()
+        assert unrelated.exists()
         later.write_bytes(CLEAN_PNG)
         async with asyncio.timeout(3):
             while later.exists():

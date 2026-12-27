@@ -13,19 +13,15 @@ from python_multipart.multipart import parse_options_header
 
 from server import photos
 from server import room_members as members
-from server.room_file_types import media_type, safe_name
+from server.room_file_types import InvalidFile, media_type, safe_name
 from server.room_records import Invalid
 
 MIB = 1024 * 1024
 
 
 def limits(max_bytes: int) -> dict[str, int]:
-    return dict(
-        files=5,
-        file_bytes=min(10 * MIB, max_bytes),
-        post_bytes=min(20 * MIB, max_bytes),
-        days=14,
-    )
+    limit = min(photos.MAX_INPUT, max_bytes)
+    return dict(files=5, file_bytes=limit, post_bytes=limit, days=14)
 
 
 @dataclass(frozen=True)
@@ -177,8 +173,11 @@ class _Parts:
         uploads: list[Upload] = []
         stored = 0
         for raw, claimed, data in self.files:
-            name = safe_name(raw)
-            mime = media_type(name, claimed, data)
+            try:
+                name = safe_name(raw)
+                mime = media_type(name, claimed, data)
+            except InvalidFile as exc:
+                raise Invalid(str(exc), "invalid_file") from exc
             digest = hashlib.sha256(data).hexdigest()
             if any(u.filename == name and u.source_digest == digest for u in uploads):
                 raise Invalid("Remove the duplicate attachment.", "duplicate_file")

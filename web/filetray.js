@@ -2,9 +2,9 @@
 // and leave it only through the Add note button. They never go to an agent, a
 // terminal or another room. A lost answer is never read as success: Retry
 // repeats the same request, so the server cannot add a second note.
-import { button, el, node, uuid } from "./dom.js?v=79";
-import { address, countText, isRaster, limitsOf, nameProblem, parse, refusal, retention, sameFile, sizeText } from "./files.js?v=79";
-import { isUuid } from "./links.js?v=79";
+import { button, el, node, uuid } from "./dom.js?v=80";
+import { address, countText, fileHeaders, isRaster, limitsOf, limitText, nameProblem, parse, refusal, retention, sameFile, sizeText } from "./files.js?v=80";
+import { isUuid } from "./links.js?v=80";
 
 const STALL = 30000, ANSWER = 60000;
 // A short label in place of a preview, such as PDF.
@@ -39,7 +39,7 @@ export function createTray(ctx) {
     if (limits) return "";
     if (!ctx.online()) return "Offline. Files can be added when Tether is connected.";
     return ctx.supports("room_member_invite") ? "This Tether server does not take files in notes yet. Update it to use them."
-      : "Files in notes need a private server.auth_token on the Tether server, and a server version that supports them.";
+      : "Files in notes need Tailscale sign-in or a private server.auth_token and a server version that supports them.";
   }
 
   // ---------- picking ----------
@@ -75,8 +75,8 @@ export function createTray(ctx) {
       const name = "“" + source.name + "” ", bad = nameProblem(source.name);
       if (bad) refused.push(name + bad);
       else if (!source.size) refused.push(name + "is empty or a folder.");
-      else if (source.size > limits.file_bytes) refused.push(name + "is too large. Each file can be up to " + sizeText(limits.file_bytes) + ".");
-      else if (total(t.files) + source.size > limits.post_bytes) refused.push(name + "does not fit. One note can hold " + sizeText(limits.post_bytes) + ".");
+      else if (source.size > limits.file_bytes) refused.push(name + "is too large. Each file can be up to " + limitText(limits.file_bytes) + ".");
+      else if (total(t.files) + source.size > limits.post_bytes) refused.push(name + "does not fit. One note can hold " + limitText(limits.post_bytes) + ".");
       else {
         let file;
         try { file = new File([await source.arrayBuffer()], source.name, { type: source.type }); } catch {}
@@ -151,7 +151,7 @@ export function createTray(ctx) {
     if (settling(t)) return "";
     if (ctx.online() && why()) return why() + " Remove the files to add only the text.";
     if (limits && (t.files.length > limits.files || total(t.files) > limits.post_bytes || t.files.some(f => f.file.size > limits.file_bytes))) {
-      return "The server now accepts less: " + countText(limits.files) + ", " + sizeText(limits.file_bytes) + " each and " + sizeText(limits.post_bytes) + " in one note. Remove some files.";
+      return "The server now accepts less: " + countText(limits.files) + ", " + limitText(limits.file_bytes) + " each and " + limitText(limits.post_bytes) + " in one note. Remove some files.";
     }
     return "";
   }
@@ -194,7 +194,7 @@ export function createTray(ctx) {
     wait(STALL);
     try {
       xhr.open("POST", address(id));
-      xhr.setRequestHeader("X-Tether-Token", ctx.token());
+      for (const [key, value] of Object.entries(fileHeaders(ctx.token(), true))) xhr.setRequestHeader(key, value);
       xhr.send(body);
     } catch {
       return refuse(t, refusal(403));
@@ -320,7 +320,7 @@ export function createTray(ctx) {
   function render() {
     const r = ctx.room(), t = here(), files = t?.files || [], fixed = settling(t), off = why();
     if (attach.getAttribute("aria-disabled") !== String(!!off || fixed)) attach.setAttribute("aria-disabled", String(!!off || fixed));
-    attach.title = off || (limits ? "Attach files to a note. You can also paste or drop them here." : "");
+    attach.title = off || (limits ? "Attach, paste or drop files. Up to " + limitText(limits.file_bytes) + " each and " + limitText(limits.post_bytes) + " per note." : "");
     const [state, words] = status(t);
     const key = JSON.stringify([r?.id, files.map(f => f.key), fixed, limits]);
     if (key !== drawn) {
@@ -328,7 +328,7 @@ export function createTray(ctx) {
       release(files);
       box.hidden = !files.length;
       el("file-list").replaceChildren(...files.map(f => row(t, f, fixed)));
-      el("file-count").textContent = limits ? files.length + " of " + countText(limits.files) + " · " + sizeText(total(files)) + " of " + sizeText(limits.post_bytes) : countText(files.length);
+      el("file-count").textContent = limits ? files.length + " of " + countText(limits.files) + " · " + sizeText(total(files)) + " of " + limitText(limits.post_bytes) : countText(files.length);
       el("file-audience").textContent = "Files go into a note, for people signed in to this Tether. Agents, invited sessions and their command line tools can read only the text of the note, never the files."
         + retention(limits);
     }

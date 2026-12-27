@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS attachments (
   transcript TEXT,
   photo_expires INTEGER,
   photo_digest TEXT,
+  filename TEXT,
   created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS tasks (
@@ -116,6 +117,11 @@ class Database:
                 "attachments",
                 "photo_digest",
                 "ALTER TABLE attachments ADD COLUMN photo_digest TEXT",
+            ),
+            (
+                "attachments",
+                "filename",
+                "ALTER TABLE attachments ADD COLUMN filename TEXT",
             ),
         ):
             cur = await self._db.execute(f"PRAGMA table_info({table})")
@@ -343,12 +349,13 @@ class Database:
         *,
         photo_expires: int | None = None,
         photo_digest: str | None = None,
+        filename: str | None = None,
     ) -> dict[str, Any]:
         aid, now = _id(), _now()
         await self.conn.execute(
             "INSERT INTO attachments (id, message_id, kind, path, mime, bytes,"
-            " transcript, created_at, photo_expires, photo_digest)"
-            " VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " transcript, created_at, photo_expires, photo_digest, filename)"
+            " VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 aid,
                 kind,
@@ -359,6 +366,7 @@ class Database:
                 now,
                 photo_expires,
                 photo_digest,
+                filename,
             ),
         )
         await self.conn.commit()

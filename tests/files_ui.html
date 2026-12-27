@@ -10,7 +10,7 @@ iframe {border:0;height:844px;display:block}
 <div id="result">Running…</div>
 <div id="cases"></div>
 <script type="module">
-import { address, limitsOf, nameProblem, refusal, retention, sameFile, sizeText } from "/web/files.js";
+import { address, fileHeaders, limitsOf, limitText, nameProblem, refusal, retention, sameFile, sizeText } from "/web/files.js";
 import { preview, quoted, quoteText, splitQuote } from "/web/turns.js";
 const result = document.querySelector("#result");
 const source = await (await fetch("/web/index.html")).text();
@@ -27,6 +27,9 @@ const PNG = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAA
 // ---- pure parts ----
 {
   eq(limitsOf(LIMITS), LIMITS, "limits");
+  eq(limitText(25 * 1024 * 1024), "25 MiB", "file limit");
+  eq(fileHeaders("", true), {"X-Tether-CSRF":"1"}, "SSO write without a token");
+  eq(fileHeaders(""), {}, "SSO read without a token");
   for (const days of [0, 1, 4]) {
     const copy = retention(limitsOf({...LIMITS, photo_days:days}));
     assert(copy.includes("Other files expire after 14 days") && copy.includes(days ? "Photos expire after " + days : "Photos have no expiry"), "separate photo retention");
@@ -274,7 +277,7 @@ async function check(width, theme) {
   await settled();
   assert(names().length === 3 && text("file-text").includes("already attached") && now() === "note", "a duplicate is refused by name");
   await attach(file("page.html"), file("empty.txt", ""), new w.File([new Uint8Array(LIMITS.file_bytes + 1)], "big.bin"));
-  assert(["page.html", "empty.txt", "big.bin", "10 MB"].every(t => text("file-text").includes(t)) && names().length === 3 && draft.value === "Keep\nthis", "refusals name the file and keep the draft");
+  assert(["page.html", "empty.txt", "big.bin", "10 MiB"].every(t => text("file-text").includes(t)) && names().length === 3 && draft.value === "Keep\nthis", "refusals name the file and keep the draft");
   const broken = file("moved.txt");
   broken.arrayBuffer = () => Promise.reject(Error("gone"));
   await attach(broken, file("a.txt"), file("b.txt"), file("c.txt"));
@@ -331,7 +334,7 @@ async function check(width, theme) {
   for (const name of ["a.txt", "b.txt", "dropped.txt"]) [...el("file-list").querySelectorAll(".drop-file")].find(b => b.getAttribute("aria-label") === "Remove " + name).click();
   click("add-note");
   let x = uploads.at(-1);
-  eq([uploads.length, x.method, x.url, x.headers], [1, "POST", "/api/rooms/" + quietRoom.id + "/files", {"X-Tether-Token":TOKEN}], "one authenticated upload");
+  eq([uploads.length, x.method, x.url, x.headers], [1, "POST", "/api/rooms/" + quietRoom.id + "/files", {"X-Tether-Token":TOKEN,"X-Tether-CSRF":"1"}], "one authenticated upload");
   assert(!writes().length && x.body.get("text") === "Keep\nthis" && x.body.getAll("files").length === 2, "a note, not a message");
   x.progress(45, 100);
   assert(now() === "sending" && el("file-progress").value === 45 && text("file-part") === "45%" && el("add-note").disabled && el("file-list").querySelector(".drop-file").disabled, "progress, contents fixed");
@@ -566,6 +569,7 @@ async function check(width, theme) {
   click("file-confirm");
   await until(() => !el("file-dialog").open, "removed");
   eq(new Set(removals().map(c => JSON.parse(c.body).request_id)).size, 1, "the same removal");
+  assert(removals().every(c => c.headers["X-Tether-CSRF"] === "1"), "each removal carries the CSRF header");
   assert(removals().length === 2 && card(pic).dataset.status === "removed" && !urls.size && hist.textContent.includes("Files <b>here</b>"), "the note stays, the preview is released");
   card(lost).querySelector(".file-remove").click();
   Object.assign(busy.messages[0].attachments[3], {status:"removed"});

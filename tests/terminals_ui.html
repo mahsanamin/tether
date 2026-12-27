@@ -1539,6 +1539,38 @@ async function photoBatches(a, s, large, photo, until, wait) {
   assert(a.keys.length === keys + 1 && el("photo-dialog").open, "expiry checked again before insertion");
   eq(paths(), [kept.path], "only expired path removed");
 
+  click("photo-another");
+  const pdf = new w.File(["%PDF-1.7\nreport"], "report.PDF", {type:"application/pdf"});
+  const prior = sent();
+  pick(pdf);
+  await until(() => text("photo-errors").includes("Photos only"), "old connector explains its limit");
+  assert(!rows().length && el("photo-input").accept && sent() === prior, "older connector stays photo-only");
+  click("photo-close");
+  lab.terminal_files = true;
+  s.publish();
+  click("term-photo");
+  assert(!el("photo-input").accept && text("photo-formats").includes("25 MiB"), "document picker and limit");
+  photo(el("photo-dialog"), "paste", [pdf, left]);
+  await ready(2);
+  assert(text("photo-share") === "Share files (2)" && sent() === prior, "mixed selection waits for review");
+  assert(rows()[0].querySelector(".file-kind").textContent === "PDF", "document has a label without a preview");
+  photoFits("mixed batch");
+  const docPart = await sendOne(() => click("photo-share"));
+  assert(docPart.filename === pdf.name && docPart.mime === pdf.type, "relay checks document metadata");
+  const savedDoc = reply(docPart, "5", deadline);
+  savedDoc.path = savedDoc.path.replace(/\.png$/, ".file.pdf");
+  const photoPart = await sendOne(() => confirm(savedDoc));
+  assert(!("filename" in photoPart) && !("mime" in photoPart), "still image keeps the photo protocol");
+  const savedImage = reply(photoPart, "6");
+  confirm(savedImage);
+  eq(paths(), [savedDoc.path, savedImage.path], "ordered mixed paths");
+  click("photo-copy");
+  assert(a.copied === paths().join(" ") && a.keys.length === keys + 1, "mixed paste and copy never type");
+  w.Date.now = () => (deadline + 1) * 1000;
+  click("photo-copy");
+  w.Date.now = now;
+  eq(paths(), [savedImage.path], "expired document cannot be copied");
+
   // A different registration with the same name must not inherit any
   // pending reads, queued files, confirmed paths or insertion permission.
   click("photo-another");

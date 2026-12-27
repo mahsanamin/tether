@@ -1,22 +1,26 @@
 // A batch belongs to one reviewed stream. The relay still receives one file
 // at a time and only an explicit Insert can send terminal input.
-import { button as makeButton, el, node, options } from "./dom.js?v=79";
-import { sizeText } from "./files.js?v=79";
-import { requestId } from "./management.js?v=79";
+import { button as makeButton, el, node, options } from "./dom.js?v=80";
+import { limitText, nameProblem, sizeText } from "./files.js?v=80";
+import { requestId } from "./management.js?v=80";
 
 const CHUNK = 192 * 1024, MAX = 25 * 1024 * 1024, COUNT = 6;
 const TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+const PHOTOS_ONLY = "Photos only. Update the connector and any SSH bridge to share documents.";
+const imageName = name => /\.(?:png|jpg|jpeg|webp|gif|avif|bmp|heic|heif|tif|tiff|apng|jxl)$/i.test(name);
+const suffix = name => /.+\.([a-z0-9]{1,16})$/i.exec(name.normalize("NFKC").replace(/[. ]+$/, "").replace(/^[. ]+/, ""))?.[1].toLowerCase() || "bin";
 const token = value => typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
 const matches = (t, s) => t && s && t.machine === s.machine && t.session === s.session;
 const safePath = path => /^\/[A-Za-z0-9._/-]+$/.test(path) && !/[\r\n]/.test(path);
 
-function validResult(p) {
+function validResult(p, extension = p.extension) {
   if (!Number.isSafeInteger(p.expires) || p.expires < 0 || p.expires > 8640000000000 || (p.expires && p.expires * 1000 <= Date.now())) return false;
   const path = p.path;
   if (typeof path !== "string" || path.length > 1024 || /[^A-Za-z0-9._ /-]/.test(path) || !path.startsWith("/")) return false;
   if (path.split("/").slice(1).some(dir => ["", ".", ".."].includes(dir))) return false;
-  const match = /\/\.tether-photos\/[a-f0-9]{32}\.(\d+)\.(?:jpg|png)$/.exec(path);
-  return match && match[1] === String(p.expires);
+  const match = /\/\.tether-photos\/[a-f0-9]{32}\.(\d+)\.(jpg|png|file\.[a-z0-9]{1,16})$/.exec(path);
+  return match && match[1] === String(p.expires)
+    && (extension ? match[2] === "file." + extension : ["jpg", "png"].includes(match[2]));
 }
 
 function encode(bytes) {
@@ -53,7 +57,7 @@ async function stillImage(file) {
     return tag(12) === "VP8 " || tag(12) === "VP8L" || (tag(12) === "VP8X" && !(head[20] & 2));
   }
   if (tag(0) === "GIF8") return stillGif(new Uint8Array(await file.arrayBuffer()));
-  if (tag(0) !== "\x89PNG" || tag(4) !== "\r\n\x1a\n") return false;
+  if (tag(0) !== "\x89PNG" || tag(4) !== "\r\n\x1a\n") return null;
   const png = new DataView(await file.arrayBuffer());
   for (let at = 8; at + 12 <= png.byteLength; at += 12 + png.getUint32(at)) {
     const type = png.getUint32(at + 4);
@@ -93,12 +97,16 @@ export function createPhotos(ctx) {
         if (s.exited !== false || ctx.progress(m.name, s.name) || ctx.changing(m.name, s.name)
           || m.sessions.filter(row => row.name.toLowerCase() === s.name.toLowerCase()).length !== 1) return [];
         return [{
-          key: JSON.stringify([m.name, s.name, m.photo_epoch, s.manage_id]),
+          key: JSON.stringify([m.name, s.name, m.photo_epoch, s.manage_id, m.terminal_files === true]),
           label: s.name + " on " + m.name + (m.transport === "ssh" ? " · SSH" : ""),
           machine: m.name, session: s.name, epoch: m.photo_epoch, days: m.photo_days, limit: Math.min(MAX, m.photo_bytes),
+          files: m.terminal_files === true,
         }];
       });
     });
+  }
+  function acceptsFiles() {
+    return targets().some(t => (!picked || t.key === picked) && t.files);
   }
   function live(list) {
     const current = ctx.current();
@@ -140,8 +148,8 @@ export function createPhotos(ctx) {
     reset();
     picked = "";
     bound = null;
-    tell(interrupted ? "Sharing stopped. Check the computer for photos already saved."
-      : "The session changed. Choose the session and photos again.", true);
+    tell(interrupted ? "Sharing stopped. Check the computer for files already saved."
+      : "The session changed. Choose the session and files again.", true);
   }
   function expire() {
     clearTimeout(clock);
@@ -155,7 +163,7 @@ export function createPhotos(ctx) {
         item.field?.remove();
         item.copy?.remove();
         item.field = item.copy = null;
-        tell("A photo expired. Its path is no longer available.", true);
+        tell("A file expired. Its path is no longer available.", true);
       } else if (item.expires) next = Math.min(next, item.expires * 1000);
     }
     if (isFinite(next)) clock = setTimeout(update, Math.min(2147483647, Math.max(0, next - Date.now() + 10)));
@@ -163,6 +171,7 @@ export function createPhotos(ctx) {
 
   function drawDraft(target, attached) {
     const limit = target?.limit || MAX, n = items.length;
+    const files = acceptsFiles(), plural = files ? "files" : "photos";
     const opening = picked && matches(target, ctx.current()) && ctx.opening();
     const full = n === COUNT;
     select.disabled = select.options.length < 2;
@@ -170,24 +179,29 @@ export function createPhotos(ctx) {
     paste.hidden = !navigator.clipboard?.read;
     paste.disabled = reading || full;
     paste.textContent = reading ? "Reading clipboard…" : "Paste from clipboard";
-    el("photo-choose").textContent = full ? "Photo limit reached" : n ? "Add photos" : "Choose photos";
-    el("photo-formats").textContent = n ? "Up to " + sizeText(limit) + " each"
-      : "Paste or drop still PNG, JPEG, WebP or GIF images up to " + sizeText(limit) + " each";
+    if (files) input.removeAttribute("accept");
+    else input.accept = TYPES.join(",");
+    el("photo-title").textContent = "Share " + plural;
+    el("photo-choose").textContent = full ? "Selection full" : (n ? "Add " : "Choose ") + plural;
+    el("photo-formats").textContent = (n ? "" : files ? "Paste or drop PDFs, other files or still images. "
+      : "Paste or drop still PNG, JPEG, WebP or GIF images. ") + "Up to " + limitText(limit) + " each.";
     connect.hidden = !picked || attached;
     connect.disabled = !!opening;
     connect.textContent = opening ? "Opening…" : "Open session";
     share.hidden = !!picked && !attached;
-    share.disabled = !attached || !n || reading || items.some(i => i.state !== "ready" || i.file.size > limit);
-    share.textContent = n === 1 ? "Share photo" : n ? "Share photos (" + n + ")" : "Share photos";
+    share.disabled = !attached || !n || reading || items.some(i => i.state !== "ready" || i.file.size > limit || (i.extension && !files));
+    const what = items.some(i => i.extension) || (!n && files) ? "file" : "photo";
+    share.textContent = "Share " + what + (n === 1 ? "" : n ? "s (" + n + ")" : "s");
     const help = el("photo-help");
     if (!ctx.online()) help.textContent = "Offline. Choose a session when Tether reconnects.";
-    else if (select.disabled) help.textContent = "No sessions can receive photos. Connect a computer with an updated connector and a running terminal.";
-    else if (!picked) help.textContent = "Choose a session. Photos stay here until you share them.";
-    else if (!attached) help.textContent = "Open " + target.label + " view only to review the photos.";
+    else if (select.disabled) help.textContent = "No sessions can receive files. Connect a computer with an updated connector and a running terminal.";
+    else if (!picked) help.textContent = "Choose a session. Nothing is sent until you share.";
+    else if (!attached) help.textContent = "Open " + target.label + " view only to review the " + plural + ".";
     else {
       const retention = target.days === 0 ? "No automatic expiry." : "Expires in " + target.days + (target.days === 1 ? " day." : " days.");
       help.textContent = "Saves privately on " + target.machine + ". " + retention + " Nothing is typed or sent to an agent.";
     }
+    if (!files && !select.disabled) help.textContent += " " + PHOTOS_ONLY;
   }
 
   function drawBatch(saved) {
@@ -225,12 +239,12 @@ export function createPhotos(ctx) {
     fitPaths();
     const help = el("photo-help");
     if (pending) help.textContent = "You can close this panel. Keep the tab visible and the session connected.";
-    else if (withState("unconfirmed").length) help.textContent = "Delivery not confirmed. Check ~/.tether-photos on " + batch.machine + " before sharing that photo again.";
+    else if (withState("unconfirmed").length) help.textContent = "Delivery not confirmed. Check ~/.tether-photos on " + batch.machine + " before sharing that file again.";
     else if (saved.length) {
       const how = insert.hidden ? "Copy the saved " + (saved.length === 1 ? "path" : "paths") + " to use in the session."
         : "Insert types only the saved " + (saved.length === 1 ? "path" : "paths") + " without pressing Enter.";
       help.textContent = (single ? saved[0].detail.textContent + " " : "") + how;
-    } else help.textContent = failed ? "Retry sends only failed photos." : "Choose new photos to share.";
+    } else help.textContent = failed ? "Retry sends only failed files." : "Choose new files to share.";
   }
 
   function update() {
@@ -241,7 +255,13 @@ export function createPhotos(ctx) {
     if ((picked && !target) || (bound && (current?.stream !== bound || active?.key !== picked))) lost();
     expire();
     const saved = withState("saved");
-    button.title = pending ? "Sharing photos…" : saved.length ? "Photo paths ready" : "Share photos with this terminal";
+    const noun = active?.files ? "files" : "photos";
+    button.title = pending ? "Sharing " + noun + "…" : saved.length ? "File paths ready" : "Share " + noun + " with this terminal";
+    button.setAttribute("aria-label", button.title);
+    const topFiles = active ? active.files : available.some(t => t.files);
+    top.querySelector("span").textContent = topFiles ? "Files" : "Photo";
+    top.title = topFiles ? "Share files with a terminal" : "Share photos with a terminal";
+    top.setAttribute("aria-label", top.title);
     button.toggleAttribute("data-path", !!saved.length);
     button.toggleAttribute("data-sharing", !!pending);
     if (!dialog.open) return;
@@ -256,7 +276,7 @@ export function createPhotos(ctx) {
     if (attached) bound = current.stream;
     const n = items.length;
     dialog.toggleAttribute("data-selected", n > 0);
-    el("photo-count").textContent = pending ? "Photo " + (items.indexOf(pending.item) + 1) + " of " + n
+    el("photo-count").textContent = pending ? "File " + (items.indexOf(pending.item) + 1) + " of " + n
       : batch ? saved.length + " saved" : n + " of " + COUNT;
     el("photo-draft").hidden = el("photo-picker").hidden = !!batch;
     el("photo-saved").hidden = !batch;
@@ -268,7 +288,7 @@ export function createPhotos(ctx) {
       if (item.state === "ready") item.detail.textContent = item.dimensions + " · " + sizeText(item.file.size);
     }
     another.hidden = !batch || !!pending;
-    another.textContent = n === 1 ? "New photo" : "New photos";
+    another.textContent = batch?.files ? "New files" : n === 1 ? "New photo" : "New photos";
     copy.hidden = !saved.length || !!pending;
     insert.hidden = copy.hidden || !ctx.typing() || !saved.every(item => safePath(item.path));
     copy.textContent = saved.length > 1 ? "Copy paths" : "Copy path";
@@ -333,16 +353,19 @@ export function createPhotos(ctx) {
   select.onchange = () => {
     if (!dialog.open || picked === select.value) return;
     if (picked) {
-      const hadPhotos = items.length || reading;
+      const hadFiles = items.length || reading;
       reset();
-      if (hadPhotos) tell("The target changed. Choose photos for this session.", true);
+      if (hadFiles) tell("The target changed. Choose files for this session.", true);
     } else invalidateReads();
     picked = select.value;
     bound = null;
     const target = targets().find(t => t.key === picked);
     if (target) for (const item of [...items]) {
-      if (item.file.size > target.limit) {
-        reject(item.name, "Over the session limit of " + sizeText(target.limit));
+      if (item.extension && !target.files) {
+        reject(item.name, PHOTOS_ONLY);
+        discard(item);
+      } else if (item.file.size > target.limit) {
+        reject(item.name, "Over the session limit of " + limitText(target.limit));
         discard(item);
       }
     }
@@ -374,6 +397,20 @@ export function createPhotos(ctx) {
       try {
         const still = await stillImage(item.file);
         if (!item.file) continue;
+        if (still === null && !item.file.type.startsWith("image/") && !imageName(item.name)) {
+          if (!acceptsFiles()) {
+            discard(item);
+            reject(item.name, PHOTOS_ONLY);
+          } else {
+            item.extension = suffix(item.name);
+            const label = item.extension === "bin" || item.extension.length > 5 ? "FILE" : item.extension.toUpperCase();
+            item.thumb.replaceWith(node("span", label, "file-kind"));
+            item.dimensions = "File";
+            item.state = "ready";
+          }
+          update();
+          continue;
+        }
         if (!still) throw Error();
         bitmap = await createImageBitmap(item.file);
         if (!item.file) continue;
@@ -402,7 +439,7 @@ export function createPhotos(ctx) {
     thumb.setAttribute("aria-hidden", "true");
     const info = node("div"), label = node("bdi", name, "photo-name");
     label.title = name;
-    const detail = node("span", "Checking photo…", "photo-detail");
+    const detail = node("span", "Checking file…", "photo-detail");
     info.append(label, detail);
     const remove = makeButton("×", () => {
       if (batch || !items.includes(item)) return;
@@ -418,18 +455,23 @@ export function createPhotos(ctx) {
     list.append(row);
   }
   function reject(name, message) {
-    const line = name + " · " + message + ".";
+    const line = name + " · " + message + (message.endsWith(".") ? "" : ".");
     errors.textContent += (errors.textContent ? "\n" : "") + line;
   }
   function checkFile(file, limit) {
-    const name = file?.name?.replace(/[\p{Cc}\p{Cf}]/gu, "").trim() || "Photo " + (++serial);
-    if (!file) reject(name, "Could not read this clipboard image");
-    else if (!file.size || (file.type && !TYPES.includes(file.type))) reject(name, "Choose a still PNG, JPEG, WebP or GIF");
-    else if (file.size > limit) reject(name, "Over the file limit of " + sizeText(limit));
+    const name = file?.name?.replace(/[\p{Cc}\p{Cf}]/gu, "").trim()
+      || (file?.type === "application/pdf" ? "Document " + (++serial) + ".pdf" : "Photo " + (++serial));
+    const problem = nameProblem(file?.name || name);
+    if (!file) reject(name, "Could not read this clipboard file");
+    else if (problem) reject(name, problem);
+    else if (!file.size) reject(name, "Choose a nonempty file");
+    else if (file.type.startsWith("image/") && !TYPES.includes(file.type)) reject(name, "Choose a still PNG, JPEG, WebP or GIF");
+    else if (file.size > limit) reject(name, "Over the file limit of " + limitText(limit));
     else add(file, name);
   }
   function finishSelection(extra) {
-    if (extra) reject(extra + (extra === 1 ? " photo skipped" : " photos skipped"), "Up to " + COUNT + " photos per batch");
+    const noun = acceptsFiles() ? "file" : "photo";
+    if (extra) reject(extra + " " + noun + (extra === 1 ? "" : "s") + " skipped", "Up to " + COUNT + " per batch");
     update();
     prepare();
   }
@@ -437,7 +479,7 @@ export function createPhotos(ctx) {
     if (!dialog.open || document.hidden || !files.length) return;
     if (batch) {
       if (pending || withState("saved").length !== items.length) {
-        return tell(pending ? "Wait for sharing to finish before adding photos." : "Choose New photos to start another batch.", true);
+        return tell(pending ? "Wait for sharing to finish before adding files." : "Start a new batch to add files.", true);
       }
       reset();
     }
@@ -470,7 +512,8 @@ export function createPhotos(ctx) {
       for (const item of await navigator.clipboard.read()) {
         if (!current()) return;
         // A clipboard item can offer several encodings of the same image.
-        const type = item.types.find(type => TYPES.includes(type));
+        const type = acceptsFiles() && item.types.includes("application/pdf") ? "application/pdf"
+          : item.types.find(type => TYPES.includes(type));
         if (!type && !item.types.some(t => t.startsWith("image/"))) continue;
         found = true;
         // Do not materialize clipboard blobs beyond the remaining slots.
@@ -489,7 +532,7 @@ export function createPhotos(ctx) {
     } catch {}
     if (!current()) return;
     reading = false;
-    if (!found) tell("Could not read a photo. Paste it here or choose a file.", true);
+    if (!found) tell("Could not read a file. Paste it here or choose a file.", true);
     finishSelection(extra);
   };
 
@@ -513,7 +556,7 @@ export function createPhotos(ctx) {
       }
       show(surface === terminal ? button : top);
       if (files.length) choose(files);
-      else tell("Choose a photo or paste an image from the clipboard.", true);
+      else tell("Choose a file or paste one from the clipboard.", true);
     }
     surface.addEventListener("paste", accept, true);
     surface.addEventListener("drop", accept, true);
@@ -537,7 +580,7 @@ export function createPhotos(ctx) {
     const target = live(targets());
     if (!target || target.key !== picked || bound !== ctx.current().stream) return update();
     const run = withState(state);
-    if (!run.length || run.some(i => i.file.size > target.limit)) return update();
+    if (!run.length || run.some(i => i.file.size > target.limit || (i.extension && !target.files))) return update();
     if (state === "ready") {
       if (batch || run.length !== items.length) return;
       batch = { ...target, stream: bound };
@@ -589,7 +632,7 @@ export function createPhotos(ctx) {
     advance();
   }
   function unconfirmed(job) {
-    finish(job, "unconfirmed", "Not confirmed. The photo may already be saved.", true);
+    finish(job, "unconfirmed", "Not confirmed. The file may already be saved.", true);
   }
   async function next(job) {
     if (job !== pending || job.reading) return;
@@ -600,7 +643,7 @@ export function createPhotos(ctx) {
     try {
       data = encode(new Uint8Array(await job.item.file.slice(offset, offset + CHUNK).arrayBuffer()));
     } catch {
-      return finish(job, "failed", "Could not read this photo.", true);
+      return finish(job, "failed", "Could not read this file.", true);
     }
     if (job !== pending) return;
     if (!sameStream()) return update();
@@ -609,7 +652,8 @@ export function createPhotos(ctx) {
     progress.value = job.offset;
     job.item.detail.textContent = job.offset === size ? "Waiting for confirmation…" : "Sharing · " + Math.floor(job.offset * 100 / size) + "%";
     const { machine, session, stream } = batch;
-    if (!ctx.send("term_photo", { request, machine, session, stream, size, offset, data })) unconfirmed(job);
+    const file = job.item.extension ? {filename:job.item.name, mime:job.item.file.type} : {};
+    if (!ctx.send("term_photo", { request, machine, session, stream, size, offset, data, ...file })) unconfirmed(job);
   }
   function frame(type, p) {
     const job = pending;
@@ -620,13 +664,13 @@ export function createPhotos(ctx) {
         lost();
         return update();
       }
-      if (!["busy", "limit", "invalid", "failed"].includes(p.code)) return unconfirmed(job);
-      return finish(job, "failed", p.message || "Could not save this photo.", p.code === "busy");
+      if (!["busy", "limit", "invalid", "invalid_file", "photos_only", "failed"].includes(p.code)) return unconfirmed(job);
+      return finish(job, "failed", p.message || "Could not save this file.", p.code === "busy" || p.code === "photos_only");
     }
     if (p.stream !== batch.stream) return;
     if (type === "term_photo_next" && p.offset === job.offset && p.offset > 0 && p.offset < job.size) return next(job);
     if (type !== "term_photo_ready" || job.offset !== job.size || !matches(batch, p)) return;
-    if (!validResult(p) || items.some(i => i.path === p.path)) return unconfirmed(job);
+    if (!validResult(p, job.item.extension || "") || items.some(i => i.path === p.path)) return unconfirmed(job);
     job.item.path = p.path;
     job.item.expires = p.expires;
     const expiry = p.expires ? "Expires " + new Date(p.expires * 1000).toLocaleString() + "." : "No automatic expiry.";
@@ -638,7 +682,7 @@ export function createPhotos(ctx) {
   function confirmed() {
     if (!dialog.open || !sameStream()) return null;
     const saved = withState("saved");
-    return saved.length && saved.every(validResult) ? saved : null;
+    return saved.length && saved.every(item => validResult(item)) ? saved : null;
   }
   async function copyPaths(only) {
     const saved = confirmed();
@@ -650,7 +694,7 @@ export function createPhotos(ctx) {
       await navigator.clipboard.writeText(text);
       copied = true;
     } catch {}
-    if (id !== revision || !dialog.open || !sameStream() || !selected.every(validResult)) return;
+    if (id !== revision || !dialog.open || !sameStream() || !selected.every(item => validResult(item))) return;
     if (copied) return tell(selected.length === 1 ? "Path copied." : "Paths copied.");
     const field = selected.length === 1 && selected[0].field || path;
     if (field === path) {

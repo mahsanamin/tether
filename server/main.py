@@ -9,7 +9,6 @@ import asyncio
 import os
 import re
 import time
-import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlparse
@@ -33,6 +32,7 @@ from server.db import Database
 from server.hosts import TrustedHostGuard
 from server.hub import Hub
 from server.room_file_store import Store as RoomFileStore
+from server.room_file_types import InvalidFile
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = ROOT / "web"
@@ -357,28 +357,24 @@ async def upload(request: Request) -> Response:
         return JSONResponse({"error": "other uploads in progress"}, status_code=429)
     hub.uploading += 1
     try:
-        data, name, mime, requested = await uploads.receive(request, MAX_BYTES)
-        ext = Path(name).suffix
-        base = mime.partition(";")[0].strip().lower()
-        if (
-            photos.detect(data)
-            or ext[1:].lower() in photos.FORMATS
-            or ext[1:].lower() in photos.UNSUPPORTED
-            or (base.startswith("image/") and base != "image/svg+xml")
-            or requested == "image"
-        ):
-            if not hub.chat_photos:
-                raise OSError
-            att = await hub.chat_photos.save(data, MAX_BYTES)
+        if not hub.chat_photos:
+            raise OSError
+        limit = min(MAX_BYTES, photos.MAX_INPUT)
+        data, name, mime, requested = await uploads.receive(request, limit)
+        kind, name, mime = await asyncio.to_thread(
+            uploads.classify, data, name, mime, requested
+        )
+        if kind == "audio":
+            dest = await asyncio.to_thread(uploads.save_audio, UPLOAD_DIR, name, data)
+            att = await db.create_attachment(kind, str(dest), mime, len(data))
         else:
-            mime = uploads.safe_mime(mime)
-            dest = UPLOAD_DIR / f"{uuid.uuid4().hex}{ext}"
-            await asyncio.to_thread(dest.write_bytes, data)
-            att = await db.create_attachment(
-                uploads.guess_kind(mime), str(dest), mime, len(data)
+            att = await hub.chat_photos.save(
+                data, limit, name if kind == "file" else None
             )
     except OverflowError:
         return JSONResponse({"error": "file too large"}, status_code=413)
+    except InvalidFile as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     except (ValueError, MultiPartException):
         return JSONResponse({"error": photos.INVALID}, status_code=400)
     except OSError:
@@ -391,6 +387,7 @@ async def upload(request: Request) -> Response:
             "kind": att["kind"],
             "mime": att["mime"],
             "bytes": att["bytes"],
+            **({"filename": name} if kind == "file" else {}),
         }
     )
 
@@ -403,14 +400,18 @@ async def get_attachment(attachment_id: str):
     headers = {
         "Content-Security-Policy": "default-src 'none'; sandbox",
         "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+        "Cross-Origin-Resource-Policy": "same-origin",
     }
     if att["photo_expires"] is not None:
-        data = hub.chat_photos and await asyncio.to_thread(
-            hub.chat_photos.store.read, att
-        )
+        data = hub.chat_photos and await asyncio.to_thread(hub.chat_photos.read, att)
         if data is None:
-            return JSONResponse({"error": "photo unavailable"}, status_code=410)
-        headers["Cache-Control"] = "private, no-store"
+            return JSONResponse({"error": "attachment unavailable"}, status_code=410)
+        if att["filename"]:
+            headers["Content-Disposition"] = f'attachment; filename="{att["filename"]}"'
+            return Response(
+                data, media_type="application/octet-stream", headers=headers
+            )
         return Response(data, media_type=att["mime"], headers=headers)
     if att["mime"] in uploads.INLINE_MIMES:
         return FileResponse(att["path"], media_type=att["mime"], headers=headers)

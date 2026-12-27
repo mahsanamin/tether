@@ -2,9 +2,9 @@
 // removal. Bytes come only through an authenticated request and live in a
 // temporary object URL. It is released when the message leaves the page, the
 // room changes, or the file expires or is removed.
-import { button, el, node, uuid } from "./dom.js?v=79";
-import { address, erase, isRaster, load, sizeText } from "./files.js?v=79";
-import { isUuid } from "./links.js?v=79";
+import { button, el, node, uuid } from "./dom.js?v=80";
+import { address, erase, isRaster, load, sizeText } from "./files.js?v=80";
+import { isUuid } from "./links.js?v=80";
 
 const AUTO = 2 * 1024 * 1024; // larger images load when they are opened
 const STATES = {
@@ -35,7 +35,7 @@ export function createFileCards(ctx) {
     const r = ctx.rooms().find(item => item.id === room), file = r?.messages.find(m => m.id === message)?.attachments?.[index];
     return { r, file, state: file ? stateOf(file) : "unavailable" };
   }
-  const blocked = () => !ctx.online() ? "Offline" : !ctx.supports("room_files") ? "This server does not offer files now. It needs a private access token." : "";
+  const blocked = () => !ctx.online() ? "Offline" : !ctx.supports("room_files") ? "Room files are unavailable. Check your sign-in and server settings." : "";
   const gone = state => state === "expired" ? "This file has expired." : state === "removed" ? "This file was removed." : "This file is not available any more.";
   // Fetch one file and check that it is still offered once it arrived.
   async function fetched(c, preview, signal) {

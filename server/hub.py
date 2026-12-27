@@ -107,10 +107,10 @@ class Hub:
         for a in await self.db.message_attachments(message_id):
             if a["photo_expires"] is not None and (
                 not self.chat_photos
-                or not await asyncio.to_thread(self.chat_photos.store.read, a)
+                or not await asyncio.to_thread(self.chat_photos.read, a)
             ):
                 if history:
-                    result.append({"kind": "image", "unavailable": True})
+                    result.append({"kind": a["kind"], "unavailable": True})
                 continue
             result.append(
                 {
@@ -118,6 +118,7 @@ class Hub:
                     "kind": a["kind"],
                     "mime": a["mime"],
                     "url": f"/attachment/{a['id']}",
+                    **({"filename": a["filename"]} if a["filename"] else {}),
                     **({} if history else {"path": a["path"]}),
                     "transcript": a["transcript"],
                 }
@@ -227,6 +228,7 @@ class Hub:
                     "legacy": True,
                     "sessions": sessions,
                     "voice": self.voice_provider,
+                    "upload_bytes": self.term.photos.limit,
                     "widgets": widgets,
                     "routines": self._routines_payload(),
                     "terminals": self.term.machines_payload(),
@@ -319,7 +321,7 @@ class Hub:
                         text = spoken
                         await self.db.update_message_content(msg["id"], spoken)
             await self.db.touch_session(session_id)
-            attachments = await self._attachments_payload(msg["id"])
+            attachments = await self._attachments_payload(msg["id"], history=True)
             task = await self.db.create_task(session_id, msg["id"])
             await self._broadcast_session(
                 session_id,

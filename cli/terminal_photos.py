@@ -1,4 +1,4 @@
-"""Receive a bounded still image on the computer with the attached terminal."""
+"""Receive one bounded upload on the computer with the attached terminal."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from server import photo_store, photos
 from server import protocol as P
 from server.photo_store import PhotoStore
+from server.room_file_types import document
 
 if TYPE_CHECKING:
     from cli.tether_term import Connector
@@ -25,8 +26,9 @@ FIELDS = P.PHOTO_FIELDS | {"expires", "extension"}
 class Receiver:
     def __init__(self, connector: Connector) -> None:
         self.connector = connector
-        self.store = PhotoStore(Path.home(), ".tether-photos")
+        self.store = PhotoStore(Path.home(), ".tether-photos", files=True)
         self.enabled = False
+        self.files = False
         self.seen: deque[str] = deque(maxlen=1024)
         self.transfer: dict | None = None
         self.data = bytearray()
@@ -36,7 +38,7 @@ class Receiver:
         try:
             await asyncio.to_thread(self.store.sweep)
         except OSError:
-            logging.getLogger(__name__).warning("Terminal photo cleanup postponed.")
+            logging.getLogger(__name__).warning("Terminal file cleanup postponed.")
 
     @asynccontextmanager
     async def maintain(self) -> AsyncIterator[None]:
@@ -102,19 +104,23 @@ class Receiver:
             if p.keys() != FIELDS or not self._live(p):
                 raise ValueError
             size, expires, extension = p["size"], p["expires"], p["extension"]
+            generic = self.files and photo_store.file_suffix(extension)
+            limit = photos.MAX_INPUT if generic else photos.MAX_OUTPUT
             if (
                 type(size) is not int
-                or not 0 < size <= photos.MAX_OUTPUT
+                or not 0 < size <= limit
                 or type(expires) is not int
                 or photo_store.expired(expires)
                 or expires > time.time() + 4 * 86400 + 60
-                or extension not in ("png", "jpg")
+                or (not generic and extension not in ("png", "jpg"))
             ):
                 raise ValueError
             meta = dict(target, size=size, expires=expires, extension=extension)
             if not self.transfer:
                 self.transfer = meta
-                self.timer = asyncio.get_running_loop().call_later(30, self.clear)
+                self.timer = asyncio.get_running_loop().call_later(
+                    90 if generic else 30, self.clear
+                )
             if meta != self.transfer:
                 raise ValueError
             self.data.extend(P.photo_chunk(p, len(self.data), size))
@@ -122,7 +128,11 @@ class Receiver:
                 return
             data = self.data
             self.clear()
-            await asyncio.to_thread(photos.verify, data, extension)
+            if generic:
+                # Apply the same document checks even on a forged relay frame.
+                await asyncio.to_thread(document, extension, "", data)
+            else:
+                await asyncio.to_thread(photos.verify, data, extension)
             if not self._live(target):
                 raise ValueError
             # Neither the browser nor the relay supplies a path or a filename.

@@ -102,11 +102,16 @@ current verified session. Room tabs still open view only.
 [Copy text, paste and open links](docs/rooms.md#copy-text-paste-and-open-links)
 from a terminal on your phone or desktop.
 
-To [share screenshots](docs/photos.md), choose the photo icon in the top
-bar or a live terminal, including one in a room. Pick, paste or drop up to
-six photos. Review the thumbnails and the destination, then choose
-**Share photo** or **Share photos**. Copy the saved paths on the selected
-computer, including over SSH. Sharing works in view only and sends no keys.
+To [share PDFs, screenshots or other files](docs/photos.md), choose **Files**
+in the top bar or the photo icon in a live terminal, including one in a room.
+Pick, paste or drop up to six files, up to 25 MiB each. Review the selection
+and destination, then choose **Share**. Copy the saved paths on that computer,
+including over SSH. Sharing works in view only and sends no keys. If the
+picker says **Photos only**, update the connector and any SSH bridge.
+
+Use **Attach** in a [room note](docs/rooms.md#add-files-to-a-note) to keep
+files for people signed in to Tether. In legacy Chat, use the paperclip and
+choose **Send** when you want the attachments to reach a routine.
 
 Picked the wrong project? Remove the agent and add it again with the
 right folder. Its earlier messages stay in the room. [Managing rooms](docs/rooms.md#manage-a-room)

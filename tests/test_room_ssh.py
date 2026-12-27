@@ -427,3 +427,36 @@ def test_ssh_rejects_unrequested_offers_before_connecting(
     )
     assert isinstance(error, ValueError)
     assert not sockets and procs[0].waited and not procs[0].stdin.lines
+
+
+@pytest.mark.parametrize(
+    ("offer", "ack", "expected"),
+    [
+        (True, True, True),
+        (1, True, False),
+        (True, 1, False),
+        (None, True, False),
+        (True, None, False),
+    ],
+)
+def test_ssh_files_require_explicit_offer_and_ack(
+    monkeypatch: pytest.MonkeyPatch, offer: object, ack: object, expected: bool
+) -> None:
+    photo = dict(type="term_photo", payload=dict(extension="jpg"))
+    document = dict(type="term_photo", payload=dict(extension="file.pdf"))
+
+    async def frames(self):
+        yield json.dumps(photo)
+        yield json.dumps(document)
+
+    monkeypatch.setattr(FakeSocket, "__aiter__", frames)
+    reply = dict(
+        type="term_registered", payload=dict(ok=True, photos=True, terminal_files=ack)
+    )
+    extra = dict(backend="zellij", photos=True, terminal_files=offer)
+    error, processes, sockets, _ = run_bridge(monkeypatch, [reply], extra=extra)
+    assert isinstance(error, Finished)
+    assert sockets[0].sent[0]["payload"]["terminal_files"] is (offer is True)
+    first, *rest = [json.loads(line) for line in processes[0].stdin.lines]
+    assert first["payload"].get("terminal_files", False) is expected
+    assert rest == ([photo, document] if expected else [photo])
