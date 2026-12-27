@@ -1,15 +1,15 @@
-import { sameTab } from "./room-tabs.js?v=77";
-import { providerFix, providerNote } from "./agents.js?v=77";
-import { copyText, itemKey, linkTo } from "./links.js?v=77";
-import { button, node, visibleViewport } from "./dom.js?v=77";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=77";
-import { createPairing, hostProblem } from "./pairing.js?v=77";
-import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=77";
-import { createPrompts, promptCoverage } from "./prompts.js?v=77";
-import { createPhotos } from "./photos.js?v=77";
-import { createTerminalText } from "./terminal-text.js?v=77";
-import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=77";
-import { serveOrigin } from "./signin.js?v=77";
+import { sameTab } from "./room-tabs.js?v=78";
+import { providerFix, providerNote } from "./agents.js?v=78";
+import { copyText, itemKey, linkTo } from "./links.js?v=78";
+import { button, node, visibleViewport } from "./dom.js?v=78";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=78";
+import { createPairing, hostProblem } from "./pairing.js?v=78";
+import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=78";
+import { createPrompts, promptCoverage } from "./prompts.js?v=78";
+import { createPhotos } from "./photos.js?v=78";
+import { createTerminalText } from "./terminal-text.js?v=78";
+import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=78";
+import { serveOrigin } from "./signin.js?v=78";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -1175,6 +1175,49 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
     }
   }
 
+  // Zellij owns history in mouse mode. xterm ignores touch there, so let
+  // its wheel handler encode the gesture using the negotiated mouse protocol.
+  function enableSwipes(view, owner) {
+    const grid = view.element.querySelector(".xterm-screen");
+    let swipe;
+    const cancel = () => { swipe = null; };
+    const allowed = () => current === owner && term === view && typing && owner.stream
+      && !document.hidden && !view.hasSelection() && Math.abs((viewport?.scale ?? 1) - 1) <= 0.01
+      && ["vt200", "drag", "any"].includes(view.modes.mouseTrackingMode);
+    view.element.addEventListener("touchstart", event => {
+      cancel();
+      if (event.touches.length !== 1 || !allowed()) return;
+      const { identifier, clientX, clientY } = event.touches[0];
+      const bounds = grid.getBoundingClientRect();
+      if (clientX < bounds.left || clientX >= bounds.right || clientY < bounds.top || clientY >= bounds.bottom) return;
+      swipe = { identifier, clientX, clientY, last: clientY, step: Math.max(12, 2 * bounds.height / view.rows) };
+    }, { passive: true });
+    view.element.addEventListener("touchmove", event => {
+      if (!swipe || !allowed() || event.touches.length !== 1 || !event.cancelable) return cancel();
+      const touch = event.touches[0];
+      if (touch.identifier !== swipe.identifier) return cancel();
+      if (!swipe.vertical) {
+        const dx = Math.abs(touch.clientX - swipe.clientX), dy = Math.abs(touch.clientY - swipe.clientY);
+        if (Math.max(dx, dy) < 6) return;
+        if (dx >= dy) return cancel();
+        swipe.vertical = true;
+      }
+      event.preventDefault();
+      const steps = Math.trunc((swipe.last - touch.clientY) / swipe.step);
+      if (!steps) return;
+      swipe.last -= steps * swipe.step;
+      // Keep the gesture in the pane under the original touch.
+      const { clientX, clientY } = swipe;
+      for (let i = 0; i < Math.min(Math.abs(steps), 6) && allowed(); i++) {
+        grid.dispatchEvent(new WheelEvent("wheel", {
+          clientX, clientY, bubbles: true, cancelable: true, deltaMode: 1, deltaY: Math.sign(steps),
+        }));
+      }
+    }, { passive: false });
+    view.element.addEventListener("touchend", cancel);
+    view.element.addEventListener("touchcancel", cancel);
+  }
+
   function startTerm(owner) {
     const phone = window.matchMedia("(max-width: 720px)").matches;
     term = new window.Terminal({
@@ -1193,6 +1236,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
     term.loadAddon(fit);
     term.open(screenEl);
     clipboard.attach(term, owner);
+    if (!owner.tab && !owner.roomTab) enableSwipes(term, owner);
     term.onData(data => { if (current === owner) sendInput(data); });
   }
   function scheduleFit() {
