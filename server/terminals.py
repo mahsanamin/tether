@@ -96,6 +96,7 @@ class Machine:
     retired: set[str] = field(default_factory=set)
     prompts: list[dict] | None = None
     photo_epoch: str | None = None
+    terminal_files: bool = False
     room_tabs: bool = False
     create_tabs: bool = False
     tab_requests: set[str] = field(default_factory=set)
@@ -342,6 +343,7 @@ class TermRelay:
                             "photo_epoch": m.photo_epoch,
                             "photo_bytes": self.photos.limit,
                             "photo_days": self.photos.days,
+                            **({"terminal_files": True} if m.terminal_files else {}),
                         }
                         if m.photo_epoch and m.complete
                         else {}
@@ -614,6 +616,8 @@ class TermRelay:
             if p.get("photos") is True and p.get("backend", "zellij") == "zellij":
                 registration["photos"] = True
                 photo_epoch = uuid.uuid4().hex
+                if p.get("terminal_files") is True and p.get("backend") == "zellij":
+                    registration["terminal_files"] = True
             generation = None
             if (
                 p.get("create") is True
@@ -642,6 +646,7 @@ class TermRelay:
                 room_tabs=room_tabs,
                 create_tabs=create_tabs,
                 photo_epoch=photo_epoch,
+                terminal_files=registration.get("terminal_files", False),
             )
             self.by_ws[ws] = name
             await self._send(ws, P.frame(P.TERM_REGISTERED, registration))

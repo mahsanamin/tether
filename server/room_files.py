@@ -45,12 +45,31 @@ def _authorize(rooms: Rooms, request: Request) -> None:
     headers = request.headers
     supplied = headers.getlist("x-tether-token")
     origin = f"{request.scope['scheme']}://{headers.get('host', '')}".lower()
+    origins = headers.getlist("origin")
+    # Only the Serve guard and its authenticated browser session set this
+    # scope value. Never accept a login copied from a request header.
+    verified = bool(
+        rooms.serve_host
+        and request.scope.get("tether.login")
+        and request.scope["scheme"] == "https"
+    )
+    if members.enabled(token):
+        authorized = len(supplied) == 1 and hmac.compare_digest(
+            supplied[0].encode(), token.encode()
+        )
+    else:
+        authorized = verified and token in ("", "change-me")
+        if request.method != "GET":
+            authorized = (
+                authorized
+                and origins == [origin]
+                and headers.getlist("x-tether-csrf") == ["1"]
+            )
     if (
-        not members.enabled(token)
+        not authorized
+        or (rooms.serve_host and not verified)
         or len(headers.getlist("host")) != 1
-        or len(supplied) != 1
-        or not hmac.compare_digest(supplied[0].encode(), token.encode())
-        or [o.lower() for o in headers.getlist("origin")] not in ([], [origin])
+        or [o.lower() for o in origins] not in ([], [origin])
         or headers.getlist("sec-fetch-site") not in ([], ["same-origin"])
     ):
         raise Invalid("Sign in as the owner to access room files.", "unauthorized")

@@ -190,6 +190,9 @@ class Bridge(Connector):
                 "transport": "ssh",
                 "token": TOKEN,
                 "photos": payload.get("photos") is True,
+                "terminal_files": payload.get("photos") is True
+                and payload.get("backend") == "zellij"
+                and payload.get("terminal_files") is True,
                 "room_tabs": tabs,
                 "create": create,
                 "create_tabs": create and tabs and payload.get("create_tabs") is True,
@@ -237,6 +240,15 @@ class Bridge(Connector):
                     )
                 await self.registered(reply)
                 offered = registration["payload"]
+                files = (
+                    offered["terminal_files"]
+                    and reply["payload"].get("ok") is True
+                    and reply["payload"].get("photos") is True
+                    and reply["payload"].get("terminal_files") is True
+                )
+                if not files and "terminal_files" in reply["payload"]:
+                    del reply["payload"]["terminal_files"]
+                    first = json.dumps(reply)
                 tab_creation = (
                     offered["create_tabs"]
                     and reply["payload"].get("ok") is True
@@ -251,13 +263,18 @@ class Bridge(Connector):
                 async def pump(source: Any, dest: Any) -> None:
                     async for msg in source:
                         if dest is pipe:
-                            kind = json.loads(msg).get("type")
+                            frame = json.loads(msg)
+                            kind = frame.get("type")
                             if kind == P.TERM_CREATE_TAB and not tab_creation:
                                 continue
                             if kind == P.TERM_MANAGE and not offered["manage"]:
                                 continue
-                            if kind == P.TERM_PHOTO and not offered["photos"]:
-                                continue
+                            if kind == P.TERM_PHOTO:
+                                extension = frame.get("payload", {}).get("extension")
+                                if not offered["photos"] or (
+                                    not files and extension not in ("png", "jpg")
+                                ):
+                                    continue
                             if kind == P.TERM_ATTACH_TAB and not offered["room_tabs"]:
                                 continue
                         await dest.send(msg)

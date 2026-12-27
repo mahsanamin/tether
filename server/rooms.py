@@ -406,8 +406,7 @@ class Rooms:
         )
         if self.files:
             await self.files.refresh(self.rooms, inspect=target is not None)
-        # File endpoints require the independent app token, even with Serve.
-        files = self.files if members.enabled(self.hub.auth_token) else None
+        files = self.files if enabled else None
         rooms = [
             {
                 **room,
@@ -451,6 +450,8 @@ class Rooms:
                 payload["room_file_limits"] = files.policy
         frame = P.frame("rooms_state", payload)
         clients = [target] if target is not None else list(self.hub.ui)
+        if self.serve_host:
+            clients = [ws for ws in clients if self.members_enabled(ws)]
 
         writes = asyncio.gather(*(self._send(ws, frame) for ws in clients))
         if target is None and enabled:

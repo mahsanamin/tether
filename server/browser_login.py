@@ -257,6 +257,8 @@ class BrowserLogin:
         elif method == "GET" and scope["path"] in ("/", "/index.html", "/status.html"):
             response = await self._page(scope["path"][1:] or "index.html")
         else:
+            # Match the verified Serve identity on the HTTP and WebSocket paths.
+            scope["tether.login"] = session[1].login
 
             async def protect(message: Message) -> None:
                 if message["type"] == "http.response.start":

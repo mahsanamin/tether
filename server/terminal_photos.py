@@ -1,4 +1,4 @@
-"""One explicit photo for one live terminal. No terminal input or disk I/O."""
+"""One explicit upload for one live terminal. No terminal input or disk I/O."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from fastapi import WebSocket
 
 from server import photo_store, photos
 from server import protocol as P
+from server.room_file_types import document
 
 if TYPE_CHECKING:
     from server.terminals import Machine, Stream, TermRelay
@@ -22,11 +23,13 @@ TIMEOUT = 90
 MAX_PENDING = 2
 MESSAGES = {
     "stale": "This session changed. Choose a live terminal again.",
-    "busy": "Another photo is in progress. Try again shortly.",
-    "limit": "This photo exceeds the upload limit.",
+    "busy": "Another file is in progress. Try again shortly.",
+    "limit": "This file exceeds the upload limit.",
     "invalid": photos.INVALID,
-    "failed": "The computer could not save the photo. Check its private storage.",
-    "unconfirmed": "Delivery not confirmed. The photo may be on the computer.",
+    "invalid_file": "Check the file name, type and contents. Active files are blocked.",
+    "photos_only": "Photos only. Update the connector and any SSH bridge for files.",
+    "failed": "The computer could not save the file. Check its private storage.",
+    "unconfirmed": "Delivery not confirmed. The file may be on the computer.",
 }
 
 
@@ -36,6 +39,8 @@ class Transfer:
     request: str
     size: int
     expires: int
+    filename: str = ""
+    mime: str = ""
     rid: str = field(default_factory=lambda: uuid.uuid4().hex)
     data: bytearray = field(default_factory=bytearray)
     name: str = ""
@@ -117,6 +122,18 @@ class TerminalPhotos:
             size = p.get("size")
             if type(size) is not int or not 0 < size <= self.limit:
                 return await self._error(ui, request, "limit")
+            filename = mime = ""
+            if p.keys() == P.FILE_FIELDS:
+                if not self.relay.machines[st.machine].terminal_files:
+                    return await self._error(ui, request, "photos_only")
+                filename, mime = p["filename"], p["mime"]
+                if (
+                    not isinstance(filename, str)
+                    or not 0 < len(filename) <= 512
+                    or not isinstance(mime, str)
+                    or len(mime) > 256
+                ):
+                    return await self._error(ui, request, "invalid_file")
             if (
                 job
                 or len(self.pending) >= MAX_PENDING
@@ -127,7 +144,7 @@ class TerminalPhotos:
             ):
                 return await self._error(ui, request, "busy")
             self.pending[ui] = job = Transfer(
-                st, request, size, photo_store.deadline(self.days)
+                st, request, size, photo_store.deadline(self.days), filename, mime
             )
             job.timer = asyncio.get_running_loop().call_later(
                 TIMEOUT, lambda: asyncio.create_task(self._fail(job, "unconfirmed"))
@@ -137,11 +154,18 @@ class TerminalPhotos:
         if not self._live(job.stream) or not job.target().items() <= p.items():
             return await self._fail(job, "stale")
         try:
-            if p.keys() != P.PHOTO_FIELDS:
+            if job.filename:
+                if (
+                    p.keys() != P.FILE_FIELDS
+                    or p["filename"] != job.filename
+                    or p["mime"] != job.mime
+                ):
+                    raise ValueError
+            elif p.keys() != P.PHOTO_FIELDS:
                 raise ValueError
             job.data.extend(P.photo_chunk(p, len(job.data), job.size))
         except ValueError:
-            return await self._fail(job, "invalid")
+            return await self._fail(job, "invalid_file" if job.filename else "invalid")
         if len(job.data) < job.size:
             await self.relay._send(
                 ui,
@@ -151,24 +175,31 @@ class TerminalPhotos:
                 ),
             )
         else:
-            # Keep consuming close and typing frames while decoding a large file.
+            # Keep consuming close and typing frames while checking a large file.
             job.worker = asyncio.create_task(self._deliver(job))
 
     async def _deliver(self, job: Transfer) -> None:
         try:
-            photo = await asyncio.to_thread(photos.convert, job.data)
+            if job.filename:
+                suffix = await asyncio.to_thread(
+                    document, job.filename, job.mime, job.data
+                )
+                extension, data = "file." + suffix, job.data
+            else:
+                photo = await asyncio.to_thread(photos.convert, job.data)
+                extension, data = photo.extension, photo.data
         except ValueError:
-            return await self._fail(job, "invalid")
-        job.data.clear()
-        size = len(photo.data)
+            return await self._fail(job, "invalid_file" if job.filename else "invalid")
+        job.data = bytearray()
+        size = len(data)
         if size > self.limit:
             return await self._fail(job, "limit")
         for offset in range(0, size, P.PHOTO_CHUNK):
             if not self._live(job.stream) or self.pending.get(job.stream.ui) is not job:
                 return await self._fail(job, "stale")
-            part = photo.data[offset : offset + P.PHOTO_CHUNK]
+            part = data[offset : offset + P.PHOTO_CHUNK]
             if offset + len(part) == size:
-                job.name = f"{job.rid}.{job.expires}.{photo.extension}"
+                job.name = f"{job.rid}.{job.expires}.{extension}"
             await self.relay._send(
                 job.stream.connector,
                 P.frame(
@@ -178,7 +209,7 @@ class TerminalPhotos:
                         request=job.rid,
                         offset=offset,
                         size=size,
-                        extension=photo.extension,
+                        extension=extension,
                         expires=job.expires,
                         data=base64.b64encode(part).decode("ascii"),
                     ),

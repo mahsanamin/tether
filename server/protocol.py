@@ -323,7 +323,7 @@ def frame(
 TERM_PROMPTS = "term_prompts"  # connector snapshot
 TERM_ANSWER = "term_answer"  # one UI answer to one connector
 
-# A photo only travels over an existing terminal stream. Both hops stay well
+# A file only travels over an existing terminal stream. Both hops stay well
 # below the 1 MiB connector WebSocket and SSH line limits, including base64.
 TERM_PHOTO = "term_photo"  # UI -> relay -> connector, one chunk
 TERM_PHOTO_NEXT = "term_photo_next"  # relay -> UI, next byte offset
@@ -331,6 +331,7 @@ TERM_PHOTO_READY = "term_photo_ready"  # connector -> relay -> requesting UI
 TERM_PHOTO_FAILED = "term_photo_failed"
 PHOTO_CHUNK = 192 * 1024
 PHOTO_FIELDS = {"machine", "session", "stream", "request", "size", "offset", "data"}
+FILE_FIELDS = PHOTO_FIELDS | {"filename", "mime"}  # browser to relay only
 
 
 def photo_chunk(payload: dict, received: int, size: int) -> bytes:

@@ -31,9 +31,9 @@ def test_file_count_size_and_post_boundaries(
 ) -> None:
     with app(monkeypatch, tmp_path) as client, owner(client) as ui:
         room = change(ui, "room_create", title="Limits")["room_id"]
-        data = b"x" * (10 * MIB)
-        first = ("first.dat", data, BINARY)
-        last = ("last.dat", data, BINARY)
+        data = b"%PDF-1.7\n".ljust(25 * MIB, b"x")
+        first = ("first.dat", data[: 12 * MIB], BINARY)
+        last = ("last.dat", data[12 * MIB :], BINARY)
         five = [(str(index), b"b", BINARY) for index in range(5)]
         refused(post(client, room, *five, SAMPLE), 413, "limit")
         refused(post(client, room, ("empty", b"", BINARY)), 400, "invalid_file")
@@ -46,8 +46,23 @@ def test_file_count_size_and_post_boundaries(
         assert post(client, room, first, last, text="x" * 32768).is_success
         small, big = snapshot(ui, room)["messages"]
         assert len(small["attachments"]) == 5
-        assert sum(f["size_bytes"] for f in big["attachments"]) == 20 * MIB
+        assert sum(f["size_bytes"] for f in big["attachments"]) == 25 * MIB
         assert len(big["text"]) == 32768
+        rid = str(uuid4())
+        pdf = ("file.pdf", data, "application/pdf")
+        ack = post(client, room, pdf, rid=rid)
+        assert ack.is_success and post(client, room, pdf, rid=rid).json() == ack.json()
+        entry = snapshot(ui, room)["messages"][-1]["attachments"][0]
+        url = base(room) + "/" + entry["id"]
+        assert not entry["preview"] and entry["media_type"] == BINARY
+        refused(client.get(url + "/preview", headers=AUTH), 410, "unavailable")
+    monkeypatch.setattr(main, "MAX_BYTES", MIB)
+    with app(monkeypatch, tmp_path) as client:
+        response = client.get(url, headers=AUTH)
+        assert response.content == data
+        assert (
+            response.headers["content-disposition"] == 'attachment; filename="file.pdf"'
+        )
 
 
 def test_lower_configured_limit_and_five_distinct_pastes(

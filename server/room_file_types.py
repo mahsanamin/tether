@@ -1,10 +1,9 @@
-"""Room upload names and format checks. Never unpack archives."""
+"""Shared upload names and format checks. Never unpack archives."""
 
 import re
 import unicodedata
 
 from server import photos
-from server.room_records import Invalid
 
 BLOCKED = frozenset(
     """
@@ -46,15 +45,17 @@ TEXT = frozenset(
 )
 
 
+class InvalidFile(ValueError):
+    """A file refused by the shared policy, with a public explanation."""
+
+
 def safe_name(name: str) -> str:
     """Bound the basename, preserving its suffix. Never accept a path or stream."""
     name = unicodedata.normalize("NFKC", name).strip().rstrip(". ")
     if not name or re.search(r"[/\\:\x00-\x1f\x7f]", name):
-        raise Invalid("Choose a file with a plain filename.", "invalid_file")
+        raise InvalidFile("Choose a file with a plain filename.")
     if any(part.strip().lower() in BLOCKED for part in name.split(".")[1:]):
-        raise Invalid(
-            "Scripts, active files and executables are blocked.", "invalid_file"
-        )
+        raise InvalidFile("Scripts, active files and executables are blocked.")
     name = re.sub(r"[^A-Za-z0-9._ -]", "_", name).lstrip(". ")
     if re.match(r"^(con|prn|aux|nul|com\d|lpt\d) *(\.|$)", name, re.I):
         name = "_" + name
@@ -65,11 +66,11 @@ def safe_name(name: str) -> str:
         else:
             name = name[:120].rstrip(". ")
     if not name or name.rpartition(".")[2].lower() in BLOCKED:
-        raise Invalid("Choose a different file type.", "invalid_file")
+        raise InvalidFile("Choose a different file type.")
     return name
 
 
-def media_type(name: str, claimed: str, data: bytearray) -> str:
+def media_type(name: str, claimed: str, data: bytes | bytearray) -> str:
     """The request can disqualify a file but cannot authorize an inline MIME."""
     suffix = name.rpartition(".")[2].lower()
     mime = claimed.partition(";")[0].strip().lower()
@@ -84,22 +85,36 @@ def media_type(name: str, claimed: str, data: bytearray) -> str:
         or re.match(rb"^(?:\xef\xbb\xbf|\xff\xfe|\xfe\xff)?\s*#!", probe)
         or ACTIVE.search(probe)
     ):
-        raise Invalid(
-            "Scripts, active files and executables are blocked.", "invalid_file"
-        )
+        raise InvalidFile("Scripts, active files and executables are blocked.")
     actual = photos.detect(data)
     expected = photos.FORMATS.get(suffix)
     if suffix in photos.UNSUPPORTED or (expected and actual != expected):
-        raise Invalid(photos.INVALID, "invalid_file")
-    if suffix == "pdf" and not data.startswith(b"%PDF-"):
-        raise Invalid("Check the PDF file header.", "invalid_file")
+        raise InvalidFile(photos.INVALID)
+    if (suffix == "pdf" or mime == "application/pdf") and not data.startswith(b"%PDF-"):
+        raise InvalidFile("Check the PDF file header.")
     if suffix in TEXT:
         try:
             plain = data.decode()
         except UnicodeDecodeError:
             plain = None
         if plain is None or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", plain):
-            raise Invalid("Use readable UTF-8 text for this file.", "invalid_file")
+            raise InvalidFile("Use readable UTF-8 text for this file.")
     if actual:
         return "image/" + actual
     return "application/octet-stream"
+
+
+def file_extension(name: str) -> str:
+    """Only a short suffix from a checked name may reach a generated path."""
+    stem, _, suffix = name.lower().rpartition(".")
+    return suffix if stem and re.fullmatch("[a-z0-9]{1,16}", suffix) else "bin"
+
+
+def document(name: str, mime: str, data: bytes | bytearray) -> str:
+    """Never let a raster bypass conversion through a terminal file request."""
+    name = safe_name(name)
+    if media_type(name, mime, data).startswith("image/") or mime.lower().startswith(
+        "image/"
+    ):
+        raise InvalidFile(photos.INVALID)
+    return file_extension(name)

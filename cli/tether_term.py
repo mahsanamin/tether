@@ -1220,6 +1220,7 @@ class Connector:
                         "machine": self.machine,
                         "backend": self.backend.name,
                         "photos": bool(self.backend.binary),
+                        "terminal_files": bool(self.backend.binary),
                         "room_tabs": bool(self.backend.binary),
                         "token": "" if stdio else TOKEN,
                         "projects": list(self.projects),
@@ -1255,6 +1256,7 @@ class Connector:
         self.photos.enabled = bool(self.backend.binary) and (
             reply.get("ok") is True and reply.get("photos") is True
         )
+        self.photos.files = self.photos.enabled and reply.get("terminal_files") is True
         self.room_tabs = bool(self.backend.binary) and (
             reply.get("ok") is True and reply.get("room_tabs") is True
         )
@@ -1274,6 +1276,7 @@ class Connector:
         finally:
             self.ws = None
             self.photos.enabled = False
+            self.photos.files = False
             self.room_tabs = False
             self.create_tabs = False
             self.photos.clear()

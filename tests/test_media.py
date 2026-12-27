@@ -88,3 +88,92 @@ def test_legacy_fake_image_header_rejected() -> None:
         )
         assert result.status_code == 400
         assert "attachment_id" not in result.json()
+
+
+def test_chat_document_limit_download_and_history(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from server import main
+
+    monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(main, "MAX_BYTES", 40 * 1024**2)
+    data = b"%PDF-1.7\n".ljust(25 * 1024**2, b"x")
+    with TestClient(app) as client, client.websocket_connect("/ws/ui") as ui:
+        welcome = ui.receive_json()["payload"]
+        assert welcome["upload_bytes"] == len(data)
+
+        def upload(body: bytes):
+            return client.post(
+                "/upload",
+                files={"file": ("notes.pdf", body, "application/pdf")},
+                data={"kind": "file"},
+            )
+
+        assert upload(data + b"x").status_code == 413
+        result = upload(data).json()
+        assert result["kind"] == "file" and result["filename"] == "notes.pdf"
+        aid = result["attachment_id"]
+        item = client.portal.call(main.db.get_attachment, aid)
+        path = Path(item["path"])
+        assert path.stat().st_mode & 0o777 == 0o600
+        assert path.parent.stat().st_mode & 0o777 == 0o700
+        assert item["photo_expires"] == 0
+        got = client.get("/attachment/" + aid)
+        assert got.content == data
+        assert got.headers["content-type"] == "application/octet-stream"
+        assert got.headers["content-disposition"] == 'attachment; filename="notes.pdf"'
+        assert got.headers["x-content-type-options"] == "nosniff"
+        assert "no-store" in got.headers["cache-control"]
+        sid = welcome["session_id"]
+        assert not client.get(f"/api/sessions/{sid}/messages").json()
+        ui.send_json({"type": "user_message", "payload": {"attachment_ids": [aid]}})
+        echoed = ui.receive_json()["payload"]["attachments"][0]
+        assert "path" not in echoed and echoed["filename"] == "notes.pdf"
+        (message,) = client.get(f"/api/sessions/{sid}/messages").json()
+        assert message["attachments"] == [echoed]
+        (attachment,) = client.portal.call(main.hub._attachments_payload, message["id"])
+        assert attachment["path"] == str(path)
+        assert attachment["url"] == "/attachment/" + aid
+        path.write_bytes(b"changed")
+        assert client.get(attachment["url"]).status_code == 410
+        assert not client.portal.call(main.hub._attachments_payload, message["id"])
+
+
+def test_chat_files_validate_before_storage(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from server import main
+
+    monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(main, "MAX_BYTES", 1024)
+    with TestClient(app) as client:
+        for name, data in (
+            ("unsafe.sh.txt", b"x"),
+            ("test.pdf", b"no"),
+            ("x.bin", b"<html>"),
+            ("x.svg", b"<svg/>"),
+            ("foo", b"MZ"),
+            ("../secret", b"a"),
+            ("empty", b""),
+        ):
+            result = client.post(
+                "/upload",
+                files={"file": (name, data, "application/octet-stream")},
+                data={"kind": "file"},
+            )
+            assert result.status_code == 400
+        assert (
+            client.post("/upload", files={"file": ("x.dat", b"x" * 1025)}).status_code
+            == 413
+        )
+        assert not list(tmp_path.iterdir())
+        result = client.post(
+            "/upload",
+            files={"file": ("img.bin", PNG, "application/octet-stream")},
+            data={"kind": "file"},
+        )
+        assert result.json()["kind"] == "image"
+        assert (
+            client.get("/attachment/" + result.json()["attachment_id"]).content
+            == CLEAN_PNG
+        )
