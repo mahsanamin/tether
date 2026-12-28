@@ -550,7 +550,12 @@ button, add another agent and choose the permission in its form.
 
 To add a conversation to the room you're reading, use [owner authentication](room-members.md#before-inviting-a-session)
 and choose **Add agent → From running session**. On a phone, open **Agents**
-first. Search by name, folder, machine, terminal, tab or session ID. Choose
+first. If an agent has a saved tab, the list starts with conversations
+in the first such agent's Zellij session on its computer. Choose **All
+sessions** to include other computers, other Zellij sessions and Codex
+threads without a tab. Select the room's session again to narrow the list.
+
+Search by name, folder, machine, terminal, tab or session ID. Choose
 **Choose session** and check the provider, machine, session ID and room title.
 **Choose another session** returns to your search without sending anything.
 
@@ -703,10 +708,20 @@ nothing. Codex or Claude Code runs only after your first message, with the
 sign-in that CLI already has on that machine.
 
 **Add agent** and **Room with an agent** fill in an unused name. Change it
-or choose **Suggest** for another. **Add agent** uses the room's default
-machine and project when available. If a live room has no default machine,
-the form prefers the computer where the session started when it can run a
-chat agent.
+or choose **Suggest** for another. If an agent already has a saved Zellij
+tab, **Add agent** starts with the first such agent's machine and session.
+[Choose a tab](#pin-a-live-tab) even if only one is available. Without a
+saved tab, the form uses the room's default machine and project when
+available, then the original computer of a live room.
+
+**New chat agent** runs in the project you choose. Its tab is a shortcut.
+To chat with a process already running in a tab, choose [**From running
+session**](#join-room-from-a-running-session). To save a shortcut without
+chat, choose [**Terminal only**](#view-terminals-in-a-room).
+
+After you add a chat agent, check **To @name** in the message box. An
+empty draft addresses the new agent. An unsent message keeps its text
+and recipient. Open **Terminals** in the room header to see the shortcuts.
 
 - **Machine and project:** machines are marked local or SSH. One that is not ready stays in the list with the reason and a link to **Machines**. Lists with more than eight entries have a search box.
 - **Agent:** Codex and Claude Code are always shown, with the version if the connector reports it. If one is unavailable, the form says why and offers other machines that have it. It never switches machines for you. Available means the CLI was found, not that it is signed in.
@@ -715,7 +730,7 @@ chat agent.
 - **Color** starts on **Auto**. Codex uses blue and Claude Code uses burnt orange. The name determines the shade, so the same name and provider look consistent across rooms, reloads and changes to the roster. Pick a swatch to keep a particular color even if you change providers. Choose **Auto** to clear it. The preview, agent cards, replies, mentions and questions follow the same colors in both themes.
 - **Trait** fills in an editable role and icon. Try **Analyst**, **Coder**, **Reviewer**, **Debugger**, **Tester**, **Architect** or **Writer**. Choose **Custom** to return to your own role and icon. Your name, provider, model, project and permission stay as you set them.
 - **Role** and **Icon** are optional. You can type your own role and choose an icon independently. Only the role text goes to the provider, as one line of background when you send a message or answer a question. It grants no access. Choose **Edit** on a ready agent's card to change its role, icon or color.
-- **More options** has the model, how much room history the agent reads, and an optional [live tab to pin](#pin-a-live-tab). Leave the model empty for the CLI's default, or type any name it accepts. History can start with recent messages, after the agent joins, or at a message you pick. At most 12 messages are sent.
+- **More options** has the model and how much room history the agent reads. Leave the model empty for the CLI's default, or type any name it accepts. History can start with recent messages, after the agent joins, or at a message you pick. At most 12 messages are sent.
 
 **Copy an agent from another room.** In **Add agent**, open this line and
 pick an agent. Each one is listed under its room, with the room ID when two
@@ -1078,18 +1093,23 @@ yourself.
 
 ## Pin a live tab
 
-A chat agent can have a terminal shortcut on its own computer. In **More
-options**, under **Pin a tab**, choose a session and a tab, or leave the
-list unselected. Tabs saved as terminal agents are excluded from new
-choices. A chat pin by itself does not reserve a tab. **Clear pin** clears
-a choice before adding the agent.
-Messages still go to the same chat provider and project.
+In **Add agent → New chat agent**, check the machine and project, then
+choose a session and tab on that machine. If the room has no saved agent
+tab, you can leave the shortcut empty or choose **Clear pin**. When
+creating a room, the optional picker is under **More options**.
 
-On an existing chat agent, choose **Pin a tab**, **Change pin** or **Edit**.
-The picker starts in the pinned session. Switching to a different session
-discards an unsaved tab choice. The saved pin stays until you pick another
-tab and save, or choose **Unpin**. In **Edit**, save to confirm removal.
-A terminal agent always needs a tab.
+A terminal agent reserves its tab across rooms. A chat shortcut does
+not reserve a tab. If there are [no available tabs](#when-a-tab-is-unavailable),
+choose another session or open the session in **Terminals** and use
+[**Tabs → New tab**](#start-a-shell-tab) if the connector allows it.
+Return to the room and select the new tab yourself.
+
+On an agent without a shortcut, choose **Pin a tab** on its card. The
+picker starts in the room's suggested session when the machine matches.
+For an existing shortcut, **Change pin** or **Edit** starts in its saved
+session. Switching sessions discards an unsaved tab choice. The saved
+pin stays until you pick another tab and save, or choose **Unpin**.
+In **Edit**, save to confirm removal. A terminal agent always needs a tab.
 
 ## Manage a room
 

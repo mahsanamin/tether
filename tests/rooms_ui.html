@@ -218,10 +218,12 @@ async function check(width, theme) {
     assert(!dialog.open && el("room-name").textContent === "Release planning" && el("send-to").textContent === "To @reviewer" &&
       el("agents").querySelector(".terminal-link").textContent.includes("shell"), "opens the room with its agent and pin");
     assert(sent.every(m => !["room_send","term_input","term_open"].includes(m.type)), "setup never sends a message or keys");
-    // Add agent has the same chooser, with the pin under More options.
+    // A managed agent's own pin supplies the session without reserving its tab.
     if (width <= 1100) click("toggle-agents");
     click("add-agent");
-    assert(!el("start-field").offsetHeight && !el("more-fields").open && !pinned(f.terminal) && names(f.terminal) === "code,shell" && el("agent-fields").offsetHeight, "Add agent has no pin by default");
+    assert(!el("start-field").offsetHeight && !el("more-fields").open && el("pin-field").offsetHeight &&
+      !pinned(f.terminal) && names(f.terminal) === "shell" && el("room-submit").disabled,
+      "Add agent starts in the first pin's session and waits for a tab");
     click("room-cancel");
     terms(machine);
     receive("rooms_state",{rooms:[]});
@@ -254,10 +256,13 @@ async function check(width, theme) {
   click("room-cancel");
   receive("term_machines",{machines:[machine]});
   click("add-agent");
+  assert(el("pin-field").offsetHeight && el("pin-label").textContent.includes("optional") &&
+    !el("room-submit").disabled, "without a saved tab, chat still works without choosing a terminal");
   el("room-form").elements.name.value = "reviewer";
   click("room-submit");
   const req = last();
-  assert(req.type === "room_agent_add" && req.payload.permission === "read-only" && req.payload.project === "demo","add");
+  assert(req.type === "room_agent_add" && req.payload.permission === "read-only" && req.payload.project === "demo" &&
+    !("terminal" in req.payload) && !("tab" in req.payload),"add without a terminal");
   ack();
   const agent = {...req.payload,id:"1",session:null,state:"idle"};
   room.agents = [agent,{...agent,name:"builder",id:"2",state:"working"}];

@@ -1,9 +1,9 @@
 // A standalone choice always carries the connector's exact ID and name.
 // Older connectors can identify unique room tabs, even in a partial list.
-import { button, el, node } from "./dom.js?v=89";
-import { requestId } from "./management.js?v=89";
-import { sameTab } from "./room-tabs.js?v=89";
-import { matches } from "./picker.js?v=89";
+import { button, el, node } from "./dom.js?v=90";
+import { requestId } from "./management.js?v=90";
+import { sameTab } from "./room-tabs.js?v=90";
+import { matches } from "./picker.js?v=90";
 
 const labels = new Map([
   ["held", "Held"], ["exited", "Exited"], ["floating", "Floating pane"],

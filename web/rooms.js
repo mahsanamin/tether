@@ -1,27 +1,27 @@
-import { createPrompts, promptCoverage } from "./prompts.js?v=89";
-import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=89";
-import { button, el, node, uuid, visibleViewport } from "./dom.js?v=89";
-import { createConversation } from "./conversation.js?v=89";
-import { createFileCards } from "./filecards.js?v=89";
-import { createTray } from "./filetray.js?v=89";
-import { agentTab, createDock, tabTarget } from "./dock.js?v=89";
-import { offersManagement } from "./management.js?v=89";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=89";
-import { isUuid, itemLink, linkTo } from "./links.js?v=89";
-import { createQuotes } from "./quotes.js?v=89";
-import { createMembers, sessionMark } from "./members.js?v=89";
-import { memberActivity, openWait } from "./records.js?v=89";
-import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=89";
-import { createReply } from "./reply.js?v=89";
-import { createReuse } from "./reuse.js?v=89";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=89";
-import { createTabPicker, roomTabs, sameTab } from "./room-tabs.js?v=89";
-import { createRoomMenu } from "./roommenu.js?v=89";
-import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=89";
-import { countText } from "./files.js?v=89";
-import { excerpt, prose, sender } from "./turns.js?v=89";
-import { usageOf } from "./usage.js?v=89";
-import { createWork, roomActions } from "./work.js?v=89";
+import { createPrompts, promptCoverage } from "./prompts.js?v=90";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=90";
+import { button, el, node, uuid, visibleViewport } from "./dom.js?v=90";
+import { createConversation } from "./conversation.js?v=90";
+import { createFileCards } from "./filecards.js?v=90";
+import { createTray } from "./filetray.js?v=90";
+import { agentTab, createDock, tabTarget } from "./dock.js?v=90";
+import { offersManagement } from "./management.js?v=90";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=90";
+import { isUuid, itemLink, linkTo } from "./links.js?v=90";
+import { createQuotes } from "./quotes.js?v=90";
+import { createMembers, sessionMark } from "./members.js?v=90";
+import { memberActivity, openWait } from "./records.js?v=90";
+import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=90";
+import { createReply } from "./reply.js?v=90";
+import { createReuse } from "./reuse.js?v=90";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=90";
+import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=90";
+import { createRoomMenu } from "./roommenu.js?v=90";
+import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=90";
+import { countText } from "./files.js?v=90";
+import { excerpt, prose, sender } from "./turns.js?v=90";
+import { usageOf } from "./usage.js?v=90";
+import { createWork, roomActions } from "./work.js?v=90";
 
 const chatAgents = r => (r?.agents || []).filter(a => a.kind !== "terminal");
 const lastAddressed = (r, id) => r.messages.findLast(post => post.recipient_id === id)?.id;
@@ -363,12 +363,13 @@ export function createRooms(send, navigation, openLive, terms, token) {
   });
 
   // The agent form. Joining flows can reuse it with the same calls.
+  let tabSession;
   const supportsTabs = () => supports("room_tabs");
   const tabs = field => createTabPicker(field, current => supportsTabs() ? roomTabs(machines, isProgress, rooms, current) : []);
   const chooser = createChooser(form, {
     rooms: () => rooms, room: formRoom,
     identity: () => supports("room_agent_identity"),
-    tabs,
+    tabs, supportsTabs, tabSession: () => tabSession,
     setup() {
       modal.close();
       navigate("machines");
@@ -402,7 +403,8 @@ export function createRooms(send, navigation, openLive, terms, token) {
   let adding = false;
   function agentDefaults() {
     const r = formRoom();
-    chooser.prefer(r.machine || r.live_source?.machine, r.project);
+    const machine = tabSession?.machine || r.machine || r.live_source?.machine;
+    chooser.prefer(machine, machine === r.machine ? r.project : "");
     chooser.defaultName();
   }
   const reuse = createReuse(form, {
@@ -567,6 +569,14 @@ export function createRooms(send, navigation, openLive, terms, token) {
         select(p.room_id, undefined, true);
         openSaved = { room: p.room_id, id: p.agent_id, ...a, joinChat };
         followSaved(true);
+      } else if (action === "room_agent_add") {
+        if (selected !== payload.room_id || p.room_id !== selected || view !== "rooms" || wanted) return;
+        attachedId = null;
+        select(p.room_id, p.agent_id);
+        if (p.agent_id && here) {
+          openSaved = { room: p.room_id, id: p.agent_id, managed: true };
+          followSaved(true);
+        }
       } else select(p.room_id, p.agent_id);
     } else if (here && focus && selected === payload.room_id) {
       openSaved = { room: selected, id: payload.agent_id, machine: focus, terminal: payload.terminal, tab: payload.tab };
@@ -599,6 +609,8 @@ export function createRooms(send, navigation, openLive, terms, token) {
     const show = (id, on) => { el(id).hidden = el(id).disabled = !on; };
     const first = setup.layout(creating, adding);
     show("agent-kind", adding && (supportsTabs() || setup.catalog.supported() || addingSession() || addingTab()));
+    show("agent-kind-note", adding && choosing);
+    show("use-running-session", adding && choosing && setup.catalog.supported());
     if (creating || adding) {
       const showTitle = first || !!setup.catalog.savedRoom();
       show("title-field", showTitle);
@@ -667,6 +679,17 @@ export function createRooms(send, navigation, openLive, terms, token) {
     adding = type === "room_agent_add" && !source;
     reuse.reset();
     const choosing = type === "room_agent_add" || !!request, updating = type === "room_agent_update";
+    // Keep the opening context through inventory updates. A lost or newly
+    // reserved tab must never turn a required choice into an optional pin.
+    const addAgent = type === "room_agent_add";
+    tabSession = addAgent || updating ? firstTabSession(formRoom()) : null;
+    const pin = el("pin-field");
+    if (addAgent) el("provider-field").before(pin);
+    else el("more-fields").append(pin);
+    el("pin-label").textContent = addAgent && tabSession ? "Zellij tab (required)" : "Pin a tab (optional)";
+    el("pin-note").textContent = addAgent
+      ? "Need another tab? Open the session in Terminals and choose Tabs → New tab if allowed."
+      : "Messages still go to the chat agent.";
     target = agent;
     shownTitle = formRoom()?.title;
     shownStatus = formRoom() && statusOf(formRoom());
@@ -707,7 +730,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
       if (request) chooser.prefer(formRoom().machine, formRoom().project);
       if (type === "room_create") setup.open(session);
       if (adding) {
-        setup.add(session);
+        setup.add(session, tabSession);
         if (session && supportsTabs()) fields.agent_kind.value = "live";
         else if (!available().length) fields.agent_kind.value = setup.catalog.supported() ? "attach" : "live";
       }
@@ -755,7 +778,9 @@ export function createRooms(send, navigation, openLive, terms, token) {
       return request(setup.catalog.savedRoom() ? "room_session_invite" : operation, setup.body());
     }
     if (addingTab()) return request(operation, { ...at, ...setup.member() });
-    const agent = { ...chooser.agent(), ...chooser.terminal() };
+    const pin = chooser.terminal();
+    if (tabSession && !pin) return say(chooser.problem() || "Choose a live tab.");
+    const agent = { ...chooser.agent(), ...pin };
     if (approving()) {
       if (writeProblem()) return;
       return request(operation, { ...at, agent_request_id: asked.id, agent });
@@ -775,6 +800,11 @@ export function createRooms(send, navigation, openLive, terms, token) {
   el("delete-room").onclick = () => edit("room_delete");
   el("rename-room").onclick = () => edit("room_rename");
   el("add-agent").onclick = () => edit("room_agent_add");
+  el("use-running-session").onclick = () => {
+    if (!adding || !setup.catalog.supported()) return;
+    form.querySelector('[name=agent_kind][value=attach]').click();
+    setup.catalog.focus();
+  };
   el("toggle-agents").onclick = e => {
     const b = e.currentTarget;
     const open = b.getAttribute("aria-expanded") !== "true";
@@ -1201,7 +1231,8 @@ export function createRooms(send, navigation, openLive, terms, token) {
     }
     const attach = button(pinLabel(a), () => link(a), "attach");
     attach.disabled = locked();
-    const less = supportsTabs() || a.terminal ? [attach] : [];
+    if (supportsTabs() && !a.terminal) actions.append(attach);
+    const less = a.terminal ? [attach] : [];
     const start = state === "stopped";
     const control = button(start ? "Start" : "Stop", () => request(start ? "room_agent_start" : "room_agent_stop",
       { room_id: selected, agent_id: a.id }));
@@ -1633,7 +1664,8 @@ export function createRooms(send, navigation, openLive, terms, token) {
     el("link-heading").textContent = action + " for @" + a.name;
     el("save-link").textContent = openPin ? "Save and open" : "Save";
     const target = a.terminal && { machine: a.machine, session: a.terminal, tab: a.tab };
-    linkTabs.open({ host: a.machine, target });
+    const preferred = firstTabSession(room());
+    linkTabs.open({ host: a.machine, target, session: preferred?.machine === a.machine ? preferred : null });
     refreshLinks();
     picker.showModal();
     linkTabs.focus();
@@ -1653,8 +1685,8 @@ export function createRooms(send, navigation, openLive, terms, token) {
   el("cancel-link").onclick = () => picker.close();
   picker.onclose = () => { if (!picker.open) linking = null; };
 
-  // A create acknowledgement and the new state can arrive in either order.
-  // Only an explicit save here can open a newly linked terminal.
+  // A save receipt and the new state can arrive in either order. A managed
+  // agent stays in chat even when it has a terminal shortcut.
   let openSaved;
   function followSaved(awaitingState = false) {
     const t = openSaved;
@@ -1662,6 +1694,18 @@ export function createRooms(send, navigation, openLive, terms, token) {
     openSaved = null;
     if (selected !== t.room || view !== "rooms" || !online() || document.hidden) return;
     const a = room()?.agents.find(a => a.id === t.id);
+    if (t.managed) {
+      if (!a && awaitingState) openSaved = t;
+      if (!a || a.kind === "terminal" || !isOpen(room()) || modal.open) return;
+      notice("Added @" + a.name + "." + (a.tab ? " Terminal shortcut: " + a.tab.name + " in " + a.terminal + "." : "")
+        + (draft.value.trim() && saved().to !== a.id ? " Your draft kept its recipient." : ""));
+      const card = [...el("agents").querySelectorAll(".agent-card")].find(c => c.dataset.agent === a.id);
+      card?.scrollIntoView({ block: "nearest" });
+      const chip = [...chips.children].find(c => c.dataset.agent === a.id);
+      chip?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      draft.focus({ preventScroll: true });
+      return;
+    }
     if (!a || (t.kind && a.kind !== t.kind) || a.terminal !== t.terminal || a.machine !== t.machine || !sameTab(a.tab, t.tab)) {
       // Wait only for the broadcast that belongs to this save. A later edit
       // by another browser must never open a terminal here.

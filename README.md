@@ -53,9 +53,15 @@ to a terminal previews the destination. Choose **Open** to connect.
 Refreshing a running standalone terminal reconnects you to it. If you
 refresh a pasted standalone link from the preview, it opens view only.
 
+If a room already has a [saved Zellij tab](docs/rooms.md#pin-a-live-tab),
+**Add agent → New chat agent** starts on that machine and session. Pick
+an available tab for the shortcut. The new agent runs in the selected
+project when you message it. Room messages never go to the tab.
+
 Already working in Claude Code or Codex? With [owner authentication](docs/room-members.md#before-inviting-a-session),
-choose **Add agent → From running session** in your room. Search across
-connected machines, check the conversation and room title, then choose
+choose **Add agent → From running session** in your room. Look in the
+room's session or choose **All sessions** to search across connected
+machines. Check the conversation and room title, then choose
 **Attach session to room**. You stay in chat with your room history intact.
 The connector sends one invitation to the running app. Once the session
 joins, choose **Message** or address it by @name.

@@ -221,7 +221,11 @@
 #room-modal[data-catalog] :is(#start-field,#agent-kind) small {display:none}
 #room-modal[data-catalog] :is(#start-field,#agent-kind) input {position:absolute;width:1px;height:1px;opacity:0}
 #room-modal[data-catalog]:not([data-attaching]) #room-form {max-width:760px;margin-inline:auto}
-#session-catalog p,#review-session p,.catalog-summary {font-size:14px;line-height:1.5;color:var(--muted);margin:0}
+#agent-kind-note,#session-catalog p,#review-session p,.catalog-summary {font-size:14px;line-height:1.5;color:var(--muted);margin:0}
+#room-modal #use-running-session {padding:0;border:0;color:var(--accent-strong);background:none;text-decoration:underline;text-underline-offset:3px}
+#catalog-scope:not([hidden]) {display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#room-modal #catalog-scope button {min-width:0;max-width:100%;min-height:42px;overflow-wrap:anywhere}
+#room-modal #catalog-scope [aria-pressed=true] {background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-strong)}
 .catalog-filters {display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr) auto;gap:12px;align-items:end}
 #room-modal .catalog-filters label {font-weight:550;min-width:0;margin:16px 0 0}
 #room-modal .catalog-filters :is(input,select,button) {min-height:42px}

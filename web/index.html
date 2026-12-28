@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=89"></script>
-    <meta name="app-version" content="89" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=89" />
-    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=89" />
-    <link rel="manifest" href="/manifest.webmanifest?v=89" crossorigin="use-credentials" />
+    <script src="/appearance.js?v=90"></script>
+    <meta name="app-version" content="90" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=90" />
+    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=90" />
+    <link rel="manifest" href="/manifest.webmanifest?v=90" crossorigin="use-credentials" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=89" />
-    <link rel="stylesheet" href="/style.css?v=89" />
-    <link rel="stylesheet" href="/rooms.css?v=89" />
-    <link rel="stylesheet" href="/workspace.css?v=89" />
-    <link rel="stylesheet" href="/conversation.css?v=89" />
-    <link rel="stylesheet" href="/terminals.css?v=89" />
-    <link rel="stylesheet" href="/members.css?v=89" />
-    <link rel="stylesheet" href="/files.css?v=89" />
-    <link rel="stylesheet" href="/reports.css?v=89" />
-    <link rel="stylesheet" href="/reply.css?v=89" />
-    <link rel="stylesheet" href="/photos.css?v=89" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=90" />
+    <link rel="stylesheet" href="/style.css?v=90" />
+    <link rel="stylesheet" href="/rooms.css?v=90" />
+    <link rel="stylesheet" href="/workspace.css?v=90" />
+    <link rel="stylesheet" href="/conversation.css?v=90" />
+    <link rel="stylesheet" href="/terminals.css?v=90" />
+    <link rel="stylesheet" href="/members.css?v=90" />
+    <link rel="stylesheet" href="/files.css?v=90" />
+    <link rel="stylesheet" href="/reports.css?v=90" />
+    <link rel="stylesheet" href="/reply.css?v=90" />
+    <link rel="stylesheet" href="/photos.css?v=90" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -727,8 +727,16 @@
               <label hidden><input type="radio" name="agent_kind" value="attach" /><span><strong>From running session</strong></span></label>
               <label><input type="radio" name="agent_kind" value="live" /><span><strong>Terminal only</strong></span></label>
             </fieldset>
+            <div id="agent-kind-note" hidden>
+              A new agent runs in the project you choose when you message it. Its tab is only a shortcut.
+              <button type="button" id="use-running-session" hidden>Chat with a running session</button>
+            </div>
             <fieldset id="session-catalog" hidden>
               <p>Invite a running Claude or Codex session to chat. It keeps its conversation, model and permissions.</p>
+              <div id="catalog-scope" role="group" aria-label="Zellij session" hidden>
+                <button type="button" id="catalog-room-session" aria-controls="catalog-results"></button>
+                <button type="button" id="catalog-all" aria-controls="catalog-results">All sessions</button>
+              </div>
               <div class="catalog-filters">
                 <label>Search sessions<input type="search" id="catalog-search" placeholder="Name, folder, machine, tab or ID" autocomplete="off" autocapitalize="none" spellcheck="false" aria-controls="catalog-results" /></label>
                 <label>Machine<select id="catalog-machine" aria-controls="catalog-results"></select></label>
@@ -818,9 +826,9 @@
                 <summary>More options <span id="more-summary"></span></summary>
                 <div class="field" id="model-field"><label for="agent-model">Model</label><input name="model" id="agent-model" list="model-list" maxlength="128" autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="model-note" /><datalist id="model-list"></datalist><div id="model-choices" role="group" aria-label="Models used before"></div><small id="model-note">Leave it empty for the default, or type any model name that CLI accepts.</small></div>
                 <div class="field" id="history-field"><label for="agent-history">Room history it reads</label><select name="start_from" id="agent-history" aria-describedby="history-note"></select><small id="history-note"></small></div>
-                <div class="field" id="pin-field">
+                <div class="field full" id="pin-field">
                   <fieldset name="terminal" id="agent-terminal" class="tab-picker" aria-describedby="pin-note">
-                    <legend>Pin a tab (optional)</legend>
+                    <legend id="pin-label">Pin a tab (optional)</legend>
                   </fieldset>
                   <small id="pin-note">Messages still go to the chat agent.</small>
                 </div>
@@ -1151,8 +1159,8 @@
         <button type="button" class="term-btn" id="photo-share" disabled>Share files</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=89"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=89"></script>
-    <script type="module" src="/app.js?v=89"></script>
+    <script src="/vendor/xterm/xterm.js?v=90"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=90"></script>
+    <script type="module" src="/app.js?v=90"></script>
   </body>
 </html>

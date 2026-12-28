@@ -2,8 +2,8 @@
 // agent suggestions were decided and what they have not read yet. People and
 // agents are matched by id, because a name can be used again. A read cursor,
 // a provider's activity report and an open wait are separate facts.
-import { providerName } from "./agents.js?v=89";
-import { sender } from "./turns.js?v=89";
+import { providerName } from "./agents.js?v=90";
+import { sender } from "./turns.js?v=90";
 
 const count = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 const alike = (a, b) => a.toLowerCase() === b.toLowerCase();

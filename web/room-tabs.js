@@ -1,10 +1,17 @@
 // Only a live address from the connector can become a room agent or pin.
-import { button, node, options } from "./dom.js?v=89";
+import { button, node, options } from "./dom.js?v=90";
 
 export const sameTab = (a, b) => !!a && !!b && a.id === b.id && a.name === b.name;
 const pair = t => JSON.stringify([t.machine, t.session]);
 export const tabKey = t => t ? JSON.stringify([t.machine, t.terminal ?? t.session, t.tab?.id, t.tab?.name]) : "";
 const place = t => t.session + " · " + t.machine;
+
+// Only a saved tab supplies a default. An agent's session is its temporary
+// progress display, and live_source can refer to a long gone session.
+export function firstTabSession(room) {
+  const agent = room?.agents.find(a => a.terminal && a.tab?.id);
+  return agent && { machine: agent.machine, session: agent.terminal };
+}
 
 // A terminal agent reserves its exact tab, with or without chat. A chat
 // agent's optional pin and the room's original session do not reserve tabs.
@@ -144,11 +151,13 @@ export function createTabPicker(field, inventory) {
       return row;
     }));
     list.hidden = !visible.length;
-    empty.hidden = !!visible.length;
-    empty.textContent = visible.length ? "" : items.length ? "No matching tabs. Try again."
-      : hasClaims() ? "All verified tabs here are already saved in rooms."
-      : current ? "No live tabs here. Check the connector or choose another session."
-      : "No live tabs. Start a Zellij session or check the connector.";
+    const available = items.some(t => !t.reason);
+    empty.hidden = !!visible.length && available;
+    const help = " To create a tab, open the session in Terminals and choose Tabs → New tab if allowed.";
+    empty.textContent = available ? (visible.length ? "" : "No matching tabs. Try again.")
+      : hasClaims() ? "All verified tabs here are already saved in rooms. Choose another session." + help
+      : !sessions.length ? "No live sessions. Check the connector or start a Zellij session in Terminals."
+      : "No verified tabs here. Check the connector or choose another session." + help;
     const checked = mark();
     const focused = before && choices().find(row => row.value === before);
     if (before) (focused || search).focus({ preventScroll: true });
@@ -158,7 +167,7 @@ export function createTabPicker(field, inventory) {
 
   function showSession() {
     const title = current ? place(current) : "All sessions" + (machine ? " · " + machine : "");
-    caption.textContent = title;
+    caption.textContent = title + (filter.selectedOptions[0]?.disabled ? " (unavailable)" : "");
     search.placeholder = current ? "Filter by tab name" : "Search tabs, sessions or machines";
     search.setAttribute("aria-label", search.placeholder);
     items = current ? all.filter(t => pair(t) === pair(current)) : all;
@@ -188,7 +197,8 @@ export function createTabPicker(field, inventory) {
     const reset = current && selected && changed() && pair(selected) !== pair(current);
     if (reset) selected = initial;
     showSession();
-    if (reset) field.dispatchEvent(new Event("change", { bubbles: true }));
+    // The reason a required pick is blocked also depends on the session.
+    field.dispatchEvent(new Event("change", { bubbles: true }));
   };
   search.oninput = results;
   search.onchange = e => e.stopPropagation();
@@ -227,10 +237,6 @@ export function createTabPicker(field, inventory) {
       search.value = "";
       snapshot = null;
       refresh();
-      if (session && !target && !optional && items.length === 1 && !items[0].reason) {
-        selected = items[0];
-        mark();
-      }
     },
     refresh, value, changed,
     pin() {
@@ -242,7 +248,7 @@ export function createTabPicker(field, inventory) {
       if (!selected) {
         if (optional) return "";
         return items.some(t => !t.reason) ? "Choose a live tab."
-          : hasClaims() ? "Choose another session or use the saved terminal agent."
+          : hasClaims() ? "No available tabs. Choose another session or create a tab in Terminals."
           : "No verified tabs here. Check the session, connector and Zellij version.";
       }
       return value() ? "" : "This tab is unavailable. Choose another tab" + (optional ? " or clear the pin." : ".");
