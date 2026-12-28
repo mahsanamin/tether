@@ -182,7 +182,7 @@
   overflow-y:scroll;overflow-anchor:none;overscroll-behavior:contain;
 }
 #room-modal [hidden] {display:none}
-#room-modal #start-field label[hidden],#room-modal #start-field[hidden] {display:none}
+#room-modal :is(#start-field,#agent-kind) label[hidden],#room-modal #start-field[hidden] {display:none}
 #start-field label:last-of-type {grid-column:1/-1}
 #room-modal #start-field {margin:14px 0}
 #setup-step {margin:6px 0 12px;color:var(--muted);font-size:14px;outline:none}
@@ -205,21 +205,21 @@
 
 /* Choose a running conversation, then review the exact identity. */
 #room-modal[data-catalog] {width:min(1010px,94vw)}
-#room-modal[data-catalog] #start-field:not([hidden]) {
+#room-modal[data-catalog] :is(#start-field,#agent-kind):not([hidden]) {
   display:flex;flex-wrap:wrap;gap:0;border-bottom:1px solid var(--border);margin:18px 0;
 }
-#room-modal[data-catalog] #start-field label {
+#room-modal[data-catalog] :is(#start-field,#agent-kind) label {
   position:relative;display:flex;align-items:center;justify-content:center;min-height:44px;
   border:0;border-bottom:3px solid transparent;border-radius:8px 8px 0 0;
   background:none;color:var(--muted);padding:9px 14px;
 }
-#room-modal[data-catalog] #start-field label[hidden] {display:none}
-#room-modal[data-catalog] #start-field label:hover {background:var(--surface-2);color:var(--text)}
-#room-modal[data-catalog] #start-field label:has(:checked) {
+#room-modal[data-catalog] :is(#start-field,#agent-kind) label[hidden] {display:none}
+#room-modal[data-catalog] :is(#start-field,#agent-kind) label:hover {background:var(--surface-2);color:var(--text)}
+#room-modal[data-catalog] :is(#start-field,#agent-kind) label:has(:checked) {
   background:var(--accent-soft);color:var(--accent-strong);border-bottom-color:var(--accent-strong);
 }
-#room-modal[data-catalog] #start-field small {display:none}
-#room-modal[data-catalog] #start-field input {position:absolute;width:1px;height:1px;opacity:0}
+#room-modal[data-catalog] :is(#start-field,#agent-kind) small {display:none}
+#room-modal[data-catalog] :is(#start-field,#agent-kind) input {position:absolute;width:1px;height:1px;opacity:0}
 #room-modal[data-catalog]:not([data-attaching]) #room-form {max-width:760px;margin-inline:auto}
 #session-catalog p,#review-session p,.catalog-summary {font-size:14px;line-height:1.5;color:var(--muted);margin:0}
 .catalog-filters {display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr) auto;gap:12px;align-items:end}
@@ -234,7 +234,8 @@
   border:1px solid var(--border);border-radius:12px;background:var(--surface-2);padding:16px;
 }
 .catalog-card h3,#session-review h3 {margin:0;font-size:16px;line-height:1.4;letter-spacing:-.2px}
-.catalog-card>div {min-width:0}
+.catalog-card>div {min-width:0;overflow-wrap:anywhere}
+.catalog-membership {display:block;margin-top:8px;font-size:14px;line-height:1.45;color:var(--accent-strong)}
 .catalog-activity,.catalog-place,.catalog-id {font-size:13px;color:var(--muted);line-height:1.5;margin-top:4px}
 .catalog-activity {display:flex;flex-wrap:wrap;align-items:center;gap:4px 9px}
 .catalog-provider {display:inline-block;background:var(--surface-3);color:var(--text);border-radius:6px;padding:2px 7px}
@@ -256,9 +257,9 @@
   #session-facts {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:640px) {
-  #room-modal[data-catalog] #start-field:not([hidden]) {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0}
-  #room-modal[data-catalog] #start-field label {grid-column:auto;text-align:center;padding:6px 3px}
-  #room-modal[data-catalog] #start-field label strong {font-size:13px}
+  #room-modal[data-catalog] :is(#start-field,#agent-kind):not([hidden]) {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0}
+  #room-modal[data-catalog] :is(#start-field,#agent-kind) label {grid-column:auto;text-align:center;padding:6px 3px}
+  #room-modal[data-catalog] :is(#start-field,#agent-kind) label strong {font-size:13px}
   .catalog-filters {grid-template-columns:minmax(0,1fr) auto;gap:8px}
   #room-modal .catalog-filters label {margin-top:0}
   #room-modal .catalog-filters label:first-child {grid-column:1/-1;margin-top:12px}

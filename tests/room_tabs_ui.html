@@ -179,9 +179,14 @@ async function check(width, theme) {
   assert(last().type === "term_close", "back releases the view");
   if (width <= 1100) click("toggle-agents");
   click("add-agent");
+  const terminalOnly = dialog.querySelector('[name=agent_kind][value=live]').closest("label");
+  assert(terminalOnly.textContent.trim() === "Terminal only" &&
+    !dialog.querySelector('[name=agent_kind][value=attach]').closest("label").offsetHeight,
+    "an older relay offers the tab picker only as Terminal only");
   const geometry = () => [dialog,el("modal-heading"),el("agent-kind")].map(node => node.getBoundingClientRect().top).join();
   const initial = geometry();
   radio("agent_kind","live");
+  assert(text("session-note").includes("does not invite") && !shown("session-catalog"), "shortcut explains that it cannot chat");
   tapSize("room-live");
   assert(geometry() === initial && !selected(live) && !filter.value && !search.value, "new member keeps the modal top and starts fresh");
   pick(live,"Designer","Games · lab");

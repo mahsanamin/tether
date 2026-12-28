@@ -17,6 +17,12 @@ if TYPE_CHECKING:
 FEATURE = "room_attach_session"
 
 
+def action(data: Data, *, creating: bool) -> str:
+    if creating:
+        return "room_create_attach"
+    return "room_session_invite_attach" if "agent_id" in data else "room_catalog_invite"
+
+
 def resolve(rooms: Rooms, selection: object) -> Data:
     if (
         isinstance(selection, dict)
@@ -50,8 +56,8 @@ def _same_tab(agent: Data, name: str, row: Data) -> bool:
 def reserve(
     rooms: Rooms, data: Data, ack: Data, actor: str, room: Data | None = None
 ) -> Data:
-    """Commit the room and invitation together, or upgrade a saved shortcut."""
-    fields = {"room_id", "agent_id"} if room else {"title"}
+    """Stage one membership and its optional shortcut in the chosen room."""
+    fields = members.ATTACH_FIELDS[action(data, creating=room is None)]
     if data.keys() != fields | {"request_id", "attach"}:
         raise Invalid("Choose a running session and a room.", "invalid_request")
     selection = data["attach"]
@@ -69,27 +75,30 @@ def reserve(
                 "session_in_room",
             )
 
-    aid = None
-    if room is not None:
-        aid = data["agent_id"]
-        if not any(a["id"] == aid and _same_tab(a, name, row) for a in room["agents"]):
-            raise Invalid("Check the saved session and its tab.", "session_unavailable")
-    else:
+    shortcut = None
+    if "tab" in row:
+        shortcut = dict(
+            kind="terminal", machine=name, terminal=row["terminal"], tab=row["tab"]
+        )
+    if room is None:
         setup = dict(title=data["title"], machine=name)
-        if "tab" in row:
-            setup.update(
-                purpose="live",
-                agent=dict(
-                    kind="terminal",
-                    name=kind,
-                    machine=name,
-                    terminal=row["terminal"],
-                    tab=row["tab"],
-                ),
-            )
+        if shortcut:
+            setup.update(purpose="live", agent=shortcut)
         room = members.initialize(new_room(setup, rooms.hub.term))
-        if "agent" in setup:
-            aid = rooms._add_agent(room, setup["agent"])
+
+    # A review opened from a saved card must still match that exact card.
+    # A catalog selection can also reuse a shortcut saved by another browser.
+    aid = next(
+        (
+            a["id"]
+            for a in room["agents"]
+            if _same_tab(a, name, row)
+            and ("agent_id" not in data or data["agent_id"] == a["id"])
+        ),
+        None,
+    )
+    if "agent_id" in data and not aid:
+        raise Invalid("Check the saved session and its tab.", "session_unavailable")
     taken = {
         item["name"].lower()
         for item in (*room["agents"], *room["members"])
@@ -98,6 +107,8 @@ def reserve(
     slot = 1
     while (alias := kind if slot == 1 else f"{kind}-{slot}") in taken:
         slot += 1
+    if shortcut and not aid:
+        aid = rooms._add_agent(room, dict(shortcut, name=alias))
     mid = members.invite(room, dict(name=alias, kind=kind), terminal_id=aid)
     member = room["members"][-1]
     member.update(

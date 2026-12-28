@@ -22,6 +22,13 @@ OWNER_ACTIONS = (
     "room_agent_request_approve",
     "room_agent_request_reject",
 )
+# A catalog request can gain a shortcut ID in its reply. Keep its receipt
+# distinct from a request that required that ID in the first place.
+ATTACH_FIELDS = {
+    "room_create_attach": {"title"},
+    "room_session_invite_attach": {"room_id", "agent_id"},
+    "room_catalog_invite": {"room_id"},
+}
 LISTED_CHANGES = ("room_post", "room_request_agent", "room_pause", "room_leave")
 # Only the private join advertises room_intent, outside owner discovery.
 MEMBER_CHANGES = (*LISTED_CHANGES, "room_intent")
@@ -231,22 +238,23 @@ async def owner_retry(
     if not room or room["status"] != "open":
         raise stale
     member = member_in(room, ack.get("member_id"))
-    if action in ("room_create_attach", "room_session_invite_attach"):
-        creating = action == "room_create_attach"
-        fields = {"title"} if creating else {"room_id", "agent_id"}
+    if action in ATTACH_FIELDS:
         if (
             not member
             or "attachment" not in member
-            or data.keys() != fields | {"request_id", "attach"}
+            or data.keys() != ATTACH_FIELDS[action] | {"request_id", "attach"}
             or data["attach"] != select(member["attachment"], ("machine", "key"))
             or (
-                creating
+                "title" in data
                 and (
                     not isinstance(data["title"], str)
                     or data["title"].strip() != room["title"]
                 )
             )
-            or (not creating and data["agent_id"] != member.get("terminal_agent_id"))
+            or (
+                "agent_id" in data
+                and data["agent_id"] != member.get("terminal_agent_id")
+            )
         ):
             raise stale
         return reply

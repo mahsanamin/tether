@@ -17,9 +17,11 @@ still contain only `rooms`. If the requested array is absent, use the
 
 The new actions below advertise their exact names. Check `room_update` for
 work fields on create and `room_terminal_link` for shared terminals on create.
-Check `room_attach_session` for a running conversation. In this form send
-only `request_id`, `title` and `attach: {machine, key}` from the current
-listing. The receipt includes the pending `member_id` and, when the
+Check `room_attach_session` for a running conversation. To create a room,
+send only `request_id`, `title` and `attach: {machine, key}` from the
+current listing. To [invite it to an existing room](room-members.md#running-session-enrollment),
+send `room_session_invite` with `room_id` in place of `title` and optionally
+the saved shortcut's `agent_id`. The receipt includes the pending `member_id` and, when the
 conversation has a verified terminal, its shortcut's `agent_id`.
 Check `room_tabs` for terminal agents and tab pins. Older servers may offer
 only `room_agent_add_terminal` for a session-only pin on `room_agent_add`. `room_agent_identity` allows the named

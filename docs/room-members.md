@@ -35,7 +35,7 @@ These actions leave the work details revision alone.
 | `room_note` | `text` | Append a note by You and return `message_id`. |
 | `room_session_invite` | `agent_id`, `tab_id`, `name`, `kind`, optional `start_from` | Reserve a pending member for the saved live terminal tab. Return `member_id`. |
 | `room_create` with `room_attach_session` support | `title`, `attach: {machine, key}` | Save a room and a pending member for one listed conversation. Save a terminal shortcut only for a verified tab. |
-| `room_session_invite` with `room_attach_session` support | `agent_id`, `attach: {machine, key}` | Invite the conversation from that exact saved tab into its existing room. |
+| `room_session_invite` with `room_attach_session` support | `attach: {machine, key}`, optional `agent_id` | Invite the selected conversation into this room. Return `member_id` and the shortcut's `agent_id` if there is a verified tab. |
 | `room_session_confirm` | `member_id`, `code` | Accept an exact pending comparison code. The session must still join. |
 | `room_member_message` | `member_id`, `text` | Validate a joined member, prepend its @name and post as You. Return `member_id` and `message_id`. |
 | `room_member_invite` | `name`, `kind`, `secret`, optional `start_from` | Reserve a member and return `member_id`. |
@@ -78,9 +78,16 @@ can mention earlier material. Removing access cannot recall text already read.
 selection from the connector's current `conversations` list. The server
 checks the registered machine and exact key under the room lock. It refuses
 duplicates across rooms and rejects additional fields, including permission,
-provider, executable, text and history choices. An existing shortcut must
-still identify that verified tab. The member starts at `latest` with the
+provider, executable, text and history choices. The member starts at `latest` with the
 provider's name, plus a numeric suffix if another participant has it.
+
+For **Add agent → From running session**, send `room_session_invite` with
+the open room's `room_id` and the selected `attach`. The server reuses a
+terminal agent in this room with the same machine, terminal and exact tab.
+If the review named a shortcut, include its `agent_id`. A mismatch fails the
+request. Otherwise a verified tab without a matching shortcut gets one in
+the same save. A tabless Codex thread gets only a member. The existing room
+keeps its title, settings, revision and messages.
 
 The room, invitation and request receipt are committed together before a
 single `term_session_invite`. Retrying the request returns the receipt without

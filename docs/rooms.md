@@ -512,7 +512,7 @@ Other starting points are available in the same dialog.
 - **Room with an agent** suggests a title from the project and agent name. You can edit both names. Once you type your own title, changing the project or agent leaves it alone.
 - **New task** starts with what needs to be done, and can keep a source link.
 - **Research** starts with a question you want to answer.
-- **Terminal only** saves a live tab for viewing. With an older relay or membership disabled, the tab picker is labeled **Running session**.
+- **Terminal only** saves a live tab for viewing without inviting it to chat.
 
 **New task** and **Research** have three steps. Enter the work, optionally add a
 chat agent, then review the choices.
@@ -548,16 +548,30 @@ button, add another agent and choose the permission in its form.
 
 ## Join room from a running session
 
+To add a conversation to the room you're reading, use [owner authentication](room-members.md#before-inviting-a-session)
+and choose **Add agent → From running session**. On a phone, open **Agents**
+first. Search by name, folder, machine, terminal, tab or session ID. Choose
+**Choose session** and check the provider, machine, session ID and room title.
+**Choose another session** returns to your search without sending anything.
+
+Choose **Attach session to room** once. You stay in chat with the same room
+and history. The session can read messages posted after the invitation.
+Its provider can see what it reads. Tether reuses a matching terminal
+shortcut in this room or saves one for a verified tab without opening it.
+For a saved shortcut, **Join room** on the terminal card also opens review.
 In **Terminals**, choose **Join room** beside the session or in its viewer.
-If several rooms or tabs match, choose one. In an existing room use **Agents**
-then **Join room** on the terminal card. Review the exact session and choose
-**Attach session to room** to keep the existing room and its history. Only new
-messages are shared. Its provider can see the messages the session reads.
+If several rooms or tabs match, choose one.
+
+**Add agent** shows where a session has already joined or has a pending
+invitation. In the current room, choose **Join status** to check a pending
+invitation or **Message** to write to a joined session. A session can have
+only one current invitation or membership across rooms.
 
 An updated connector recognizes interactive Claude Code sessions with a
 local peer socket and a verified single-pane Zellij tab. It can also offer
 active CLI threads loaded by the local Codex app server. Choose those from
-**New room**. A thread with no verified terminal never gains a tab shortcut.
+**New room** or **Add agent → From running session**. A thread with no
+verified terminal requires code comparison and never gains a tab shortcut.
 Both providers keep the current conversation, model and permissions. The
 connector never resumes the conversation or sends keys. No new project
 grant, agent process, invitation download or MCP setup is needed.
@@ -607,8 +621,9 @@ tab revokes the linked membership and leaves the underlying process running.
 
 ## View terminals in a room
 
-Choose **Add agent**, then **From running session** to add another
-terminal agent. You can mix these with **New chat agent** entries. On a
+Choose **Add agent → Terminal only** to save and open a terminal shortcut.
+Use this option for a tab on an older connector that cannot verify a
+running conversation. It sends no chat invitation. On a
 phone, open **Agents** first. A terminal agent gives you direct access to
 the existing process. It can be a shell, a coding CLI or another program.
 Tether does not import its private history or send room messages to it.
@@ -643,9 +658,10 @@ versions.
 
 Old session-only pins stay on the agent. Choose the shortcut, pick the
 actual tab, then **Save and open**. In **Work**, **Session history**
-keeps the original session and any shared links. **Add a tab as an agent**
-is available for a live shared session without an agent shortcut. Removing
-an old link requires confirmation and leaves agent pins alone.
+keeps the original session and any shared links. For a live shared session
+without an agent shortcut, choose **Add terminal shortcut**. Saving opens
+the selected tab in view only and sends no chat invitation. Removing an old
+link requires confirmation and leaves agent pins alone.
 
 In **Terminals**, **More** on an ordinary session shows a command such as
 `zellij attach -- 'build'` to run on the computer named above it.

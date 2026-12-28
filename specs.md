@@ -269,15 +269,21 @@ After the member actually joins, `room_member_message` posts an owner
 @mention with a stable `recipient_id`. Only a managed turn uses `room_send`.
 Neither enrollment nor messaging opens a stream or launches a process.
 
-With `room_attach_session` advertised, the default New room view searches
-running conversations across machines. A verified terminal shortcut can
-open the same review directly. Current invitations and joined memberships
-exclude the same conversation. Reviewing and refreshing only read state.
-`room_create` takes `title` and `attach: {machine, key}`. The alternate
-`room_session_invite` form takes `room_id`, `agent_id` and the same `attach`
-to add membership to a saved terminal shortcut. Both require the owner,
-record a pending member before notifying the connector once, and reuse
-the request receipt. A CLI claim must still match the selected conversation.
+With `room_attach_session` advertised, New room and Add agent share a search
+and review for verified running conversations across machines. New room
+hides sessions with a current invitation or membership. Add agent shows
+their status and prevents duplicate invitations. Reviewing and refreshing
+only read state.
+
+`room_create` takes `title` and `attach: {machine, key}`. In an existing
+open room, `room_session_invite` takes `room_id` and the same `attach`.
+An optional `agent_id` requires that exact matching terminal shortcut.
+Otherwise the server reuses a shortcut in this room for the verified
+machine, session and tab, or creates one if needed. Tabless Codex threads
+get no shortcut. Both requests require the owner and save a pending member
+with the receipt before notifying the connector once. The browser selects
+room chat. Only the separate Terminal only option opens a tab on save.
+A CLI claim must still match the selected conversation.
 Only a successful `room_join` enables messaging. A connector result, a
 comparison code or a saved shortcut alone leaves the invitation pending.
 
