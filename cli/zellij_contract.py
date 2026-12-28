@@ -40,18 +40,29 @@ def pane_provider(row: dict) -> str | None:
     statuses = row.get("program_status", [])
     if statuses == []:
         return direct
-    if not isinstance(statuses, list) or len(statuses) != 1:
+    if not isinstance(statuses, list):
         return None
-    status = statuses[0]
-    if not isinstance(status, dict) or status.get("state") not in (
-        "Idle",
-        "Working",
-        "Done",
-        "Blocked",
-        "Error",
-    ):
+    # A provider can report its own work and named subtasks in one pane.
+    # Only the primary status identifies the conversation.
+    primary = None
+    for status in statuses:
+        if not isinstance(status, dict) or status.get("state") not in (
+            "Idle",
+            "Working",
+            "Done",
+            "Blocked",
+            "Error",
+        ):
+            return None
+        if status.get("id") is None:
+            if primary is not None:
+                return None
+            primary = status
+    if primary is None and len(statuses) != 1:
         return None
-    app = status.get("app")
+    app = (primary or statuses[0]).get("app")
+    if any(status.get("app") != app for status in statuses):
+        return None
     if app not in ("claude-code", "codex"):
         return None
     kind = "claude" if app == "claude-code" else "codex"
