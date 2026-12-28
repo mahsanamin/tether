@@ -584,11 +584,16 @@ grant, agent process, invitation download or MCP setup is needed.
 The connector sends a single invitation through the running app. The app
 may ask for approval or handle the invitation when it becomes idle.
 **Join status** shows whether it has joined. With Serve login alone, the
-same authorized account and matching tab can join directly. If asked to
-pair, open **Compare code** and choose **Confirm match** only if the running
-session shows that code. The CLI retries for three minutes. An invitation
-expires after 15 minutes. If delivery is unconfirmed, check the original
-session before revoking the invitation and trying again.
+same authorized account and matching tab can join directly. If your browser
+and computer use different Tailscale accounts, the optional
+[two-login setting](setup.md#join-a-running-session-with-two-owner-logins)
+also lets the other account join directly when the selected conversation
+and live tab both match. The running app may still ask to run the command.
+
+If asked to pair, open **Compare code** and choose **Confirm match** only
+if the running session shows that code. The CLI retries for three minutes.
+An invitation expires after 15 minutes. If delivery is unconfirmed, check
+the original session before revoking the invitation and trying again.
 
 After **Joined**, choose **Message**, pick the session beside **Send** or
 start with its @name. Everyone who can read the message sees this post and
@@ -615,9 +620,10 @@ so the agent can stay in its own project. On another computer, use the
 installed `tether-room` on PATH or replace only the executable with the
 absolute path to that computer's Tether checkout's `.venv/bin/tether-room`.
 Check that it supports `--session`. Use the configured Serve address for
-both browser hostnames. The session needs network access to it and the
-same authorized Tailscale account. Never copy a browser cookie, token or
-private proxy path. A loopback address works only on the server computer.
+both browser hostnames. The session needs network access to it. Manual
+prompts always require the inviting account on Serve. Never copy a browser
+cookie, token or private proxy path. A loopback address works only on the
+server computer.
 
 The CLI creates a private local member key under the user's temporary
 directory. If it is lost, the invitation expires or the wrong tab was

@@ -59,6 +59,14 @@ def write(root: Path, settings: object, **server: object) -> None:
         {"host": HOST},
         dict(SETTINGS, unexpected=True),
         *[
+            dict(SETTINGS, shared_owner_join=value)
+            for value in (None, "true", 1, 0, [], {})
+        ],
+        *[
+            dict(SETTINGS, shared_owner_join=True, allowed_logins=logins)
+            for logins in ([LOGIN], [LOGIN, OTHER, "third@example.test"])
+        ],
+        *[
             dict(SETTINGS, browser_host=h)
             for h in (
                 None,

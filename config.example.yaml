@@ -22,6 +22,10 @@ server:
   # tailscale:
   #   host: "relay.tail.example:8443"
   #   allowed_logins: ["owner@example.test"]
+  #   # For one owner with exactly two allowed logins and no app token.
+  #   # Let either login join the other's verified running session invitation
+  #   # when the conversation and live tab match. Off by default.
+  #   shared_owner_join: false
   #   proxy_key: "replace-with-64-random-lowercase-hex-digits"
   #   # Optional separate private HTTPS name for browsers only, without a port.
   #   # browser_host: "tether.private.example"

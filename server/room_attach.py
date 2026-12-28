@@ -119,11 +119,12 @@ def reserve(
     return room
 
 
-def check(rooms: Rooms, member: Data) -> None:
+def check(rooms: Rooms, member: Data) -> Data:
     attachment = member["attachment"]
     row = resolve(rooms, members.select(attachment, ("machine", "key")))
     if row["id"] != attachment["id"] or row["provider"] != member["kind"]:
         raise Invalid("Check the running conversation.", "session_unavailable")
+    return row
 
 
 async def notify(rooms: Rooms, room: Data, ack: Data) -> None:

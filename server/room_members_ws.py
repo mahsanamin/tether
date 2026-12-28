@@ -81,8 +81,8 @@ async def _join(rooms: Rooms, ws: WebSocket, data: Data, ack: Data) -> bool:
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='room_records'"
     ):
         raise denied
-    key = None
-    if not await members.key_matches(conn, mid, data["secret"]):
+    known = await members.key_matches(conn, mid, data["secret"])
+    if not known:
         # A new key is possible only for an unclaimed terminal invitation.
         # Never replace a file invitation or an already approved session key.
         if (
@@ -93,19 +93,23 @@ async def _join(rooms: Rooms, ws: WebSocket, data: Data, ack: Data) -> bool:
             )
         ):
             raise denied
-        room = find(rooms.rooms, room_id, "room")
-        key = await session_chat.enroll(rooms, ws, room, _authorized(room, mid), data)
     if not rooms.loaded:
         rows = await conn.execute_fetchall(
             "SELECT body FROM room_records WHERE kind='room' AND id=?", (room_id,)
         )
         if not rows:
             raise denied
-        _authorized(json.loads(rows[0][0]), mid)
+        session_chat.check_claim(ws, _authorized(json.loads(rows[0][0]), mid), data)
         await rooms._load()
     original = find(rooms.rooms, room_id, "room")
     member = _authorized(original, mid)
-    session_chat.check_claim(ws, member, data)
+    key = None
+    if known:
+        session_chat.check_claim(ws, member, data)
+    else:
+        # Publish the joining login only after the key and snapshot commit.
+        member = member.copy()
+        key = await session_chat.enroll(rooms, ws, original, member, data)
     identity = (room_id, mid)
     if list(rooms.member_sockets.values()).count(identity) >= MAX_CONNECTIONS:
         raise Invalid("Too many connections for this member.", "limit")

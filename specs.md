@@ -264,10 +264,16 @@ and runs the same checks as adding an agent. It never starts a turn.
 The owner can also [invite a running session](docs/room-members.md#running-session-enrollment)
 with `room_session_invite` for a verified terminal tab. Verified Tailscale
 Serve login or app token authentication enables membership. Both browser
-origins use the configured Serve host for the native CLI. A first join
-requires the inviting login and matching tab on Serve alone, or explicit
-owner comparison with `room_session_confirm`. The public tab ID helps
-detect a mismatch. It cannot authenticate a client. The copyable prompt
+origins use the configured Serve host for the native CLI. With Serve alone,
+the inviting login and matching tab allow a direct join. The optional
+[`server.tailscale.shared_owner_join`](docs/setup.md#join-a-running-session-with-two-owner-logins)
+also permits the other of exactly two allowed logins for a verified
+running attachment with the same conversation and exact live tab.
+Subsequent sockets require the joining login and key. Different logins
+are refused in all other session claims. If the CLI reports a null tab ID
+or an app token is active, the owner compares codes and confirms with
+`room_session_confirm`. A mismatched tab ID is refused. The public tab ID
+cannot authenticate a client. The copyable prompt
 contains no credential. The CLI generates and keeps the scoped key locally.
 After the member actually joins, `room_member_message` posts an owner
 @mention with a stable `recipient_id`. Only a managed turn uses `room_send`.
@@ -1007,6 +1013,10 @@ For `latest`, the last message ID at creation stays private alongside the
 provider resume ID. Member records keep the history boundary at invitation,
 join state, lead flag and a separate read cursor. Pending agent requests
 live in the room. Messages retain the author's name, kind and stable ID.
+Running invitations keep the login digest in `invited_by`. When the other
+allowed login joins, the same statement saves its digest in `joined_by`,
+the joined state and the member key digest. Existing memberships without
+`joined_by` retain the inviting login. Both fields stay private.
 The `member_key` rows hold only a unique credential digest per member UUID.
 The digest stays reserved after removal to prevent reuse. Member receipts
 use a separate namespace per member. A single SQLite statement commits a

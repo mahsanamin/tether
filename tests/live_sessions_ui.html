@@ -247,6 +247,8 @@ async function check(width, theme) {
   added.attachment.status = "failed"; state();
   assert(text("agent-summary").includes("1 delivery unconfirmed"), "failed invitation is not counted as ready");
   added.attachment.status = "requested"; state();
+  assert(text("agents").includes("nothing to accept here") && text("agents").includes("Open terminal"),
+    "pending invitation explains where a local prompt would appear");
   assert(text("agent-summary").includes("1 invited"), "pending invitation is not counted as ready");
   input(el("draft"),"Do not redirect"); click("room-send");
   assert(el("room-send").disabled && mutations().length === count+1, "no fallback to the other recipient while pending");
