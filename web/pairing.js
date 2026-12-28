@@ -4,7 +4,7 @@ import { button, el, node } from "./dom.js?v=83";
 import { copyText, itemKey, itemLink } from "./links.js?v=83";
 import { requestId } from "./management.js?v=83";
 
-const ARCHIVE = "https://github.com/mahsanamin/tether/archive/cd56a47ce53cfb82581af331ef2cf3cef6c3d5df.zip";
+const ARCHIVE = "https://github.com/mahsanamin/tether/archive/fa391bbfec75d033bcb88c2c6f8e0160362973f2.zip";
 const idOK = id => typeof id === "string" && /^[0-9a-f]{32}$/.test(id);
 const keyOK = key => typeof key === "string" && /^ssh-ed25519 [A-Za-z0-9+/]{68}$/.test(key)
   && atob(key.slice(12)).startsWith("\0\0\0\x0bssh-ed25519\0\0\0 ");
