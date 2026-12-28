@@ -2,11 +2,11 @@
 // folding, previews of linked messages, the message menu, and where the reader
 // is. A message already on screen is never rebuilt for unrelated news, so a
 // selection, focus or an open fold survives. It shows messages. It never sends.
-import { accent, portrait, tone } from "./identity.js?v=93";
-import { button, el, node, same } from "./dom.js?v=93";
-import { copyText, isUuid, linkTo, roomLink } from "./links.js?v=93";
-import { sessionMark } from "./members.js?v=93";
-import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=93";
+import { accent, portrait, tone } from "./identity.js?v=94";
+import { button, el, node, same } from "./dom.js?v=94";
+import { copyText, isUuid, linkTo, roomLink } from "./links.js?v=94";
+import { sessionMark } from "./members.js?v=94";
+import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=94";
 
 const LONG_CHARS = 1600, LONG_LINES = 20, GAP = 5 * 60000, NEAR = 64;
 
@@ -49,9 +49,12 @@ export function createConversation(ctx) {
   const open = new Set(); // long messages shown in full
   const places = new Map(); // room id to where the reader was
   let rows = new Map(), room = null, fresh = [], divider = null, linked = null, wanted = null;
-  let stick = true, away = true, emptyKey, active = null, height = 0;
+  let stick = true, away = true, emptyKey, active = null, lastTop = 0;
 
   const atBottom = () => history.scrollHeight - history.scrollTop - history.clientHeight < NEAR;
+  // A resize or snapshot can beat the scroll event. Keep following through
+  // layout changes only while the reader is still where we left them.
+  const atNewest = () => history.clientHeight && history.scrollTop !== lastTop ? atBottom() : stick;
   const turns = () => [...history.querySelectorAll(".turn")];
   const find = id => id ? turns().find(t => t.dataset.message === id) : null;
   const offset = item => item.getBoundingClientRect().top - history.getBoundingClientRect().top;
@@ -62,7 +65,8 @@ export function createConversation(ctx) {
     return item && { item, id: item.dataset.message, top: offset(item) };
   }
   function remember() {
-    if (!room || !history.clientHeight) return;
+    if (!room || away || !history.clientHeight) return;
+    lastTop = history.scrollTop;
     const at = stick ? null : anchor();
     places.set(room.id, at ? { id: at.id, top: at.top } : "end");
   }
@@ -333,7 +337,6 @@ export function createConversation(ctx) {
   // Counts and jump buttons for where the reader is now.
   function settle() {
     if (history.clientHeight && history.firstChild) stick = atBottom();
-    height = history.clientHeight;
     pills();
     remember();
   }
@@ -374,6 +377,7 @@ export function createConversation(ctx) {
       history.dataset.room = r.id;
       stick = true;
     } else if (away) divider = null;
+    else stick = atNewest();
     room = r;
     away = false;
     fresh = ctx.fresh(r);
@@ -419,28 +423,22 @@ export function createConversation(ctx) {
     if (line) history.scrollTop += offset(line) - 8;
   }
 
-  history.addEventListener("scroll", () => {
+  function track(resized) {
     if (!history.clientHeight || !room) return;
-    // A scroll event can arrive before the resize that caused it is handled.
-    if (stick && history.clientHeight !== height) return follow();
     const before = stick;
-    stick = atBottom();
+    stick = atNewest();
+    if (resized && stick) history.scrollTop = history.scrollHeight;
     pills();
     remember();
     if (stick && (!before || fresh.length)) ctx.caught();
-  }, { passive: true });
+  }
+  history.addEventListener("scroll", () => track(false), { passive: true });
+  if (window.ResizeObserver) new ResizeObserver(() => track(true)).observe(history);
   newer.onclick = newest.onclick = () => {
     toBottom();
     ctx.caught();
     history.focus({ preventScroll: true });
   };
-  // A resize (phone keyboard, growing message box) must not leave the newest behind.
-  function follow() {
-    height = history.clientHeight;
-    if (stick && height) history.scrollTop = history.scrollHeight;
-    pills();
-  }
-  if (window.ResizeObserver) new ResizeObserver(follow).observe(history);
 
   // ---------- message menu ----------
   // One tab stop for all messages. The arrow keys move between them.
@@ -551,8 +549,7 @@ export function createConversation(ctx) {
   }
 
   return {
-    draw, show, toBottom,
-    atNewest: () => stick,
+    draw, show, toBottom, atNewest,
     // Show this message once its room is drawn.
     want(target) { wanted = target; },
     unmark() {
@@ -561,6 +558,7 @@ export function createConversation(ctx) {
     },
     // The reply draft changed. The marks take room, so the reader stays in place.
     picks() {
+      stick = atNewest();
       const hold = stick ? null : anchor();
       number();
       if (stick) history.scrollTop = history.scrollHeight;
@@ -576,7 +574,7 @@ export function createConversation(ctx) {
       // Read the old position before a new draft resizes the phone composer.
       // A quick switch can beat the browser's last scroll event.
       if (!away && room && history.clientHeight) {
-        stick = atBottom();
+        stick = atNewest();
         remember();
       }
       away = true;
@@ -593,7 +591,7 @@ export function createConversation(ctx) {
     forget(ids) { for (const id of places.keys()) if (!ids.has(id)) places.delete(id); },
     own() {
       divider = null;
-      stick = true;
+      toBottom();
     },
   };
 }

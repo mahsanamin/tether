@@ -451,9 +451,12 @@ async function check(width, theme) {
     room.messages.push(filler(32));
     state();
     await tick();
+    assert(!newer.hidden && hist.scrollTop === 0, "a message before the scroll event stays unread");
     hist.scrollTop = hist.scrollHeight;
+    room.messages.push(filler(33));
+    state();
     await tick();
-    assert(newer.hidden, "New messages leaves at the bottom");
+    assert(newer.hidden && shown(), "returning to the bottom follows even before the scroll event");
     if (width <= 720) {
       const cleared = label => {
         assert(!root.hasAttribute("data-room-view") && !root.hasAttribute("data-keyboard") &&
@@ -657,7 +660,7 @@ async function check(width, theme) {
     };
     const terms = (...list) => receive("term_machines",{machines:[machine,...list]});
     const url = " --url 'ws://" + new URL(doc.baseURI).host + "/ws/terminal'";
-    const install = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/6496868ffc90788c7f1eb09fdd611ed956dec6c3.zip'";
+    const install = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/3a4a450a14a47ebfa8875defea30def2ec83f927.zip'";
     const tool = '"$(uv tool dir --bin)/tether-term"';
     const direct = install + " && " + tool + " --machine lab" + url;
     const gone = () => assert(!text() && !shown("instructions") && !say() && !el("run-where").textContent &&
