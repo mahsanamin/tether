@@ -139,11 +139,21 @@ async function check(width, theme) {
     assert(row(one).querySelector("small").textContent === "Needs input" && row(one).textContent.includes("6 agents · 2 sessions"), "row status");
     assert(row(one).textContent.includes("ID " + one.id) && row(two).textContent.includes("ID " + two.id), "ids that start alike are shown in full");
     assert(el("menu-btn").hasAttribute("data-attention") && el("menu-btn").getAttribute("aria-label").includes("1 agent request"), "a phone hears of requests in other rooms");
-    // A menu for another room leaves the conversation, draft and scroll alone.
+    // The draft reveals the note hint and shrinks history. Neither the pending
+    // resize nor a room update before the scroll event may pull us back down.
+    const top = 200, count = writes().length;
+    const atEnd = () => Math.abs(hist.scrollHeight - hist.clientHeight - hist.scrollTop) < 2;
+    assert(atEnd() && hist.scrollTop > top, "starts at the newest message");
     type(draft, "Half a thought");
-    hist.scrollTop = 200;
-    await wait(40);
-    const top = hist.scrollTop, count = writes().length;
+    hist.scrollTop = top;
+    await new Promise(done => w.requestAnimationFrame(() => w.requestAnimationFrame(done)));
+    assert(Math.abs(hist.scrollTop - top) < 2 && shown("to-newest"), "draft resize keeps the reader at 200");
+    click("to-newest");
+    assert(atEnd(), "jumping to the newest still works");
+    hist.scrollTop = top;
+    state();
+    assert(Math.abs(hist.scrollTop - top) < 2 && draft.value === "Half a thought", "snapshot before scroll keeps the draft and position");
+    // A menu for another room leaves the conversation, draft and scroll alone.
     drawer();
     await wait(phone ? 260 : 0);
     more(one).click();

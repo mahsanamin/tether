@@ -1,16 +1,16 @@
-import { sameTab } from "./room-tabs.js?v=93";
-import { providerFix, providerNote } from "./agents.js?v=93";
-import { copyText, itemKey, linkTo } from "./links.js?v=93";
-import { button, node, visibleViewport } from "./dom.js?v=93";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=93";
-import { createPairing, hostProblem } from "./pairing.js?v=93";
-import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=93";
-import { createPrompts, promptCoverage } from "./prompts.js?v=93";
-import { createPhotos } from "./photos.js?v=93";
-import { attachTerminalHistory } from "./terminal-history.js?v=93";
-import { createTerminalText } from "./terminal-text.js?v=93";
-import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=93";
-import { serveOrigin } from "./signin.js?v=93";
+import { sameTab } from "./room-tabs.js?v=94";
+import { providerFix, providerNote } from "./agents.js?v=94";
+import { copyText, itemKey, linkTo } from "./links.js?v=94";
+import { button, node, visibleViewport } from "./dom.js?v=94";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=94";
+import { CONNECTOR_ARCHIVE, createPairing, hostProblem } from "./pairing.js?v=94";
+import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=94";
+import { createPrompts, promptCoverage } from "./prompts.js?v=94";
+import { createPhotos } from "./photos.js?v=94";
+import { attachTerminalHistory } from "./terminal-history.js?v=94";
+import { createTerminalText } from "./terminal-text.js?v=94";
+import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=94";
+import { serveOrigin } from "./signin.js?v=94";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -99,8 +99,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
   const manage = field("with-manage");
   const command = field("connector-command"), instructions = field("instructions");
   const status = field("setup-status"), folders = field("folders"), direct = field("direct-options");
-  // Update the reviewed archive for both setup methods when the connector changes.
-  const INSTALL = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/6496868ffc90788c7f1eb09fdd611ed956dec6c3.zip'";
+  const INSTALL = "zellij --version && uv tool install --python 3.12 '" + CONNECTOR_ARCHIVE + "'";
   const TOOL_PATH = '"$(uv tool dir --bin)/tether-term"';
   const copies = [...field("setup").querySelectorAll("[data-copy]")].map(button => [button, button.textContent]);
   let copyVersion = 0;

@@ -1,10 +1,11 @@
 // Only public names and capabilities go through the owner socket. Paths are
 // shell-quoted by the setup form and appear only in the target command.
-import { button, el, node } from "./dom.js?v=93";
-import { copyText, itemKey, itemLink } from "./links.js?v=93";
-import { requestId } from "./management.js?v=93";
+import { button, el, node } from "./dom.js?v=94";
+import { copyText, itemKey, itemLink } from "./links.js?v=94";
+import { requestId } from "./management.js?v=94";
 
-const ARCHIVE = "https://github.com/mahsanamin/tether/archive/6496868ffc90788c7f1eb09fdd611ed956dec6c3.zip";
+// Direct, manual SSH and paired installs must use the same reviewed connector.
+export const CONNECTOR_ARCHIVE = "https://github.com/mahsanamin/tether/archive/3a4a450a14a47ebfa8875defea30def2ec83f927.zip";
 const idOK = id => typeof id === "string" && /^[0-9a-f]{32}$/.test(id);
 const keyOK = key => typeof key === "string" && /^ssh-ed25519 [A-Za-z0-9+/]{68}$/.test(key)
   && atob(key.slice(12)).startsWith("\0\0\0\x0bssh-ed25519\0\0\0 ");
@@ -115,8 +116,10 @@ export function createPairing({ send, navigate, resume }) {
     }
     const root = "$HOME/.tether-pair-" + id;
     draft.id = id;
+    // Only uv needs the private bin directory on PATH. The grant saves the original PATH.
     return 'zellij --version && UV_TOOL_DIR="' + root + '/tools" UV_TOOL_BIN_DIR="' + root + '/bin" ' +
-      "uv tool install --no-config --python 3.12 '" + ARCHIVE + "' && " + tool(id) +
+      'PATH="' + root + '/bin:$PATH" ' +
+      "uv tool install --no-config --python 3.12 '" + CONNECTOR_ARCHIVE + "' && " + tool(id) +
       " grant --id " + id + " --key '" + key + "' " + draft.args;
   }
   async function connect(id) {
