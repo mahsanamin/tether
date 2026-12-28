@@ -80,6 +80,11 @@ a login. Native clients connect through Serve with no cookie. Owner token
 checks still apply to the owner socket when configured. Room file access
 keeps its independent token requirement.
 
+An optional `tab_providers` entry can prefill the app in **Join chat**.
+Choosing **Create join prompt** sends the owner's selected `kind` in
+`room_session_invite`. Later listings cannot change an issued invitation.
+Detection grants no permissions and skips no join checks.
+
 The owner snapshot links a pending member by `terminal_agent_id` and gives
 `join_until` in Unix seconds. A new CLI generates its own 32-byte key and
 sends the usual `room_join` with an additional `claim` containing `name`,

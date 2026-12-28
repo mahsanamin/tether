@@ -1,14 +1,22 @@
 // Room and member IDs select a pending invitation. Only the member handshake
 // can turn it into a participant. No terminal text is used or sent here.
-import { copyField, el } from "./dom.js?v=81";
-import { address, KINDS, nameProblem } from "./invites.js?v=81";
-import { isUuid } from "./links.js?v=81";
-import { openWait } from "./records.js?v=81";
-import { sameTab } from "./room-tabs.js?v=81";
-import { serveOrigin } from "./signin.js?v=81";
+import { copyField, el } from "./dom.js?v=82";
+import { address, KINDS, nameProblem } from "./invites.js?v=82";
+import { isUuid } from "./links.js?v=82";
+import { openWait } from "./records.js?v=82";
+import { sameTab } from "./room-tabs.js?v=82";
+import { serveOrigin } from "./signin.js?v=82";
 
 export const linkedSession = (room, agent) => room?.members?.find(m => m.terminal_agent_id === agent.id);
 export const expired = member => member?.state === "invited" && member.join_until * 1000 <= Date.now();
+
+function destination(room, agent) {
+  const parts = [room.title], named = new Set(room.title.split(" · "));
+  for (const label of [agent.terminal, agent.tab.name, agent.machine]) {
+    if (!named.has(label) && !parts.includes(label)) parts.push(label);
+  }
+  return parts.join(" · ");
+}
 
 // Only fixed instructions, public validated IDs, the public origin and the
 // deployed executable. Never interpolate room titles, tab labels or messages.
@@ -34,6 +42,7 @@ export function sessionPrompt(room, m, settings, here = location) {
 
 export function createSessionChat(ctx) {
   const dialog = el("join-chat"), form = el("join-form"), fields = form.elements;
+  const detected = el("join-detected"), change = el("join-change"), kinds = el("join-kinds");
   const prompt = el("join-prompt"), copy = el("join-copy"), confirm = el("join-confirm"), message = el("join-message");
   const supported = () => ["room_session_invite", "room_session_confirm", "room_member_message"].every(ctx.supports);
   let target, error, timer;
@@ -55,7 +64,7 @@ export function createSessionChat(ctx) {
     copy.textContent = "Copy prompt";
     dialog.showModal();
     render();
-    (m ? copy : fields.kind[0]).focus({ preventScroll: true });
+    (m ? copy : kinds.hidden ? change : fields.kind[0]).focus({ preventScroll: true });
   }
   function render() {
     clearTimeout(timer);
@@ -75,10 +84,20 @@ export function createSessionChat(ctx) {
     const text = m && sessionPrompt(r.id, m, ctx.settings());
     const pairing = m && !old && !joined && /^[0-9a-f]{12}$/.test(m.join_code);
     el("join-title").textContent = joined ? "Joined as @" + m.name : old ? "Invitation expired" : m ? "Pending · @" + m.name : "Join chat";
-    el("join-where").textContent = [r.title, a.tab.name, a.terminal, a.machine].join(" · ");
+    el("join-where").textContent = destination(r, a);
     form.hidden = el("join-submit").hidden = !!m;
     el("join-options").disabled = !!wait || !live;
-    el("join-submit").disabled = blocked || !!invalid || !name;
+    if (!m && !wait) {
+      // Follow the current listing until the owner makes a choice. An
+      // invitation always keeps the kind the owner actually submitted.
+      const hint = live && ctx.provider(a);
+      const kind = typeof hint === "string" && Object.hasOwn(KINDS, hint) ? hint : "";
+      if (!target.manual) for (const radio of fields.kind) radio.checked = radio.value === kind;
+      kinds.hidden = !!kind && !target.editing && !target.manual;
+      detected.hidden = !kinds.hidden;
+      el("join-provider").textContent = kinds.hidden ? KINDS[kind] : "";
+    }
+    el("join-submit").disabled = blocked || !!invalid || !name || !Object.hasOwn(KINDS, fields.kind.value);
     el("join-guide").hidden = !m || old;
     if (m && !old) {
       if (!joined) timer = setTimeout(render, Math.max(1, m.join_until * 1000 - Date.now() + 10));
@@ -104,7 +123,16 @@ export function createSessionChat(ctx) {
       : !live ? "This tab is unavailable. Check the computer and session." : m && !text ? "Check the server address and session name."
       : m ? "Waiting for the session to join." : "");
   }
-  form.oninput = () => { error = ""; render(); };
+  change.onclick = () => {
+    target.editing = true;
+    render();
+    (kinds.querySelector(":checked") || fields.kind[0]).focus();
+  };
+  form.oninput = event => {
+    if (event.target.name === "kind") target.manual = true;
+    error = "";
+    render();
+  };
   form.onsubmit = event => {
     event.preventDefault();
     render();

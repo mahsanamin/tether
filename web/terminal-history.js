@@ -1,6 +1,6 @@
 // Keep only rendered text from this attachment. Zellij paints over rows in
 // place, often in the alternate buffer where xterm has no scrollback.
-import { el } from "./dom.js?v=81";
+import { el } from "./dom.js?v=82";
 
 const LIMIT = 2000;
 const lineText = line => line?.translateToString(true).trimEnd().slice(0, 2048) ?? "";

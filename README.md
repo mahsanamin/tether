@@ -62,7 +62,9 @@ never go to a terminal.
 
 For a running Codex or Claude Code session, choose
 [**Join chat**](docs/rooms.md#join-chat-from-a-running-session) in Terminals
-or on its card in an existing room. Copy one prompt into that conversation.
+or on its card in an existing room. Check the detected app and use **Change**
+to correct it. If Tether cannot tell, choose the app yourself. Select
+**Create join prompt** and copy the prompt into that conversation.
 Once it joins, select **Message** or address it by @name. It reads and
 replies through the room CLI while it is listening. No restart, invitation
 download, MCP setup or project grant is needed.

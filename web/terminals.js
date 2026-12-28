@@ -1,16 +1,16 @@
-import { sameTab } from "./room-tabs.js?v=81";
-import { providerFix, providerNote } from "./agents.js?v=81";
-import { copyText, itemKey, linkTo } from "./links.js?v=81";
-import { button, node, visibleViewport } from "./dom.js?v=81";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=81";
-import { createPairing, hostProblem } from "./pairing.js?v=81";
-import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=81";
-import { createPrompts, promptCoverage } from "./prompts.js?v=81";
-import { createPhotos } from "./photos.js?v=81";
-import { attachTerminalHistory } from "./terminal-history.js?v=81";
-import { createTerminalText } from "./terminal-text.js?v=81";
-import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=81";
-import { serveOrigin } from "./signin.js?v=81";
+import { sameTab } from "./room-tabs.js?v=82";
+import { providerFix, providerNote } from "./agents.js?v=82";
+import { copyText, itemKey, linkTo } from "./links.js?v=82";
+import { button, node, visibleViewport } from "./dom.js?v=82";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=82";
+import { createPairing, hostProblem } from "./pairing.js?v=82";
+import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=82";
+import { createPrompts, promptCoverage } from "./prompts.js?v=82";
+import { createPhotos } from "./photos.js?v=82";
+import { attachTerminalHistory } from "./terminal-history.js?v=82";
+import { createTerminalText } from "./terminal-text.js?v=82";
+import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=82";
+import { serveOrigin } from "./signin.js?v=82";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -100,7 +100,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
   const command = field("connector-command"), instructions = field("instructions");
   const status = field("setup-status"), folders = field("folders"), direct = field("direct-options");
   // Update the reviewed archive for both setup methods when the connector changes.
-  const INSTALL = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/9a657f816a3b076725367861906c8834851de85b.zip'";
+  const INSTALL = "zellij --version && uv tool install --python 3.12 'https://github.com/mahsanamin/tether/archive/cd56a47ce53cfb82581af331ef2cf3cef6c3d5df.zip'";
   const TOOL_PATH = '"$(uv tool dir --bin)/tether-term"';
   const copies = [...field("setup").querySelectorAll("[data-copy]")].map(button => [button, button.textContent]);
   let copyVersion = 0;
@@ -873,8 +873,8 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
     }
   }
 
-  function roomButton(b, machine, session) {
-    const label = roomLabel(hostFor(machine), session);
+  function roomButton(b, machine, session, tab) {
+    const label = roomLabel(hostFor(machine), session, tab);
     if (b.textContent !== label) b.textContent = label;
     b.disabled = !available(machine, session);
     b.setAttribute("aria-label", label + " for " + session + " on " + machine);
@@ -927,7 +927,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
         }, "term-btn term-room");
         roomButton(room, m.name, s.name);
         li.append(room);
-        const label = !changing && chatLabel?.(m.name, s.name);
+        const label = !changing && chatLabel?.(m, s.name);
         if (label) {
           const join = button(label, () => {
             if (join.isConnected) onChat(m.name, s.name);
@@ -1373,8 +1373,12 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
     management.update();
     photos.update();
     tabs.update();
-    if (current && !current.roomTab && !current.progress) roomButton(roomBtn, current.machine, current.session);
-    const join = current && !current.progress && !current.pane && chatLabel?.(current.machine, current.session, current.roomTab);
+    if (current && !current.roomTab && !current.progress) {
+      roomButton(roomBtn, current.machine, current.session, current.tab);
+      if (current.tab && !current.stream) roomBtn.disabled = true;
+    }
+    const join = current && !current.progress && !current.pane && (!current.tab || current.stream)
+      && chatLabel?.(hostFor(current.machine), current.session, current.roomTab, current.tab);
     joinBtn.hidden = !join;
     if (join) {
       joinBtn.textContent = join;
@@ -1885,12 +1889,12 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
   roomBtn.addEventListener("click", () => {
     if (!current || current.roomTab || current.progress || !online) return;
     setFull(false);
-    onRoom(current.machine, current.session);
+    onRoom(current.machine, current.session, current.tab);
   });
   joinBtn.addEventListener("click", () => {
     if (!current || current.progress || current.pane || !online || joinBtn.hidden) return;
     setFull(false);
-    onChat(current.machine, current.session, current.roomTab);
+    onChat(current.machine, current.session, current.roomTab, current.tab);
   });
   closeBtn.addEventListener("click", () => {
     if (current?.roomTab) return field("return-room").click();

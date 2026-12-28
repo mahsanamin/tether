@@ -200,6 +200,19 @@ def session_tabs(item: dict) -> list[dict]:
     return [t.copy() for t in tabs]
 
 
+def tab_providers(item: dict, tabs: list[dict]) -> dict[str, str]:
+    """Only known kinds for current room tab IDs, separate from tab addresses."""
+    hints = item.get("tab_providers")
+    if not isinstance(hints, dict):
+        return {}
+    standalone = session_tabs(item) if "session_tabs" in item else tabs
+    return {
+        tab["id"]: kind
+        for tab in tabs
+        if tab in standalone and (kind := hints.get(tab["id"])) in ("codex", "claude")
+    }
+
+
 def tab_reasons(item: dict, tabs: list[dict]) -> list[str | None]:
     """Optional display hints for disabled rows. Never part of a tab address."""
     hints = item.get("tab_reasons")

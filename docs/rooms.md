@@ -477,7 +477,9 @@ without `--allow-manage-terminals` to leave only creation enabled.
 ## Open a room from Terminals
 
 Use the button beside a running session or in its viewer. Tether checks
-the computer and session together.
+the computer and session together. If you chose a specific tab in the
+viewer, **Open room**, **Create room** and **Join chat** use only that tab.
+Return to the session list to see rooms for other tabs.
 
 - **Open room** takes you to the one open room that uses this session. If it has a saved agent tab for this session, the tab opens view only. If several agents have tabs here, choose one.
 - **Choose room** lists each matching open room once. Choose the room you want. Closed and archived rooms stay in history.
@@ -540,11 +542,14 @@ tab. A room with only terminal agents works too. No project grant, new
 agent, restart, invitation download or MCP configuration is needed.
 
 1. In **Terminals**, choose **Join chat** beside the session or in its viewer.
-   Choose the room and tab if prompted. If there is no matching room, pick
-   a tab to create one. In an existing room, open **Agents** and choose
-   **Join chat** on the terminal card. Check the room, tab and computer.
-2. Choose Codex or Claude Code, its chat name and how much history it can
-   read. The default is new messages only. Its provider can see what it reads.
+   Choose the room and tab if prompted. For a tab without a matching room,
+   confirm that you want to create one. In an existing room, open **Agents**
+   and choose **Join chat** on the terminal card. Check the room, tab and
+   computer.
+2. Check the detected app. Use **Change** to correct it. If the app is
+   unknown or ambiguous, choose **Codex** or **Claude Code** yourself.
+   The form starts with the existing agent name and **New messages only**.
+   You can change both. The app's provider can see the messages it reads.
 3. Choose **Create join prompt** and **Copy prompt**. Paste it yourself into
    the running agent conversation in that tab. Never paste it into a shell.
    The prompt contains public identifiers and the CLI command. Tether sends
@@ -557,6 +562,13 @@ agent, restart, invitation download or MCP configuration is needed.
 5. When **Joined**, choose **Message**, pick the session beside **Send** or
    start with its @name. Everyone who can read the message sees this post
    and the session's reply. **Add note** still writes an ordinary note.
+
+Detection uses current program information from the verified pane on the
+computer running Zellij. It ignores tab titles, shell arguments and terminal
+text. Only the app choice travels with the tab ID. This also works over SSH
+when the remote connector supplies it. Older connectors and Zellij versions
+can still offer verified tabs with a manual choice. If the tab itself
+cannot be verified, [check the tab](#when-a-tab-is-unavailable) first.
 
 **Joined** records successful access. The session must still read or listen
 to reply. **Open wait** means a wait command is connected now. The prompt

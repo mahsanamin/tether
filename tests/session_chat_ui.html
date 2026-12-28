@@ -58,7 +58,12 @@ async function check(width, theme) {
   const features = ["room_update","room_tabs","room_agent_add_terminal","room_note","room_member_invite","room_member_revoke",
     "room_session_invite","room_session_confirm","room_member_message"];
   const settings = {cli:"/opt/Tether checkout/.venv/bin/tether-room",serve_host:"host.tail.example:8443"};
-  const state = () => receive("rooms_state",{rooms:[room],features,session_chat:settings});
+  const rooms = [room], session = machine.sessions[0];
+  const state = () => receive("rooms_state",{rooms,features,session_chat:settings});
+  const publish = hints => {
+    session.tab_providers = hints;
+    receive("term_machines",{machines:[machine]});
+  };
   const ack = (request, fields) => receive("room_ack",{request_id:request.payload.request_id,room_id:room.id,...fields});
   const fits = field => {
     const box = el(field);
@@ -78,11 +83,40 @@ async function check(width, theme) {
   join.click();
   assert(el("join-chat").open && el("join-name").value === agent.name, "opens the existing terminal room");
   fits("join-chat");
-  el("join-form").elements.kind[1].click();
+  const form = el("join-form"), kinds = form.elements.kind;
+  const invites = () => sent.filter(f => f.type === "room_session_invite");
+  const manual = () => shown("join-kinds") && !shown("join-detected") && !kinds.value && el("join-submit").disabled;
+  const detected = (kind, label) => !shown("join-kinds") && shown("join-change") && text("join-provider") === label
+    && kinds.value === kind && !el("join-submit").disabled;
+  assert(manual(), "an older connector never defaults to Codex");
+  form.dispatchEvent(new w.Event("submit",{cancelable:true}));
+  assert(!invites().length, "a provider is required even on direct submit");
+  for (const bad of [{["b".repeat(32)]:"codex"}, {[tab.id]:"toString"}, {[tab.id]:["claude"]}, {[tab.id]:"/bin/claude"}]) {
+    publish(bad);
+    assert(manual(), "only an exact enum for this tab can preselect a provider");
+  }
+  const hint = kind => publish({[tab.id]:kind});
+  room.title = "Games · Designer";
+  state();
+  hint("claude");
+  assert(detected("claude","Claude Code") && text("join-where") === "Games · Designer · studio" &&
+    el("join-start").value === "latest" && !invites().length, "one destination and no automatic invitation");
+  fits("join-chat");
+  publish();
+  assert(manual(), "withdrawn metadata clears an automatic choice");
+  hint("codex");
+  assert(detected("codex","Codex"), "the same verified tab can change provider");
+  click("join-change");
+  assert(shown("join-kinds") && kinds[0].checked && doc.activeElement === kinds[0], "Change reveals the current choice");
+  kinds[1].click();
+  room.title = "Untrusted $(echo private)";
+  state();
+  hint("codex");
+  assert(kinds.value === "claude" && !invites().length, "an explicit correction survives refresh");
   click("join-submit");
   const request = last(), p = request.payload;
   assert(request.type === "room_session_invite" && p.room_id === room.id && p.agent_id === agent.id &&
-    p.tab_id === tab.id && p.kind === "claude" && !p.secret && p.start_from === "latest", "only the checked tab");
+    p.tab_id === tab.id && p.name === agent.name && p.kind === "claude" && !p.secret && p.start_from === "latest", "only the checked tab");
   const m = {id:id(),kind:p.kind,name:p.name,terminal_agent_id:agent.id,state:"invited",start_from:"latest",join_until:Date.now()/1000+900};
   ack(request,{member_id:m.id});
   room.members = [m];
@@ -138,6 +172,83 @@ async function check(width, theme) {
   assert(el("draft").value === "keep this draft" && (!shown("room-send") || el("room-send").disabled), "revocation cannot redirect a draft");
   assert(!sent.some(f => ["room_send","room_answer","room_agent_start","room_create","term_input","term_typing","term_open","term_open_tab","term_create"].includes(f.type)),
     "no terminal traffic or launch");
+
+  // One room uses Designer. A selection in the same session must never
+  // redirect Build to Designer or use its suggestion.
+  const build = {name:"Build",id:"b".repeat(32)};
+  const duplicate = {name:"Build",id:"d".repeat(32)};
+  const listTabs = (...tabs) => {
+    session.tabs = tabs.map(t => t.name);
+    session.session_tabs = tabs;
+    session.room_tabs = tabs.filter(t => session.tabs.filter(n => n === t.name).length === 1);
+    publish({[tab.id]:"claude",[build.id]:"codex"});
+  };
+  listTabs(tab,build);
+  click("nav-terms");
+  el("term-pick").querySelector(".term-join").click();
+  const rows = () => [...el("session-rooms-list").children];
+  assert(rows().length === 2 && rows()[1].textContent.includes("Build"), "whole session offers both existing and new destinations");
+  click("session-rooms-cancel");
+  const opened = () => {
+    const req = sent.filter(f => ["term_open","term_open_tab"].includes(f.type)).at(-1).payload;
+    receive("term_opened",{stream:id(),machine:req.machine,session:req.session,tab:req.tab});
+    return req;
+  };
+  const open = () => {
+    el("term-pick").querySelector(".term-item").click();
+    return opened();
+  };
+  open();
+  click("term-tabs");
+  el("term-tabs-list").children[1].click();
+  assert(el("term-join-chat").hidden && el("term-room").disabled, "the scoped viewer waits for its exact tab");
+  const scoped = opened();
+  assert(scoped.standalone && scoped.tab.id === build.id && text("term-room") === "Create room", "only the selected tab can match a room");
+  listTabs(tab,build,duplicate);
+  assert(el("term-join-chat").hidden && text("term-room") === "Room help", "a standalone-only tab cannot join its neighbor");
+  listTabs(tab,build);
+  click("term-join-chat");
+  assert(rows().length === 1 && rows()[0].textContent.includes("Build") && !el("join-chat").open,
+    "no room for this tab asks before creating one");
+  rows()[0].click();
+  const create = last();
+  assert(create.type === "room_create" && create.payload.agent.tab.id === build.id && !create.payload.agent.provider &&
+    Object.keys(create.payload.agent.tab).length === 2 && invites().length === 1, "only create a terminal agent");
+  const builder = {...agent,...create.payload.agent,id:id()};
+  const next = {...room,id:id(),title:create.payload.title,agents:[builder],messages:[],members:[],member_waits:[]};
+  ack(create,{room_id:next.id,agent_id:builder.id});
+  assert(!el("join-chat").open, "an acknowledgement alone cannot open the form");
+  rooms.push(next);
+  state();
+  assert(el("join-chat").open && detected("codex","Codex") && el("join-name").value === "Build" &&
+    el("join-start").value === "latest" && invites().length === 1, "new room uses current metadata and fresh defaults");
+  click("join-close");
+  click("nav-terms");
+  assert(open().tab.id === build.id && text("term-room") === "Open room", "standalone return keeps the selection");
+  click("term-room");
+  const pinned = opened();
+  assert(pinned.tab.id === build.id && !pinned.standalone && !el("session-rooms").open, "open room uses the exact saved pin");
+  click("term-join-chat");
+  assert(detected("codex","Codex") && el("join-name").value === "Build", "the pinned room viewer agrees");
+  click("join-close");
+  click("return-room");
+  if (width <= 1100) click("toggle-agents");
+  el("agents").querySelector(".join-chat").click();
+  assert(detected("codex","Codex"), "agent card agrees with its tab");
+  click("join-close");
+  click("nav-terms");
+  open();
+  click("term-join-chat");
+  assert(el("join-chat").open && detected("codex","Codex") && !el("session-rooms").open,
+    "standalone Join chat goes straight to the selected tab's room");
+  listTabs(tab,{...build,id:"e".repeat(32)});
+  assert(el("join-submit").disabled && !kinds.value, "a replacement with the same name cannot inherit a choice");
+  listTabs(tab,build);
+  click("join-submit");
+  assert(invites().length === 2 && last().payload.room_id === next.id && last().payload.agent_id === builder.id
+    && last().payload.tab_id === build.id && last().payload.kind === "codex", "explicit invitation with detected provider");
+  assert(!sent.some(f => ["term_input","term_typing","room_agent_permission","room_run","room_send"].includes(f.type)),
+    "selection and joining never enable typing, send keys or request a managed turn");
 }
 try {
   const theme = location.search === "?dark" ? "dark" : "light";
