@@ -1,9 +1,9 @@
 // The key resolves only on the connector that advertised this conversation.
 // Never select a replacement by provider, name, folder, or terminal alone.
-import { providerName } from "./agents.js?v=85";
-import { button, el, node, options } from "./dom.js?v=85";
-import { sameTab } from "./room-tabs.js?v=85";
-import { expired } from "./session-chat.js?v=85";
+import { providerName } from "./agents.js?v=86";
+import { button, el, node, options } from "./dom.js?v=86";
+import { claimedTabs, sameTab, tabKey } from "./room-tabs.js?v=86";
+import { expired } from "./session-chat.js?v=86";
 
 const matchesTab = (s, t) => s.machine === t.machine && s.terminal === t.session && sameTab(s.tab, t.tab);
 const location = s => s.tab ? s.terminal + " / " + s.tab.name + " / pane " + s.pane : "No verified terminal";
@@ -52,6 +52,9 @@ export function createSessionCatalog(form, ctx) {
     }
     const match = membership(s, ctx.rooms());
     if (match) return status(match) + ".";
+    if (!existing?.agent_id && claimedTabs(ctx.rooms()).has(tabKey(s))) {
+      return "This tab is already saved in a room. Use Join room on its terminal agent.";
+    }
     if (existing) {
       const r = ctx.rooms().find(r => r.id === existing.room_id);
       if (!ctx.isOpen(r) || r.title !== existing.title ||
@@ -65,8 +68,8 @@ export function createSessionCatalog(form, ctx) {
     selected = s;
     existing = prior;
     if (adding) {
-      const r = ctx.room(), saved = r.agents.find(a => shortcut(s, a));
-      existing = { room_id: r.id, title: r.title, agent_id: saved?.id };
+      const r = ctx.room();
+      existing = { room_id: r.id, title: r.title };
     }
     title.value = existing?.title || s.name.slice(0, title.maxLength);
     const facts = [["Session", s.name], ["Machine", s.machine], ["Folder", s.folder || "Unknown"],
@@ -137,8 +140,9 @@ export function createSessionCatalog(form, ctx) {
       hosts = JSON.stringify(names);
     }
     const all = rows().filter(s => !machine.value || s.machine === machine.value);
+    const taken = claimedTabs(ctx.rooms());
     const available = all.map(s => ({ ...s, match: membership(s, ctx.rooms()) }))
-      .filter(s => !s.match || (adding && s.match.room === ctx.room()?.id));
+      .filter(s => s.match ? adding && s.match.room === ctx.room()?.id : !taken.has(tabKey(s)));
     const excluded = all.length - available.length;
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
     const results = available.filter(s => {

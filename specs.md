@@ -208,6 +208,10 @@ lists and broadcasts retain the `{rooms}` payload.
   and `room_agent_terminal` retargeting change the terminal agent. Its
   optional chat participant has a separate scoped member ID. The terminal
   never receives chat, provider controls or external member requests.
+  A terminal agent reserves its exact machine, session, tab ID and tab name
+  across all rooms, regardless of room or invitation state. The relay
+  rejects a new agent or changed pin targeting a reserved tab under the room
+  lock with `session_in_room`. A chat pin alone does not reserve a tab.
 - For a chat agent, `room_agent_add` selects a connector and project.
   Duplicating an agent copies its choices into a new add request. Each
   addition gets a fresh agent ID, history boundary and provider session.
@@ -270,19 +274,21 @@ After the member actually joins, `room_member_message` posts an owner
 Neither enrollment nor messaging opens a stream or launches a process.
 
 With `room_attach_session` advertised, New room and Add agent share a search
-and review for verified running conversations across machines. New room
-hides sessions with a current invitation or membership. Add agent hides
-those in other rooms from the list and search results. Sessions in the
-current room keep their status and actions. Both pickers match by
-conversation ID or a member's linked terminal tab. A saved shortcut alone
-leaves the session eligible for chat. Reviewing and refreshing only read state.
+and review for verified running conversations across machines. Both hide
+sessions with a current invitation, membership or reserved terminal tab
+from the list and search results. Add agent retains status and actions for
+members in the current room. Matches use the conversation ID or the exact
+terminal agent tab. Reviewing and refreshing only read state.
 
 `room_create` takes `title` and `attach: {machine, key}`. In an existing
 open room, `room_session_invite` takes `room_id` and the same `attach`.
-An optional `agent_id` requires that exact matching terminal shortcut.
-Otherwise the server reuses a shortcut in this room for the verified
-machine, session and tab, or creates one if needed. Tabless Codex threads
-get no shortcut. Both requests require the owner and save a pending member
+Only an explicit `agent_id` can invite a saved terminal agent in this room.
+It must match the verified machine, session and tab. For an unused tab
+the server creates a shortcut with the same alias as the new member.
+Both the server and connector derive that alias from the verified tab
+name and numeric slot, following the [member name rules](docs/room-members.md#running-session-enrollment).
+Tabless Codex threads use the provider name and get no shortcut.
+Both requests require the owner and save a pending member
 with the receipt before notifying the connector once. The browser selects
 room chat. Only the separate Terminal only option opens a tab on save.
 A CLI claim must still match the selected conversation.
@@ -502,7 +508,7 @@ input for that stream.
 | connector to server | `term_create_failed` | `{ request, code }` | no new session is confirmed |
 | server to connector | `term_create` | `{ request }` | start one new session; `request` is chosen by the server |
 | server to connector | `term_registered` | `{ ok, generation?, photos?, terminal_files?, room_tabs?, create_tabs?, session_catalog?, session_origin? }` | registration accepted. Only management registrations get a generation |
-| server to connector | `term_session_invite` | `{ room_id, member_id, key, slot? }` | send one fixed enrollment invitation to the exact live provider. Optional numeric slot disambiguates a member name |
+| server to connector | `term_session_invite` | `{ room_id, member_id, key, slot? }` | send one fixed enrollment invitation to the exact live provider. Optional numeric slot disambiguates the locally derived tab or provider alias |
 | connector to server | `term_session_result` | `{ room_id, member_id, key, status }` | `requested` or `failed` for this connector's pending invitation |
 | server to connector | `term_attach` / `term_detach` | `{ stream, session, cols, rows, manage_id?, viewer? }` / `{ stream }` | open or close an attachment |
 | server to connector | `term_attach_tab` | `{ stream, session, tab, cols, rows, manage_id?, standalone? }` | verify a scoped tab before use |

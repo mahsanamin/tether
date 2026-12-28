@@ -1,26 +1,41 @@
 // Only a live address from the connector can become a room agent or pin.
-import { button, node, options } from "./dom.js?v=85";
+import { button, node, options } from "./dom.js?v=86";
 
 export const sameTab = (a, b) => !!a && !!b && a.id === b.id && a.name === b.name;
 const pair = t => JSON.stringify([t.machine, t.session]);
-const key = t => t ? JSON.stringify([t.machine, t.session, t.tab?.id, t.tab?.name]) : "";
+export const tabKey = t => t ? JSON.stringify([t.machine, t.terminal ?? t.session, t.tab?.id, t.tab?.name]) : "";
 const place = t => t.session + " · " + t.machine;
 
-export function roomTabs(machines, isProgress) {
+// A terminal agent reserves its exact tab, with or without chat. A chat
+// agent's optional pin and the room's original session do not reserve tabs.
+export function claimedTabs(rooms) {
+  const taken = new Set();
+  for (const r of rooms) for (const a of r.agents) {
+    if (a.kind === "terminal" && a.tab) taken.add(tabKey(a));
+  }
+  return taken;
+}
+
+export function roomTabs(machines, isProgress, rooms = [], current) {
+  const taken = claimedTabs(rooms);
+  if (current) taken.delete(tabKey(current));
   const sessions = [];
   for (const m of machines) {
     if (m.error || m.reported === false) continue;
     for (const s of m.sessions) {
       if (s.exited || s.changing || isProgress(m.name, s.name)) continue;
       const names = s.tabs || [], tabs = [];
+      let claimed = false;
       for (const name of new Set(names)) {
         const duplicate = names.indexOf(name) !== names.lastIndexOf(name);
         const hits = (s.room_tabs || []).filter(t => t.name === name && /^[a-f0-9]{32}$/.test(t.id));
         const tab = hits.length === 1 && !duplicate && s.exited === false && m.room_tabs === true ? hits[0] : null;
         const reason = tab ? "" : !m.room_tabs ? "Update connector" : duplicate ? "Duplicate name" : "Unavailable";
-        tabs.push({ machine: m.name, session: s.name, tab: tab || { name }, reason });
+        const target = { machine: m.name, session: s.name, tab: tab || { name }, reason };
+        if (taken.has(tabKey(target))) claimed = true;
+        else tabs.push(target);
       }
-      sessions.push({ machine: m.name, session: s.name, tabs });
+      sessions.push({ machine: m.name, session: s.name, tabs, claimed });
     }
   }
   return sessions;
@@ -64,15 +79,16 @@ export function createTabPicker(field, inventory) {
 
   let machine, optional, initial, selected, current, snapshot;
   let sessions = [], all = [], items = [];
-  const value = () => selected?.tab && all.find(t => !t.reason && key(t) === key(selected));
-  const changed = () => key(selected) !== key(initial);
+  const value = () => selected?.tab && all.find(t => !t.reason && tabKey(t) === tabKey(selected));
+  const changed = () => tabKey(selected) !== tabKey(initial);
   const choices = () => [...list.querySelectorAll("button:enabled")];
+  const hasClaims = () => sessions.some(s => s.claimed && (!current || pair(current) === pair(s)));
 
   function mark() {
     const live = value();
     let checked;
     for (const row of list.children) {
-      const on = !!live && row.value === key(live);
+      const on = !!live && row.value === tabKey(live);
       row.setAttribute("aria-selected", String(on));
       if (on) checked = row;
       row.tabIndex = -1;
@@ -94,7 +110,7 @@ export function createTabPicker(field, inventory) {
     return checked;
   }
   function choose(t) {
-    if (key(t) === key(selected)) return;
+    if (tabKey(t) === tabKey(selected)) return;
     selected = t;
     mark();
     field.dispatchEvent(new Event("change", { bubbles: true }));
@@ -118,7 +134,7 @@ export function createTabPicker(field, inventory) {
     list.replaceChildren(...visible.map(t => {
       const row = button(null, () => choose(t));
       row.setAttribute("role", "option");
-      row.value = key(t);
+      row.value = tabKey(t);
       row.disabled = !!t.reason;
       const check = node("span", null, "tab-check");
       check.setAttribute("aria-hidden", "true");
@@ -130,6 +146,7 @@ export function createTabPicker(field, inventory) {
     list.hidden = !visible.length;
     empty.hidden = !!visible.length;
     empty.textContent = visible.length ? "" : items.length ? "No matching tabs. Try again."
+      : hasClaims() ? "All verified tabs here are already saved in rooms."
       : current ? "No live tabs here. Check the connector or choose another session."
       : "No live tabs. Start a Zellij session or check the connector.";
     const checked = mark();
@@ -148,7 +165,7 @@ export function createTabPicker(field, inventory) {
     results();
   }
   function refresh() {
-    const next = inventory().filter(t => machine === undefined || t.machine === machine);
+    const next = inventory(initial).filter(t => machine === undefined || t.machine === machine);
     const stamp = JSON.stringify(next);
     if (stamp === snapshot) return;
     snapshot = stamp;
@@ -224,7 +241,9 @@ export function createTabPicker(field, inventory) {
     problem() {
       if (!selected) {
         if (optional) return "";
-        return items.some(t => !t.reason) ? "Choose a live tab." : "No verified tabs here. Check the session, connector and Zellij version.";
+        return items.some(t => !t.reason) ? "Choose a live tab."
+          : hasClaims() ? "Choose another session or use the saved terminal agent."
+          : "No verified tabs here. Check the session, connector and Zellij version.";
       }
       return value() ? "" : "This tab is unavailable. Choose another tab" + (optional ? " or clear the pin." : ".");
     },

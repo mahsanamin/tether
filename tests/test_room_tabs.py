@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import asynccontextmanager
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -179,6 +180,101 @@ def test_pin_edit_and_legacy_session_link(tmp_path):
             )
             assert ui.room["agents"][1]["tab"] == DESIGN
             assert [f["type"] for f in conn.frames] == [P.TERM_REGISTERED]
+
+    asyncio.run(check())
+
+
+def test_claim_survives_restart_and_blocks_retarget_and_chat_pins(
+    tmp_path: Path,
+) -> None:
+    async def check() -> None:
+        path = tmp_path / "db"
+        async with live(path) as (hub, ui, _, conn):
+            await hub.ui_message(
+                ui, request("room_create", title="First", agent=MEMBER)
+            )
+            first = ui.room["id"]
+            await hub.ui_message(
+                ui, request("room_archive", room_id=first, expected_revision=0)
+            )
+            assert ui.room["status"] == "archived"
+        async with live(path) as (hub, ui, _, conn):
+            await hub.ui_message(
+                ui,
+                request("room_create", title="Second", agent=dict(MEMBER, tab=OTHER)),
+            )
+            second = ui.last("room_ack")["room_id"]
+            terminal = ui.last("room_ack")["agent_id"]
+            await hub.ui_message(ui, request("room_agent_add", room_id=second, **ADD))
+            chat = ui.last("room_ack")["agent_id"]
+            before = ui.last("rooms_state")
+            for kind, fields in (
+                ("room_agent_terminal", dict(agent_id=terminal)),
+                ("room_agent_terminal", dict(agent_id=chat)),
+                ("room_agent_update", dict(agent_id=chat, role="Changed")),
+                ("room_agent_add", dict(ADD, name="New")),
+            ):
+                await hub.ui_message(ui, request(kind, room_id=second, **fields, **PIN))
+                assert ui.frames[-1]["type"] == "room_error"
+                assert ui.last("room_error")["code"] == "session_in_room"
+            await hub.ui_message(ui, P.frame("rooms_list"))
+            assert ui.last("rooms_state") == before
+            await hub.ui_message(ui, request("room_delete", room_id=first))
+            await hub.ui_message(
+                ui,
+                request(
+                    "room_agent_terminal", room_id=second, agent_id=terminal, **PIN
+                ),
+            )
+            assert ui.room["agents"][0]["tab"] == DESIGN
+            assert [f["type"] for f in conn.frames] == [P.TERM_REGISTERED]
+
+    asyncio.run(check())
+
+
+def test_only_one_concurrent_claim_and_other_addresses_stay_available(
+    tmp_path: Path,
+) -> None:
+    async def check() -> None:
+        async with live(tmp_path / "db") as (hub, ui, other, conn):
+            await asyncio.gather(
+                hub.ui_message(ui, request("room_create", title="A", agent=MEMBER)),
+                hub.ui_message(other, request("room_create", title="B", agent=MEMBER)),
+            )
+            replies = [
+                f
+                for ws in (ui, other)
+                for f in ws.frames
+                if f["type"] in ("room_ack", "room_error")
+            ]
+            assert [f["type"] for f in replies].count("room_ack") == 1
+            assert [f["payload"].get("code") for f in replies].count(
+                "session_in_room"
+            ) == 1
+            second = Socket()
+            await connector(
+                hub,
+                second,
+                P.TERM_REGISTER,
+                machine="lab",
+                backend="zellij",
+                room_tabs=True,
+            )
+            await connector(hub, second, P.TERM_SESSIONS, sessions=[GAMES])
+            await connector(
+                hub, conn, P.TERM_SESSIONS, sessions=[GAMES, dict(GAMES, name="tools")]
+            )
+            for change in (
+                dict(tab=OTHER),
+                dict(machine="lab"),
+                dict(terminal="tools"),
+            ):
+                await hub.ui_message(
+                    ui, request("room_create", title="Another", agent=MEMBER | change)
+                )
+            rooms = ui.last("rooms_state")["rooms"]
+            assert len(rooms) == 4
+            assert all(len(room["agents"]) == 1 for room in rooms)
 
     asyncio.run(check())
 

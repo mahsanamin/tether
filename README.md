@@ -66,7 +66,8 @@ terminal, [**Join room**](docs/rooms.md#join-room-from-a-running-session)
 opens review directly. The session keeps its model, history and permissions.
 
 For a view-only Zellij shortcut without chat, choose **Terminal only**
-in **New room** or **Add agent**.
+in **New room** or **Add agent**. A saved terminal agent reserves that tab
+across rooms. To invite it to chat, choose **Join room** on its card.
 You can also [open a saved room from Terminals](docs/rooms.md#open-a-room-from-terminals).
 Choose **Enable typing** to interact with the process and **Back to chat**
 to leave it running. Room messages never go to a terminal.

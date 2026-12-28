@@ -1,7 +1,8 @@
 // Invitations as data: the address a session connects to, the private file, the
 // setup commands and the prompts. Everything that can be copied is fixed text
 // plus checked ids and names. Room titles, messages and secrets never enter it.
-import { isUuid } from "./links.js?v=85";
+import { unique } from "./agents.js?v=86";
+import { isUuid } from "./links.js?v=86";
 
 const LOCAL = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const NAME = /^[A-Za-z0-9_-]{1,32}$/;
@@ -23,6 +24,11 @@ export function nameProblem(name, taken) {
   if (!NAME.test(name)) return "Use 1 to 32 letters, numbers, - or _.";
   if (RESERVED.includes(name.toLowerCase())) return "That name is reserved. Choose another.";
   return taken.some(n => n.toLowerCase() === name.toLowerCase()) ? "That name is already used in this room." : "";
+}
+
+export function tabAlias(tab, session, taken) {
+  const clean = text => text.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+  return unique(clean(tab.name) || clean(session) || "terminal", [...RESERVED, ...taken]);
 }
 
 export function newSecret() {

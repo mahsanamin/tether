@@ -53,9 +53,9 @@ TABS = dict(GAMES, tab_providers={DESIGN["id"]: "claude"})
 PICK = dict(machine="box", key=CLAUDE["key"])
 
 
-def listing(ui, term, *rows):
+def listing(ui, term, *rows, session=TABS):
     term.send_json(
-        P.frame(P.TERM_SESSIONS, dict(sessions=[TABS], conversations=list(rows)))
+        P.frame(P.TERM_SESSIONS, dict(sessions=[session], conversations=list(rows)))
     )
     while True:
         event = ui.receive_json()
@@ -92,7 +92,7 @@ def invitation(term, ack, row):
     return data
 
 
-@pytest.mark.parametrize("source", ["new", "saved", "add", "reuse"])
+@pytest.mark.parametrize("source", ["new", "saved", "add"])
 def test_one_invitation_real_member_exchange_and_no_terminal_input(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str
 ) -> None:
@@ -109,13 +109,12 @@ def test_one_invitation_real_member_exchange_and_no_terminal_input(
         if source == "new":
             request = frame("room_create", title="private title", attach=PICK)
         else:
-            settings = dict(purpose="live", agent=SHORTCUT) if source == "saved" else {}
+            settings = (
+                dict(purpose="live", agent=dict(SHORTCUT, name="MyShortcut"))
+                if source == "saved"
+                else {}
+            )
             saved = change(ui, "room_create", title="Already saved", **settings)
-            if source == "reuse":
-                # The old Add agent path saved a terminal shortcut without chat.
-                saved = change(
-                    ui, "room_agent_add", room_id=saved["room_id"], **SHORTCUT
-                )
             change(
                 ui, "room_note", room_id=saved["room_id"], text="Earlier private note"
             )
@@ -144,6 +143,8 @@ def test_one_invitation_real_member_exchange_and_no_terminal_input(
         [shortcut] = result["agents"]
         assert result["id"] == room and shortcut["tab"] == DESIGN
         assert shortcut["kind"] == "terminal" and shortcut["id"] == ack["agent_id"]
+        if source != "saved":
+            assert shortcut["name"] == DESIGN["name"]
         if source != "new":
             for key in (
                 "id",
@@ -154,7 +155,7 @@ def test_one_invitation_real_member_exchange_and_no_terminal_input(
                 "messages",
             ):
                 assert result[key] == before[key]
-            if source in ("saved", "reuse"):
+            if source == "saved":
                 assert result["agents"] == before["agents"]
             change(
                 ui,
@@ -170,6 +171,7 @@ def test_one_invitation_real_member_exchange_and_no_terminal_input(
                 changed["agent_id"] = shortcut["id"]
             call(ui, dict(request, payload=changed), ui=True, error="stale_request")
         [pending] = result["members"]
+        assert pending["name"] == DESIGN["name"]
         assert pending["terminal_agent_id"] == shortcut["id"]
         assert pending["state"] == "invited" and pending["attachment"] == dict(
             machine="box", id=CLAUDE["id"], status="unconfirmed"
@@ -194,12 +196,13 @@ def test_one_invitation_real_member_exchange_and_no_terminal_input(
         )
         creds = dict(room_id=room, member_id=mid, secret=secrets.token_hex(32))
         claim = dict(
-            name="claude",
+            name=DESIGN["name"],
             kind="claude",
             tab_id=DESIGN["id"],
             conversation_id=CLAUDE["id"],
         )
         for bad in (
+            dict(claim, name="claude"),
             dict(claim, conversation_id=CODEX["id"]),
             dict(claim, kind="codex"),
             dict(claim, tab_id="f" * 32),
@@ -217,7 +220,7 @@ def test_one_invitation_real_member_exchange_and_no_terminal_input(
                 text="Check please",
             )
             assert [m["text"] for m in call(ws, frame("room_read"))["messages"]] == [
-                "@claude Check please"
+                "@Designer Check please"
             ]
             call(ws, frame("room_post", text="I see it"))
             result = snapshot(ui, room)
@@ -229,6 +232,123 @@ def test_one_invitation_real_member_exchange_and_no_terminal_input(
             ui, "room_create", title="Separate", attach=dict(PICK, key=CODEX["key"])
         )
         invitation(term, second, CODEX)
+
+
+def test_shortcut_only_failed_and_revoked_invites_still_reserve_the_tab(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with (
+        server(monkeypatch) as client,
+        owner(client) as ui,
+        owner(client) as peer,
+        client.websocket_connect("/ws/terminal") as term,
+    ):
+        register(term)
+        listing(ui, term, CLAUDE)
+        room = change(ui, "room_create", title="Original")["room_id"]
+        other = change(peer, "room_create", title="Another")["room_id"]
+        saved = change(ui, "room_agent_add", room_id=room, **SHORTCUT)
+        target = dict(room_id=room, agent_id=saved["agent_id"])
+        change(ui, "room_agent_add", room_id=room, **SHORTCUT, error="session_in_room")
+
+        def blocked() -> None:
+            before = state(ui)["rooms"]
+            for rid in (room, other):
+                change(
+                    peer,
+                    "room_session_invite",
+                    room_id=rid,
+                    attach=PICK,
+                    error="session_in_room",
+                )
+                change(
+                    peer,
+                    "room_agent_add",
+                    room_id=rid,
+                    **dict(SHORTCUT, name="Copy"),
+                    error="session_in_room",
+                )
+            change(
+                peer, "room_create", title="New", attach=PICK, error="session_in_room"
+            )
+            change(
+                peer,
+                "room_create",
+                title="New",
+                agent=SHORTCUT,
+                error="session_in_room",
+            )
+            assert state(ui)["rooms"] == before
+
+        blocked()
+        ack = change(ui, "room_session_invite", **target, attach=PICK)
+        data = invitation(term, ack, CLAUDE)
+        term.send_json(P.frame(P.TERM_SESSION_RESULT, dict(data, status="failed")))
+        while True:
+            event = ui.receive_json()
+            if event["type"] == "rooms_state" and any(
+                m["attachment"]["status"] == "failed"
+                for r in event["payload"]["rooms"]
+                for m in r["members"]
+            ):
+                break
+        blocked()
+        change(
+            ui, "room_session_invite", **target, attach=PICK, error="session_in_room"
+        )
+        change(ui, "room_member_revoke", room_id=room, member_id=ack["member_id"])
+        blocked()
+        again = change(ui, "room_session_invite", **target, attach=PICK)
+        assert again["agent_id"] == saved["agent_id"]
+        invitation(term, again, CLAUDE)
+        change(ui, "room_agent_remove", **target)
+        fresh = change(peer, "room_session_invite", room_id=other, attach=PICK)
+        assert fresh["agent_id"] != saved["agent_id"]
+        invitation(term, fresh, CLAUDE)
+
+
+@pytest.mark.parametrize(
+    ("label", "taken", "expected", "slot"),
+    [
+        ("QA / Review $(v2)!", (), "QA-Review-v2", 1),
+        ("⚙️", (), "claude", 1),
+        ("System", ("system-2",), "System-3", 3),
+        ("A" * 70, ("a" * 32,), "A" * 30 + "-2", 2),
+    ],
+)
+def test_attachment_uses_safe_unique_tab_alias(
+    monkeypatch: pytest.MonkeyPatch,
+    label: str,
+    taken: tuple[str, ...],
+    expected: str,
+    slot: int,
+) -> None:
+    with (
+        server(monkeypatch) as client,
+        owner(client) as ui,
+        client.websocket_connect("/ws/terminal") as term,
+    ):
+        register(term)
+        row = dict(CLAUDE, tab=dict(DESIGN, name=label))
+        session = dict(TABS, tabs=[label], room_tabs=[row["tab"]])
+        assert listing(ui, term, row, session=session)["conversations"] == [row]
+        rid = change(ui, "room_create", title="Room")["room_id"]
+        for name in taken:
+            change(
+                ui,
+                "room_member_invite",
+                room_id=rid,
+                name=name,
+                kind="codex",
+                secret=secrets.token_hex(32),
+            )
+        ack = change(ui, "room_session_invite", room_id=rid, attach=PICK)
+        result = snapshot(ui, rid)
+        assert result["agents"][0]["name"] == result["members"][-1]["name"] == expected
+        payload = dict(room_id=rid, member_id=ack["member_id"], key=PICK["key"])
+        if slot != 1:
+            payload["slot"] = slot
+        assert term.receive_json()["payload"] == payload
 
 
 @pytest.mark.parametrize("existing", [False, True])
@@ -373,7 +493,7 @@ def test_add_to_one_room_is_atomic_and_never_redirects_a_saved_tab(
             ui,
             "room_create",
             title="Same title",
-            agent=dict(SHORTCUT, name="Claude", tab=OTHER),
+            agent=dict(SHORTCUT, name="DESIGNER", tab=OTHER),
         )
         rid = saved["room_id"]
         before = state(ui)["rooms"]
@@ -407,6 +527,20 @@ def test_add_to_one_room_is_atomic_and_never_redirects_a_saved_tab(
             attach=dict(PICK, key="0" * 32),
             error="session_unavailable",
         )
+        change(
+            ui, "room_session_invite", room_id=rid, attach=PICK, error="session_in_room"
+        )
+        assert state(ui)["rooms"] == before
+        change(
+            ui,
+            "room_agent_remove",
+            room_id=other["room_id"],
+            agent_id=other["agent_id"],
+        )
+        before = state(ui)["rooms"]
+        with monkeypatch.context() as patch:
+            patch.setattr(P, "MAX_SESSION_SLOT", 1)
+            change(ui, "room_session_invite", room_id=rid, attach=PICK, error="limit")
         with monkeypatch.context() as patch:
             patch.setattr(room_members, "MAX_MEMBERS", 0)
             change(ui, "room_session_invite", room_id=rid, attach=PICK, error="limit")
@@ -420,7 +554,9 @@ def test_add_to_one_room_is_atomic_and_never_redirects_a_saved_tab(
         first, result = state(ui)["rooms"]
         assert first == before[0]
         assert result["agents"][0] == before[1]["agents"][0]
-        assert result["agents"][1]["name"] == result["members"][0]["name"] == "claude-2"
+        assert (
+            result["agents"][1]["name"] == result["members"][0]["name"] == "Designer-2"
+        )
         assert result["agents"][1]["id"] == result["members"][0]["terminal_agent_id"]
         assert result["agents"][1]["tab"] == DESIGN
         change(
@@ -442,7 +578,7 @@ def test_add_to_one_room_is_atomic_and_never_redirects_a_saved_tab(
         assert not main.hub.rooms.runs and not main.hub.term.streams
 
 
-def test_shortcut_collision_fixed_alias_and_replaced_target_cannot_join(monkeypatch):
+def test_shortcut_collision_tab_alias_and_replaced_target_cannot_join(monkeypatch):
     with (
         server(monkeypatch) as client,
         owner(client) as ui,
@@ -451,14 +587,14 @@ def test_shortcut_collision_fixed_alias_and_replaced_target_cannot_join(monkeypa
         register(term)
         listing(ui, term, CLAUDE)
         saved = change(
-            ui, "room_create", title="Existing", purpose="live", agent=SHORTCUT
+            ui, "room_create", title="Existing", agent=dict(SHORTCUT, name="Saved")
         )
         room = saved["room_id"]
         change(
             ui,
             "room_member_invite",
             room_id=room,
-            name="Claude",
+            name="designer",
             kind="claude",
             secret=secrets.token_hex(32),
         )
@@ -474,10 +610,10 @@ def test_shortcut_collision_fixed_alias_and_replaced_target_cannot_join(monkeypa
         assert event["payload"] == dict(
             room_id=room, member_id=ack["member_id"], key=PICK["key"], slot=2
         )
-        assert snapshot(ui, room)["members"][-1]["name"] == "claude-2"
+        assert snapshot(ui, room)["members"][-1]["name"] == "Designer-2"
         listing(ui, term, dict(CLAUDE, key="9" * 32))
         claim = dict(
-            name="claude-2",
+            name="Designer-2",
             kind="claude",
             tab_id=DESIGN["id"],
             conversation_id=CLAUDE["id"],

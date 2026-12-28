@@ -565,11 +565,11 @@ class Rooms:
         if not isinstance(data, dict):
             raise Invalid("Invalid agent")
         agent = new_agent(data, room["messages"])
+        if "terminal" in data or "tab" in data:
+            self._pin(agent, data)
         members.check_name(room, agent["name"])
         if agent.get("kind") != "terminal":
             self._socket(agent)
-        if "terminal" in data or "tab" in data:
-            self._pin(agent, data)
         room["agents"].append(agent)
         return agent["id"]
 
@@ -583,6 +583,18 @@ class Rooms:
                 raise Invalid(
                     "The selected tab is unavailable. Check the connector and tab.",
                     "tab_unavailable",
+                )
+            # Only terminal agents reserve tabs. Check every room under the
+            # mutation lock, including shortcuts with no linked membership.
+            current = agent.get("terminal"), agent.get("tab")
+            if current != (session, data["tab"]) and any(
+                room_attach.same_tab(saved, machine, data)
+                for room in self.rooms
+                for saved in room["agents"]
+            ):
+                raise Invalid(
+                    "This tab is already saved in a room. Use its terminal agent.",
+                    "session_in_room",
                 )
             agent.update(terminal=session, tab=data["tab"].copy())
         else:

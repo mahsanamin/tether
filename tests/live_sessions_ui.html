@@ -120,15 +120,21 @@ async function check(width, theme) {
   const agent = {kind:"terminal",id:id(),name:"main",terminal:"games",tab,machine:"studio",session:null,state:"idle",paused:false};
   const room = {id:id(),title:"Saved shortcut",purpose:"live",status:"open",revision:0,agents:[agent],messages:[],terminals:[],members:[],member_waits:[]};
   rooms.push(room); state(); publish();
+  start();
+  assert(cards().length === 1 && cards()[0].value === codex.key, "shortcut alone excludes its exact tab from New room");
+  click("room-cancel"); click("nav-terms");
   join().click();
   assert(shown("session-review") && !shown("session-back") && title.value === room.title && title.readOnly &&
     text("room-submit") === "Attach session to room" && !el("join-chat").open, "upgrade saved shortcut");
+  room.agents = []; state();
+  assert(el("room-submit").disabled && text("form-error").includes("changed"), "removed shortcut invalidates explicit Join room");
+  room.agents = [agent]; state();
   click("room-submit"); click("room-submit");
   const first = last();
   assert(mutations().length === 1 && first.type === "room_session_invite" && first.payload.agent_id === agent.id
     && first.payload.room_id === room.id && first.payload.attach.key === claude.key &&
     !("title" in first.payload), "exactly one invitation for the original room");
-  const m = {id:id(), name:"claude",state:"invited",kind:"claude",start_from:"latest",lead:false,read_id:null,
+  const m = {id:id(), name:tab.name,state:"invited",kind:"claude",start_from:"latest",lead:false,read_id:null,
     terminal_agent_id:agent.id,join_until:Date.now()/1000+900,attachment:{machine:"studio",id:claude.id,status:"requested"}};
   room.members.push(m);
   receive("room_ack",{request_id:first.payload.request_id,room_id:room.id,agent_id:agent.id,member_id:m.id});
@@ -170,7 +176,9 @@ async function check(width, theme) {
   machine.sessions.push({name:saved.terminal,tabs:[oldTab.name],room_tabs:[oldTab],tab_providers:{[oldTab.id]:"claude"},exited:false});
   machine.conversations.push(extra);
   remote.conversations.push(thread);
-  // The other room has a pending invitation on a saved tab and a joined thread without a tab.
+  // A failed invitation in another room still reserves the tab. The current
+  // room has another shortcut without a member and a joined tabless thread.
+  m.attachment.status = "failed";
   room.members.push({...c,id:id(),attachment:{...c.attachment,id:thread.id}});
   second.agents.push(saved);
   second.messages.push({id:id(),at:new Date().toISOString(),author:"You",author_kind:"owner",author_id:"owner",agent_id:null,text:"Keep room history"});
@@ -190,8 +198,8 @@ async function check(width, theme) {
   add();
   const results = el("catalog-results");
   assert(!results.textContent.includes(room.title) && !results.textContent.includes(claude.name) &&
-    !results.textContent.includes(thread.name) && text("catalog-excluded").includes("2 sessions"),
-    "pending and joined sessions in another room are hidden");
+    !results.textContent.includes(thread.name) && !results.textContent.includes(extra.name) && text("catalog-excluded").includes("3 sessions"),
+    "failed invitation, remote membership and same-room shortcut are hidden");
   assert(results.textContent.includes("Already joined") && cards().some(b => b.textContent === "Message @codex"),
     "the joined member is actionable in this room");
   for (const [session, query] of [[claude, claude.name], [thread, thread.id]]) {
@@ -199,10 +207,16 @@ async function check(width, theme) {
     assert(!results.childElementCount && shown("catalog-empty"), "search hides the entire card for " + session.name);
     room.members = room.members.filter(member => member.attachment.id !== session.id);
     state();
+    if (session.tab) {
+      assert(!cards().length, "revoking an invitation leaves its shortcut reserved");
+      room.agents = []; state();
+    }
     assert(cards().length === 1 && cards()[0].value === session.key && cards()[0].textContent === "Choose session",
-      "removing the other room's invitation or membership makes " + session.name + " selectable again");
+      "removing the last claim makes " + session.name + " selectable again");
   }
   input(search,"discounts MainSession");
+  assert(!cards().length, "same-room shortcut is not a new invitation");
+  second.agents = []; state();
   assert(cards().length === 1 && cards()[0].value === extra.key, "search by conversation and tab from Add agent");
   click("catalog-refresh"); publish(); state();
   assert(!el("catalog-refresh").disabled && search.value && mutations().length === count, "refresh stays read only");
@@ -210,31 +224,41 @@ async function check(width, theme) {
   assert(shown("session-review") && shown("session-back") && title.readOnly && title.value === second.title &&
     text("session-facts").includes(extra.id) && text("room-submit") === "Attach session to room", "review this room and exact session");
   fits();
-  second.agents = []; state();
-  assert(el("room-submit").disabled && text("form-error").includes("changed"), "removed shortcut invalidates the review");
   second.agents = [saved]; state();
+  assert(el("room-submit").disabled && text("form-error").includes("already saved"), "a concurrent save cannot silently upgrade a review");
+  click("room-submit");
   click("session-back");
-  assert(search.value && cards().length === 1, "back to the same results");
+  assert(search.value && !cards().length && mutations().length === count, "back keeps the filter and hides the newly saved tab");
+  second.agents = []; state();
   cards()[0].click();
   click("room-submit"); click("room-submit");
-  const upgrade = last();
-  assert(mutations().length === count+1 && upgrade.type === "room_session_invite" && upgrade.payload.room_id === second.id &&
-    upgrade.payload.agent_id === saved.id && upgrade.payload.attach.key === extra.key &&
-    Object.keys(upgrade.payload).sort().join() === "agent_id,attach,request_id,room_id", "one invitation reuses the exact saved shortcut");
+  const invite = last();
+  assert(mutations().length === count+1 && invite.type === "room_session_invite" && invite.payload.room_id === second.id &&
+    invite.payload.attach.key === extra.key &&
+    Object.keys(invite.payload).sort().join() === "attach,request_id,room_id", "Add agent never authorizes a shortcut upgrade");
+  saved.name = oldTab.name;
+  second.agents = [saved];
   const added = {...m,id:id(),terminal_agent_id:saved.id,attachment:{...m.attachment,id:extra.id}};
+  added.attachment.status = "requested";
   second.members.push(added);
-  state(); ack(upgrade,{member_id:added.id,agent_id:saved.id});
+  state(); ack(invite,{member_id:added.id,agent_id:saved.id});
   assert(!shown("room-terminals") && text("room-name") === second.title && text("history").includes("Keep room history") &&
     shown("room-attachment") && text("room-attachment").includes("Waiting"), "state before acknowledgement keeps chat and history visible");
+  added.attachment.status = "failed"; state();
+  assert(text("agent-summary").includes("1 delivery unconfirmed"), "failed invitation is not counted as ready");
+  added.attachment.status = "requested"; state();
+  assert(text("agent-summary").includes("1 invited"), "pending invitation is not counted as ready");
   input(el("draft"),"Do not redirect"); click("room-send");
   assert(el("room-send").disabled && mutations().length === count+1, "no fallback to the other recipient while pending");
   input(el("draft"),"");
+  added.attachment.status = "failed"; state();
   add();
   cards().find(b => b.value === extra.key && b.textContent === "Join status").click();
-  assert(el("join-chat").open && !shown("join-message") && mutations().length === count+1, "pending status never reinvites");
+  assert(el("join-chat").open && text("join-instructions").includes("Delivery") && !shown("join-message") &&
+    mutations().length === count+1, "failed status is actionable without reinviting");
   click("join-close");
   added.state = "joined"; delete added.join_until; state();
-  assert(text("room-attachment").includes("Message @claude") && text("send-to") === "To @claude", "joined session is the chat recipient");
+  assert(text("room-attachment").includes("Message @MainSession") && text("send-to") === "To @MainSession", "joined session is the chat recipient");
   el("room-attachment").querySelector("button").click();
   assert(doc.activeElement === el("draft"), "Message focuses the composer");
   input(el("draft"),"Check the discounts"); click("room-send");
@@ -259,7 +283,7 @@ async function check(width, theme) {
   ack(attach,{member_id:pending.id});
   second.members.push(pending); state();
   assert(text("room-attachment").includes("@codex-2") && el("draft").value === "Keep this draft" &&
-    text("send-to") === "To @claude" && !shown("room-terminals"), "acknowledgement before state preserves an addressed draft");
+    text("send-to") === "To @MainSession" && !shown("room-terminals"), "acknowledgement before state preserves an addressed draft");
   assert(mutations().length === count+3, "only the two invites and the addressed message");
   const fresh = {...extra,id:"7".repeat(32),key:"8".repeat(32),terminal:"tools",tab:{...tab,id:"9".repeat(32)}};
   machine.sessions.push({name:"tools",tabs:[tab.name],room_tabs:[fresh.tab],tab_providers:{[fresh.tab.id]:"claude"},exited:false});

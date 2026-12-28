@@ -53,7 +53,7 @@ async function check(width, theme) {
   const id = () => crypto.randomUUID();
   const tab = {name:"Designer",id:"a".repeat(32)}, machine = {name:"studio",transport:"local",reported:true,
     projects:[],providers:[],room_tabs:true,sessions:[{name:"Games",tabs:[tab.name],room_tabs:[tab],exited:false}]};
-  const agent = {kind:"terminal",id:id(),name:"Designer",terminal:"Games",tab,machine:"studio",session:null,state:"idle",paused:false};
+  const agent = {kind:"terminal",id:id(),name:"Saved",terminal:"Games",tab,machine:"studio",session:null,state:"idle",paused:false};
   const room = {id:id(),title:"Untrusted $(echo private)",purpose:"live",status:"open",revision:0,agents:[agent],messages:[],terminals:[],members:[],member_waits:[]};
   const features = ["room_update","room_tabs","room_agent_add_terminal","room_note","room_member_invite","room_member_revoke",
     "room_session_invite","room_session_confirm","room_member_message"];
@@ -81,7 +81,7 @@ async function check(width, theme) {
   assert(join?.textContent === "Join room" && !join.disabled, "Terminals has a direct action");
   fits("term-pick");
   join.click();
-  assert(el("join-chat").open && el("join-name").value === agent.name, "opens the existing terminal room");
+  assert(el("join-chat").open && el("join-name").value === tab.name, "manual Join room suggests the tab name even for a custom shortcut");
   fits("join-chat");
   const form = el("join-form"), kinds = form.elements.kind;
   const invites = () => sent.filter(f => f.type === "room_session_invite");
@@ -116,7 +116,7 @@ async function check(width, theme) {
   click("join-submit");
   const request = last(), p = request.payload;
   assert(request.type === "room_session_invite" && p.room_id === room.id && p.agent_id === agent.id &&
-    p.tab_id === tab.id && p.name === agent.name && p.kind === "claude" && !p.secret && p.start_from === "latest", "only the checked tab");
+    p.tab_id === tab.id && p.name === tab.name && p.kind === "claude" && !p.secret && p.start_from === "latest", "only the checked tab");
   const m = {id:id(),kind:p.kind,name:p.name,terminal_agent_id:agent.id,state:"invited",start_from:"latest",join_until:Date.now()/1000+900};
   ack(request,{member_id:m.id});
   room.members = [m];

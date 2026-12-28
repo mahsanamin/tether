@@ -1,9 +1,10 @@
 // New room: what it is for, where it works, who joins, and a review of what
 // will be saved. Selecting or reviewing a session never sends an invitation.
-import { providerName, unique } from "./agents.js?v=85";
-import { el, linkProblem, node, options } from "./dom.js?v=85";
-import { colorLabel } from "./identity.js?v=85";
-import { createSessionCatalog } from "./session-catalog.js?v=85";
+import { providerName } from "./agents.js?v=86";
+import { el, linkProblem, node, options } from "./dom.js?v=86";
+import { colorLabel } from "./identity.js?v=86";
+import { tabAlias } from "./invites.js?v=86";
+import { createSessionCatalog } from "./session-catalog.js?v=86";
 
 export const PURPOSES = { general: "Room", task: "Task", research: "Research", live: "Running session" };
 export const briefName = purpose => ({ task: "Task", research: "Question" }[purpose] || "Brief");
@@ -11,8 +12,7 @@ export const briefName = purpose => ({ task: "Task", research: "Question" }[purp
 // A default Zellij label like "Tab #1" says less than the session name.
 export function liveNames(t, taken = []) {
   const title = /^Tab\s*#?\d+$/i.test(t.tab.name) ? t.session : t.tab.name;
-  const clean = text => text.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
-  return { title, name: unique(clean(t.tab.name) || clean(t.session) || "terminal", taken) };
+  return { title, name: tabAlias(t.tab, t.session, taken) };
 }
 
 export function terminalAgent(t, name) {
