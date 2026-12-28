@@ -1,26 +1,34 @@
 // The key resolves only on the connector that advertised this conversation.
 // Never select a replacement by provider, name, folder, or terminal alone.
-import { providerName } from "./agents.js?v=83";
-import { button, el, node, options } from "./dom.js?v=83";
-import { sameTab } from "./room-tabs.js?v=83";
+import { providerName } from "./agents.js?v=84";
+import { button, el, node, options } from "./dom.js?v=84";
+import { sameTab } from "./room-tabs.js?v=84";
+import { expired } from "./session-chat.js?v=84";
 
 const matchesTab = (s, t) => s.machine === t.machine && s.terminal === t.session && sameTab(s.tab, t.tab);
 const location = s => s.tab ? s.terminal + " / " + s.tab.name + " / pane " + s.pane : "No verified terminal";
 const label = n => n + (n === 1 ? " session" : " sessions");
 const active = { idle: "Idle", busy: "Busy", unknown: "Activity unknown" };
 
-function belongs(s, rooms) {
-  return rooms.some(r => r.members?.some(m => m.attachment?.id === s.id ||
-    m.terminal_agent_id && r.agents.some(a => a.id === m.terminal_agent_id &&
-      matchesTab(s, { machine: a.machine, session: a.terminal, tab: a.tab }))));
+const shortcut = (s, a) => a?.kind === "terminal" && matchesTab(s, { machine: a.machine, session: a.terminal, tab: a.tab });
+function membership(s, rooms) {
+  for (const r of rooms) {
+    const member = r.members?.find(m => m.attachment?.id === s.id ||
+      m.terminal_agent_id && r.agents.some(a => a.id === m.terminal_agent_id && shortcut(s, a)));
+    if (member) return { room: r.id, title: r.title, member, exact: member.attachment?.id === s.id };
+  }
+}
+function status({ title, member, exact }) {
+  const label = member.state === "joined" ? "Already joined" : expired(member) ? "Invitation expired" : "Invitation pending";
+  return (exact ? "" : "Saved tab · ") + label + " · @" + member.name + " in “" + title + "”";
 }
 
 export function createSessionCatalog(form, ctx) {
   const modal = el("room-modal"), title = form.elements.title, list = el("catalog-results");
   const search = el("catalog-search"), machine = el("catalog-machine"), refresh = el("catalog-refresh");
-  let selected, existing, snapshot, hosts, refreshing = false;
+  let selected, existing, snapshot, hosts, adding, refreshing = false;
   const supported = () => ctx.supports("room_attach_session");
-  const on = () => form.elements.start.value === "attach";
+  const on = () => (adding ? form.elements.agent_kind : form.elements.start).value === "attach";
   const rows = () => ctx.hosts().flatMap(m => {
     if (m.error || m.reported === false || !Array.isArray(m.conversations)) return [];
     return m.conversations.filter(s => !s.tab || m.sessions.some(t => t.name === s.terminal &&
@@ -38,15 +46,16 @@ export function createSessionCatalog(form, ctx) {
     if (!selected) return "";
     const s = rows().find(s => s.machine === selected.machine && s.key === selected.key);
     if (!s || s.id !== selected.id || s.provider !== selected.provider ||
+        !!selected.tab !== !!s.tab ||
         (selected.tab && (!matchesTab(s, { ...selected, session: selected.terminal }) || s.pane !== selected.pane))) {
       return "This session changed or went offline. Choose it again.";
     }
-    if (belongs(s, ctx.rooms())) return "This session already has a room invitation or membership.";
+    const match = membership(s, ctx.rooms());
+    if (match) return status(match) + ".";
     if (existing) {
       const r = ctx.rooms().find(r => r.id === existing.room_id);
-      const a = r?.agents.find(a => a.id === existing.agent_id);
-      if (!ctx.isOpen(r) || r.title !== existing.title || a?.kind !== "terminal" ||
-          !matchesTab(s, { machine: a.machine, session: a.terminal, tab: a.tab })) {
+      if (!ctx.isOpen(r) || r.title !== existing.title ||
+          (existing.agent_id && !r.agents.some(a => a.id === existing.agent_id && shortcut(s, a)))) {
         return "The room or its saved tab changed. Close this window and check the room.";
       }
     }
@@ -55,7 +64,11 @@ export function createSessionCatalog(form, ctx) {
   function review(s, prior) {
     selected = s;
     existing = prior;
-    title.value = prior?.title || s.name.slice(0, title.maxLength);
+    if (adding) {
+      const r = ctx.room(), saved = r.agents.find(a => shortcut(s, a));
+      existing = { room_id: r.id, title: r.title, agent_id: saved?.id };
+    }
+    title.value = existing?.title || s.name.slice(0, title.maxLength);
     const facts = [["Session", s.name], ["Machine", s.machine], ["Folder", s.folder || "Unknown"],
       ["Terminal", location(s)], ["Provider", providerName(s.provider)], ["Session ID", s.id]];
     el("session-facts").replaceChildren(...facts.map(([name, value]) => {
@@ -68,7 +81,7 @@ export function createSessionCatalog(form, ctx) {
     modal.scrollTop = 0;
     const narrow = matchMedia("(max-width: 640px)").matches;
     const target = selected ? (existing || narrow ? el("review-heading") : title)
-      : narrow ? form.querySelector('[name=start][value=attach]') : search;
+      : narrow ? form.querySelector(adding ? '[name=agent_kind][value=attach]' : '[name=start][value=attach]') : search;
     target.focus({ preventScroll: true });
   }
   function card(s) {
@@ -88,6 +101,21 @@ export function createSessionCatalog(form, ctx) {
     const id = node("span", "ID " + s.id.slice(0, 10), "catalog-id");
     id.title = s.id;
     info.append(node("h3", s.name), activity, details, node("div", location(s), "catalog-place"), id);
+    item.append(info);
+    if (s.match) {
+      info.append(node("strong", status(s.match), "catalog-membership"));
+      const { member, room, exact } = s.match;
+      if (exact && room === ctx.room()?.id) {
+        const label = member.state === "joined" ? "Message @" + member.name : member.join_code ? "Compare code" : "Join status";
+        const show = button(label, () => {
+          if (show.isConnected && modal.open && on() && !selected && !ctx.locked()) ctx.showMember(member.id);
+        });
+        show.disabled = ctx.locked();
+        show.value = s.key;
+        item.append(show);
+      }
+      return item;
+    }
     const choose = button("Choose session", () => {
       if (!choose.isConnected || !modal.open || !on() || selected || ctx.locked()) return;
       review(s);
@@ -96,7 +124,7 @@ export function createSessionCatalog(form, ctx) {
     });
     choose.value = s.key;
     choose.setAttribute("aria-label", "Choose session " + s.name + " on " + s.machine + " " + s.id.slice(0, 10));
-    item.append(info, choose);
+    item.append(choose);
     return item;
   }
   function draw() {
@@ -109,7 +137,7 @@ export function createSessionCatalog(form, ctx) {
       hosts = JSON.stringify(names);
     }
     const all = rows().filter(s => !machine.value || s.machine === machine.value);
-    const available = all.filter(s => !belongs(s, ctx.rooms()));
+    const available = all.map(s => ({ ...s, match: membership(s, ctx.rooms()) })).filter(s => adding || !s.match);
     const excluded = all.length - available.length;
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
     const results = available.filter(s => {
@@ -121,7 +149,7 @@ export function createSessionCatalog(form, ctx) {
       : available.length ? "No matching sessions. Try a different search or machine."
       : excluded ? "All running sessions here already have a room."
       : !names.length ? "Connect a machine to list its running sessions."
-      : "No verified sessions here. Check the connector and the running Claude or Codex session.";
+      : "No verified sessions here. Check the running Claude or Codex session and update older connectors. Terminal only saves a shortcut without chat.";
     const next = JSON.stringify([results, excluded, empty, refreshing, ctx.locked()]);
     if (snapshot === next) return;
     snapshot = next;
@@ -145,30 +173,31 @@ export function createSessionCatalog(form, ctx) {
     ctx.refreshCatalog();
   };
   el("session-back").onclick = () => {
-    if (existing || ctx.locked()) return;
-    selected = null;
+    if ((existing && !adding) || ctx.locked()) return;
+    selected = existing = null;
     title.value = "";
     ctx.changed();
     focus();
   };
   return {
     on, supported, problem, forTab, focus,
-    open(t) {
+    open(t, add = false) {
+      adding = add;
       selected = existing = snapshot = hosts = null;
       refreshing = false;
       search.value = machine.value = "";
-      if (supported()) form.elements.start.value = "attach";
+      if (!adding && supported()) form.elements.start.value = "attach";
       if (t) review(t.conversation, t.existing);
     },
     reported() { refreshing = false; },
-    layout(creating) {
-      const show = creating && on(), review = show && !!selected;
-      modal.toggleAttribute("data-catalog", creating && (supported() || on()));
+    layout(creating, add) {
+      const show = (creating || add) && on(), review = show && !!selected;
+      modal.toggleAttribute("data-catalog", (creating || add) && (supported() || on()));
       modal.toggleAttribute("data-attaching", show);
       title.readOnly = !!(show && existing);
       el("session-catalog").hidden = el("session-catalog").disabled = !show || review;
       el("session-review").hidden = el("review-session").hidden = !review;
-      el("session-back").hidden = !!existing;
+      el("session-back").hidden = !!existing && !adding;
       el("room-submit").hidden = show && !review;
       if (creating) el("modal-heading").textContent = show && existing ? "Join room" : supported() ? "Create a room" : "Create room";
       if (show && !review) draw();
@@ -177,8 +206,10 @@ export function createSessionCatalog(form, ctx) {
     selecting: () => on() && !selected,
     body() {
       const attach = { machine: selected.machine, key: selected.key };
-      return existing ? { room_id: existing.room_id, agent_id: existing.agent_id, attach }
-        : { title: title.value.trim(), attach };
+      if (!existing) return { title: title.value.trim(), attach };
+      const data = { room_id: existing.room_id, attach };
+      if (existing.agent_id) data.agent_id = existing.agent_id;
+      return data;
     },
   };
 }

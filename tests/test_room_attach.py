@@ -1,6 +1,7 @@
 """Running conversations use real owner, connector and member sockets."""
 
 import secrets
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -19,12 +20,12 @@ from test_room_members import (
     snapshot,
     state,
 )
-from test_room_tabs import DESIGN, GAMES
+from test_room_tabs import DESIGN, GAMES, OTHER
 from test_room_tabs import MEMBER as SHORTCUT
 from test_tailscale import BROWSER, DIRECT, HOST, PEER, PREFIX, SERVE, load_site
 from test_tailscale import listener as listener
 
-from server import main
+from server import main, room_members
 from server import protocol as P
 
 CLAUDE = dict(
@@ -91,10 +92,10 @@ def invitation(term, ack, row):
     return data
 
 
-@pytest.mark.parametrize("existing", [True, False])
+@pytest.mark.parametrize("source", ["new", "saved", "add", "reuse"])
 def test_one_invitation_real_member_exchange_and_no_terminal_input(
-    tmp_path, monkeypatch, existing
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
     site = load_site(tmp_path, monkeypatch, CONFIG)
     with (
         TestClient(site.app, client=PEER) as client,
@@ -105,21 +106,24 @@ def test_one_invitation_real_member_exchange_and_no_terminal_input(
         assert "room_attach_session" in state(ui)["features"]
         assert register(term, "")["session_origin"] == "https://" + HOST
         assert listing(ui, term, CLAUDE, CODEX)["conversations"] == [CLAUDE, CODEX]
-        if existing:
-            saved = change(
-                ui, "room_create", title="Already saved", purpose="live", agent=SHORTCUT
-            )
+        if source == "new":
+            request = frame("room_create", title="private title", attach=PICK)
+        else:
+            settings = dict(purpose="live", agent=SHORTCUT) if source == "saved" else {}
+            saved = change(ui, "room_create", title="Already saved", **settings)
+            if source == "reuse":
+                # The old Add agent path saved a terminal shortcut without chat.
+                saved = change(
+                    ui, "room_agent_add", room_id=saved["room_id"], **SHORTCUT
+                )
             change(
                 ui, "room_note", room_id=saved["room_id"], text="Earlier private note"
             )
+            before = snapshot(ui, saved["room_id"])
+            pin = dict(agent_id=saved["agent_id"]) if source == "saved" else {}
             request = frame(
-                "room_session_invite",
-                room_id=saved["room_id"],
-                agent_id=saved["agent_id"],
-                attach=PICK,
+                "room_session_invite", room_id=saved["room_id"], attach=PICK, **pin
             )
-        else:
-            request = frame("room_create", title="private title", attach=PICK)
         ack = call(ui, request, ui=True)
         room, mid = ack["room_id"], ack["member_id"]
         data = invitation(term, ack, CLAUDE)
@@ -137,8 +141,36 @@ def test_one_invitation_real_member_exchange_and_no_terminal_input(
             ui, "room_create", title="Duplicate", attach=PICK, error="session_in_room"
         )
         [result] = state(ui)["rooms"]
-        assert result["id"] == room and result["agents"][0]["tab"] == DESIGN
+        [shortcut] = result["agents"]
+        assert result["id"] == room and shortcut["tab"] == DESIGN
+        assert shortcut["kind"] == "terminal" and shortcut["id"] == ack["agent_id"]
+        if source != "new":
+            for key in (
+                "id",
+                "title",
+                "purpose",
+                "live_source",
+                "revision",
+                "messages",
+            ):
+                assert result[key] == before[key]
+            if source in ("saved", "reuse"):
+                assert result["agents"] == before["agents"]
+            change(
+                ui,
+                "room_session_invite",
+                room_id=room,
+                attach=PICK,
+                error="session_in_room",
+            )
+            changed = request["payload"].copy()
+            if source == "saved":
+                del changed["agent_id"]
+            else:
+                changed["agent_id"] = shortcut["id"]
+            call(ui, dict(request, payload=changed), ui=True, error="stale_request")
         [pending] = result["members"]
+        assert pending["terminal_agent_id"] == shortcut["id"]
         assert pending["state"] == "invited" and pending["attachment"] == dict(
             machine="box", id=CLAUDE["id"], status="unconfirmed"
         )
@@ -199,7 +231,10 @@ def test_one_invitation_real_member_exchange_and_no_terminal_input(
         invitation(term, second, CODEX)
 
 
-def test_tabless_codex_requires_identity_and_owner_confirmation(monkeypatch):
+@pytest.mark.parametrize("existing", [False, True])
+def test_tabless_codex_requires_identity_and_owner_confirmation(
+    monkeypatch: pytest.MonkeyPatch, existing: bool
+) -> None:
     with (
         server(monkeypatch) as client,
         owner(client) as ui,
@@ -207,12 +242,20 @@ def test_tabless_codex_requires_identity_and_owner_confirmation(monkeypatch):
     ):
         assert register(term)["session_catalog"] is True
         assert listing(ui, term, CODEX)["conversations"] == [CODEX]
-        ack = change(
-            ui, "room_create", title="No tab", attach=dict(PICK, key=CODEX["key"])
-        )
+        pick = dict(PICK, key=CODEX["key"])
+        if existing:
+            rid = change(ui, "room_create", title="Keep this room")["room_id"]
+            request = frame("room_session_invite", room_id=rid, attach=pick)
+        else:
+            request = frame("room_create", title="No tab", attach=pick)
+        ack = call(ui, request, ui=True)
+        assert call(ui, request, ui=True) == ack and "agent_id" not in ack
+        if existing:
+            assert ack["room_id"] == rid and len(state(ui)["rooms"]) == 1
         invitation(term, ack, CODEX)
         room = ack["room_id"]
         result = snapshot(ui, room)
+        assert "terminal_agent_id" not in result["members"][0]
         assert (
             not result["agents"] and not result["terminals"] and not result["messages"]
         )
@@ -237,6 +280,14 @@ def test_tabless_codex_requires_identity_and_owner_confirmation(monkeypatch):
         )
         denied(client, **creds)
         with member(client, dict(creds, claim=claim)) as ws:
+            change(
+                ui,
+                "room_member_message",
+                room_id=room,
+                member_id=ack["member_id"],
+                text="Hello",
+            )
+            assert call(ws, frame("room_read"))["messages"][0]["text"] == "@codex Hello"
             call(ws, frame("room_post", text="Real reply"))
         with member(client, creds):
             assert snapshot(ui, room)["messages"][-1]["author_id"] == ack["member_id"]
@@ -301,6 +352,94 @@ def test_open_server_does_not_negotiate_or_accept_catalog(monkeypatch):
         change(
             ui, "room_create", title=str(uuid4()), attach=PICK, error="auth_required"
         )
+        room = change(ui, "room_create", title="Existing")["room_id"]
+        change(
+            ui, "room_session_invite", room_id=room, attach=PICK, error="auth_required"
+        )
+
+
+def test_add_to_one_room_is_atomic_and_never_redirects_a_saved_tab(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with (
+        server(monkeypatch) as client,
+        owner(client) as ui,
+        client.websocket_connect("/ws/terminal") as term,
+    ):
+        register(term)
+        listing(ui, term, CLAUDE, CODEX)
+        other = change(ui, "room_create", title="Same title", agent=SHORTCUT)
+        saved = change(
+            ui,
+            "room_create",
+            title="Same title",
+            agent=dict(SHORTCUT, name="Claude", tab=OTHER),
+        )
+        rid = saved["room_id"]
+        before = state(ui)["rooms"]
+        for extra in (
+            dict(title="Rename"),
+            dict(start_from="recent"),
+            dict(text="Hello"),
+            dict(tab=DESIGN),
+        ):
+            change(
+                ui,
+                "room_session_invite",
+                room_id=rid,
+                attach=PICK,
+                **extra,
+                error="invalid_request",
+            )
+        for aid in (None, other["agent_id"], saved["agent_id"]):
+            change(
+                ui,
+                "room_session_invite",
+                room_id=rid,
+                agent_id=aid,
+                attach=PICK,
+                error="session_unavailable",
+            )
+        change(
+            ui,
+            "room_session_invite",
+            room_id=rid,
+            attach=dict(PICK, key="0" * 32),
+            error="session_unavailable",
+        )
+        with monkeypatch.context() as patch:
+            patch.setattr(room_members, "MAX_MEMBERS", 0)
+            change(ui, "room_session_invite", room_id=rid, attach=PICK, error="limit")
+        assert state(ui)["rooms"] == before
+
+        request = frame("room_session_invite", room_id=rid, attach=PICK)
+        ack = call(ui, request, ui=True)
+        assert term.receive_json()["payload"] == dict(
+            room_id=rid, member_id=ack["member_id"], key=PICK["key"], slot=2
+        )
+        first, result = state(ui)["rooms"]
+        assert first == before[0]
+        assert result["agents"][0] == before[1]["agents"][0]
+        assert result["agents"][1]["name"] == result["members"][0]["name"] == "claude-2"
+        assert result["agents"][1]["id"] == result["members"][0]["terminal_agent_id"]
+        assert result["agents"][1]["tab"] == DESIGN
+        change(
+            ui,
+            "room_session_invite",
+            room_id=other["room_id"],
+            attach=PICK,
+            error="session_in_room",
+        )
+        change(ui, "room_close", room_id=rid, expected_revision=result["revision"])
+        call(ui, request, ui=True, error="stale_request")
+        change(
+            ui,
+            "room_session_invite",
+            room_id=rid,
+            attach=dict(PICK, key=CODEX["key"]),
+            error="room_closed",
+        )
+        assert not main.hub.rooms.runs and not main.hub.term.streams
 
 
 def test_shortcut_collision_fixed_alias_and_replaced_target_cannot_join(monkeypatch):

@@ -112,7 +112,7 @@ html[data-keyboard] #note-hint {display:none}
 #join-chat .go {background:#14764f;border-color:transparent;color:white}
 #join-compare {padding:12px;background:var(--accent-soft);border-radius:10px;font-weight:600}
 #room-attachment:not([hidden]) {display:flex;align-items:center;gap:12px;justify-content:space-between;padding:10px 14px;background:var(--accent-soft);color:var(--text);font-size:14px;line-height:1.45}
-#room-attachment button {flex:none;min-height:42px}
+#room-attachment button {flex:none;max-width:48%;min-height:42px;overflow-wrap:anywhere}
 #workspace .agent-card .actions {flex-wrap:wrap}
 #workspace .join-chat,#workspace .message-session,.term-pick .term-join {color:var(--accent-strong)}
 #term-join-chat[hidden] {display:none}

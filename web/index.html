@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=83"></script>
-    <meta name="app-version" content="83" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=83" />
-    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=83" />
-    <link rel="manifest" href="/manifest.webmanifest?v=83" crossorigin="use-credentials" />
+    <script src="/appearance.js?v=84"></script>
+    <meta name="app-version" content="84" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=84" />
+    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=84" />
+    <link rel="manifest" href="/manifest.webmanifest?v=84" crossorigin="use-credentials" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=83" />
-    <link rel="stylesheet" href="/style.css?v=83" />
-    <link rel="stylesheet" href="/rooms.css?v=83" />
-    <link rel="stylesheet" href="/workspace.css?v=83" />
-    <link rel="stylesheet" href="/conversation.css?v=83" />
-    <link rel="stylesheet" href="/terminals.css?v=83" />
-    <link rel="stylesheet" href="/members.css?v=83" />
-    <link rel="stylesheet" href="/files.css?v=83" />
-    <link rel="stylesheet" href="/reports.css?v=83" />
-    <link rel="stylesheet" href="/reply.css?v=83" />
-    <link rel="stylesheet" href="/photos.css?v=83" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=84" />
+    <link rel="stylesheet" href="/style.css?v=84" />
+    <link rel="stylesheet" href="/rooms.css?v=84" />
+    <link rel="stylesheet" href="/workspace.css?v=84" />
+    <link rel="stylesheet" href="/conversation.css?v=84" />
+    <link rel="stylesheet" href="/terminals.css?v=84" />
+    <link rel="stylesheet" href="/members.css?v=84" />
+    <link rel="stylesheet" href="/files.css?v=84" />
+    <link rel="stylesheet" href="/reports.css?v=84" />
+    <link rel="stylesheet" href="/reply.css?v=84" />
+    <link rel="stylesheet" href="/photos.css?v=84" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -720,10 +720,15 @@
               <label><input type="radio" name="start" value="research" /><span><strong>Research</strong><small>Keep a question and its findings.</small></span></label>
               <label><input type="radio" name="start" value="empty" checked /><span><strong>Empty room</strong><small>Add agents any time.</small></span></label>
               <label><input type="radio" name="start" value="agent" /><span><strong>Room with an agent</strong><small>Choose its machine now.</small></span></label>
-              <label><input type="radio" name="start" value="live" /><span><strong id="start-terminal">Terminal only</strong><small>Use a live Zellij tab as the first agent.</small></span></label>
+              <label><input type="radio" name="start" value="live" /><span><strong>Terminal only</strong><small>Save a Zellij shortcut without chat.</small></span></label>
+            </fieldset>
+            <fieldset id="agent-kind" aria-label="Add agent from" hidden>
+              <label><input type="radio" name="agent_kind" value="chat" checked /><span><strong>New chat agent</strong></span></label>
+              <label hidden><input type="radio" name="agent_kind" value="attach" /><span><strong>From running session</strong></span></label>
+              <label><input type="radio" name="agent_kind" value="live" /><span><strong>Terminal only</strong></span></label>
             </fieldset>
             <fieldset id="session-catalog" hidden>
-              <p>Choose an existing Claude or Codex session. It keeps its conversation, model and permissions.</p>
+              <p>Invite a running Claude or Codex session to chat. It keeps its conversation, model and permissions.</p>
               <div class="catalog-filters">
                 <label>Search sessions<input type="search" id="catalog-search" placeholder="Name, folder, machine, tab or ID" autocomplete="off" autocapitalize="none" spellcheck="false" aria-controls="catalog-results" /></label>
                 <label>Machine<select id="catalog-machine" aria-controls="catalog-results"></select></label>
@@ -737,17 +742,13 @@
               <h3 tabindex="-1" id="review-heading">Review room details</h3>
               <button type="button" id="session-back">Choose another session</button>
             </div>
-            <fieldset id="agent-kind" aria-label="Add agent from" hidden>
-              <label><input type="radio" name="agent_kind" value="chat" checked /><span><strong>New chat agent</strong></span></label>
-              <label><input type="radio" name="agent_kind" value="live" /><span><strong>From running session</strong></span></label>
-            </fieldset>
             <p id="setup-step" tabindex="-1" hidden></p>
             <small id="setup-old" hidden>Rooms for tasks, research and running sessions need a newer Tether server.</small>
             <div id="setup-kept" role="status" hidden><span>Your unsaved draft is back.</span><button type="button" id="setup-restart">Start over</button></div>
             <fieldset id="brief-field" hidden><label for="room-brief" id="brief-label">What needs to be done?</label><textarea name="brief" id="room-brief" rows="4" maxlength="4096" required></textarea></fieldset>
             <fieldset id="session-field" hidden>
               <fieldset name="session" id="room-live" class="tab-picker" aria-label="Live Zellij tab" aria-describedby="session-note"></fieldset>
-              <small id="session-note">Opens view only. Choose Enable typing to interact.</small>
+              <small id="session-note">This shortcut opens a terminal in view only. It does not invite anyone to chat.</small>
               <div class="field"><label for="terminal-agent-name">Agent name</label><input id="terminal-agent-name" name="terminal_name" required maxlength="32" pattern="[a-zA-Z0-9_\-]+" title="Letters, numbers, - and _" autocomplete="off" autocapitalize="none" spellcheck="false" /></div>
             </fieldset>
             <label id="title-field">Room title<input name="title" required maxlength="160" placeholder="Release planning" /></label>
@@ -1150,8 +1151,8 @@
         <button type="button" class="term-btn" id="photo-share" disabled>Share files</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=83"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=83"></script>
-    <script type="module" src="/app.js?v=83"></script>
+    <script src="/vendor/xterm/xterm.js?v=84"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=84"></script>
+    <script type="module" src="/app.js?v=84"></script>
   </body>
 </html>

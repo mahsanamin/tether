@@ -1,4 +1,4 @@
-import { itemKey, itemLink } from "./links.js?v=83";
+import { itemKey, itemLink } from "./links.js?v=84";
 
 // A socket report only covers commits using Tether's editor. An empty
 // prompt list alone tells us nothing about the connector's opt-in.

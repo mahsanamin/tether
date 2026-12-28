@@ -1,9 +1,9 @@
 // New room: what it is for, where it works, who joins, and a review of what
 // will be saved. Selecting or reviewing a session never sends an invitation.
-import { providerName, unique } from "./agents.js?v=83";
-import { el, linkProblem, node, options } from "./dom.js?v=83";
-import { colorLabel } from "./identity.js?v=83";
-import { createSessionCatalog } from "./session-catalog.js?v=83";
+import { providerName, unique } from "./agents.js?v=84";
+import { el, linkProblem, node, options } from "./dom.js?v=84";
+import { colorLabel } from "./identity.js?v=84";
+import { createSessionCatalog } from "./session-catalog.js?v=84";
 
 export const PURPOSES = { general: "Room", task: "Task", research: "Research", live: "Running session" };
 export const briefName = purpose => ({ task: "Task", research: "Question" }[purpose] || "Brief");
@@ -202,7 +202,12 @@ export function createSetup(form, ctx) {
 
   return {
     joins, body, guided, member, tabProblem, suggestAgentTitle, catalog,
-    add(session) { autoName = true; picker.open({ session }); suggestTab(false); },
+    add(session) {
+      catalog.open(null, true);
+      autoName = true;
+      picker.open({ session });
+      suggestTab(false);
+    },
     focusTab: picker.focus,
     // The agent form shows on its own step, or at once for the short path.
     choosing: () => joins() && (!guided() || step === 2),
@@ -238,9 +243,12 @@ export function createSetup(form, ctx) {
     layout(creating, adding) {
       const more = ctx.supported(), many = guided(), show = (id, on) => { el(id).hidden = el(id).disabled = !on; };
       const first = creating && (!many || step === 1);
-      catalog.layout(creating);
+      catalog.layout(creating, adding);
       show("start-field", first && !catalog.savedRoom());
-      el("start-terminal").textContent = catalog.supported() ? "Terminal only" : "Running session";
+      for (const input of fields.agent_kind) {
+        const supported = input.value === "attach" ? catalog.supported() : input.value === "live" ? ctx.supportsTabs() : true;
+        input.closest("label").hidden = !supported && !input.checked;
+      }
       for (const input of fields.start) {
         const supported = input.value === "attach" ? catalog.supported() : input.value === "live" ? ctx.supportsTabs() : more;
         if (!["empty", "agent"].includes(input.value)) input.closest("label").hidden = !supported && !input.checked;

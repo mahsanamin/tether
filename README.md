@@ -53,17 +53,20 @@ to a terminal previews the destination. Choose **Open** to connect.
 Refreshing a running standalone terminal reconnects you to it. If you
 refresh a pasted standalone link from the preview, it opens view only.
 
-Already working in Claude Code or Codex? With owner authentication,
-**New room** opens **Running session**. Search across connected machines,
-choose the conversation, check the prefilled title and select **Create
-room and attach session**. From a verified terminal, [**Join room**](docs/rooms.md#join-room-from-a-running-session)
-opens review directly. It can also add chat to an existing terminal shortcut.
-The connector sends one invitation to the running app without typing in the
-terminal. The session keeps its model, history and permissions. Once it
-joins, select **Message** or address it by @name.
+Already working in Claude Code or Codex? With [owner authentication](docs/room-members.md#before-inviting-a-session),
+choose **Add agent → From running session** in your room. Search across
+connected machines, check the conversation and room title, then choose
+**Attach session to room**. You stay in chat with your room history intact.
+The connector sends one invitation to the running app. Once the session
+joins, choose **Message** or address it by @name.
 
-For a view-only Zellij shortcut, choose **Terminal only** in **New room**,
-or **Add agent** then **From running session** in an existing room.
+To start a room instead, choose **New room → Running session**, check the
+suggested title and select **Create room and attach session**. From a verified
+terminal, [**Join room**](docs/rooms.md#join-room-from-a-running-session)
+opens review directly. The session keeps its model, history and permissions.
+
+For a view-only Zellij shortcut without chat, choose **Terminal only**
+in **New room** or **Add agent**.
 You can also [open a saved room from Terminals](docs/rooms.md#open-a-room-from-terminals).
 Choose **Enable typing** to interact with the process and **Back to chat**
 to leave it running. Room messages never go to a terminal.

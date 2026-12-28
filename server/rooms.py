@@ -841,7 +841,7 @@ class Rooms:
                 else members.owner_action(kind, data)
             )
             if kind in ("room_create", "room_session_invite") and "attach" in data:
-                action = kind + "_attach"
+                action = room_attach.action(data, creating=kind == "room_create")
             rid = members.uuid_string(data.get("request_id"), legacy=action is None)
             if not rid:
                 error = dict(request_id="", message="Invalid request_id")
@@ -903,7 +903,7 @@ class Rooms:
                     self.rooms.append(room)
                 else:
                     find(self.rooms, room["id"], "room").update(room)
-                if action in ("room_create_attach", "room_session_invite_attach"):
+                if action in members.ATTACH_FIELDS:
                     await room_attach.notify(self, room, ack)
             if kind == "room_agent_stop":
                 self.runs.pop(ack["agent_id"], None)
