@@ -271,9 +271,11 @@ Neither enrollment nor messaging opens a stream or launches a process.
 
 With `room_attach_session` advertised, New room and Add agent share a search
 and review for verified running conversations across machines. New room
-hides sessions with a current invitation or membership. Add agent shows
-their status and prevents duplicate invitations. Reviewing and refreshing
-only read state.
+hides sessions with a current invitation or membership. Add agent hides
+those in other rooms from the list and search results. Sessions in the
+current room keep their status and actions. Both pickers match by
+conversation ID or a member's linked terminal tab. A saved shortcut alone
+leaves the session eligible for chat. Reviewing and refreshing only read state.
 
 `room_create` takes `title` and `attach: {machine, key}`. In an existing
 open room, `room_session_invite` takes `room_id` and the same `attach`.

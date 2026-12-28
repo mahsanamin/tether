@@ -1,10 +1,10 @@
 // What each invited session says it is doing, from the owner's own snapshot.
 // The words belong to the session. They are shown as plain text and never enter
 // the plan, a prompt, a copy or the conversation. This page only reads them.
-import { el, node, same } from "./dom.js?v=84";
-import { KINDS } from "./invites.js?v=84";
-import { said, shortId } from "./reports.js?v=84";
-import { sender } from "./turns.js?v=84";
+import { el, node, same } from "./dom.js?v=85";
+import { KINDS } from "./invites.js?v=85";
+import { said, shortId } from "./reports.js?v=85";
+import { sender } from "./turns.js?v=85";
 
 const MOST = 300;
 const HIDDEN = /[\p{Cc}\p{Cs}\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/u;

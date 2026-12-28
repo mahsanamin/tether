@@ -562,10 +562,11 @@ For a saved shortcut, **Join room** on the terminal card also opens review.
 In **Terminals**, choose **Join room** beside the session or in its viewer.
 If several rooms or tabs match, choose one.
 
-**Add agent** shows where a session has already joined or has a pending
-invitation. In the current room, choose **Join status** to check a pending
-invitation or **Message** to write to a joined session. A session can have
-only one current invitation or membership across rooms.
+**Add agent** hides sessions that have joined another room or have an
+invitation there, even in search results. Once you revoke the invitation
+or membership, the running session appears again. Saving a terminal shortcut
+alone does not reserve the session for chat. In this room, choose **Join status**
+to check a pending invitation or **Message** to write to a joined session.
 
 An updated connector recognizes interactive Claude Code sessions with a
 local peer socket and a verified single-pane Zellij tab. It can also offer

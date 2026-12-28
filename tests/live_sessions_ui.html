@@ -170,6 +170,8 @@ async function check(width, theme) {
   machine.sessions.push({name:saved.terminal,tabs:[oldTab.name],room_tabs:[oldTab],tab_providers:{[oldTab.id]:"claude"},exited:false});
   machine.conversations.push(extra);
   remote.conversations.push(thread);
+  // The other room has a pending invitation on a saved tab and a joined thread without a tab.
+  room.members.push({...c,id:id(),attachment:{...c.attachment,id:thread.id}});
   second.agents.push(saved);
   second.messages.push({id:id(),at:new Date().toISOString(),author:"You",author_kind:"owner",author_id:"owner",agent_id:null,text:"Keep room history"});
   publish(); state();
@@ -186,10 +188,20 @@ async function check(width, theme) {
   };
   const count = mutations().length;
   add();
-  assert(text("catalog-results").includes("Invitation pending") && text("catalog-results").includes(room.title)
-    && !cards().some(b => b.value === claude.key), "an invitation in another room cannot be repeated");
-  assert(text("catalog-results").includes("Already joined") && cards().some(b => b.textContent === "Message @codex"),
+  const results = el("catalog-results");
+  assert(!results.textContent.includes(room.title) && !results.textContent.includes(claude.name) &&
+    !results.textContent.includes(thread.name) && text("catalog-excluded").includes("2 sessions"),
+    "pending and joined sessions in another room are hidden");
+  assert(results.textContent.includes("Already joined") && cards().some(b => b.textContent === "Message @codex"),
     "the joined member is actionable in this room");
+  for (const [session, query] of [[claude, claude.name], [thread, thread.id]]) {
+    input(search,query);
+    assert(!results.childElementCount && shown("catalog-empty"), "search hides the entire card for " + session.name);
+    room.members = room.members.filter(member => member.attachment.id !== session.id);
+    state();
+    assert(cards().length === 1 && cards()[0].value === session.key && cards()[0].textContent === "Choose session",
+      "removing the other room's invitation or membership makes " + session.name + " selectable again");
+  }
   input(search,"discounts MainSession");
   assert(cards().length === 1 && cards()[0].value === extra.key, "search by conversation and tab from Add agent");
   click("catalog-refresh"); publish(); state();
