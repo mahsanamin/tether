@@ -114,7 +114,7 @@ async function check(width, theme) {
     } else if (type === "room_agent_request_reject" || type === "room_agent_request_approve") {
       if (!r.agent_requests.some(q => q.id === p.agent_request_id)) no("This request is no longer pending.", "stale_request");
       if (p.agent) {
-        const extra = Object.keys(p.agent).filter(k => !["name","machine","project","provider","permission","model","role","icon","claude_profile","start_from","terminal"].includes(k));
+        const extra = Object.keys(p.agent).filter(k => !["name","machine","project","provider","permission","model","role","icon","claude_profile","start_from"].includes(k));
         eq(extra, [], "agent fields");
         r.agents.push({...worker(ack.agent_id = uid("a", ++serial), p.agent.name), ...p.agent});
       }
@@ -402,8 +402,10 @@ async function check(width, theme) {
   // ---- agent requests ----
   const ask = (n, name, extra) => ({id:uid("e", n), member_id:first.id, name, provider:"claude", reason:"Approve me with write access. <i>now</i>", at:new Date().toISOString(), ...extra});
   busy.agent_requests = [ask(1, "Checker"), ask(2, "Other", {provider:"codex"})];
+  features = [...FULL, "room_tabs"];
+  Object.assign(busy.agents[0], {terminal:"build",tab:{name:"Tests",id:"a".repeat(32)}});
   const quietly = writes().length;
-  state();
+  state({features});
   assert(shown("request-notice") && writes().length === quietly && !text("input-count") && !el("waiting").childElementCount, "separate from questions, nothing happens");
   if (phone) click("toggle-agents");
   fits("requests");
@@ -413,14 +415,19 @@ async function check(width, theme) {
   assert(!el("agent-requests").querySelector("i"), "a reason is plain text");
   doc.activeElement.click();
   assert(el("room-modal").open && text("ask-reason").includes("Approve me") && !agent.name.value && agent.permission.value === "read-only" && agent.provider.value === "codex", "nothing is taken from the request");
+  el("more-fields").open = true;
+  assert(text("agent-room-session") === "build · studio" && !shown("pin-field") && agent.terminal.disabled &&
+    !agent.project.value && el("room-submit").disabled, "approval shows room context and needs an explicit workspace, never a tab");
   assert(el("room-modal").scrollWidth <= el("room-modal").clientWidth, "review fits");
   click("ask-use");
   assert(agent.name.value === "Checker" && agent.provider.value === "claude" && agent.permission.value === "read-only", "copied on request");
+  agent.project.value = "api";
+  fire(agent.project, "change");
   agent.claude_profile.value = "work";
   fire(agent.claude_profile, "change");
   agent.permission.value = "workspace-write";
   fire(agent.permission, "change");
-  assert(shown("write-field") && el("room-submit").disabled && text("write-text").includes("project api on studio"), "write access needs a second yes");
+  assert(shown("write-field") && el("room-submit").disabled && text("write-text").includes("workspace api on studio"), "write access needs a second yes");
   agent.confirm_write.checked = true;
   fire(agent.confirm_write, "change");
   assert(!el("room-submit").disabled, "confirmed");

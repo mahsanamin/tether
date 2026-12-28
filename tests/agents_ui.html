@@ -78,9 +78,6 @@ async function check(width, theme) {
   };
   const tab = name => ({name,id:(name === "shell" ? "a" : "b").repeat(32)});
   const session = name => ({name,tabs:[name],room_tabs:[tab(name)],exited:false});
-  const choice = (machine, name) => JSON.stringify([machine,name,tab(name).id,name]);
-  const pinned = () => f.terminal.querySelector('[aria-selected="true"]')?.value;
-  const pin = name => [...f.terminal.querySelectorAll('[role="option"]')].find(row => row.value === choice(f.machine.value,name)).click();
   const status = (codex, claude) => ({codex:codex.code ? codex : {code:codex}, claude:claude.code ? claude : {code:claude}});
   const base = {room_tabs:true,prompts:[],sessions:[],transport:"local",reported:true,projects:["api"],agent_options:true,claude_profiles:[]};
   const codexOnly = {...base,name:"studio",providers:["codex"],provider_status:status({code:"available",version:"0.98.0"},"disabled")};
@@ -129,6 +126,11 @@ async function check(width, theme) {
     terms(codexOnly, claudeOnly, neither, bare);
     add();
     assert(doc.activeElement === f.machine && f.machine.value === "studio", "starts at the machine");
+    assert(f.project.value === "api" && !shown("agent-project") && shown("configured-workspace") &&
+      el("configured-workspace").textContent.includes("api") && el("workspace-help").textContent.includes("--project"),
+      "the only working folder is shown as a configured workspace with connector instructions");
+    el("workspace-help").open = true;
+    fits("workspace instructions");
     assert(f.provider.value === "codex" && !radio("provider","codex").disabled && card("codex").textContent.includes("Version 0.98.0"), "Codex with its version");
     assert(card("claude").offsetHeight && radio("provider","claude").disabled && card("claude").textContent.includes("Claude Code") &&
       card("claude").querySelector("small").textContent === "Turned off on studio." && !card("claude").querySelector("details"), "Claude Code is listed with a short reason");
@@ -140,7 +142,9 @@ async function check(width, theme) {
     use("lab").click();
     assert(f.machine.value === "lab" && f.provider.value === "claude" && f.permission.value === "read-only" &&
       doc.activeElement === radio("provider","claude"), "one click to the machine that has it, read only");
-    assert(f.project.value === "api" && radio("provider","codex").disabled && card("codex").textContent.includes("Not found on lab"), "Claude only");
+    assert(!f.project.value && shown("agent-project") && !shown("configured-workspace") && blocked() &&
+      el("workspace-help").textContent.includes("tether-ssh") && radio("provider","codex").disabled &&
+      card("codex").textContent.includes("Not found on lab"), "a shared alias on a new computer is not a workspace choice");
     // A provider the user chose never becomes another one.
     set("machine","studio");
     assert(!f.provider.value && say().includes("Claude Code is not available on studio"), "no silent provider switch");
@@ -234,10 +238,15 @@ async function check(width, theme) {
     // A project the user chose never becomes another one, unless it is the only one.
     terms(both, {...claudeOnly,projects:["docs","web"]}, codexOnly);
     add();
-    assert(f.machine.value === "mini" && f.provider.value === "codex" && f.project.value === "api", "defaults");
+    assert(f.machine.value === "mini" && f.provider.value === "codex" && !f.project.value && blocked() &&
+      say().includes("workspace"), "multiple workspaces need an explicit choice");
+    const before = sent.length;
+    click("room-submit");
+    el("room-form").dispatchEvent(new w.Event("submit",{cancelable:true}));
+    assert(sent.length === before, "no add before choosing a workspace");
     set("project","site");
     set("machine","lab");
-    assert(f.project.selectedIndex === -1 && say().includes("Project site"), "no silent project switch");
+    assert(!f.project.value && say().includes("Workspace site"), "no silent workspace switch");
     set("project","web");
     assert(f.project.value === "web", "project chosen");
     cancel();
@@ -294,6 +303,7 @@ async function check(width, theme) {
       {id:"2",name:"writer",machine:"mini",project:"api",provider:"claude",model:"opus",permission:"read-only",state:"idle",session:null,start_from:"recent"}];
     state();
     add();
+    set("project","api");
     assert(f.name.value === "builder" && shown("suggest-name"), "a free name is filled automatically");
     click("suggest-name");
     assert(f.name.value === "tester", "another suggestion");
@@ -343,13 +353,14 @@ async function check(width, theme) {
     assert(!blocked() && !say() && f.claude_profile.value === "work", "profile returns");
     const count = sent.length;
     receive("rooms_state",{rooms:[room],features:["room_tabs"]});
-    pin("logs");
+    assert(!shown("pin-field") && f.terminal.disabled && !el("more-summary").textContent.includes("terminal"),
+      "more options never offers a shortcut for a new agent");
     click("room-submit");
     assert(sent.length === count + 1 && last().type === "room_agent_add" && body() === JSON.stringify({name:"helper",machine:"mini",project:"api",provider:"claude",
-      model:"opus[1m]",permission:"read-only",role:"Checks releases",claude_profile:"work",icon:"shield",terminal:"logs",tab:tab("logs"),room_id:"a"}), "one add with every choice: " + body());
-    receive("room_error",{request_id:last().payload.request_id,message:"Tab unavailable on this machine"});
-    assert(dialog.open && say().includes("Tab unavailable") && pinned() === choice("mini","logs"), "a refused tab keeps the entire draft");
-    f.terminal.querySelector(".tab-info button").click();
+      model:"opus[1m]",permission:"read-only",role:"Checks releases",claude_profile:"work",icon:"shield",room_id:"a"}), "one add with every choice: " + body());
+    receive("room_error",{request_id:last().payload.request_id,message:"Name already taken"});
+    assert(dialog.open && say().includes("Name already taken") && f.model.value === "opus[1m]" && f.project.value === "api", "a refusal keeps the draft");
+    type("name","helper2");
     click("room-submit");
     assert(last().type === "room_agent_add" && !("terminal" in last().payload) && !("tab" in last().payload), "retry without a pin");
     ack({agent_id:"3"});
@@ -359,7 +370,7 @@ async function check(width, theme) {
     // History start, cards, edit, duplicate.
     room.messages = Array.from({length:20}, (_, i) => ({id:"m" + i,author:i % 2 ? "reviewer" : "You",agent_id:"1",text:"Message number " + i + " about the release",at:at(i)}));
     const full = {id:"3",name:"helper",machine:"mini",project:"site",provider:"claude",model:"opus",permission:"workspace-write",state:"idle",session:null,
-      role:"Checks releases",claude_profile:"work",icon:"shield",start_from:"m15"};
+      role:"Checks releases",claude_profile:"work",icon:"shield",start_from:"m15",terminal:"logs",tab:tab("logs")};
     room.agents.push(full);
     room.messages.push({id:"m20",author:"helper",agent_id:"3",text:"Done",at:at(20)});
     state();
@@ -375,6 +386,7 @@ async function check(width, theme) {
       helper().querySelector(".agent-role").textContent === "Checks releases", "details stay open and complete");
     assert(helper().scrollWidth <= helper().clientWidth, "card overflow");
     add();
+    set("project","api");
     el("more-fields").open = true;
     assert(shown("history-field") && f.start_from.value === "recent", "recent by default");
     assert([...f.start_from.options].map(o => o.value).slice(0, 3).join() === "recent,latest,m20" && f.start_from.options.length === 14, "at most the latest 12");
@@ -399,12 +411,14 @@ async function check(width, theme) {
     // Duplicate copies everything, and drops write access on another destination.
     button(helper(), "Duplicate").click();
     assert([f.name.value,f.machine.value,f.project.value,f.provider.value,f.model.value,f.permission.value,f.role.value,f.claude_profile.value,f.icon.value,f.start_from.value].join("|") ===
-      "helper-copy|mini|site|claude|opus|workspace-write|Checks releases|work|shield|m15" && el("more-fields").open && !pinned(), "duplicate");
+      "helper-copy|mini|site|claude|opus|workspace-write|Checks releases|work|shield|m15" && el("more-fields").open &&
+      !shown("pin-field") && f.terminal.disabled && el("agent-room-session").textContent === "logs · mini", "duplicate shows only the room context");
     fits("duplicate");
     set("machine","lab");
     assert(f.permission.value === "read-only" && f.project.value === "site" && f.provider.value === "claude" && f.claude_profile.value === "work", "same choices elsewhere, read only");
     click("room-submit");
-    assert(last().payload.permission === "read-only" && last().payload.start_from === "m15" && last().payload.claude_profile === "work" && !("resume_id" in last().payload), "duplicate request");
+    assert(last().payload.permission === "read-only" && last().payload.start_from === "m15" && last().payload.claude_profile === "work" &&
+      !["resume_id","terminal","tab","session"].some(k => k in last().payload), "duplicate never inherits a session or a pin");
     receive("room_error",{request_id:last().payload.request_id,message:"No"});
     cancel();
     terms({...both,claude_profiles:[]}, claudeOnly);
@@ -421,6 +435,9 @@ async function check(width, theme) {
     terms(claudeOnly, both);
     assert(f.machine.selectedIndex === -1, "a returning machine is not picked by itself");
     cancel();
+    delete full.terminal;
+    delete full.tab;
+    state();
     // Edit only while idle.
     const count = sent.length;
     button(helper(), "Edit").click();
@@ -472,6 +489,7 @@ async function check(width, theme) {
     const trait = name => [...el("trait-choices").children].find(b => b.textContent === name);
     const checked = (name, value) => radio(name, value).checked;
     add();
+    set("project","api");
     type("name", "Scout");
     assert(shown("color-field") && shown("trait-field") && checked("color","") && checked("icon",""), "Auto selected on a fresh form");
     assert([...f.color].every(c => c.getAttribute("aria-label") && c.tabIndex === 0) && f.color.length === 7, "named native color choices");
@@ -592,6 +610,7 @@ async function check(width, theme) {
     // Default is a valid public alias. A connector downgrade must not switch accounts.
     terms({...claudeOnly,claude_profiles:["Default","work"]});
     add();
+    set("project","api");
     const [plain, named] = f.claude_profile.options;
     assert(plain.value === "" && named.value === "Default" && plain.text !== named.text, "distinguish the default from a profile called Default");
     set("claude_profile","Default");
@@ -638,7 +657,7 @@ async function check(width, theme) {
     terms(both);
     click("new-room");
     radio("start","agent").click();
-    assert(f.name.value === "reviewer" && f.title.value === "api · @reviewer", "a fresh room starts with a free agent and project title");
+    assert(f.name.value === "reviewer" && !f.title.value && !f.project.value && blocked(), "a fresh room waits for its workspace");
     set("project","site");
     click("suggest-name");
     assert(f.title.value === "site · @builder", "untouched title follows the project and suggestion");
@@ -648,10 +667,10 @@ async function check(width, theme) {
     type("role","Plans the launch");
     radio("icon","spark").click();
     assert(!shown("history-field"), "a new room has no history");
-    pin("shell");
+    assert(!shown("pin-field") && f.terminal.disabled && el("agent-room-session").textContent === "None linked", "new room has no existing tab");
     click("room-submit");
     assert(last().type === "room_create" && body() === JSON.stringify({title:"Launch",agent:{name:"first",machine:"mini",project:"api",provider:"codex",model:"",
-      permission:"read-only",role:"Plans the launch",icon:"spark",terminal:"shell",tab:tab("shell")}}), "one step with every option");
+      permission:"read-only",role:"Plans the launch",icon:"spark"}}), "one step with every managed option");
     receive("room_error",{request_id:last().payload.request_id,message:"No"});
     socket.dispatchEvent(new w.Event("close"));
     assert(dialog.open && blocked() && say().includes("Offline") && f.title.value === "Launch" && f.name.value === "first", "offline keeps what was typed");

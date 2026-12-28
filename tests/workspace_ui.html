@@ -335,10 +335,12 @@ async function check(width, theme) {
     start("agent");
     assert(shown("agent-fields") && text("room-submit") === "Create room" && text("setup-summary").includes("Nothing starts"), "agent path");
     assert(f.name.value === "reviewer" && f.title.value === "Quick", "a default name leaves the edited title alone");
+    assert(!f.project.value && el("room-submit").disabled && !shown("pin-field"), "choose the working folder without a tab");
+    choose(f.project,"api");
     click("room-submit");
     const quick = last().payload;
     eq(Object.keys(quick).sort(), ["agent","request_id","title"], "agent path fields");
-    assert(quick.agent.permission === "read-only", "read only by default");
+    assert(quick.agent.permission === "read-only" && !("tab" in quick.agent) && !("terminal" in quick.agent), "read only with no pin");
   }
   {
     // A task without an agent: three steps, a review, and nothing lost on the way.
@@ -412,10 +414,13 @@ async function check(width, theme) {
     assert(f.project.value === "api" && f.machine.value === "lab", "still the user's choice");
     choose(f.machine, "studio");
     f.name.value = "fixer";
-    [...f.terminal.querySelectorAll('[role="option"]')].find(row => row.querySelector("bdi").textContent === "Shell").click();
+    assert(f.project.value === "site" && !shown("pin-field"), "returning to the default machine restores the configured workspace");
     click("room-submit");
-    assert(last().type === "room_agent_add" && last().payload.terminal === "shell", "agent and pin in one request");
-    eq(sent.filter(m => m.type === "room_agent_terminal").length, 0, "no second pin request");
+    assert(last().type === "room_agent_add" && !("terminal" in last().payload) && !("tab" in last().payload), "managed agent only");
+    eq(sent.filter(m => m.type === "room_agent_terminal").length, 0, "no pin request");
+    // Existing shortcuts still appear when opening a room from Terminals below.
+    Object.assign(db.rooms.at(-1).agents[0], {terminal:"shell",tab:tab("shell")});
+    broadcast();
     // The brief goes to the message box for a chosen agent, after what is there.
     type(el("draft"), "Hello.");
     details();
@@ -454,7 +459,8 @@ async function check(width, theme) {
     choose(f.room_machine, "lab");
     choose(f.room_project, "api");
     join("yes");
-    assert(shown("agent-fields") && f.machine.value === "lab" && f.permission.value === "read-only", "agent starts at the default place");
+    assert(shown("agent-fields") && f.machine.value === "lab" && f.permission.value === "read-only" &&
+      !shown("agent-project") && shown("configured-workspace") && !shown("pin-field"), "agent starts at the configured workspace");
     fits("research agent");
     click("room-cancel");
     await new Promise(resolve => setTimeout(resolve, 30));
@@ -487,7 +493,8 @@ async function check(width, theme) {
     assert(sent.length === count + 1 && last().type === "rooms_list" && text("room-feedback").includes("unconfirmed"), "not replayed");
     el("room-feedback").querySelector("button").click();
     assert(last().payload.request_id === lost.payload.request_id && text("room-name") === "Which queue fits?", "same request on Retry");
-    assert(last().payload.agent.name === "scout" && last().payload.agent.permission === "read-only", "research agent");
+    assert(last().payload.agent.name === "scout" && last().payload.agent.permission === "read-only" &&
+      !("terminal" in last().payload.agent) && !("tab" in last().payload.agent), "research agent has no terminal shortcut");
     assert(last().payload.agent.color === "teal" && last().payload.agent.role === role &&
       last().payload.agent.icon === "search" && !("trait" in last().payload.agent), "only reviewed settings survive retry");
     click("new-room");

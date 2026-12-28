@@ -219,15 +219,24 @@
   background:var(--accent-soft);color:var(--accent-strong);border-bottom-color:var(--accent-strong);
 }
 #room-modal[data-catalog] :is(#start-field,#agent-kind) small {display:none}
+#room-modal :is(#start-field,#agent-kind) label:has([value=live]) small {display:block;margin:1px 0 0;font-size:12px;line-height:1.2}
 #room-modal[data-catalog] :is(#start-field,#agent-kind) input {position:absolute;width:1px;height:1px;opacity:0}
 #room-modal[data-catalog]:not([data-attaching]) #room-form {max-width:760px;margin-inline:auto}
-#agent-kind-note,#session-catalog p,#review-session p,.catalog-summary {font-size:14px;line-height:1.5;color:var(--muted);margin:0}
+#agent-kind-note,#session-note,#session-catalog p,#review-session p,.catalog-summary {font-size:14px;line-height:1.5;color:var(--muted);margin:0}
+#room-modal :is(#agent-kind-note,#session-note) {margin:10px 0}
+#agent-kind-note div {display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;margin-bottom:2px}
+#agent-room-session {color:var(--text);font-size:15px;min-width:0}
+#configured-workspace {font-size:13px;line-height:1.45;color:var(--muted)}
+#configured-workspace strong {font-size:16px;color:var(--text)}
+#workspace-help {margin-top:4px;font-size:13px;line-height:1.45}
+#workspace-help summary {cursor:pointer;color:var(--accent-strong)}
+#workspace-help p {margin:5px 0;color:var(--muted)}
+#room-modal #use-workspace {margin-top:6px;color:var(--accent-strong)}
 #room-modal #use-running-session {padding:0;border:0;color:var(--accent-strong);background:none;text-decoration:underline;text-underline-offset:3px}
-#catalog-scope:not([hidden]) {display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-#room-modal #catalog-scope button {min-width:0;max-width:100%;min-height:42px;overflow-wrap:anywhere}
-#room-modal #catalog-scope [aria-pressed=true] {background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-strong)}
-.catalog-filters {display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr) auto;gap:12px;align-items:end}
+.catalog-filters {display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1.65fr) auto;gap:12px;align-items:end}
 #room-modal .catalog-filters label {font-weight:550;min-width:0;margin:16px 0 0}
+#catalog-scope .tab-scope {font-weight:400}
+#catalog-scope .tab-scope span {min-width:0}
 #room-modal .catalog-filters :is(input,select,button) {min-height:42px}
 #room-modal #catalog-refresh,#room-modal #session-back {border-color:transparent;color:var(--accent-strong)}
 .catalog-summary {display:flex;gap:4px 18px;flex-wrap:wrap;margin:14px 0}
@@ -260,13 +269,15 @@
   #catalog-results {grid-template-columns:minmax(0,1fr)}
   #session-facts {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+@media(max-width:760px) {
+  .catalog-filters {grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:12px}
+  #room-modal .catalog-filters label {margin-top:0}
+  .catalog-filters label:nth-child(-n+2) {grid-column:1/-1}
+}
 @media(max-width:640px) {
   #room-modal[data-catalog] :is(#start-field,#agent-kind):not([hidden]) {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0}
   #room-modal[data-catalog] :is(#start-field,#agent-kind) label {grid-column:auto;text-align:center;padding:6px 3px}
   #room-modal[data-catalog] :is(#start-field,#agent-kind) label strong {font-size:13px}
-  .catalog-filters {grid-template-columns:minmax(0,1fr) auto;gap:8px}
-  #room-modal .catalog-filters label {margin-top:0}
-  #room-modal .catalog-filters label:first-child {grid-column:1/-1;margin-top:12px}
   .catalog-summary {margin:10px 0}
   .catalog-card {align-items:flex-start;flex-direction:column;gap:10px;padding:13px}
   #room-modal .catalog-card button {width:100%}

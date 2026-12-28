@@ -34,7 +34,7 @@ uv run tether-term --machine studio --project app="$PWD"
 ```
 
 1. Open [Tether locally](http://127.0.0.1:4444). Choose **New room**, select **Empty room** and name it.
-2. Choose **Add agent**, call it `reader`, select **studio** and **app**, and leave permission on **Read only**.
+2. Choose **Add agent → New chat agent** and call it `reader`. Select **studio**, check that **Working folder** shows **app**, and leave permission on **Read only**.
 3. Send `@reader What does this project do? Read the README first.`
 4. Add a second agent or continue the conversation. Each message goes to one agent. Recent room history goes with it.
 
@@ -53,15 +53,16 @@ to a terminal previews the destination. Choose **Open** to connect.
 Refreshing a running standalone terminal reconnects you to it. If you
 refresh a pasted standalone link from the preview, it opens view only.
 
-If a room already has a [saved Zellij tab](docs/rooms.md#pin-a-live-tab),
-**Add agent → New chat agent** starts on that machine and session. Pick
-an available tab for the shortcut. The new agent runs in the selected
-project when you message it. Room messages never go to the tab.
+**New chat agent** creates a fresh agent without a terminal tab. The
+room's first linked Zellij session is shown for reference. When you message
+the agent, it runs in the [configured workspace](docs/rooms.md#choose-an-agent)
+and the connector starts a separate, view-only Zellij session for progress.
+You can [pin a tab](docs/rooms.md#pin-a-live-tab) to its card later.
 
 Already working in Claude Code or Codex? With [owner authentication](docs/room-members.md#before-inviting-a-session),
-choose **Add agent → From running session** in your room. Look in the
-room's session or choose **All sessions** to search across connected
-machines. Check the conversation and room title, then choose
+choose **Add agent → From running session** in your room. Use **Zellij
+session** to look in the room's session, another session or **All sessions**
+across connected machines. Check the conversation and room title, then choose
 **Attach session to room**. You stay in chat with your room history intact.
 The connector sends one invitation to the running app. Once the session
 joins, choose **Message** or address it by @name.

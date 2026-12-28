@@ -1,10 +1,26 @@
 // Only a live address from the connector can become a room agent or pin.
-import { button, node, options } from "./dom.js?v=90";
+import { button, node, options } from "./dom.js?v=91";
 
 export const sameTab = (a, b) => !!a && !!b && a.id === b.id && a.name === b.name;
 const pair = t => JSON.stringify([t.machine, t.session]);
 export const tabKey = t => t ? JSON.stringify([t.machine, t.terminal ?? t.session, t.tab?.id, t.tab?.name]) : "";
 const place = t => t.session + " · " + t.machine;
+
+export function liveSessions(m, isProgress) {
+  if (m.error || m.reported === false) return [];
+  return m.sessions.filter(s => !s.exited && !s.changing && !isProgress(m.name, s.name));
+}
+
+// Select by both names. Keep an unavailable selection visible on refresh
+// instead of silently showing tabs or conversations on another machine.
+export function sessionOptions(filter, sessions, current) {
+  const filters = sessions.map(s => [pair(s), place(s)]);
+  const missing = current && !sessions.some(s => pair(s) === pair(current));
+  if (missing) filters.push([pair(current), place(current) + " (unavailable)"]);
+  options(filter, [["", "All sessions"], ...filters], current ? pair(current) : "");
+  if (missing) filter.selectedOptions[0].disabled = true;
+}
+export const selectedSession = (filter, sessions) => sessions.find(s => pair(s) === filter.value);
 
 // Only a saved tab supplies a default. An agent's session is its temporary
 // progress display, and live_source can refer to a long gone session.
@@ -28,9 +44,7 @@ export function roomTabs(machines, isProgress, rooms = [], current) {
   if (current) taken.delete(tabKey(current));
   const sessions = [];
   for (const m of machines) {
-    if (m.error || m.reported === false) continue;
-    for (const s of m.sessions) {
-      if (s.exited || s.changing || isProgress(m.name, s.name)) continue;
+    for (const s of liveSessions(m, isProgress)) {
       const names = s.tabs || [], tabs = [];
       let claimed = false;
       for (const name of new Set(names)) {
@@ -52,7 +66,7 @@ export function roomTabs(machines, isProgress, rooms = [], current) {
 // legacy session link never becomes a row.
 export function createTabPicker(field, inventory) {
   const controls = node("div", null, "tab-controls");
-  const label = node("label", "Session"), scope = node("div", null, "tab-scope");
+  const label = node("label", "Zellij session"), scope = node("div", null, "tab-scope");
   const filter = node("select"), caption = node("span");
   filter.id = label.htmlFor = field.id + "-filter";
   // The native select handles the menu. Its visible caption can wrap on phones.
@@ -180,17 +194,13 @@ export function createTabPicker(field, inventory) {
     snapshot = stamp;
     sessions = next;
     all = sessions.flatMap(s => s.tabs);
-    const filters = sessions.map(s => [pair(s), place(s)]);
-    const missing = current && !sessions.some(s => pair(s) === pair(current));
-    if (missing) filters.push([pair(current), place(current) + " (unavailable)"]);
-    options(filter, [["", "All sessions"], ...filters], current ? pair(current) : "");
-    if (missing) filter.selectedOptions[0].disabled = true;
+    sessionOptions(filter, sessions, current);
     showSession();
   }
 
   filter.onchange = e => {
     e.stopPropagation();
-    current = sessions.find(s => pair(s) === filter.value);
+    current = selectedSession(filter, sessions);
     search.value = "";
     // Never save a pending choice hidden by a different session. Fall back
     // to the original pin, including a session-only link, until another pick.

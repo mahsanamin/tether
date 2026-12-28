@@ -1,16 +1,16 @@
-import { sameTab } from "./room-tabs.js?v=90";
-import { providerFix, providerNote } from "./agents.js?v=90";
-import { copyText, itemKey, linkTo } from "./links.js?v=90";
-import { button, node, visibleViewport } from "./dom.js?v=90";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=90";
-import { createPairing, hostProblem } from "./pairing.js?v=90";
-import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=90";
-import { createPrompts, promptCoverage } from "./prompts.js?v=90";
-import { createPhotos } from "./photos.js?v=90";
-import { attachTerminalHistory } from "./terminal-history.js?v=90";
-import { createTerminalText } from "./terminal-text.js?v=90";
-import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=90";
-import { serveOrigin } from "./signin.js?v=90";
+import { sameTab } from "./room-tabs.js?v=91";
+import { providerFix, providerNote } from "./agents.js?v=91";
+import { copyText, itemKey, linkTo } from "./links.js?v=91";
+import { button, node, visibleViewport } from "./dom.js?v=91";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=91";
+import { createPairing, hostProblem } from "./pairing.js?v=91";
+import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=91";
+import { createPrompts, promptCoverage } from "./prompts.js?v=91";
+import { createPhotos } from "./photos.js?v=91";
+import { attachTerminalHistory } from "./terminal-history.js?v=91";
+import { createTerminalText } from "./terminal-text.js?v=91";
+import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=91";
+import { serveOrigin } from "./signin.js?v=91";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.

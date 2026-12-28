@@ -129,8 +129,10 @@ target on the same machine. A terminal agent can be removed. Chat, answers,
 provider controls and identity edits are refused with `terminal_only`.
 Only chat agents appear in provider lists for external members and MCP.
 
-A chat agent can include the same two pin fields on create, add, owner
-approval or idle `room_agent_update`. Clear a chat pin with `terminal: ""`
+The protocol accepts the same two pin fields for a chat agent on create,
+add, owner approval or idle `room_agent_update`. The browser creates
+managed agents without either field. Use the saved agent's card to
+[pin a shortcut](rooms.md#pin-a-live-tab). Clear a chat pin with `terminal: ""`
 and no `tab`. Existing session-only pins remain readable. A session name
 alone cannot overwrite a scoped pin. For `invalid_tab` or `tab_unavailable`,
 refresh the machine list and ask for a new selection. Never use a whole

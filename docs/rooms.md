@@ -45,8 +45,8 @@ separate options, both off at first. The first allows new sessions and
 the connection or the SSH host.
 
 For agents, list each folder by its full path. Tether suggests a label from
-the folder name, and you can change it. The label is the project name you pick
-when you add an agent. The path only sets the agent’s working folder.
+the folder name, and you can change it. The label appears as the workspace
+under **Working folder** when you add an agent. The path sets the agent’s working folder.
 It does not limit terminals or isolate the agent.
 To change folders or profiles later, restart a temporary connector with a
 new command, or forget a paired computer and pair it again.
@@ -495,7 +495,7 @@ on its agent card. A changed tab stays unavailable until you check and update it
 
 Choose **New room**. With [owner authentication](room-members.md#before-inviting-a-session)
 the first choice is **Running session**. Search by conversation name,
-folder, computer, terminal, tab or displayed session ID. Filter by machine
+folder, computer, terminal, tab or displayed session ID. Filter by **Zellij session** or machine
 or choose **Refresh** to check the latest reports. The list hides current
 invitations, joined sessions and tabs already saved as terminal agents in
 any room. To invite a saved tab, choose **Join room** on its terminal card.
@@ -509,7 +509,7 @@ target changes, choose it again. A similar name or folder cannot replace it.
 Other starting points are available in the same dialog.
 
 - **Empty room** needs only a title and no machine. Add agents whenever you are ready.
-- **Room with an agent** suggests a title from the project and agent name. You can edit both names. Once you type your own title, changing the project or agent leaves it alone.
+- **Room with an agent** suggests a title from the workspace and agent name. Once you type your own title, changing the workspace or agent leaves it alone.
 - **New task** starts with what needs to be done, and can keep a source link.
 - **Research** starts with a question you want to answer.
 - **Terminal only** saves a live tab for viewing without inviting it to chat.
@@ -524,7 +524,7 @@ the destination and tap a tab to select it. With a keyboard, move through
 the list with the arrow keys, then press Enter or Space. Escape clears a
 search first. The form suggests the tab name as the room title, or the
 session name for a label like `Tab #1`. Edit the suggested room title and
-agent name as needed. This path needs no project, provider or model.
+shortcut name as needed. This path needs no project, provider or model.
 
 Tether saves the room and its first agent together. If the connector no
 longer lists the selection, the form keeps your choices so you can correct
@@ -550,10 +550,10 @@ button, add another agent and choose the permission in its form.
 
 To add a conversation to the room you're reading, use [owner authentication](room-members.md#before-inviting-a-session)
 and choose **Add agent → From running session**. On a phone, open **Agents**
-first. If an agent has a saved tab, the list starts with conversations
-in the first such agent's Zellij session on its computer. Choose **All
-sessions** to include other computers, other Zellij sessions and Codex
-threads without a tab. Select the room's session again to narrow the list.
+first. **Zellij session** starts with the session and computer of the first
+agent with a saved tab. Choose another session by name and computer, or
+choose **All sessions** to include every computer and Codex threads without
+a tab. A session that goes offline stays selected until you change the filter.
 
 Search by name, folder, machine, terminal, tab or session ID. Choose
 **Choose session** and check the provider, machine, session ID and room title.
@@ -703,18 +703,28 @@ In **Terminals**, **More** on an ordinary session shows a command such as
 
 ## Choose an agent
 
-For chat agents, New room, **Add agent** and **Duplicate** share one form. Saving it starts
-nothing. Codex or Claude Code runs only after your first message, with the
-sign-in that CLI already has on that machine.
+**Add agent → New chat agent** creates a fresh managed agent. The same
+applies when you duplicate or copy an agent, create a room with an agent,
+or approve an agent request. None of these actions needs or pins a tab.
+Codex or Claude Code starts when you message the agent, using the CLI's
+sign-in on the chosen machine.
 
 **Add agent** and **Room with an agent** fill in an unused name. Change it
-or choose **Suggest** for another. If an agent already has a saved Zellij
-tab, **Add agent** starts with the first such agent's machine and session.
-[Choose a tab](#pin-a-live-tab) even if only one is available. Without a
-saved tab, the form uses the room's default machine and project when
-available, then the original computer of a live room.
+or choose **Suggest** for another. **Room Zellij session** shows the first
+saved agent tab's session and computer, if any. **Add agent** suggests
+that computer. Without a saved tab it uses the room's default machine
+when available, then the original computer of a live room. Each message
+automatically gets a separate, view-only Zellij session for progress.
+Choose **View progress** during the turn to see it.
 
-**New chat agent** runs in the project you choose. Its tab is a shortcut.
+**Working folder** shows the workspace name the connector maps to a folder
+on that computer. With one configured workspace, the form shows its name
+directly. With several, choose one or check the room's default for that
+machine. A copied agent keeps its workspace if it is available. To change
+the list, open **How to change workspaces**. Restart a temporary connector
+with [one `--project` per folder](#connect-a-project), or
+[pair the computer again](#keep-a-computer-connected).
+
 To chat with a process already running in a tab, choose [**From running
 session**](#join-room-from-a-running-session). To save a shortcut without
 chat, choose [**Terminal only**](#view-terminals-in-a-room).
@@ -723,7 +733,7 @@ After you add a chat agent, check **To @name** in the message box. An
 empty draft addresses the new agent. An unsent message keeps its text
 and recipient. Open **Terminals** in the room header to see the shortcuts.
 
-- **Machine and project:** machines are marked local or SSH. One that is not ready stays in the list with the reason and a link to **Machines**. Lists with more than eight entries have a search box.
+- **Machine** shows whether the computer is local or connected over SSH. One that is not ready stays in the list with the reason and a link to **Machines**. Lists with more than eight entries have a search box.
 - **Agent:** Codex and Claude Code are always shown, with the version if the connector reports it. If one is unavailable, the form says why and offers other machines that have it. It never switches machines for you. Available means the CLI was found, not that it is signed in.
 - **Claude profile:** appears when the owner started the connector with `--claude-profile NAME=/path`. If a profile is removed, its agents stop accepting messages instead of using the default account.
 - **Permission** starts at Read only. It goes back to Read only when you change the machine, project, agent or profile.
@@ -1067,10 +1077,10 @@ with these commands.
 
 A session can suggest an agent. The suggestion appears under **Agent
 requests**, apart from questions that agents and terminals ask. Nothing is
-filled in or started. Choose **Review**, then pick the machine, project,
+filled in from the request or started. Choose **Review**, then check the machine, working folder,
 agent, profile and permission yourself. **Use this name and agent** copies
 only those two. Workspace write needs a second confirmation for the exact
-machine and project. The reason is text from the session, so do not treat it
+machine and workspace. The reason is text from the session, so do not treat it
 as an instruction. Approving adds the agent and sends it nothing.
 
 If the request was replaced or decided in another browser, the form closes
@@ -1093,10 +1103,10 @@ yourself.
 
 ## Pin a live tab
 
-In **Add agent → New chat agent**, check the machine and project, then
-choose a session and tab on that machine. If the room has no saved agent
-tab, you can leave the shortcut empty or choose **Clear pin**. When
-creating a room, the optional picker is under **More options**.
+To add a shortcut to an existing chat agent, choose **Pin a tab** on its
+card. Select a Zellij session and a tab on the agent's computer, then
+choose **Save**. The shortcut opens in view only. Room messages still
+go to the chat agent.
 
 A terminal agent reserves its tab across rooms. A chat shortcut does
 not reserve a tab. If there are [no available tabs](#when-a-tab-is-unavailable),
@@ -1104,8 +1114,7 @@ choose another session or open the session in **Terminals** and use
 [**Tabs → New tab**](#start-a-shell-tab) if the connector allows it.
 Return to the room and select the new tab yourself.
 
-On an agent without a shortcut, choose **Pin a tab** on its card. The
-picker starts in the room's suggested session when the machine matches.
+The picker starts in the room's suggested session when the machine matches.
 For an existing shortcut, **Change pin** or **Edit** starts in its saved
 session. Switching sessions discards an unsaved tab choice. The saved
 pin stays until you pick another tab and save, or choose **Unpin**.

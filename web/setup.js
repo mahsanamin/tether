@@ -1,10 +1,10 @@
 // New room: what it is for, where it works, who joins, and a review of what
 // will be saved. Selecting or reviewing a session never sends an invitation.
-import { providerName } from "./agents.js?v=90";
-import { el, linkProblem, node, options } from "./dom.js?v=90";
-import { colorLabel } from "./identity.js?v=90";
-import { tabAlias } from "./invites.js?v=90";
-import { createSessionCatalog } from "./session-catalog.js?v=90";
+import { providerName } from "./agents.js?v=91";
+import { el, linkProblem, node, options } from "./dom.js?v=91";
+import { colorLabel } from "./identity.js?v=91";
+import { tabAlias } from "./invites.js?v=91";
+import { createSessionCatalog } from "./session-catalog.js?v=91";
 
 export const PURPOSES = { general: "Room", task: "Task", research: "Research", live: "Running session" };
 export const briefName = purpose => ({ task: "Task", research: "Question" }[purpose] || "Brief");
@@ -183,20 +183,17 @@ export function createSetup(form, ctx) {
       if (machine) data.machine = machine;
       if (project) data.project = project;
     }
-    if (joins()) {
-      const terminal = ctx.chooser.terminal();
-      data.agent = { ...ctx.chooser.agent(), ...terminal };
-    }
+    if (joins()) data.agent = ctx.chooser.agent();
     return data;
   }
   const access = a => a.permission === "workspace-write" ? "Workspace write" : "Read only";
   function review() {
     const b = body(), a = b.agent;
     const rows = [["Type", PURPOSES[b.purpose]], ["Title", b.title], [briefName(b.purpose), b.brief], ["Source link", b.source_url],
-      ["Default place", b.machine ? b.machine + (b.project ? " / " + b.project : ", no project") : "None"],
+      ["Default place", b.machine ? b.machine + (b.project ? " / " + b.project : ", no workspace") : "None"],
       ["Agent", a ? "@" + a.name + " · " + providerName(a.provider) + " on " + a.machine + " / " + a.project : "None yet"]];
     if (a) rows.push(["Permission", access(a)], ["Role", a.role], ["Claude profile", a.claude_profile], ["Model", a.model || "Default"],
-      ["Icon", a.icon], ["Color", a.color && colorLabel(a)], ["Pinned terminal", a.tab && a.tab.name + " · " + a.terminal]);
+      ["Icon", a.icon], ["Color", a.color && colorLabel(a)]);
     el("setup-review").replaceChildren(...rows.filter(([, v]) => v).flatMap(([k, v]) => [node("dt", k), node("dd", v)]));
   }
 

@@ -180,7 +180,7 @@ async function check(width, theme) {
   if (width <= 1100) click("toggle-agents");
   click("add-agent");
   const terminalOnly = dialog.querySelector('[name=agent_kind][value=live]').closest("label");
-  assert(terminalOnly.textContent.trim() === "Terminal only" &&
+  assert(terminalOnly.querySelector("strong").textContent === "Terminal only" && terminalOnly.textContent.includes("Tab shortcut") &&
     !dialog.querySelector('[name=agent_kind][value=attach]').closest("label").offsetHeight,
     "an older relay offers the tab picker only as Terminal only");
   const geometry = () => [dialog,el("modal-heading"),el("agent-kind")].map(node => node.getBoundingClientRect().top).join();
@@ -223,65 +223,54 @@ async function check(width, theme) {
   confirm("again");
   click("return-room");
 
-  // Add a managed agent beside a terminal agent, even with a different
-  // default computer and a single remaining tab in the room session.
+  // A linked session provides context. No existing tab is needed or used.
   const secondary = {...lab,projects:["site"],providers:["codex"]};
   room.machine = "lab"; room.project = "site";
   publish(secondary,studio); state();
   click("add-agent");
-  const pinScope = el("agent-terminal-filter");
-  tapSize("agent-terminal");
-  assert(shown("pin-field") && !el("more-fields").open && !el("more-fields").contains(pin) &&
-    pin.getBoundingClientRect().top < el("provider-field").getBoundingClientRect().top &&
-    text("agent-kind-note").includes("project") && text("agent-kind-note").includes("shortcut") &&
-    text("pin-label").includes("required") && text("pin-note").includes("Tabs → New tab"),
-    "the session and tab come before provider settings with shortcut and creation guidance");
-  assert(f.machine.value === "studio" && f.project.value === "api" && pinScope.selectedOptions[0].text === "Games · studio" &&
-    names(pin) === "Build" && !selected(pin) && el("room-submit").disabled && pin.querySelector(".tab-info button").hidden,
-    "the first agent wins over room and machine defaults without choosing the only free tab");
+  el("more-fields").open = true;
+  assert(!shown("pin-field") && pin.disabled && !shown("session-field") &&
+    text("agent-room-session") === "Games · studio" &&
+    el("agent-kind-note").getBoundingClientRect().top < el("provider-field").getBoundingClientRect().top &&
+    ["Zellij session","message","separate","progress"].every(word => text("agent-kind-note").includes(word)),
+    "the room session and the new progress session are explained before provider settings");
+  assert(f.machine.value === "studio" && f.project.value === "api" && !shown("agent-project") &&
+    shown("configured-workspace") && !el("room-submit").disabled, "the only configured workspace requires no tab");
   type(f.name,"helper");
-  const untouched = sent.length;
-  click("room-submit");
-  el("room-form").dispatchEvent(new w.Event("submit",{cancelable:true}));
-  assert(sent.length === untouched, "no unpinned add through a click or form submission");
-  pick(pin,"Build");
   choose(f.permission,"Workspace write");
   choose(f.machine,"lab · SSH");
-  assert(f.permission.value === "read-only" && !selected(pin) && el("room-submit").disabled &&
-    !names(pin).includes("Build"), "switching machine clears the choice and write access");
+  assert(f.permission.value === "read-only" && f.project.value === "site" &&
+    text("agent-room-session") === "Games · studio", "the room session stays put when the agent changes computers");
   choose(f.machine,"studio · local");
-  assert(names(pin) === "Build" && !selected(pin) && el("room-submit").disabled, "switching back restores only the session");
-  pick(pin,"Build");
-  choose(pinScope,"Tools · studio");
-  assert(names(pin) === "Tests" && !selected(pin) && el("room-submit").disabled, "switching session needs a fresh tab");
-  choose(pinScope,"Games · studio");
-  pick(pin,"Build");
+  radio("agent_kind","live");
+  pick(live,"Build");
+  radio("agent_kind","chat");
   rooms.push(claimed); state();
-  assert(!names(pin) && !selected(pin) && el("room-submit").disabled && pin.querySelector(".tab-empty").textContent.includes("already saved") &&
-    text("pin-field").includes("Terminals"), "a concurrent reservation leaves an actionable empty picker");
-  rooms.pop();
-  publish({...studio,sessions:[row("Games",artist,make("e","Build"))]},lab); state();
-  assert(names(pin) === "Build" && !selected(pin) && el("room-submit").disabled && problem().includes("unavailable"),
-    "a replacement with the same name cannot satisfy a pick");
-  publish(studio,lab);
-  choose(pinScope,"Tools · studio");
-  choose(pinScope,"All sessions");
-  type(el("agent-terminal-search"),"Games");
-  assert(names(pin) === "Build", "chat pin searches sessions and skips claimed tabs");
-  pick(pin,"Build","Games");
+  assert(!shown("session-field") && !shown("pin-field") && !el("room-submit").disabled,
+    "a concurrent reservation cannot block a new chat agent");
+  publish({...studio,sessions:[],room_tabs:false},secondary);
+  assert(!problem() && !el("room-submit").disabled, "chat works without live tabs or tab support");
+  fits(dialog,"new chat agent");
   click("room-submit");
   const chat = last().payload;
-  assert(last().type === "room_agent_add" && chat.permission === "read-only" && chat.provider === "codex" && chat.terminal === "Games" && chat.tab.id === build.id, "atomic chat pin");
-  const helper = idle({name:"helper",machine:"studio",provider:"codex",project:"api",model:"",permission:"read-only",terminal:"Games",tab:build},"c");
+  assert(last().type === "room_agent_add" && chat.permission === "read-only" && chat.provider === "codex" &&
+    chat.project === "api" && !["terminal","tab","session","kind"].some(key => key in chat),
+    "switching back to chat cannot submit a hidden terminal choice");
+  const helper = idle({name:"helper",machine:"studio",provider:"codex",project:"api",model:"",permission:"read-only"},"c");
   room.agents.push(helper);
   ack(chat,"c");
   state();
   assert(opens().length === 4 && !shown("room-terminals") && text("send-to") === "To @helper" &&
-    shown("link-notice") && text("link-notice").includes("@helper") && text("link-notice").includes("Build") &&
-    doc.activeElement === el("draft") && cards()[2].querySelector(".terminal-link").textContent.includes("Build"),
-    "receipt before state reveals and addresses the new agent without opening the shortcut");
+    shown("link-notice") && text("link-notice").includes("@helper") && !text("link-notice").includes("Build") &&
+    doc.activeElement === el("draft") && !cards()[2].querySelector(".terminal-link"),
+    "receipt before state selects the new agent immediately and leaves the terminal alone");
+  rooms.pop();
+  publish(studio,lab);
+  Object.assign(helper,{terminal:"Games",tab:build});
+  state();
   const edit = () => cards()[2].querySelector(".edit-agent").click();
   edit();
+  tapSize("agent-terminal");
   assert(selected(pin).textContent === "Build" && el("agent-terminal-filter").selectedOptions[0].text === "Games · studio" && !shown("model-field"), "edit shows the actual pin in its session");
   choose(el("agent-terminal-filter"),"Tools · studio");
   assert(!selected(pin) && names(pin) === "Tests" && pin.querySelector(".tab-info").textContent.includes("Build"), "offscreen pin stays outside the list");

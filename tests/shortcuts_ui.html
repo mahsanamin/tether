@@ -324,11 +324,11 @@ async function check(width, theme) {
     type(search, "shelved");
     assert([...reuse.querySelectorAll("option")].some(o => o.text.startsWith("@keeper")) && ![...reuse.querySelectorAll("option")].some(o => o.text.startsWith("@writer")), "search by room");
     type(search, "");
-    // A typed form is replaced on purpose, write access and pin included.
+    // Copy replaces a typed draft and drops write access.
     type(f.name, "mine");
+    choose(f.project, "api");
     choose(f.permission, "workspace-write");
-    f.terminal.querySelector('[role="option"]').click();
-    assert(pinned(), "a tab was picked before copying");
+    assert(!shown("pin-field") && f.terminal.disabled, "fresh agents have no tab picker");
     pick(two, src);
     eq(values(), "reviewer|studio|site|claude|work|opus|read-only|Checks releases|shield|", "settings only, read only, no pin");
     assert(f.start_from.value === "latest" && el("more-fields").open && !blocked(), "new messages only, model in view");
@@ -371,8 +371,9 @@ async function check(width, theme) {
     pick(two, src);
     publish(studio, {...lab, providers:["codex","claude"], projects:["other"]});
     choose(f.machine, "lab");
-    assert(!f.project.value && say().includes("Project site is not available on lab") && f.provider.value === "claude", "the only project is not picked for you");
-    choose(f.project, "other");
+    assert(!f.project.value && say().includes("Workspace site is not available on lab") && f.provider.value === "claude" &&
+      !shown("agent-project") && shown("use-workspace"), "a copy cannot silently substitute the only available workspace");
+    click("use-workspace");
     assert(blocked() && say().includes("Claude profile work is not available on lab") && f.model.value === "sonnet", "no other profile or model");
     publish(studio, lab);
     choose(f.machine, "lab");

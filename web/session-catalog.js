@@ -1,9 +1,9 @@
 // The key resolves only on the connector that advertised this conversation.
 // Never select a replacement by provider, name, folder, or terminal alone.
-import { providerName } from "./agents.js?v=90";
-import { button, el, node, options } from "./dom.js?v=90";
-import { claimedTabs, sameTab, tabKey } from "./room-tabs.js?v=90";
-import { expired } from "./session-chat.js?v=90";
+import { providerName } from "./agents.js?v=91";
+import { button, el, node, options } from "./dom.js?v=91";
+import { claimedTabs, liveSessions, sameTab, selectedSession, sessionOptions, tabKey } from "./room-tabs.js?v=91";
+import { expired } from "./session-chat.js?v=91";
 
 const matchesTab = (s, t) => s.machine === t.machine && s.terminal === t.session && sameTab(s.tab, t.tab);
 const location = s => s.tab ? s.terminal + " / " + s.tab.name + " / pane " + s.pane : "No verified terminal";
@@ -26,15 +26,15 @@ function status({ title, member, exact }) {
 export function createSessionCatalog(form, ctx) {
   const modal = el("room-modal"), title = form.elements.title, list = el("catalog-results");
   const search = el("catalog-search"), machine = el("catalog-machine"), refresh = el("catalog-refresh");
-  const local = el("catalog-room-session"), allSessions = el("catalog-all");
-  let roomSession, scoped;
+  const scope = el("catalog-session");
+  let current, sessions = [];
   let selected, existing, snapshot, hosts, adding, refreshing = false;
   const supported = () => ctx.supports("room_attach_session");
   const on = () => (adding ? form.elements.agent_kind : form.elements.start).value === "attach";
   const rows = () => ctx.hosts().flatMap(m => {
     if (m.error || m.reported === false || !Array.isArray(m.conversations)) return [];
-    return m.conversations.filter(s => !s.tab || m.sessions.some(t => t.name === s.terminal &&
-      !t.changing && !t.exited && !ctx.isProgress(m.name, t.name) && t.room_tabs?.some(tab => sameTab(tab, s.tab))))
+    const live = liveSessions(m, ctx.isProgress);
+    return m.conversations.filter(s => !s.tab || live.some(t => t.name === s.terminal && t.room_tabs?.some(tab => sameTab(tab, s.tab))))
       .map(s => ({ ...s, machine: m.name }));
   });
   function forTab(t) {
@@ -134,17 +134,21 @@ export function createSessionCatalog(form, ctx) {
   }
   function draw() {
     const names = ctx.hosts().map(m => m.name);
-    if (hosts !== JSON.stringify(names)) {
-      const selected = scoped ? roomSession.machine : machine.value;
+    sessions = ctx.hosts().flatMap(m => liveSessions(m, ctx.isProgress).map(s => ({ machine: m.name, session: s.name })));
+    const selectedHost = current?.machine || machine.value;
+    const filters = JSON.stringify([names, sessions, current, selectedHost]);
+    if (hosts !== filters) {
       const pairs = names.map(n => [n, n]);
-      if (selected && !names.includes(selected)) pairs.push([selected, selected + " (offline)"]);
-      options(machine, [["", "All machines"], ...pairs], selected);
-      hosts = JSON.stringify(names);
+      if (selectedHost && !names.includes(selectedHost)) pairs.push([selectedHost, selectedHost + " (offline)"]);
+      options(machine, [["", "All machines"], ...pairs], selectedHost);
+      sessionOptions(scope, sessions, current);
+      scope.previousElementSibling.textContent = scope.selectedOptions[0].text;
+      hosts = filters;
     }
     // A session name alone is ambiguous across computers. Never widen a
     // room filter on refresh, even if the connector stops reporting it.
-    const all = rows().filter(s => scoped
-      ? s.machine === roomSession.machine && s.terminal === roomSession.session
+    const all = rows().filter(s => current
+      ? s.machine === current.machine && s.terminal === current.session
       : !machine.value || s.machine === machine.value);
     const taken = claimedTabs(ctx.rooms());
     const available = all.map(s => ({ ...s, match: membership(s, ctx.rooms()) }))
@@ -158,9 +162,9 @@ export function createSessionCatalog(form, ctx) {
     const waiting = ctx.hosts().some(m => m.reported === false);
     const empty = !ctx.online() ? "Waiting for a connection…" : waiting && !all.length ? "Looking for running sessions…"
       : available.length ? "No matching sessions. Try a different search or machine."
-      : excluded ? "All running sessions here already have a room." + (scoped ? " Try All sessions." : "")
+      : excluded ? "All running sessions here already have a room." + (current ? " Try All sessions." : "")
       : !names.length ? "Connect a machine to list its running sessions."
-      : scoped ? "No verified conversations in this Zellij session. Try All sessions or check the running app and update older connectors."
+      : current ? "No verified conversations in this Zellij session. Try All sessions or check the running app and update older connectors."
       : "No verified sessions here. Check the running Claude or Codex session and update older connectors. Terminal only saves a shortcut without chat.";
     const next = JSON.stringify([results, excluded, empty, refreshing, ctx.locked()]);
     if (snapshot === next) return;
@@ -177,20 +181,10 @@ export function createSessionCatalog(form, ctx) {
   }
   search.oninput = draw;
   search.onkeydown = e => { if (e.key === "Enter") e.preventDefault(); };
-  function scope(here) {
-    scoped = here;
-    local.setAttribute("aria-pressed", String(here));
-    allSessions.setAttribute("aria-pressed", String(!here));
-  }
-  machine.onchange = () => { scope(false); draw(); };
-  local.onclick = () => {
-    scope(true);
-    hosts = null;
-    draw();
-  };
-  allSessions.onclick = () => {
-    scope(false);
-    machine.value = "";
+  machine.onchange = () => { current = null; draw(); };
+  scope.onchange = () => {
+    current = selectedSession(scope, sessions);
+    machine.value = current?.machine || "";
     draw();
   };
   refresh.onclick = () => {
@@ -210,10 +204,7 @@ export function createSessionCatalog(form, ctx) {
     on, supported, problem, forTab, focus,
     open(t, add = false, session) {
       adding = add;
-      roomSession = session;
-      scope(!!session);
-      el("catalog-scope").hidden = !session;
-      local.textContent = session ? session.session + " · " + session.machine : "";
+      current = session;
       selected = existing = snapshot = hosts = null;
       refreshing = false;
       search.value = machine.value = "";

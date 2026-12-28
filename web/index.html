@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=90"></script>
-    <meta name="app-version" content="90" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=90" />
-    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=90" />
-    <link rel="manifest" href="/manifest.webmanifest?v=90" crossorigin="use-credentials" />
+    <script src="/appearance.js?v=91"></script>
+    <meta name="app-version" content="91" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=91" />
+    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=91" />
+    <link rel="manifest" href="/manifest.webmanifest?v=91" crossorigin="use-credentials" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=90" />
-    <link rel="stylesheet" href="/style.css?v=90" />
-    <link rel="stylesheet" href="/rooms.css?v=90" />
-    <link rel="stylesheet" href="/workspace.css?v=90" />
-    <link rel="stylesheet" href="/conversation.css?v=90" />
-    <link rel="stylesheet" href="/terminals.css?v=90" />
-    <link rel="stylesheet" href="/members.css?v=90" />
-    <link rel="stylesheet" href="/files.css?v=90" />
-    <link rel="stylesheet" href="/reports.css?v=90" />
-    <link rel="stylesheet" href="/reply.css?v=90" />
-    <link rel="stylesheet" href="/photos.css?v=90" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=91" />
+    <link rel="stylesheet" href="/style.css?v=91" />
+    <link rel="stylesheet" href="/rooms.css?v=91" />
+    <link rel="stylesheet" href="/workspace.css?v=91" />
+    <link rel="stylesheet" href="/conversation.css?v=91" />
+    <link rel="stylesheet" href="/terminals.css?v=91" />
+    <link rel="stylesheet" href="/members.css?v=91" />
+    <link rel="stylesheet" href="/files.css?v=91" />
+    <link rel="stylesheet" href="/reports.css?v=91" />
+    <link rel="stylesheet" href="/reply.css?v=91" />
+    <link rel="stylesheet" href="/photos.css?v=91" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -720,26 +720,21 @@
               <label><input type="radio" name="start" value="research" /><span><strong>Research</strong><small>Keep a question and its findings.</small></span></label>
               <label><input type="radio" name="start" value="empty" checked /><span><strong>Empty room</strong><small>Add agents any time.</small></span></label>
               <label><input type="radio" name="start" value="agent" /><span><strong>Room with an agent</strong><small>Choose its machine now.</small></span></label>
-              <label><input type="radio" name="start" value="live" /><span><strong>Terminal only</strong><small>Save a Zellij shortcut without chat.</small></span></label>
+              <label><input type="radio" name="start" value="live" /><span><strong>Terminal only</strong><small>Tab shortcut</small></span></label>
             </fieldset>
             <fieldset id="agent-kind" aria-label="Add agent from" hidden>
               <label><input type="radio" name="agent_kind" value="chat" checked /><span><strong>New chat agent</strong></span></label>
               <label hidden><input type="radio" name="agent_kind" value="attach" /><span><strong>From running session</strong></span></label>
-              <label><input type="radio" name="agent_kind" value="live" /><span><strong>Terminal only</strong></span></label>
+              <label><input type="radio" name="agent_kind" value="live" /><span><strong>Terminal only</strong><small>Tab shortcut</small></span></label>
             </fieldset>
-            <div id="agent-kind-note" hidden>
-              A new agent runs in the project you choose when you message it. Its tab is only a shortcut.
-              <button type="button" id="use-running-session" hidden>Chat with a running session</button>
-            </div>
             <fieldset id="session-catalog" hidden>
-              <p>Invite a running Claude or Codex session to chat. It keeps its conversation, model and permissions.</p>
-              <div id="catalog-scope" role="group" aria-label="Zellij session" hidden>
-                <button type="button" id="catalog-room-session" aria-controls="catalog-results"></button>
-                <button type="button" id="catalog-all" aria-controls="catalog-results">All sessions</button>
-              </div>
+              <p>Choose a running Claude or Codex conversation to invite. It keeps its history, model and permissions.</p>
               <div class="catalog-filters">
-                <label>Search sessions<input type="search" id="catalog-search" placeholder="Name, folder, machine, tab or ID" autocomplete="off" autocapitalize="none" spellcheck="false" aria-controls="catalog-results" /></label>
+                <label id="catalog-scope" for="catalog-session">Zellij session
+                  <span class="tab-scope"><span aria-hidden="true"></span><select id="catalog-session" aria-controls="catalog-results"></select></span>
+                </label>
                 <label>Machine<select id="catalog-machine" aria-controls="catalog-results"></select></label>
+                <label>Search sessions<input type="search" id="catalog-search" placeholder="Name, folder, machine, tab or ID" autocomplete="off" autocapitalize="none" spellcheck="false" aria-controls="catalog-results" /></label>
                 <button type="button" id="catalog-refresh">Refresh</button>
               </div>
               <div class="catalog-summary" role="status"><span id="catalog-count"></span><span id="catalog-excluded"></span></div>
@@ -755,9 +750,9 @@
             <div id="setup-kept" role="status" hidden><span>Your unsaved draft is back.</span><button type="button" id="setup-restart">Start over</button></div>
             <fieldset id="brief-field" hidden><label for="room-brief" id="brief-label">What needs to be done?</label><textarea name="brief" id="room-brief" rows="4" maxlength="4096" required></textarea></fieldset>
             <fieldset id="session-field" hidden>
+              <p id="session-note">Save a shortcut to an existing Zellij tab. It opens in view only and does not invite anyone to chat.</p>
               <fieldset name="session" id="room-live" class="tab-picker" aria-label="Live Zellij tab" aria-describedby="session-note"></fieldset>
-              <small id="session-note">This shortcut opens a terminal in view only. It does not invite anyone to chat.</small>
-              <div class="field"><label for="terminal-agent-name">Agent name</label><input id="terminal-agent-name" name="terminal_name" required maxlength="32" pattern="[a-zA-Z0-9_\-]+" title="Letters, numbers, - and _" autocomplete="off" autocapitalize="none" spellcheck="false" /></div>
+              <div class="field"><label for="terminal-agent-name">Shortcut name</label><input id="terminal-agent-name" name="terminal_name" required maxlength="32" pattern="[a-zA-Z0-9_\-]+" title="Letters, numbers, - and _" autocomplete="off" autocapitalize="none" spellcheck="false" /></div>
             </fieldset>
             <label id="title-field">Room title<input name="title" required maxlength="160" placeholder="Release planning" /></label>
             <section id="review-session" aria-labelledby="review-heading" hidden>
@@ -768,7 +763,7 @@
             <fieldset id="place-field" hidden>
               <div class="pair">
                 <div class="field"><label for="room-machine">Default machine (optional)</label><select name="room_machine" id="room-machine"></select></div>
-                <div class="field"><label for="room-project">Default project (optional)</label><select name="room_project" id="room-project"></select></div>
+                <div class="field"><label for="room-project">Default workspace (optional)</label><select name="room_project" id="room-project"></select></div>
               </div>
               <small>Only fills in the form when you add an agent. It gives no access by itself.</small>
               <fieldset id="join-field"><legend>First agent</legend>
@@ -776,6 +771,11 @@
                 <label><input type="radio" name="join" value="yes" /><span>Add one now</span></label>
               </fieldset>
             </fieldset>
+            <div id="agent-kind-note" hidden>
+              <div>Room Zellij session <strong id="agent-room-session"></strong></div>
+              When you message the new agent, Tether automatically starts a separate Zellij session to show its progress.
+              <button type="button" id="use-running-session" hidden>Chat with a running session</button>
+            </div>
             <div id="no-machine" hidden>
               <strong id="no-machine-title"></strong>
               <ul id="no-machine-reasons"></ul>
@@ -798,7 +798,16 @@
             </fieldset>
             <fieldset id="agent-fields">
               <div class="field"><label for="agent-machine">Machine</label><select name="machine" id="agent-machine" required aria-describedby="agent-machine-reason"></select></div>
-              <div class="field"><label for="agent-project">Project</label><select name="project" id="agent-project" required></select></div>
+              <div class="field" id="agent-workspace">
+                <label for="agent-project">Working folder</label>
+                <select name="project" id="agent-project" required></select>
+                <div id="configured-workspace" hidden><strong></strong> · Only configured workspace</div>
+                <button type="button" id="use-workspace" hidden>Use this workspace</button>
+                <details id="workspace-help">
+                  <summary>How to change workspaces</summary>
+                  <p>The connector maps each workspace name to a folder on this machine. <span></span></p>
+                </details>
+              </div>
               <div id="agent-machine-note" class="full" hidden><span id="agent-machine-reason"></span><button type="button" id="open-machines">Open Machines</button></div>
               <fieldset id="provider-field" class="full">
                 <legend>Agent</legend>
@@ -833,7 +842,7 @@
                   <small id="pin-note">Messages still go to the chat agent.</small>
                 </div>
               </details>
-              <small id="start-note">Nothing starts now. The agent runs when you send it a message, and the CLI’s own sign-in is used then. Room messages go to that provider. Use trusted projects only.</small>
+              <small id="start-note">The agent uses the CLI’s sign-in on this machine. Its provider can see recent room messages. Use trusted workspaces only.</small>
             </fieldset>
             <dl id="setup-review" hidden></dl>
             <p id="room-consequences" hidden></p>
@@ -1159,8 +1168,8 @@
         <button type="button" class="term-btn" id="photo-share" disabled>Share files</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=90"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=90"></script>
-    <script type="module" src="/app.js?v=90"></script>
+    <script src="/vendor/xterm/xterm.js?v=91"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=91"></script>
+    <script type="module" src="/app.js?v=91"></script>
   </body>
 </html>

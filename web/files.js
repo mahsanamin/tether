@@ -1,6 +1,6 @@
 // Files in room notes: limits, names, wording and the requests themselves.
 // Every request stays on this origin. Only send a configured token in a header.
-import { isUuid } from "./links.js?v=90";
+import { isUuid } from "./links.js?v=91";
 
 const STALL = 30000;
 const RASTER = /^image\/(png|jpeg|webp)$/;

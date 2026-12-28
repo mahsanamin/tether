@@ -1,8 +1,8 @@
 // The agent chooser: which machine, coding agent and project, and how the agent
 // looks. It reads what connectors report and builds one request. It never starts
 // anything, and it never moves a choice the user made to something else.
-import { el, node } from "./dom.js?v=90";
-import { createIdentity, needsIdentity, providerMark } from "./identity.js?v=90";
+import { el, node } from "./dom.js?v=91";
+import { createIdentity, needsIdentity, providerMark } from "./identity.js?v=91";
 
 // Keep a command flag such as --project on one line.
 const phrase = text => text.split(/(--[a-z-]+)/).map((part, i) => i % 2 ? node("span", part, "flag") : part);
@@ -184,7 +184,7 @@ function modelProblem(model, provider) {
 // only narrows what is listed. The current choice always stays in the list.
 // An item can carry more text to search in find.
 const LONG = 8;
-export function searchable(select, what) {
+export function searchable(select, what, placeholder) {
   const box = node("input"), count = node("span", null, "pick-count");
   box.type = "search";
   box.placeholder = "Search " + what;
@@ -219,6 +219,7 @@ export function searchable(select, what) {
         list.push(g);
       }
     }
+    if (placeholder && items.length > 1 && !filtering) list.unshift(new Option(placeholder, ""));
     select.replaceChildren(...list);
     select.selectedIndex = [...select.options].findIndex(o => o.value === value && !o.disabled);
     // While searching, show the matches in place instead of behind a click.
@@ -287,18 +288,18 @@ export function searchable(select, what) {
 }
 
 // ---------- the form ----------
-// ctx: rooms() and room() for names, models and history, tabs(select) for
-// live tab pins, setup() to open Machines, changed() after any change.
+// ctx: rooms() and room() for names, models and history, tabs(field) for
+// editing a saved agent, setup() to open Machines, changed() after any change.
 export function createChooser(form, ctx) {
   const fields = form.elements;
   const pick = {
     machine: searchable(fields.machine, "machines"),
-    project: searchable(fields.project, "projects"),
+    project: searchable(fields.project, "workspaces", "Choose a workspace"),
   };
   const pin = ctx.tabs(fields.terminal);
   let machines = [], mode = "", target = null, notice = "", profile = "";
   // Only deliberate choices are kept here. A default may change with the machine.
-  let want = {}, last = "", memory = {}, pinnedOn = "", suggested = "", touched = false;
+  let want = {}, last = "", memory = {}, suggested = "", touched = false;
   // The form holds an agent of another room: new history only, no guesses.
   let borrowed = false;
 
@@ -379,21 +380,39 @@ export function createChooser(form, ctx) {
       ...away.map(name => ({ value: name, label: name + " · offline", group: "Not connected", disabled: true })),
     ], value);
   }
-  const listProjects = value => pick.project.set((machine()?.projects || []).map(p => ({ value: p, label: p })), value);
+  function listProjects(value) {
+    const m = machine(), projects = m?.projects || [], single = projects.length === 1;
+    pick.project.set(projects.map(p => ({ value: p, label: p })), value);
+    fields.project.hidden = fields.project.disabled = single;
+    const configured = el("configured-workspace"), help = el("workspace-help");
+    configured.hidden = !single;
+    configured.querySelector("strong").textContent = single ? projects[0] : "";
+    // A copied agent's missing workspace still needs an explicit replacement.
+    el("use-workspace").hidden = !single || !!value;
+    help.hidden = !projects.length;
+    const change = m?.pair_id
+      ? "When the computer is idle, use Machines to forget it, follow the removal steps and pair it again with the folders you trust."
+      : "To change the allowed folders, restart " + (m?.transport === "ssh" ? "tether-ssh" : "tether-term")
+        + " with --project NAME=/full/path for each folder.";
+    help.querySelector("span").replaceChildren(...phrase(change));
+  }
 
   // Fill project and provider for the selected machine. A choice the user made
   // is kept or left open, and a default is filled in only where there was none.
-  function follow() {
+  function follow(preferred = "") {
     const m = machine(), projects = m?.projects || [], missing = [];
     notice = "";
-    let project = "";
-    const held = [want.project || fields.project.value, want.provider || provider()];
-    if (projects.includes(held[0])) project = held[0];
-    else if (!want.project || (projects.length === 1 && !borrowed)) project = projects[0] || "";
-    else if (projects.length) missing.push("Project " + want.project);
+    // Equal names on different machines can mean unrelated folders. Never
+    // use the first item in a list of workspaces as an implicit choice.
+    const held = want.provider || provider();
+    const wanted = target || want.machine === m?.name ? want.project : "";
+    let project = projects.includes(preferred) ? preferred : "";
+    if (projects.includes(wanted)) project = wanted;
+    else if (projects.length === 1 && !(borrowed && want.project)) project = projects[0];
+    else if (projects.length && want.project && !project) missing.push("Workspace " + want.project);
     listProjects(project);
     let next = "";
-    if (offers(m, held[1])) next = held[1];
+    if (offers(m, held)) next = held;
     else if (!want.provider) next = ready(m) ? m.providers[0] : "";
     else if (ready(m)) missing.push(providerName(want.provider));
     setProvider(next);
@@ -403,25 +422,6 @@ export function createChooser(form, ctx) {
   const unavailable = (missing, where = "") => missing.join(", ") + (missing.length > 1 ? " are" : " is")
     + " not available" + where + ". Choose one to continue.";
 
-  // Chat pins stay on the agent's machine. A machine change clears them.
-  function pins() {
-    const host = mode === "edit" ? target.machine : fields.machine.value;
-    if (pinnedOn !== host) {
-      pinnedOn = host;
-      const saved = mode === "edit" && target.terminal;
-      const preferred = ctx.tabSession();
-      pin.open({
-        host, allowNone: mode !== "add" || !preferred,
-        session: preferred?.machine === host ? preferred : null,
-        target: saved ? { machine: host, session: saved, tab: target.tab } : null,
-      });
-    } else pin.refresh();
-    fields.terminal.disabled = !host;
-  }
-  function pinProblem() {
-    if (mode === "add" && ctx.tabSession() && !ctx.supportsTabs()) return "Update the Tether server to choose a live tab.";
-    return mode === "edit" && !pin.changed() ? "" : pin.problem();
-  }
   function profiles() {
     const m = machine(), list = m?.agent_options === true ? m.claude_profiles || [] : [];
     const show = provider() === "claude" && (list.length > 0 || !!profile);
@@ -554,15 +554,13 @@ export function createChooser(form, ctx) {
     el("name-note").textContent = value && used ? "Already used in this room." : "";
   }
   function summary() {
-    const inside = el("more-fields").contains(fields.terminal);
-    const set = [fields.model.value.trim(), !fields.start_from.disabled && fields.start_from.value !== "recent" && "history",
-      inside && pin.value()?.tab.name].filter(Boolean);
-    const labels = ["Model", !fields.start_from.disabled && "history", inside && ctx.supportsTabs() && "terminal"];
+    const set = [fields.model.value.trim(), !fields.start_from.disabled && fields.start_from.value !== "recent" && "history"].filter(Boolean);
+    const labels = ["Model", !fields.start_from.disabled && "history"];
     el("more-summary").textContent = set.length ? set.join(" · ") : labels.filter(Boolean).join(", ");
   }
   function draw() {
-    pins();
-    if (mode !== "edit") {
+    if (mode === "edit") pin.refresh();
+    else {
       const m = machine();
       el("agent-machine-note").hidden = !m || ready(m);
       el("agent-machine-reason").replaceChildren(...phrase(m ? machineReason(m) : ""));
@@ -579,16 +577,24 @@ export function createChooser(form, ctx) {
 
   function moved() {
     touched = true;
-    follow();
+    const r = mode === "add" && !target && ctx.room();
+    follow(r?.machine === fields.machine.value ? r.project : "");
     readOnly("machine");
     draw();
   }
   fields.machine.onchange = moved;
   fields.project.onchange = () => {
     touched = true;
+    want.machine = fields.machine.value;
     want.project = fields.project.value;
+    el("use-workspace").hidden = true;
     readOnly("project");
     settle();
+  };
+  el("use-workspace").onclick = () => {
+    if (machine()?.projects?.length !== 1) return;
+    fields.project.value = machine().projects[0];
+    fields.project.dispatchEvent(new Event("change", { bubbles: true }));
   };
   fields.claude_profile.onchange = () => {
     profile = fields.claude_profile.value;
@@ -616,12 +622,11 @@ export function createChooser(form, ctx) {
   el("open-machines").onclick = ctx.setup;
 
   function lose() {
-    const pinned = pin.changed();
     listMachines("");
     listProjects("");
     setProvider("");
     if (mode === "create") readOnly("machine");
-    notice = "Machine availability changed. Select a machine " + (pinned ? "and terminal " : "") + "again.";
+    notice = "Machine availability changed. Select a machine again.";
   }
   // Fill the form from an agent. A machine, project or provider that is not
   // available now stays unselected, and the message line names it.
@@ -634,7 +639,7 @@ export function createChooser(form, ctx) {
     setProvider(offers(m, source.provider) ? source.provider : "");
     if (!m) missing.push("Machine " + source.machine);
     else if (ready(m)) {
-      if (!fields.project.value) missing.push("Project " + source.project);
+      if (!fields.project.value) missing.push("Workspace " + source.project);
       if (!provider()) missing.push("Provider " + providerName(source.provider));
     }
     if (missing.length) notice = unavailable(missing);
@@ -660,7 +665,6 @@ export function createChooser(form, ctx) {
       borrowed = away;
       target = agent || null;
       notice = profile = last = suggested = "";
-      pinnedOn = null;
       want = {};
       memory = {};
       touched = !!agent;
@@ -668,9 +672,17 @@ export function createChooser(form, ctx) {
       for (const p of Object.values(pick)) p.clear();
       fields.start_from.replaceChildren();
       el("more-fields").open = false;
+      el("workspace-help").open = false;
+      fields.terminal.disabled = mode !== "edit";
       appearance.open(agent, ctx.identity());
       if (mode === "edit") {
         fields.role.value = agent.role || "";
+        const host = agent.machine, preferred = ctx.tabSession();
+        pin.open({
+          host, allowNone: true,
+          session: preferred?.machine === host ? preferred : null,
+          target: agent.terminal ? { machine: host, session: agent.terminal, tab: agent.tab } : null,
+        });
       } else if (agent) copy(agent);
       else {
         listMachines(usable()[0]?.name || "");
@@ -702,11 +714,9 @@ export function createChooser(form, ctx) {
         listMachines(name);
         readOnly("machine");
       }
-      if (m.projects.includes(project)) {
-        if (fields.project.value !== project) readOnly("project");
-        listProjects(project);
-      }
-      follow();
+      const before = fields.project.value;
+      follow(project);
+      if (fields.project.value !== before) readOnly("project");
       draw();
     },
     // New machine list. A machine, project or provider that leaves is never
@@ -756,13 +766,15 @@ export function createChooser(form, ctx) {
       const text = role();
       if (mode === "edit") {
         const m = machines.find(item => item.name === target.machine);
-        if (!text || text === (target.role || "")) return pinProblem();
+        const invalid = pin.changed() ? pin.problem() : "";
+        if (!text || text === (target.role || "")) return invalid;
         return !m ? target.machine + " is offline. Connect it before you change the role."
-          : m.agent_options !== true ? "Update Tether on " + m.name + " to give agents a role." : pinProblem();
+          : m.agent_options !== true ? "Update Tether on " + m.name + " to give agents a role." : invalid;
       }
       const m = machine(), model = fields.model.value.trim();
-      if (!m) return ctx.tabSession() ? "Choose a machine to see its tabs." : "";
+      if (!m) return "Choose a machine for this agent.";
       if (!ready(m)) return m.name + " is not ready for agents. Set it up or choose another machine.";
+      if (!m.projects.includes(fields.project.value)) return "Choose a workspace for this agent.";
       if (text && m.agent_options !== true) return "Update Tether on " + m.name + " to use a role, or clear it.";
       if (provider() === "claude" && profile && !(m.agent_options === true && m.claude_profiles?.includes(profile))) {
         return "Claude profile " + profile + " is not available on " + m.name + ". Choose another profile.";
@@ -776,7 +788,7 @@ export function createChooser(form, ctx) {
       if (!["recent", "latest"].includes(start) && !ctx.room()?.messages.some(item => item.id === start)) {
         return "The starting message is no longer in this room. Choose another.";
       }
-      return pinProblem();
+      return "";
     },
     nameProblem() {
       const name = fields.name.value.trim().toLowerCase();
@@ -802,7 +814,6 @@ export function createChooser(form, ctx) {
       }
       return data;
     },
-    terminal: () => !fields.terminal.disabled && pin.value() ? pin.pin() : null,
     // Only what was edited, or null.
     changes() {
       const text = role(), data = appearanceChanges();
