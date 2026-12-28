@@ -1,9 +1,9 @@
 // The key resolves only on the connector that advertised this conversation.
 // Never select a replacement by provider, name, folder, or terminal alone.
-import { providerName } from "./agents.js?v=84";
-import { button, el, node, options } from "./dom.js?v=84";
-import { sameTab } from "./room-tabs.js?v=84";
-import { expired } from "./session-chat.js?v=84";
+import { providerName } from "./agents.js?v=85";
+import { button, el, node, options } from "./dom.js?v=85";
+import { sameTab } from "./room-tabs.js?v=85";
+import { expired } from "./session-chat.js?v=85";
 
 const matchesTab = (s, t) => s.machine === t.machine && s.terminal === t.session && sameTab(s.tab, t.tab);
 const location = s => s.tab ? s.terminal + " / " + s.tab.name + " / pane " + s.pane : "No verified terminal";
@@ -137,7 +137,8 @@ export function createSessionCatalog(form, ctx) {
       hosts = JSON.stringify(names);
     }
     const all = rows().filter(s => !machine.value || s.machine === machine.value);
-    const available = all.map(s => ({ ...s, match: membership(s, ctx.rooms()) })).filter(s => adding || !s.match);
+    const available = all.map(s => ({ ...s, match: membership(s, ctx.rooms()) }))
+      .filter(s => !s.match || (adding && s.match.room === ctx.room()?.id));
     const excluded = all.length - available.length;
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
     const results = available.filter(s => {
