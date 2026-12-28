@@ -44,12 +44,12 @@ def resolve(rooms: Rooms, selection: object) -> Data:
     )
 
 
-def _same_tab(agent: Data, name: str, row: Data) -> bool:
+def same_tab(agent: Data, machine: str, target: Data) -> bool:
     return (
         agent.get("kind") == "terminal"
-        and agent["machine"] == name
-        and agent["terminal"] == row.get("terminal")
-        and agent["tab"] == row.get("tab")
+        and agent["machine"] == machine
+        and agent["terminal"] == target.get("terminal")
+        and agent["tab"] == target.get("tab")
     )
 
 
@@ -63,8 +63,14 @@ def reserve(
     selection = data["attach"]
     row = resolve(rooms, selection)
     name, kind = selection["machine"], row["provider"]
+    # Only Join room on a specific saved card may upgrade that shortcut.
+    aid = data.get("agent_id")
+    if "agent_id" in data and not (
+        room and any(a["id"] == aid and same_tab(a, name, row) for a in room["agents"])
+    ):
+        raise Invalid("Check the saved session and its tab.", "session_unavailable")
     for other in rooms.rooms:
-        pins = {a["id"] for a in other["agents"] if _same_tab(a, name, row)}
+        pins = {a["id"] for a in other["agents"] if same_tab(a, name, row)}
         if any(
             m.get("attachment", {}).get("id") == row["id"]
             or m.get("terminal_agent_id") in pins
@@ -86,26 +92,16 @@ def reserve(
             setup.update(purpose="live", agent=shortcut)
         room = members.initialize(new_room(setup, rooms.hub.term))
 
-    # A review opened from a saved card must still match that exact card.
-    # A catalog selection can also reuse a shortcut saved by another browser.
-    aid = next(
-        (
-            a["id"]
-            for a in room["agents"]
-            if _same_tab(a, name, row)
-            and ("agent_id" not in data or data["agent_id"] == a["id"])
-        ),
-        None,
-    )
-    if "agent_id" in data and not aid:
-        raise Invalid("Check the saved session and its tab.", "session_unavailable")
     taken = {
         item["name"].lower()
         for item in (*room["agents"], *room["members"])
         if item["id"] != aid
     }
+    taken.update(members.RESERVED)
     slot = 1
-    while (alias := kind if slot == 1 else f"{kind}-{slot}") in taken:
+    while (alias := P.session_alias(kind, row.get("tab"), slot)).lower() in taken:
+        if slot == P.MAX_SESSION_SLOT:
+            raise Invalid("No available alias for this session.", "limit")
         slot += 1
     if shortcut and not aid:
         aid = rooms._add_agent(room, dict(shortcut, name=alias))

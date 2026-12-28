@@ -109,6 +109,7 @@ MAX_ROOM_TABS = 50
 MAX_SESSION_TABS = 200
 MAX_TAB_REQUESTS = 4096  # per registration, no eviction or replay
 MAX_CONVERSATIONS = 100
+MAX_SESSION_SLOT = 9999
 TAB_CREATE_ERRORS = ("refused", "stale", "unavailable", "busy", "limit", "unconfirmed")
 MANAGE_ERRORS = (
     "invalid",
@@ -159,6 +160,14 @@ def valid_tab(value: object) -> bool:
         and opaque_id(value["id"])
         and valid_tab_name(value["name"])
     )
+
+
+def session_alias(provider: str, tab: dict | None, slot: int = 1) -> str:
+    """Derive the same bounded alias at both ends without relaying prompt text."""
+    label = tab["name"] if tab else ""
+    base = re.sub(r"[^a-zA-Z0-9_-]+", "-", label).strip("-") or provider
+    suffix = "" if slot == 1 else f"-{slot}"
+    return base[: 32 - len(suffix)] + suffix
 
 
 def conversations(rows: object, sessions: list[dict]) -> list[dict]:

@@ -1,18 +1,22 @@
 // Room and member IDs select a pending invitation. Only the member handshake
 // can turn it into a participant. No terminal text is used or sent here.
-import { copyField, el } from "./dom.js?v=85";
-import { address, KINDS, nameProblem } from "./invites.js?v=85";
-import { isUuid } from "./links.js?v=85";
-import { openWait } from "./records.js?v=85";
-import { sameTab } from "./room-tabs.js?v=85";
-import { serveOrigin } from "./signin.js?v=85";
+import { copyField, el } from "./dom.js?v=86";
+import { address, KINDS, nameProblem, tabAlias } from "./invites.js?v=86";
+import { isUuid } from "./links.js?v=86";
+import { openWait } from "./records.js?v=86";
+import { sameTab } from "./room-tabs.js?v=86";
+import { serveOrigin } from "./signin.js?v=86";
 
 export const linkedSession = (room, agent) => room?.members?.find(m => m.terminal_agent_id === agent.id);
+const takenNames = (r, a) => [...r.agents.filter(item => item.id !== a?.id), ...(r.members || [])].map(item => item.name);
 export const expired = member => member?.state === "invited" && member.join_until * 1000 <= Date.now();
 export function attachmentStatus(m) {
-  if (expired(m)) return "Invitation expired. Revoke it in Agents before trying again.";
+  const retry = m.terminal_agent_id
+    ? "In Agents, open Chat settings, choose Revoke, then choose Join room on this tab."
+    : "Revoke the invitation in Agents before trying again.";
+  if (expired(m)) return "Invitation expired. " + retry;
   if (m.join_code) return "Compare the code shown in the running session before confirming.";
-  if (m.attachment.status === "failed") return "Delivery could not be confirmed. Check the session and revoke this invitation in Agents before trying again.";
+  if (m.attachment.status === "failed") return "Delivery could not be confirmed. Check the session first. " + retry;
   return (m.attachment.status === "requested" ? "Invitation sent. " : "Invitation saved. Delivery is unconfirmed. ")
     + "Waiting for @" + m.name + " to join. Check the running session for any approval request.";
 }
@@ -80,7 +84,7 @@ export function createSessionChat(ctx) {
     if (!m && ctx.review(a)) return;
     target = { room: r.id, agent: a.id, session: a.terminal, machine: a.machine, tab: a.tab, member: m?.id };
     form.reset();
-    fields.name.value = nameProblem(a.name, []) ? a.name + "-chat" : a.name;
+    fields.name.value = tabAlias(a.tab, a.terminal, takenNames(r, a));
     error = "";
     copy.textContent = "Copy prompt";
     dialog.showModal();
@@ -101,8 +105,7 @@ export function createSessionChat(ctx) {
     const live = ctx.online() && (automatic || ctx.live(a)), joined = m?.state === "joined", old = expired(m);
     if (m) target.member = m.id;
     const blocked = ctx.locked() || !live;
-    const names = [...r.agents.filter(item => item.id !== a?.id), ...(r.members || [])].map(item => item.name);
-    const name = fields.name.value.trim(), invalid = !m && nameProblem(name, names);
+    const name = fields.name.value.trim(), invalid = !m && nameProblem(name, takenNames(r, a));
     const text = automatic ? "" : m && sessionPrompt(r.id, m, ctx.settings());
     const pairing = m && !old && !joined && /^[0-9a-f]{12}$/.test(m.join_code);
     el("join-title").textContent = joined ? "Joined as @" + m.name : old ? "Invitation expired" : m ? "Pending · @" + m.name : "Join room";

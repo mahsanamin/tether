@@ -496,9 +496,9 @@ that has changed stays unavailable until you check and update it.
 Choose **New room**. With [owner authentication](room-members.md#before-inviting-a-session)
 the first choice is **Running session**. Search by conversation name,
 folder, computer, terminal, tab or displayed session ID. Filter by machine
-or choose **Refresh** to check the latest reports. Sessions with a current
-invitation or membership are hidden. A terminal shortcut by itself stays
-eligible for chat.
+or choose **Refresh** to check the latest reports. The list hides current
+invitations, joined sessions and tabs already saved as terminal agents in
+any room. To invite a saved tab, choose **Join room** on its terminal card.
 
 Select **Choose session** and check the details. You can edit the suggested
 room title or **Choose another session**. Selecting **Create room and attach
@@ -556,17 +556,21 @@ first. Search by name, folder, machine, terminal, tab or session ID. Choose
 
 Choose **Attach session to room** once. You stay in chat with the same room
 and history. The session can read messages posted after the invitation.
-Its provider can see what it reads. Tether reuses a matching terminal
-shortcut in this room or saves one for a verified tab without opening it.
-For a saved shortcut, **Join room** on the terminal card also opens review.
+Its provider can see what it reads. For a verified tab, Tether saves a
+terminal shortcut without opening it. The session and new shortcut use
+the tab name, with unsupported characters replaced by hyphens and a number
+added if needed. A thread without a usable tab name uses the provider name.
+
+For a saved shortcut, choose **Join room** on its terminal card to invite
+that session without adding another agent or renaming the shortcut.
 In **Terminals**, choose **Join room** beside the session or in its viewer.
 If several rooms or tabs match, choose one.
 
-**Add agent** hides sessions that have joined another room or have an
-invitation there, even in search results. Once you revoke the invitation
-or membership, the running session appears again. Saving a terminal shortcut
-alone does not reserve the session for chat. In this room, choose **Join status**
-to check a pending invitation or **Message** to write to a joined session.
+**Add agent** hides sessions invited to or joined in another room, even in
+search results. In this room, choose **Join status** to check a pending
+or failed invitation, **Compare code** to confirm a match or **Message**
+to write to a joined session. Revoking an invitation leaves its terminal
+shortcut in place. To invite that tab again, use **Join room** on the card.
 
 An updated connector recognizes interactive Claude Code sessions with a
 local peer socket and a verified single-pane Zellij tab. It can also offer
@@ -591,7 +595,8 @@ start with its @name. Everyone who can read the message sees this post and
 the session's reply. **Add note** still writes an ordinary note.
 
 For a verified tab without a provider address, the older manual invitation
-is still available. Check the detected app or choose it yourself. **Create
+is still available. Check the suggested name from the tab, edit it if
+needed, and check the detected app or choose it yourself. **Create
 join prompt** and **Copy prompt** let you paste the invitation into the
 agent conversation yourself. Never paste it into a shell. If the tab
 cannot be verified, [check the tab](#when-a-tab-is-unavailable) first.
@@ -628,6 +633,12 @@ running conversation. It sends no chat invitation. On a
 phone, open **Agents** first. A terminal agent gives you direct access to
 the existing process. It can be a shell, a coding CLI or another program.
 Tether does not import its private history or send room messages to it.
+
+A terminal agent reserves that exact tab across all rooms, including
+closed and archived rooms. The tab stays out of the room pickers even
+without a chat invitation. Other tabs in the same session stay available.
+To use the tab elsewhere, remove the terminal agent or change its tab
+first. You can still view the tab in **Terminals**.
 
 - Choose **Open terminal** on the agent card or **Terminal** in the room header. With several targets, choose **Terminals** and select the agent. **Switch agent** changes the view.
 - Check the agent, tab, session and computer above the display. Use **Enable typing** to interact. On a phone, **Send text** sends the contents of the terminal text box. Press **Enter** separately.
@@ -1052,7 +1063,9 @@ yourself.
 
 A chat agent can have a terminal shortcut on its own computer. In **More
 options**, under **Pin a tab**, choose a session and a tab, or leave the
-list unselected. **Clear pin** clears a choice before adding the agent.
+list unselected. Tabs saved as terminal agents are excluded from new
+choices. A chat pin by itself does not reserve a tab. **Clear pin** clears
+a choice before adding the agent.
 Messages still go to the same chat provider and project.
 
 On an existing chat agent, choose **Pin a tab**, **Change pin** or **Edit**.

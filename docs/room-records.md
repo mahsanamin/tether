@@ -20,8 +20,9 @@ work fields on create and `room_terminal_link` for shared terminals on create.
 Check `room_attach_session` for a running conversation. To create a room,
 send only `request_id`, `title` and `attach: {machine, key}` from the
 current listing. To [invite it to an existing room](room-members.md#running-session-enrollment),
-send `room_session_invite` with `room_id` in place of `title` and optionally
-the saved shortcut's `agent_id`. The receipt includes the pending `member_id` and, when the
+send `room_session_invite` with `room_id` in place of `title`. Include the
+saved shortcut's `agent_id` only to invite that existing terminal agent.
+The receipt includes the pending `member_id` and, when the
 conversation has a verified terminal, its shortcut's `agent_id`.
 Check `room_tabs` for terminal agents and tab pins. Older servers may offer
 only `room_agent_add_terminal` for a session-only pin on `room_agent_add`. `room_agent_identity` allows the named
@@ -115,6 +116,13 @@ machine list. The agent name can differ from the tab name. The stored
 `terminal` is the Zellij session. The agent's `session` field is reserved for
 read-only progress. A live room keeps the original pair as `live_source`.
 Do not include a shared link with a terminal agent.
+
+A terminal agent reserves its machine, session and exact tab ID and name
+across all rooms. A new agent or changed pin targeting that tab gets
+`session_in_room`. Removing the terminal agent, moving it to a different
+tab or deleting its room releases the tab. Closing the room or revoking
+the linked membership keeps it reserved. Chat pins and shared session
+links do not reserve tabs.
 
 Use `room_agent_terminal` with `terminal` and `tab` to change the saved
 target on the same machine. A terminal agent can be removed. Chat, answers,

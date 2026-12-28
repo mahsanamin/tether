@@ -21,9 +21,9 @@ from cli.tether_term import Connector, Zellij
 from server import protocol as P
 
 START = "Tue Dec 15 11:34:00 2026"
-TAB = dict(name="Review", id="f" * 32)
+TAB = dict(name="Review $(draft);", id="f" * 32)
 TABS = dict(room_tabs=[TAB], tab_providers={TAB["id"]: "claude"})
-SESSION = dict(name="team", exited=False, tabs=["Review"], **TABS)
+SESSION = dict(name="team", exited=False, tabs=[TAB["name"]], **TABS)
 SERVER = "https://example.test:4443"
 
 
@@ -51,7 +51,9 @@ def connector():
     backend = Zellij("/test/zellij")
     backend.sessions = AsyncMock(return_value=([SESSION.copy()], None))
     backend.tab_dirs["team"] = SimpleNamespace(
-        live_report=AsyncMock(return_value=TABS),
+        live_report=AsyncMock(
+            return_value=dict(tabs=SESSION["tabs"], session_tabs=[TAB], **TABS)
+        ),
         targets=lambda name, tabs: [SimpleNamespace(tab=TAB, pane=0)],
     )
     client = Connector("wss://example.test:4443/ws/terminal", "office", backend)
@@ -161,9 +163,11 @@ def test_claude_registration_recheck_notification_and_local_identity(
             assert len(sent(client)) == 1
             for more in (
                 {"text": "extra"},
+                {"alias": "override"},
                 {"slot": True},
                 {"slot": "foo"},
                 {"slot": 0},
+                {"slot": 10000},
             ):
                 await deliver(client, request(row, **more))
             assert len(sent(client)) == 1 and frames.empty()
@@ -177,7 +181,7 @@ def test_claude_registration_recheck_notification_and_local_identity(
             assert message["type"] == message["message"]["role"] == "user"
             assert message["msg_id"] == frame["payload"]["member_id"].replace("-", "")
             text = message["message"]["content"]
-            assert "--as=claude-2 --kind claude --running" in text
+            assert "--as=Review-draft-2 --kind claude --running" in text
             assert SERVER in text and frame["payload"]["room_id"] in text
             assert all(
                 v not in text
@@ -280,7 +284,7 @@ def test_codex_only_loaded_cli_thread_and_no_resume(local, monkeypatch):
             [queued] = [e["params"] for e in calls if e["method"] == "thread/queue/add"]
             assert queued["threadId"] == sid
             assert queued["clientUserMessageId"] == frame["payload"]["member_id"]
-            assert "--kind codex --running" in queued["input"][0]["text"]
+            assert "--as=codex --kind codex --running" in queued["input"][0]["text"]
             assert "Private" not in repr(queued)
             thread["status"] = {"type": "notLoaded"}
             await deliver(client, request(row))

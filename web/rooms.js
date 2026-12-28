@@ -1,27 +1,27 @@
-import { createPrompts, promptCoverage } from "./prompts.js?v=85";
-import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=85";
-import { button, el, node, uuid, visibleViewport } from "./dom.js?v=85";
-import { createConversation } from "./conversation.js?v=85";
-import { createFileCards } from "./filecards.js?v=85";
-import { createTray } from "./filetray.js?v=85";
-import { agentTab, createDock, tabTarget } from "./dock.js?v=85";
-import { offersManagement } from "./management.js?v=85";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=85";
-import { isUuid, itemLink, linkTo } from "./links.js?v=85";
-import { createQuotes } from "./quotes.js?v=85";
-import { createMembers, sessionMark } from "./members.js?v=85";
-import { openWait } from "./records.js?v=85";
-import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=85";
-import { createReply } from "./reply.js?v=85";
-import { createReuse } from "./reuse.js?v=85";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=85";
-import { createTabPicker, roomTabs, sameTab } from "./room-tabs.js?v=85";
-import { createRoomMenu } from "./roommenu.js?v=85";
-import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=85";
-import { countText } from "./files.js?v=85";
-import { excerpt, prose, sender } from "./turns.js?v=85";
-import { usageOf } from "./usage.js?v=85";
-import { createWork, roomActions } from "./work.js?v=85";
+import { createPrompts, promptCoverage } from "./prompts.js?v=86";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=86";
+import { button, el, node, uuid, visibleViewport } from "./dom.js?v=86";
+import { createConversation } from "./conversation.js?v=86";
+import { createFileCards } from "./filecards.js?v=86";
+import { createTray } from "./filetray.js?v=86";
+import { agentTab, createDock, tabTarget } from "./dock.js?v=86";
+import { offersManagement } from "./management.js?v=86";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=86";
+import { isUuid, itemLink, linkTo } from "./links.js?v=86";
+import { createQuotes } from "./quotes.js?v=86";
+import { createMembers, sessionMark } from "./members.js?v=86";
+import { openWait } from "./records.js?v=86";
+import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=86";
+import { createReply } from "./reply.js?v=86";
+import { createReuse } from "./reuse.js?v=86";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=86";
+import { createTabPicker, roomTabs, sameTab } from "./room-tabs.js?v=86";
+import { createRoomMenu } from "./roommenu.js?v=86";
+import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=86";
+import { countText } from "./files.js?v=86";
+import { excerpt, prose, sender } from "./turns.js?v=86";
+import { usageOf } from "./usage.js?v=86";
+import { createWork, roomActions } from "./work.js?v=86";
 
 const chatAgents = r => (r?.agents || []).filter(a => a.kind !== "terminal");
 
@@ -362,7 +362,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
 
   // The agent form. Joining flows can reuse it with the same calls.
   const supportsTabs = () => supports("room_tabs");
-  const tabs = field => createTabPicker(field, () => supportsTabs() ? roomTabs(machines, isProgress) : []);
+  const tabs = field => createTabPicker(field, current => supportsTabs() ? roomTabs(machines, isProgress, rooms, current) : []);
   const chooser = createChooser(form, {
     rooms: () => rooms, room: formRoom,
     identity: () => supports("room_agent_identity"),
@@ -1099,13 +1099,15 @@ export function createRooms(send, navigation, openLive, terms, token) {
     if (a.kind === "terminal") {
       const t = agentTab(a, false), live = state !== "offline";
       const open = () => dock.open(t);
-      const name = button("@" + a.name, open, "address-agent");
-      name.title = "Open terminal for @" + a.name;
+      const m = linkedSession(room(), a);
+      const label = m?.attachment && m.state === "joined" ? "@" + m.name
+        : m?.attachment?.status === "failed" && a.name === m.kind && a.tab?.name ? a.tab.name : "@" + a.name;
+      const name = button(label, open, "address-agent");
+      name.title = "Open terminal for " + label;
       name.disabled = !isOpen(room()) || !live;
       identity.append(name, node("small", [a.tab?.name, a.terminal, a.machine].join(" · ")));
       head.append(portrait({ ...a, icon: "terminal" }), identity, node("span", live ? "Terminal" : "Unavailable", "state " + state));
       card.append(head);
-      const m = linkedSession(room(), a);
       if (!isOpen(room())) {
         if (m) card.append(people.linked(room(), m, a));
         return card;
@@ -1280,8 +1282,12 @@ export function createRooms(send, navigation, openLive, terms, token) {
       : a.paused ? "paused" : state === "offline" ? "offline" : state === "idle" ? "ready" : "check";
   }
   function workload(r) {
-    const duties = r.agents.map(duty);
-    return [["working", "working"], ["ready", "ready"], ["paused", "paused"], ["stopped", "stopped"], ["check", "to check"], ["offline", "offline"]]
+    const duties = r.agents.map(a => {
+      const invite = r.members?.find(m => m.terminal_agent_id === a.id && m.state === "invited");
+      if (!invite) return duty(a);
+      return invite.attachment?.status === "failed" ? "failed" : "invited";
+    });
+    return [["working", "working"], ["ready", "ready"], ["invited", "invited"], ["failed", "delivery unconfirmed"], ["paused", "paused"], ["stopped", "stopped"], ["check", "to check"], ["offline", "offline"]]
       .map(([id, label]) => [duties.filter(d => d === id).length, label]).filter(([n]) => n).map(([n, label]) => n + " " + label);
   }
   // Paused and stopped agents take no messages, so they sit in their own group.
@@ -2133,7 +2139,10 @@ export function createRooms(send, navigation, openLive, terms, token) {
     if (!host?.room_tabs || !supportsTabs() || !supports("room_update")) return [];
     const matches = host.sessions.filter(s => s.name.toLowerCase() === session.toLowerCase());
     if (matches.length !== 1 || matches[0].name !== session) return [];
-    return roomTabs([{ ...host, sessions: matches }], isProgress)[0]?.tabs.filter(t => !t.reason && (!tab || sameTab(t.tab, tab))) || [];
+    // Open rooms still offer Join room on their saved tabs. Inactive rooms
+    // retain the shortcut but cannot be joined or replaced by a new room.
+    const inactive = rooms.filter(r => !isOpen(r));
+    return roomTabs([{ ...host, sessions: matches }], isProgress, inactive)[0]?.tabs.filter(t => !t.reason && (!tab || sameTab(t.tab, tab))) || [];
   }
   function roomLabel(host, session, tab) {
     const count = linkedRooms(host?.name, session, tab).length;

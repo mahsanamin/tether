@@ -189,6 +189,19 @@ async function check(width, theme) {
   assert(text("session-note").includes("does not invite") && !shown("session-catalog"), "shortcut explains that it cannot chat");
   tapSize("room-live");
   assert(geometry() === initial && !selected(live) && !filter.value && !search.value, "new member keeps the modal top and starts fresh");
+  assert(names(live) === "Build,Tests,Designer", "only the exact saved terminal agent disappears");
+  pick(live,"Build","Games · studio");
+  const claimed = {...room,id:"other",title:"Other",agents:[{...room.agents[0],id:"remote",tab:build}]};
+  rooms.push(claimed); state();
+  assert(!selected(live) && !names(live).includes("Build") && el("room-submit").disabled, "a concurrent claim blocks a pending tab");
+  type(search,"Games studio");
+  assert(!rows(live).length && press(search,"Enter") && el("room-submit").disabled, "search cannot restore a claimed tab");
+  choose(filter,"Games · studio");
+  assert(!rows(live).length && live.querySelector(".tab-empty").textContent.includes("already saved"),
+    "an entirely reserved session does not report a connector failure");
+  rooms.pop(); state();
+  assert(names(live) === "Build", "releasing a sibling leaves the original tab reserved");
+  choose(filter,"All sessions");
   pick(live,"Designer","Games · lab");
   assert(f.terminal_name.value === "Designer-2", "avoids duplicate names across computers");
   fits(dialog,"Add agent");
@@ -211,11 +224,11 @@ async function check(width, theme) {
   click("add-agent");
   el("more-fields").open = true;
   tapSize("agent-terminal");
-  assert(names(pin) === "Designer,Build,Tests" && !selected(pin) && !el("agent-terminal-filter").value &&
+  assert(names(pin) === "Build,Tests" && !selected(pin) && !el("agent-terminal-filter").value &&
     pin.querySelector(".tab-info button").hidden, "agent machine's tabs, no pin by default");
   type(f.name,"helper");
   type(el("agent-terminal-search"),"Games");
-  assert(names(pin) === "Designer,Build", "chat pin searches sessions too");
+  assert(names(pin) === "Build", "chat pin searches sessions and skips claimed tabs");
   pick(pin,"Build","Games");
   click("room-submit");
   const chat = last().payload;
@@ -261,11 +274,13 @@ async function check(width, theme) {
   assert(!el("room-send").disabled && text("send-to") === "To @helper", "chat routing stays independent");
   helper.terminal = "Games";
   room.terminals = [{machine:"studio",session:"Games"}];
+  studio.sessions[0] = row("Games",artist,build,make("9","Docs"));
+  publish(studio,lab);
   state();
   const before = opens().length;
   cards()[2].querySelector(".terminal-link").click();
   assert(el("terminal-picker").open && scope.selectedOptions[0].text === "Games · studio" &&
-    names(link) === "Designer,Build" && !selected(link) && el("save-link").disabled && opens().length === before,
+    names(link) === "Build,Docs" && !selected(link) && el("save-link").disabled && opens().length === before,
     "legacy link requires a tab, never chooses a sibling or adds a session row");
   fits(el("terminal-picker"),"legacy picker");
   tapSize("link-session");
@@ -279,7 +294,7 @@ async function check(width, theme) {
   type(query,"");
   assert(positions() === beforeSearch, "clearing search restores the list in place");
   const writes = sent.length;
-  pick(link,"Designer");
+  pick(link,"Docs");
   assert(!el("save-link").disabled && selected(link).querySelector(".tab-check").getAttribute("aria-hidden") === "true", "checkmark is decorative");
   choose(scope,"Tools · studio");
   click("save-link");

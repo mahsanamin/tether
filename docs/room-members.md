@@ -78,16 +78,24 @@ can mention earlier material. Removing access cannot recall text already read.
 selection from the connector's current `conversations` list. The server
 checks the registered machine and exact key under the room lock. It refuses
 duplicates across rooms and rejects additional fields, including permission,
-provider, executable, text and history choices. The member starts at `latest` with the
-provider's name, plus a numeric suffix if another participant has it.
+provider, executable, text and history choices. The member starts at `latest`.
+The member and any new terminal agent share the verified tab's name.
+Tether replaces runs outside the allowed characters with a hyphen, trims
+outer hyphens and uses the provider name if nothing remains or there is
+no tab. It shortens the name to 32 characters, making room for a suffix
+like `-2` when the name is reserved or taken, ignoring case. The connector
+derives the same alias locally from the verified tab and numeric `slot`.
 
 For **Add agent → From running session**, send `room_session_invite` with
-the open room's `room_id` and the selected `attach`. The server reuses a
-terminal agent in this room with the same machine, terminal and exact tab.
-If the review named a shortcut, include its `agent_id`. A mismatch fails the
-request. Otherwise a verified tab without a matching shortcut gets one in
-the same save. A tabless Codex thread gets only a member. The existing room
-keeps its title, settings, revision and messages.
+the open room's `room_id` and the selected `attach`. An unused verified tab
+gets a shortcut in the same save. A tabless Codex thread gets only a member.
+If any room already has a terminal agent for that tab, the server returns
+`session_in_room`, even after invitation failure or revocation.
+
+Only **Join room** on an existing shortcut includes its `agent_id`.
+It must match the selected room, machine, session and exact tab, with no
+current invitation or membership. The shortcut keeps its ID and name.
+The room keeps its title, settings, revision and messages.
 
 The room, invitation and request receipt are committed together before a
 single `term_session_invite`. Retrying the request returns the receipt without

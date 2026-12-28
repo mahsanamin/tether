@@ -17,6 +17,7 @@ from cli import live_codex, live_sessions
 from cli.live_sessions import Conversation
 from cli.room_client import RoomError, unique_fields, valid_uuid
 from cli.room_member_config import _private_bytes
+from cli.room_member_data import valid_name
 from cli.session_chat import _endpoint
 from server import protocol as P
 
@@ -41,7 +42,9 @@ def origin(reply: dict, url: str) -> str | None:
     return value
 
 
-def _invitation(server: str, kind: str, room: str, mid: str, slot: int = 1) -> str:
+def _invitation(
+    server: str, session: Conversation, room: str, mid: str, slot: int = 1
+) -> str:
     # No titles, paths from the relay, messages, keys, or free-form instructions.
     executable = Path(sys.prefix) / "bin" / "tether-room"
     cli = "tether-room"
@@ -51,7 +54,10 @@ def _invitation(server: str, kind: str, room: str, mid: str, slot: int = 1) -> s
         and executable.is_file()
     ):
         cli = f"'{executable}'"
-    alias = kind if slot == 1 else f"{kind}-{slot}"
+    kind = session.provider
+    alias = P.session_alias(kind, session.tab, slot)
+    if not valid_name(alias):
+        raise ValueError
     return (
         "The owner invited this running session to a Tether room. "
         "Join from this conversation using your existing permissions.\n\n"
@@ -113,7 +119,9 @@ async def _notify(
     [listed] = [s for s in connector.sessions if s["name"] == name and not s["exited"]]
     directory = connector.backend.tab_dirs[name]
     report = await directory.live_report(name, listed["tabs"])
-    fresh = dict(name=name, exited=False, tabs=listed["tabs"], **report)
+    if report.get("tabs") != listed["tabs"]:
+        raise ValueError
+    fresh = dict(name=name, exited=False, **report)
     targets = await asyncio.to_thread(
         live_sessions._targets, connector.backend, [fresh]
     )
@@ -182,7 +190,7 @@ class Catalog:
         if (
             data.keys() - {"slot"} != {"key", "room_id", "member_id"}
             or type(data.get("slot", 1)) is not int
-            or not 1 <= data.get("slot", 1) <= 9999
+            or not 1 <= data.get("slot", 1) <= P.MAX_SESSION_SLOT
             or not P.opaque_id(data["key"])
             or not all(valid_uuid(v) and v == v.lower() for v in (mid, data["room_id"]))
             or mid in self.seen
@@ -203,7 +211,7 @@ class Catalog:
                 session = self.targets[data["key"]]
                 text = _invitation(
                     self.server,
-                    session.provider,
+                    session,
                     data["room_id"],
                     mid,
                     data.get("slot", 1),

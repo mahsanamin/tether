@@ -3,10 +3,10 @@
 // a line that starts with "Work outcome:" or "Work discarded:". Nothing here
 // judges a text, opens or checks a link, saves, sends, or touches the details
 // the owner keeps.
-import { anchor, button, el, node } from "./dom.js?v=85";
-import { byline } from "./conversation.js?v=85";
-import { fragment } from "./links.js?v=85";
-import { blocks, clip, destinations, preview, prose, sender, shorten, splitQuote, spoken } from "./turns.js?v=85";
+import { anchor, button, el, node } from "./dom.js?v=86";
+import { byline } from "./conversation.js?v=86";
+import { fragment } from "./links.js?v=86";
+import { blocks, clip, destinations, preview, prose, sender, shorten, splitQuote, spoken } from "./turns.js?v=86";
 
 const REPORT = /^ {0,3}(?:[-*+•](?: {1,4}|\t))?Work (outcome|discarded):[ \t]*(\S[^\n]*)$/i;
 const QUOTE = /^[ \t]*(?:(?:[-*+•]|\d{1,9}[.)])[ \t]+)*>/;
