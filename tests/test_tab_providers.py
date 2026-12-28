@@ -49,6 +49,16 @@ PANE = dict(
     ("command", "statuses", "expected"),
     [
         ("claude", [CLAUDE], "claude"),
+        (
+            "claude",
+            [dict(CLAUDE, id="a"), dict(CLAUDE, id=None), dict(CLAUDE, id="b")],
+            "claude",
+        ),
+        ("bash", [CODEX, dict(CODEX, id="worker")], "codex"),
+        ("claude", [CLAUDE, dict(CODEX, id="worker")], None),
+        ("claude", [CLAUDE, CLAUDE], None),
+        ("claude", [dict(CLAUDE, id="a"), dict(CLAUDE, id="b")], None),
+        ("claude", [CLAUDE, None], None),
         ("/opt/bin/claude --resume private", [], "claude"),
         ("codex --model private", [], "codex"),
         ("/bin/bash -c private", [CODEX], "codex"),
