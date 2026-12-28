@@ -475,7 +475,7 @@ input for that stream.
 | direction | type | payload | meaning |
 |---|---|---|---|
 | connector to server | `term_register` | `{ token, machine, backend?, create?, create_tabs?, manage?, photos?, terminal_files?, room_tabs?, transport?, projects?, providers?, provider_status?, agent_options?, claude_profiles?, pair_id?, pair_ticket? }` | the connector uses the routine token rule. `create`, `create_tabs`, `manage`, `photos` and `room_tabs` are separate offers |
-| connector to server | `term_sessions` | `{ sessions[], error?, managed_request?, tab_request? }` | each session has `{ name, tabs[], exited, created, manage_id?, room_tabs?, session_tabs?, tab_reasons? }`. Management and tab creation results follow their tagged lists |
+| connector to server | `term_sessions` | `{ sessions[], error?, managed_request?, tab_request? }` | each session has `{ name, tabs[], exited, created, manage_id?, room_tabs?, session_tabs?, tab_reasons?, tab_providers? }`. Management and tab creation results follow their tagged lists |
 | connector to server | `term_output` | `{ stream, data }` | bytes from an attached session |
 | connector to server | `term_closed` | `{ stream, reason? }` | the attachment ended |
 | connector to server | `term_created` | `{ request, session }` | a new session is running and listed |
@@ -794,7 +794,9 @@ and unlink protocol remains available to older clients.
 
 The action in the Terminals list and viewer matches open rooms by exact
 machine and session across agent pins, shared links and `live_source`.
-It opens a sole match or asks which room to enter. Only a saved agent
+In a standalone viewer scoped to a tab, room entry and Join chat require
+the same tab ID and name. Session links and other tabs cannot match.
+Tether opens a sole match or asks which room to enter. Only a saved agent
 tab on that pair can open a scoped stream. Without a room, the action
 uses the sole verified tab or asks which verified tab to use, then sends
 one `room_create` with purpose `live` and a terminal agent. An empty
@@ -813,6 +815,24 @@ Only single selectable terminal panes in unambiguous, unsynchronized tabs
 qualify. Renames, missing tabs, disconnected machines, stale or incomplete
 reports, replacement sockets and unsupported versions never fall back to
 a whole session.
+
+With `room_tabs` negotiated, an optional session field `tab_providers`
+maps verified room tab IDs to `"claude"` or `"codex"`. The relay drops
+unknown values and unmatched IDs. When `session_tabs` is present the same
+address must appear there too. SSH forwards the same session report.
+The map is a display hint for Join chat, separate from tab addresses,
+stored agents and the machine's managed provider capabilities.
+
+On Zellij 0.46.1 and 0.46.2 the connector checks the live tab and pane
+lists against the verified socket and target. It recognizes the current
+`pane_command` executable or a single supported
+[`program_status` app](https://github.com/zellij-org/zellij/blob/v0.46.2/zellij-utils/src/attention.rs),
+including an app running under a shell. Conflicting or uncertain evidence
+leaves the choice manual. Titles, shell arguments and terminal contents
+never identify an app. Commands, paths and raw statuses stay local.
+A missing hint on a later report clears the automatic selection. An
+explicit choice survives refreshes for that tab. Older peers can omit
+the map. The owner still issues the invitation explicitly.
 
 The relay validates the current listing and the connector validates the
 live socket again. `term_open_tab` and `term_attach_tab` are distinct from
