@@ -1,8 +1,9 @@
 // The agent chooser: which machine, coding agent and project, and how the agent
 // looks. It reads what connectors report and builds one request. It never starts
 // anything, and it never moves a choice the user made to something else.
-import { el, node } from "./dom.js?v=91";
-import { createIdentity, needsIdentity, providerMark } from "./identity.js?v=91";
+import { liveSessions } from "./room-tabs.js?v=92";
+import { el, node, options } from "./dom.js?v=92";
+import { createIdentity, needsIdentity, providerMark } from "./identity.js?v=92";
 
 // Keep a command flag such as --project on one line.
 const phrase = text => text.split(/(--[a-z-]+)/).map((part, i) => i % 2 ? node("span", part, "flag") : part);
@@ -558,7 +559,49 @@ export function createChooser(form, ctx) {
     const labels = ["Model", !fields.start_from.disabled && "history"];
     el("more-summary").textContent = set.length ? set.join(" · ") : labels.filter(Boolean).join(", ");
   }
+  const destination = el("agent-destination");
+  let host, session, sessionMissing;
+  function destinations() {
+    const editing = mode === "edit";
+    const m = editing ? machines.find(item => item.name === target.machine) : machine();
+    const preferred = ctx.tabSession();
+    const enabled = m?.agent_tabs === true;
+    const saved = editing && target.zellij_session;
+    if (host !== m?.name) {
+      host = m?.name;
+      session = editing ? saved || "" : enabled && preferred?.machine === host ? preferred.session : "";
+    }
+    const names = enabled ? liveSessions(m, ctx.isProgress)
+      .filter(s => s.session_tabs?.length && s.tabs?.length < 50).map(s => s.name)
+      .filter(name => /^[A-Za-z0-9._][A-Za-z0-9._-]{0,127}$/.test(name)
+        && ![".", "..", "help", "options", "web_server_bus"].includes(name)
+        && m.sessions.filter(s => s.name === name).length === 1) : [];
+    sessionMissing = !!session && !names.includes(session);
+    const choices = names.map(name => [name, name]);
+    if (sessionMissing) choices.push([session, session + " (unavailable)"]);
+    choices.push(["", "Temporary session per message"]);
+    const key = JSON.stringify(choices);
+    if (destination.dataset.choices !== key) {
+      options(destination, choices, session);
+      destination.dataset.choices = key;
+    }
+    destination.value = session;
+    const box = el("destination-field");
+    box.hidden = !(enabled || session || saved) || !!(editing && target.terminal && !saved);
+    el("destination-note").textContent = sessionMissing ? "Reconnect this session or choose another."
+      : session && saved === session && target.tab ? "Progress tab · " + target.tab.name
+      : session ? "New progress tab · " + (editing ? target.name : fields.name.value.trim() || "Agent name") + ". Anyone in this session can see the output."
+      : names.length ? "Choose a session to keep a dedicated progress tab." : "No live Zellij sessions on this machine.";
+    if (!editing) el("agent-kind-note").hidden = !box.hidden || el("agent-fields").hidden;
+  }
+  destination.onchange = () => {
+    touched = true;
+    session = destination.value;
+    if (mode !== "edit") readOnly("Zellij session");
+    draw();
+  };
   function draw() {
+    destinations();
     if (mode === "edit") pin.refresh();
     else {
       const m = machine();
@@ -662,6 +705,8 @@ export function createChooser(form, ctx) {
     // another room (away) starts read only, with new messages only.
     open(next, agent, away = false) {
       mode = next;
+      host = null;
+      (mode === "edit" ? el("identity-fields") : el("provider-field")).before(el("destination-field"));
       borrowed = away;
       target = agent || null;
       notice = profile = last = suggested = "";
@@ -691,7 +736,7 @@ export function createChooser(form, ctx) {
       permissionNote();
       draw();
     },
-    close() { mode = ""; },
+    close() { mode = ""; el("destination-field").hidden = true; },
     defaultName() {
       if (!fields.name.value && !suggested) suggestName();
     },
@@ -757,9 +802,11 @@ export function createChooser(form, ctx) {
     },
     // Room data changed: names, history and sessions in the form follow it.
     refresh() { if (mode) draw(); },
+    hasDestination: () => !el("destination-field").hidden,
     notice: () => notice,
     // What stops this form from being saved, or an empty string.
     problem() {
+      if (sessionMissing && (mode !== "edit" || session !== target.zellij_session)) return "Choose an available Zellij session.";
       if (!ctx.identity() && needsIdentity(appearanceChanges())) {
         return "This server cannot save the new color or icon. Restore the previous choices or update Tether.";
       }
@@ -801,6 +848,7 @@ export function createChooser(form, ctx) {
         name: fields.name.value, machine: fields.machine.value, project: fields.project.value,
         provider: provider(), model: fields.model.value.trim(), permission: fields.permission.value,
       };
+      if (session) data.zellij_session = session;
       const text = role(), m = machine();
       if (m?.agent_options === true) {
         if (text) data.role = text;
@@ -818,7 +866,8 @@ export function createChooser(form, ctx) {
     changes() {
       const text = role(), data = appearanceChanges();
       if (text !== (target.role || "")) data.role = text;
-      if (pin.changed()) Object.assign(data, pin.pin());
+      if (session !== (target.zellij_session || "")) data.zellij_session = session;
+      else if (pin.changed()) Object.assign(data, pin.pin());
       return Object.keys(data).length ? data : null;
     },
     supported,

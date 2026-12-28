@@ -62,6 +62,11 @@ PAIR_ERROR = "pair_error"
 # connector -> server
 TERM_REGISTER = "term_register"
 TERM_SESSIONS = "term_sessions"
+# A connector reports its private display request IDs with its session list.
+# These are independent of both chat run IDs and public tab IDs.
+ROOM_TAB_CREATE = "room_tab_create"
+ROOM_TAB_RELEASE = "room_tab_release"
+ROOM_TAB_FAILED = "room_tab_failed"
 TERM_SESSION_RESULT = "term_session_result"
 TERM_TAB_READY = "term_tab_ready"
 TERM_TAB_CREATED = "term_tab_created"  # also server -> UI
@@ -127,6 +132,27 @@ def opaque_id(value: object) -> bool:
     return isinstance(value, str) and REQUEST_RE.fullmatch(value) is not None
 
 
+def tab_session(name: object) -> bool:
+    return bool(
+        isinstance(name, str)
+        and re.fullmatch(r"[A-Za-z0-9._][A-Za-z0-9._-]{0,127}", name)
+        and name not in (".", "..", "help", "options", "web_server_bus")
+        and not PROGRESS_RE.fullmatch(name)
+    )
+
+
+def agent_tab_name(name: str, titles: list[str]) -> str:
+    """Choose a new title. A title is never proof of display ownership."""
+    base = "agent" + name if name.startswith("-") else name
+    taken = {title.casefold() for title in titles}
+    title = base
+    slot = 1
+    while title.casefold() in taken:
+        slot += 1
+        title = f"{base}-{slot}"
+    return title
+
+
 def valid_create_tab(p: dict) -> bool:
     """Only a live stream can request a shell tab. No name, path or command."""
     return (
@@ -135,11 +161,7 @@ def valid_create_tab(p: dict) -> bool:
         and opaque_id(p["stream"])
         and isinstance(p["machine"], str)
         and re.fullmatch(r"[A-Za-z0-9._-]{1,64}", p["machine"]) is not None
-        and isinstance(p["session"], str)
-        and re.fullmatch(r"[A-Za-z0-9._][A-Za-z0-9._-]{0,127}", p["session"])
-        is not None
-        and p["session"] not in (".", "..", "help", "options", "web_server_bus")
-        and not PROGRESS_RE.fullmatch(p["session"])
+        and tab_session(p["session"])
     )
 
 

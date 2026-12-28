@@ -1,5 +1,5 @@
 // Only a live address from the connector can become a room agent or pin.
-import { button, node, options } from "./dom.js?v=91";
+import { button, node, options } from "./dom.js?v=92";
 
 export const sameTab = (a, b) => !!a && !!b && a.id === b.id && a.name === b.name;
 const pair = t => JSON.stringify([t.machine, t.session]);
@@ -25,8 +25,8 @@ export const selectedSession = (filter, sessions) => sessions.find(s => pair(s) 
 // Only a saved tab supplies a default. An agent's session is its temporary
 // progress display, and live_source can refer to a long gone session.
 export function firstTabSession(room) {
-  const agent = room?.agents.find(a => a.terminal && a.tab?.id);
-  return agent && { machine: agent.machine, session: agent.terminal };
+  const agent = room?.agents.find(a => a.zellij_session || (a.terminal && a.tab?.id));
+  return agent && { machine: agent.machine, session: agent.zellij_session || agent.terminal };
 }
 
 // A terminal agent reserves its exact tab, with or without chat. A chat
@@ -34,7 +34,7 @@ export function firstTabSession(room) {
 export function claimedTabs(rooms) {
   const taken = new Set();
   for (const r of rooms) for (const a of r.agents) {
-    if (a.kind === "terminal" && a.tab) taken.add(tabKey(a));
+    if ((a.kind === "terminal" || a.zellij_session) && a.tab) taken.add(tabKey(a));
   }
   return taken;
 }

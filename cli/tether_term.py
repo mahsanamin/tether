@@ -53,6 +53,7 @@ from websockets.exceptions import InvalidStatus
 from websockets.headers import build_authorization_basic
 
 from cli import live_invite, zellij_focus, zellij_new_tab
+from cli.agent_tabs import Displays
 from cli.prompt_socket import PromptSocket, check_directory
 from cli.terminal_identity import Instance, count_created, socket_directory, socket_root
 from cli.terminal_photos import Receiver
@@ -296,6 +297,15 @@ class Zellij:
             return ""
         return "" if proc.returncode else out.decode(errors="replace")
 
+    async def detect(self) -> Directory | None:
+        if not self.detected:
+            with contextlib.suppress(OSError):
+                self.directory = Directory.detect(
+                    await self._run("--version"), await self._run("setup", "--check")
+                )
+            self.detected = True
+        return self.directory
+
     async def sessions(self) -> tuple[list[dict], str | None]:
         if not self.binary:
             return [], "zellij is not installed on this machine"
@@ -303,12 +313,7 @@ class Zellij:
             sessions = await self._listed()
         except (OSError, TimeoutError):
             return [], "Could not list Zellij sessions on this computer."
-        if not self.detected:
-            with contextlib.suppress(OSError):
-                self.directory = Directory.detect(
-                    await self._run("--version"), await self._run("setup", "--check")
-                )
-            self.detected = True
+        await self.detect()
         self.tab_dirs = (
             await asyncio.to_thread(self.directory.bind, sessions)
             if self.directory
@@ -568,6 +573,8 @@ class Connector:
         self.allow_create = allow_create
         self.allow_tabs = (allow_tabs or allow_create) and bool(backend.binary)
         self.create_tabs = False
+        self.agent_tabs = False
+        self.displays = Displays(self)
         self.creating_tab = False
         self.tab_requests: set[str] = set()
         self.allow_manage = allow_manage and allow_create and bool(backend.binary)
@@ -592,6 +599,7 @@ class Connector:
                 self._room_event,
                 zellij=backend.binary,
                 claude_profiles=claude_profiles,
+                open_display=self.displays.open,
             )
 
     async def _room_event(self, type_: str, payload: dict) -> None:
@@ -632,6 +640,8 @@ class Connector:
         *,
         tab_request: str | None = None,
     ) -> None:
+        if self.agent_tabs:
+            await self.displays.inventory()
         for item in sessions:
             item.pop("manage_id", None)
             if not self.room_tabs or err:
@@ -653,9 +663,11 @@ class Connector:
                 del self.backend.owned[name]
         # A large number of long tab names can exceed the SSH line limit.
         # Omit whole sets of tabs, never part of a potentially ambiguous list.
+        displays = self.displays.ids if self.agent_tabs else {}
+        limit = MAX_LIST_BYTES - len(json.dumps(displays))
         encoded = json.dumps(sessions, sort_keys=True)
-        if len(encoded) > MAX_LIST_BYTES:
-            excess = len(encoded) - MAX_LIST_BYTES
+        if len(encoded) > limit:
+            excess = len(encoded) - limit
             for item in reversed(sessions):
                 if excess <= 0:
                     break
@@ -677,14 +689,16 @@ class Connector:
                 # editor can arrive between two otherwise identical polls.
                 self.published = None
         catalog = (
-            self.catalog.public(sessions, MAX_LIST_BYTES - len(encoded))
+            self.catalog.public(sessions, limit - len(encoded))
             if self.catalog and not err
             else []
         )
-        snapshot = (encoded, err, catalog)
+        snapshot = (encoded, err, catalog, displays.copy())
         if request or tab_request or snapshot != self.published:
             self.published = snapshot
             payload = {"sessions": sessions, "error": err}
+            if self.agent_tabs:
+                payload["agent_displays"] = displays
             if self.catalog:
                 payload["conversations"] = catalog
             if request:
@@ -770,6 +784,17 @@ class Connector:
             return None
         return att
 
+    async def publish_tab(
+        self, session: str, report: dict, *, request: str | None = None
+    ) -> None:
+        sessions = [s.copy() for s in self.sessions]
+        [row] = [s for s in sessions if s["name"] == session]
+        row.pop("room_tabs", None)
+        row.pop("tab_providers", None)
+        row.pop("tab_reasons", None)
+        row.update(report)
+        await self._snapshot(sessions, None, tab_request=request)
+
     async def _create_tab(self, p: dict, att: Attachment | TabAttachment) -> None:
         def live() -> bool:
             return self._tab_origin(p) is att
@@ -791,13 +816,7 @@ class Connector:
                 code = "unconfirmed"
                 if not live():
                     raise zellij_new_tab.Unconfirmed
-                sessions = [s.copy() for s in self.sessions]
-                [row] = [s for s in sessions if s["name"] == att.session]
-                row.pop("room_tabs", None)
-                row.pop("tab_providers", None)
-                row.pop("tab_reasons", None)
-                row.update(report)
-                await self._snapshot(sessions, None, tab_request=p["request"])
+                await self.publish_tab(att.session, report, request=p["request"])
                 if not live() or not self._listed_tab(att.session, tab, True):
                     raise zellij_new_tab.Unconfirmed
         except (zellij_new_tab.Unconfirmed, TimeoutError):
@@ -1083,6 +1102,10 @@ class Connector:
                 return
         if t in ("room_run", "room_cancel") and self.runner:
             await self.runner.handle(frame)
+        elif t == P.ROOM_TAB_CREATE:
+            await self.displays.create(p)
+        elif t == P.ROOM_TAB_RELEASE and self.agent_tabs:
+            await self.displays.release(p)
         elif t == P.TERM_SESSION_INVITE and self.catalog:
             self.catalog.invite(p)
         elif t == P.TERM_PHOTO:
@@ -1154,6 +1177,7 @@ class Connector:
                     standalone=standalone,
                 )
                 att.tab_source = source
+                att.progress = self.displays.owns(att.tab)
                 self.streams[sid] = att
                 self.senders[sid] = asyncio.create_task(
                     self._watch_tab(sid, att, names)
@@ -1229,6 +1253,12 @@ class Connector:
 
     async def serve(self, ws, *, stdio: bool = False) -> None:
         offer_tabs = self.allow_tabs and (not stdio or self.allow_create)
+        offer_displays = (
+            offer_tabs
+            and not stdio
+            and self.runner is not None
+            and await self.displays.supported()
+        )
         await ws.send(
             json.dumps(
                 {
@@ -1252,6 +1282,7 @@ class Connector:
                         else [],
                         "create": self.allow_create and bool(self.backend.binary),
                         "create_tabs": offer_tabs,
+                        **({"agent_tabs": True} if offer_displays else {}),
                         "manage": self.allow_manage,
                     },
                 }
@@ -1281,6 +1312,9 @@ class Connector:
         self.create_tabs = (
             offer_tabs and self.room_tabs and reply.get("create_tabs") is True
         )
+        self.agent_tabs = (
+            self.create_tabs and offer_displays and reply.get("agent_tabs") is True
+        )
         if self.room_tabs and reply.get("session_catalog") is True:
             if origin := live_invite.origin(reply, "" if stdio else self.url):
                 self.catalog = live_invite.Catalog(self, origin)
@@ -1300,6 +1334,8 @@ class Connector:
             self.photos.files = False
             self.room_tabs = False
             self.create_tabs = False
+            self.agent_tabs = False
+            self.displays.ids.clear()
             self.photos.clear()
             tasks = [t for t in (poller, self.creating, self.managing) if t]
             if self.catalog:

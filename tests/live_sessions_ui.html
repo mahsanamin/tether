@@ -198,6 +198,28 @@ async function check(width, theme) {
     assert(shown("session-catalog") && !shown("session-field") && !shown("agent-fields") &&
       !shown("room-submit") && !shown("start-field"), "search for chat without room creation or a tab form");
   };
+  machine.agent_tabs = true;
+  for (const item of machine.sessions) item.session_tabs = item.room_tabs;
+  publish();
+  if (width <= 1100 && el("toggle-agents").getAttribute("aria-expanded") !== "true") click("toggle-agents");
+  click("add-agent");
+  const destination = el("agent-destination");
+  assert(shown("destination-field") && destination.value === "checkout" && !shown("agent-terminal")
+    && [...destination.options].map(o => o.value).join() === "games,checkout,", "new agents choose a session, never a tab");
+  input(el("agent-permission"), "workspace-write", "change");
+  input(destination, "games", "change");
+  assert(el("agent-permission").value === "read-only", "a different destination resets write access");
+  machine.sessions[0].exited = true; publish();
+  assert(destination.value === "games" && el("room-submit").disabled, "lost destination cannot silently switch sessions");
+  machine.sessions[0].exited = false; publish();
+  input(el("agent-name"), "Architect");
+  click("room-submit");
+  const freshTabRequest = last();
+  assert(last().type === "room_agent_add" && last().payload.zellij_session === "games"
+    && !last().payload.tab && !last().payload.terminal, "request a fresh tab on the selected session");
+  receive("room_error",{request_id:last().payload.request_id,code:"terminal_unavailable",message:"Unavailable"});
+  click("room-cancel");
+  delete machine.agent_tabs; publish();
   const count = mutations().length;
   // The saved tab is reserved. One other conversation belongs to this
   // session, and a different machine has a Zellij session with the same name.
@@ -306,7 +328,10 @@ async function check(width, theme) {
   assert(text("room-attachment").includes("Message @MainSession") && text("send-to") === "To @MainSession", "joined session is the chat recipient");
   el("room-attachment").querySelector("button").click();
   assert(doc.activeElement === el("draft"), "Message focuses the composer");
-  input(el("draft"),"Check the discounts"); click("room-send");
+  input(el("draft"),"Check the discounts");
+  assert(w.sessionStorage.getItem("tether-recipient:" + second.id) === added.id,
+    "only the selected identity is saved for reloading this room");
+  click("room-send");
   assert(last().type === "room_member_message" && last().payload.room_id === second.id && last().payload.member_id === added.id &&
     last().payload.text === "Check the discounts", "send to the joined member in the original room");
   const now = Date.now(), owner = {author:"You",author_kind:"owner",author_id:"owner",agent_id:null};
@@ -401,7 +426,7 @@ async function check(width, theme) {
   assert(shown("session-field") && !shown("session-catalog") && text("session-note").includes("does not invite"),
     "a tab on an older connector is a separate terminal-only choice");
   click("room-cancel");
-  assert(!sent.some(f => /^(term_(open|input|typing|attach)|room_(send|run|agent))/.test(f.type)), "no terminal input, managed runs or attachment");
+  assert(!sent.some(f => f !== freshTabRequest && /^(term_(open|input|typing|attach)|room_(send|run|agent))/.test(f.type)), "no terminal input, managed runs or attachment");
   second.messages.push(post(added, 16 * 60000)); state();
   assert(!shown("room-activity"), "old unanswered history stays quiet");
   second.messages.push(post(added)); state();

@@ -54,6 +54,7 @@ OPTIONAL_AGENT = {
     "start_from",
     "terminal",
     "tab",
+    "zellij_session",
 }
 RESERVED = ("you", "owner", "human", "user", "system")
 MAX_MEMBERS = 32
@@ -310,6 +311,11 @@ async def owner_retry(
                 choice.get(key, "recent" if key == "start_from" else "")
                 != (agent.get(key) or "")
                 for key in REQUIRED_AGENT | OPTIONAL_AGENT
+                if not (
+                    key in ("terminal", "tab")
+                    and agent.get("zellij_session")
+                    and key not in choice
+                )
             )
         ):
             raise stale
