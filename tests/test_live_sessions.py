@@ -51,7 +51,8 @@ def connector():
     backend = Zellij("/test/zellij")
     backend.sessions = AsyncMock(return_value=([SESSION.copy()], None))
     backend.tab_dirs["team"] = SimpleNamespace(
-        live_report=AsyncMock(return_value=TABS),
+        # The real report always repeats the tab names.
+        live_report=AsyncMock(return_value=dict(TABS, tabs=["Review"])),
         targets=lambda name, tabs: [SimpleNamespace(tab=TAB, pane=0)],
     )
     client = Connector("wss://example.test:4443/ws/terminal", "office", backend)

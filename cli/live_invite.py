@@ -113,7 +113,7 @@ async def _notify(
     [listed] = [s for s in connector.sessions if s["name"] == name and not s["exited"]]
     directory = connector.backend.tab_dirs[name]
     report = await directory.live_report(name, listed["tabs"])
-    fresh = dict(name=name, exited=False, tabs=listed["tabs"], **report)
+    fresh = dict(report, name=name, exited=False, tabs=listed["tabs"])
     targets = await asyncio.to_thread(
         live_sessions._targets, connector.backend, [fresh]
     )
