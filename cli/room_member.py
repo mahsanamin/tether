@@ -79,7 +79,7 @@ class Member:
                 and action == "room_join"
                 and payload.get("code") == "join_pending"
             ):
-                raise PairingRequired("Check the code in Join chat.")
+                raise PairingRequired("Check the code in Join room.")
             raise RoomError(
                 REFUSALS.get(payload.get("code"), "Member request refused.")
             )

@@ -1,0 +1,184 @@
+// The key resolves only on the connector that advertised this conversation.
+// Never select a replacement by provider, name, folder, or terminal alone.
+import { providerName } from "./agents.js?v=83";
+import { button, el, node, options } from "./dom.js?v=83";
+import { sameTab } from "./room-tabs.js?v=83";
+
+const matchesTab = (s, t) => s.machine === t.machine && s.terminal === t.session && sameTab(s.tab, t.tab);
+const location = s => s.tab ? s.terminal + " / " + s.tab.name + " / pane " + s.pane : "No verified terminal";
+const label = n => n + (n === 1 ? " session" : " sessions");
+const active = { idle: "Idle", busy: "Busy", unknown: "Activity unknown" };
+
+function belongs(s, rooms) {
+  return rooms.some(r => r.members?.some(m => m.attachment?.id === s.id ||
+    m.terminal_agent_id && r.agents.some(a => a.id === m.terminal_agent_id &&
+      matchesTab(s, { machine: a.machine, session: a.terminal, tab: a.tab }))));
+}
+
+export function createSessionCatalog(form, ctx) {
+  const modal = el("room-modal"), title = form.elements.title, list = el("catalog-results");
+  const search = el("catalog-search"), machine = el("catalog-machine"), refresh = el("catalog-refresh");
+  let selected, existing, snapshot, hosts, refreshing = false;
+  const supported = () => ctx.supports("room_attach_session");
+  const on = () => form.elements.start.value === "attach";
+  const rows = () => ctx.hosts().flatMap(m => {
+    if (m.error || m.reported === false || !Array.isArray(m.conversations)) return [];
+    return m.conversations.filter(s => !s.tab || m.sessions.some(t => t.name === s.terminal &&
+      !t.changing && !t.exited && !ctx.isProgress(m.name, t.name) && t.room_tabs?.some(tab => sameTab(tab, s.tab))))
+      .map(s => ({ ...s, machine: m.name }));
+  });
+  function forTab(t) {
+    if (!supported()) return;
+    const found = rows().filter(s => matchesTab(s, t));
+    if (found.length === 1) return found[0];
+  }
+  function problem() {
+    if (!on()) return "";
+    if (!supported()) return "Update the Tether server to attach a running session.";
+    if (!selected) return "";
+    const s = rows().find(s => s.machine === selected.machine && s.key === selected.key);
+    if (!s || s.id !== selected.id || s.provider !== selected.provider ||
+        (selected.tab && (!matchesTab(s, { ...selected, session: selected.terminal }) || s.pane !== selected.pane))) {
+      return "This session changed or went offline. Choose it again.";
+    }
+    if (belongs(s, ctx.rooms())) return "This session already has a room invitation or membership.";
+    if (existing) {
+      const r = ctx.rooms().find(r => r.id === existing.room_id);
+      const a = r?.agents.find(a => a.id === existing.agent_id);
+      if (!ctx.isOpen(r) || r.title !== existing.title || a?.kind !== "terminal" ||
+          !matchesTab(s, { machine: a.machine, session: a.terminal, tab: a.tab })) {
+        return "The room or its saved tab changed. Close this window and check the room.";
+      }
+    }
+    return "";
+  }
+  function review(s, prior) {
+    selected = s;
+    existing = prior;
+    title.value = prior?.title || s.name.slice(0, title.maxLength);
+    const facts = [["Session", s.name], ["Machine", s.machine], ["Folder", s.folder || "Unknown"],
+      ["Terminal", location(s)], ["Provider", providerName(s.provider)], ["Session ID", s.id]];
+    el("session-facts").replaceChildren(...facts.map(([name, value]) => {
+      const pair = node("div");
+      pair.append(node("dt", name), node("dd", value));
+      return pair;
+    }));
+  }
+  function focus() {
+    modal.scrollTop = 0;
+    const narrow = matchMedia("(max-width: 640px)").matches;
+    const target = selected ? (existing || narrow ? el("review-heading") : title)
+      : narrow ? form.querySelector('[name=start][value=attach]') : search;
+    target.focus({ preventScroll: true });
+  }
+  function card(s) {
+    const item = node("article", null, "catalog-card"), info = node("div");
+    const app = node("span", providerName(s.provider), "catalog-provider");
+    const activity = node("div", null, "catalog-activity");
+    activity.append(app, node("span", active[s.status], "state " + s.status));
+    if (s.updated) {
+      const date = new Date(s.updated * 1000);
+      const updated = node("time", "Updated " + ctx.when(date));
+      updated.dateTime = date.toISOString();
+      updated.title = date.toLocaleString();
+      activity.append(updated);
+    }
+    const details = node("div", null, "catalog-place");
+    details.append(node("strong", s.machine), s.folder ? " · " + s.folder : "");
+    const id = node("span", "ID " + s.id.slice(0, 10), "catalog-id");
+    id.title = s.id;
+    info.append(node("h3", s.name), activity, details, node("div", location(s), "catalog-place"), id);
+    const choose = button("Choose session", () => {
+      if (!choose.isConnected || !modal.open || !on() || selected || ctx.locked()) return;
+      review(s);
+      ctx.changed();
+      focus();
+    });
+    choose.value = s.key;
+    choose.setAttribute("aria-label", "Choose session " + s.name + " on " + s.machine + " " + s.id.slice(0, 10));
+    item.append(info, choose);
+    return item;
+  }
+  function draw() {
+    const names = ctx.hosts().map(m => m.name);
+    if (hosts !== JSON.stringify(names)) {
+      const selected = machine.value;
+      const pairs = names.map(n => [n, n]);
+      if (selected && !names.includes(selected)) pairs.push([selected, selected + " (offline)"]);
+      options(machine, [["", "All machines"], ...pairs], selected);
+      hosts = JSON.stringify(names);
+    }
+    const all = rows().filter(s => !machine.value || s.machine === machine.value);
+    const available = all.filter(s => !belongs(s, ctx.rooms()));
+    const excluded = all.length - available.length;
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const results = available.filter(s => {
+      const text = [s.name, providerName(s.provider), s.folder, s.machine, s.id, location(s)].join(" ").toLowerCase();
+      return words.every(word => text.includes(word));
+    }).sort((a, b) => b.updated - a.updated || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    const waiting = ctx.hosts().some(m => m.reported === false);
+    const empty = !ctx.online() ? "Waiting for a connection…" : waiting && !all.length ? "Looking for running sessions…"
+      : available.length ? "No matching sessions. Try a different search or machine."
+      : excluded ? "All running sessions here already have a room."
+      : !names.length ? "Connect a machine to list its running sessions."
+      : "No verified sessions here. Check the connector and the running Claude or Codex session.";
+    const next = JSON.stringify([results, excluded, empty, refreshing, ctx.locked()]);
+    if (snapshot === next) return;
+    snapshot = next;
+    const before = list.contains(document.activeElement) && document.activeElement.value;
+    refresh.disabled = !ctx.online() || refreshing;
+    refresh.textContent = refreshing ? "Refreshing…" : "Refresh";
+    el("catalog-count").textContent = label(results.length);
+    el("catalog-excluded").textContent = !excluded ? "" : label(excluded) + " already in a room " + (excluded === 1 ? "is" : "are") + " hidden.";
+    el("catalog-empty").hidden = !!results.length;
+    el("catalog-empty").textContent = empty;
+    list.replaceChildren(...results.map(card));
+    if (before) ([...list.querySelectorAll("button")].find(b => b.value === before) || search).focus({ preventScroll: true });
+  }
+  search.oninput = draw;
+  search.onkeydown = e => { if (e.key === "Enter") e.preventDefault(); };
+  machine.onchange = draw;
+  refresh.onclick = () => {
+    if (!ctx.online() || refreshing) return;
+    refreshing = true;
+    draw();
+    ctx.refreshCatalog();
+  };
+  el("session-back").onclick = () => {
+    if (existing || ctx.locked()) return;
+    selected = null;
+    title.value = "";
+    ctx.changed();
+    focus();
+  };
+  return {
+    on, supported, problem, forTab, focus,
+    open(t) {
+      selected = existing = snapshot = hosts = null;
+      refreshing = false;
+      search.value = machine.value = "";
+      if (supported()) form.elements.start.value = "attach";
+      if (t) review(t.conversation, t.existing);
+    },
+    reported() { refreshing = false; },
+    layout(creating) {
+      const show = creating && on(), review = show && !!selected;
+      modal.toggleAttribute("data-catalog", creating && (supported() || on()));
+      modal.toggleAttribute("data-attaching", show);
+      title.readOnly = !!(show && existing);
+      el("session-catalog").hidden = el("session-catalog").disabled = !show || review;
+      el("session-review").hidden = el("review-session").hidden = !review;
+      el("session-back").hidden = !!existing;
+      el("room-submit").hidden = show && !review;
+      if (creating) el("modal-heading").textContent = show && existing ? "Join room" : supported() ? "Create a room" : "Create room";
+      if (show && !review) draw();
+    },
+    savedRoom: () => on() && existing,
+    selecting: () => on() && !selected,
+    body() {
+      const attach = { machine: selected.machine, key: selected.key };
+      return existing ? { room_id: existing.room_id, agent_id: existing.agent_id, attach }
+        : { title: title.value.trim(), attach };
+    },
+  };
+}

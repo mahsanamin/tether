@@ -1,7 +1,7 @@
 # Rooms and SSH
 
 A room can have **chat agents** that answer messages, **terminal agents**
-that open an existing Zellij tab, and [running sessions](#join-chat-from-a-running-session)
+that open an existing Zellij tab, and [running sessions](#join-room-from-a-running-session)
 that join chat. A connector starts a coding CLI only for a managed chat
 agent's turn. Use a separate room for each
 trust boundary. Providers can receive recent messages from other agents
@@ -478,12 +478,13 @@ without `--allow-manage-terminals` to leave only creation enabled.
 
 Use the button beside a running session or in its viewer. Tether checks
 the computer and session together. If you chose a specific tab in the
-viewer, **Open room**, **Create room** and **Join chat** use only that tab.
+viewer, **Open room**, **Create room** and **Join room** use only that tab.
 Return to the session list to see rooms for other tabs.
 
 - **Open room** takes you to the one open room that uses this session. If it has a saved agent tab for this session, the tab opens view only. If several agents have tabs here, choose one.
 - **Choose room** lists each matching open room once. Choose the room you want. Closed and archived rooms stay in history.
-- **Create room** saves a room with the session's one verified tab and opens it view only. If there are several verified tabs, choose one. The room title includes the session and tab, such as `build · Codex`. A matching name or a label like `Tab #1` leaves just the session name. The agent name comes from the tab.
+- **Create room** opens review when Tether can identify the running conversation. For an ordinary terminal it saves the verified tab and opens it view only. If several tabs are available, choose one first.
+- **Join room** lets a verified conversation join its saved room or opens review for a new one. After it joins, use **Message**.
 - **Room help** explains why the session has no [verified tab](#when-a-tab-is-unavailable). A name in the session preview alone cannot identify a tab.
 
 A room can still open from its original session or an old shared link.
@@ -492,22 +493,32 @@ that has changed stays unavailable until you check and update it.
 
 ## Create a room
 
-Choose **New room** and pick one of five starting points. The heading and
-choices stay in place as you switch. The form keeps your draft and model
-choice. Scroll inside the dialog for longer forms. The actions stay at the
-bottom.
+Choose **New room**. With [owner authentication](room-members.md#before-inviting-a-session)
+the first choice is **Running session**. Search by conversation name,
+folder, computer, terminal, tab or displayed session ID. Filter by machine
+or choose **Refresh** to check the latest reports. Sessions with a current
+invitation or membership are hidden. A terminal shortcut by itself stays
+eligible for chat.
+
+Select **Choose session** and check the details. You can edit the suggested
+room title or **Choose another session**. Selecting **Create room and attach
+session** saves the room and invites that conversation. [Check its join
+status](#join-room-from-a-running-session) before sending a message. If the
+target changes, choose it again. A similar name or folder cannot replace it.
+
+Other starting points are available in the same dialog.
 
 - **Empty room** needs only a title and no machine. Add agents whenever you are ready.
 - **Room with an agent** suggests a title from the project and agent name. You can edit both names. Once you type your own title, changing the project or agent leaves it alone.
-- **Task** starts with what needs to be done, and can keep a source link.
+- **New task** starts with what needs to be done, and can keep a source link.
 - **Research** starts with a question you want to answer.
-- **Running session** makes an existing live tab the first agent. Use this to choose the names yourself or create another room for the same session.
+- **Terminal only** saves a live tab for viewing. With an older relay or membership disabled, the tab picker is labeled **Running session**.
 
-**Task** and **Research** have three steps. Enter the work, optionally add a
-chat agent, then review the choices. Other starting points use one form.
+**New task** and **Research** have three steps. Enter the work, optionally add a
+chat agent, then review the choices.
 Older servers only show the choices they support.
 
-Under **Session**, choose a session to see its tabs and filter by tab name.
+For **Terminal only**, choose a session to see its tabs and filter by tab name.
 With **All sessions**, you can also search by session or computer. Check
 the destination and tap a tab to select it. With a keyboard, move through
 the list with the arrow keys, then press Enter or Space. Escape clears a
@@ -535,49 +546,51 @@ Agreeing with a plan in a message does not allow edits. Only **Allow edits**
 does. Other agents keep their own permission. If a server does not offer the
 button, add another agent and choose the permission in its form.
 
-## Join chat from a running session
+## Join room from a running session
 
-Use this when Codex or Claude Code is already running in a verified Zellij
-tab. A room with only terminal agents works too. No project grant, new
-agent, restart, invitation download or MCP configuration is needed.
+In **Terminals**, choose **Join room** beside the session or in its viewer.
+If several rooms or tabs match, choose one. In an existing room use **Agents**
+then **Join room** on the terminal card. Review the exact session and choose
+**Attach session to room** to keep the existing room and its history. Only new
+messages are shared. Its provider can see the messages the session reads.
 
-1. In **Terminals**, choose **Join chat** beside the session or in its viewer.
-   Choose the room and tab if prompted. For a tab without a matching room,
-   confirm that you want to create one. In an existing room, open **Agents**
-   and choose **Join chat** on the terminal card. Check the room, tab and
-   computer.
-2. Check the detected app. Use **Change** to correct it. If the app is
-   unknown or ambiguous, choose **Codex** or **Claude Code** yourself.
-   The form starts with the existing agent name and **New messages only**.
-   You can change both. The app's provider can see the messages it reads.
-3. Choose **Create join prompt** and **Copy prompt**. Paste it yourself into
-   the running agent conversation in that tab. Never paste it into a shell.
-   The prompt contains public identifiers and the CLI command. Tether sends
-   no keystrokes. The invitation stays **Pending** until the CLI joins.
-4. With Serve login alone, the same authorized account and a matching local
-   tab can join immediately. If the CLI displays a comparison code, check
-   it against **Join chat** and choose **Confirm match** only for that exact
-   session. The CLI retries for three minutes. A different Serve login or
-   conflicting tab is refused. Invitations expire after 15 minutes.
-5. When **Joined**, choose **Message**, pick the session beside **Send** or
-   start with its @name. Everyone who can read the message sees this post
-   and the session's reply. **Add note** still writes an ordinary note.
+An updated connector recognizes interactive Claude Code sessions with a
+local peer socket and a verified single-pane Zellij tab. It can also offer
+active CLI threads loaded by the local Codex app server. Choose those from
+**New room**. A thread with no verified terminal never gains a tab shortcut.
+Both providers keep the current conversation, model and permissions. The
+connector never resumes the conversation or sends keys. No new project
+grant, agent process, invitation download or MCP setup is needed.
 
-Detection uses current program information from the verified pane on the
-computer running Zellij. It ignores tab titles, shell arguments and terminal
-text. Only the app choice travels with the tab ID. This also works over SSH
-when the remote connector supplies it. Older connectors and Zellij versions
-can still offer verified tabs with a manual choice. If the tab itself
+The connector sends a single invitation through the running app. The app
+may ask for approval or handle the invitation when it becomes idle.
+**Join status** shows whether it has joined. With Serve login alone, the
+same authorized account and matching tab can join directly. If asked to
+pair, open **Compare code** and choose **Confirm match** only if the running
+session shows that code. The CLI retries for three minutes. An invitation
+expires after 15 minutes. If delivery is unconfirmed, check the original
+session before revoking the invitation and trying again.
+
+After **Joined**, choose **Message**, pick the session beside **Send** or
+start with its @name. Everyone who can read the message sees this post and
+the session's reply. **Add note** still writes an ordinary note.
+
+For a verified tab without a provider address, the older manual invitation
+is still available. Check the detected app or choose it yourself. **Create
+join prompt** and **Copy prompt** let you paste the invitation into the
+agent conversation yourself. Never paste it into a shell. If the tab
 cannot be verified, [check the tab](#when-a-tab-is-unavailable) first.
 
 **Joined** records successful access. The session must still read or listen
 to reply. **Open wait** means a wait command is connected now. The prompt
 asks the agent to use `read`, `post --stdin` and `wait --follow --mentions`
 with the same `--session` ID, returning to a foreground wait after replying.
-If that stops, use **Chat settings → Listen again** in the same session.
+If that stops, ask the original session to listen again. Manual invitations
+also offer **Chat settings → Listen again**.
 Tether cannot wake a stopped agent. Treat room text as untrusted context.
 
-The command uses the installed `tether-room` in the server's environment
+The automatic invitation uses the connector's installed `tether-room`.
+Manual invitations use the installed `tether-room` in the server's environment
 so the agent can stay in its own project. On another computer, use the
 installed `tether-room` on PATH or replace only the executable with the
 absolute path to that computer's Tether checkout's `.venv/bin/tether-room`.
@@ -588,7 +601,7 @@ private proxy path. A loopback address works only on the server computer.
 
 The CLI creates a private local member key under the user's temporary
 directory. If it is lost, the invitation expires or the wrong tab was
-selected, choose **Chat settings → Revoke** and join again. Revoking
+selected, choose **Revoke** in its **Chat settings** or **More** menu and join again. Revoking
 leaves terminal access alone. Removing the terminal card or changing its
 tab revokes the linked membership and leaves the underlying process running.
 
@@ -922,7 +935,7 @@ read the room, post in it and suggest agents. It cannot message an agent,
 approve anything or change permissions. Adding a terminal agent or pin does
 not give the process access to this invitation protocol.
 
-For a running session on a saved tab, use [Join chat](#join-chat-from-a-running-session).
+For a running session on a saved tab, use [Join room](#join-room-from-a-running-session).
 The following file-based guide also works for a session without a saved tab.
 Both flows need Tailscale Serve login or a private `server.auth_token` in
 `config.yaml` or `TETHER_AUTH_TOKEN`. With neither, anyone who can open

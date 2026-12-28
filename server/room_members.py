@@ -223,12 +223,33 @@ async def owner_retry(
     if reply["type"] == "room_error":
         return reply
     ack = reply["payload"]
-    if action != "room_create_member" and ack["room_id"] != data.get("room_id"):
+    if action not in ("room_create_member", "room_create_attach") and ack[
+        "room_id"
+    ] != data.get("room_id"):
         raise stale
     room = next((r for r in rooms if r["id"] == ack["room_id"]), None)
     if not room or room["status"] != "open":
         raise stale
     member = member_in(room, ack.get("member_id"))
+    if action in ("room_create_attach", "room_session_invite_attach"):
+        creating = action == "room_create_attach"
+        fields = {"title"} if creating else {"room_id", "agent_id"}
+        if (
+            not member
+            or "attachment" not in member
+            or data.keys() != fields | {"request_id", "attach"}
+            or data["attach"] != select(member["attachment"], ("machine", "key"))
+            or (
+                creating
+                and (
+                    not isinstance(data["title"], str)
+                    or data["title"].strip() != room["title"]
+                )
+            )
+            or (not creating and data["agent_id"] != member.get("terminal_agent_id"))
+        ):
+            raise stale
+        return reply
     if action == "room_session_invite":
         if (
             not member
@@ -243,7 +264,7 @@ async def owner_retry(
     if action == "room_session_confirm":
         if (
             not member
-            or not member.get("terminal_agent_id")
+            or not (member.get("terminal_agent_id") or member.get("attachment"))
             or data.get("code") != ack.get("code")
         ):
             raise stale

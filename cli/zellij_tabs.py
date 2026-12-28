@@ -379,7 +379,7 @@ class Directory:
         return layout.report() if layout else {}
 
     async def live_report(self, session: str, names: list[str]) -> dict:
-        """Add optional Join chat hints without changing tab availability."""
+        """Add optional Join room hints without changing tab availability."""
         report = await asyncio.to_thread(self.report, session, names)
         if not self.socket_id or not report.get("room_tabs"):
             return report

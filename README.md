@@ -33,7 +33,7 @@ project. This example uses the checkout itself.
 uv run tether-term --machine studio --project app="$PWD"
 ```
 
-1. Open [Tether locally](http://127.0.0.1:4444). Choose **New room** and name it.
+1. Open [Tether locally](http://127.0.0.1:4444). Choose **New room**, select **Empty room** and name it.
 2. Choose **Add agent**, call it `reader`, select **studio** and **app**, and leave permission on **Read only**.
 3. Send `@reader What does this project do? Read the README first.`
 4. Add a second agent or continue the conversation. Each message goes to one agent. Recent room history goes with it.
@@ -53,25 +53,20 @@ to a terminal previews the destination. Choose **Open** to connect.
 Refreshing a running standalone terminal reconnects you to it. If you
 refresh a pasted standalone link from the preview, it opens view only.
 
-Already have a process running in Zellij? In **Terminals**, choose
-[**Create room** or **Open room**](docs/rooms.md#open-a-room-from-terminals)
-beside the session or in its viewer. If several rooms or tabs match, pick
-one. The saved tab opens view only. Choose **Enable typing** to interact
-with the process and **Back to chat** to leave it running. Room messages
-never go to a terminal.
+Already working in Claude Code or Codex? With owner authentication,
+**New room** opens **Running session**. Search across connected machines,
+choose the conversation, check the prefilled title and select **Create
+room and attach session**. From a verified terminal, [**Join room**](docs/rooms.md#join-room-from-a-running-session)
+opens review directly. It can also add chat to an existing terminal shortcut.
+The connector sends one invitation to the running app without typing in the
+terminal. The session keeps its model, history and permissions. Once it
+joins, select **Message** or address it by @name.
 
-For a running Codex or Claude Code session, choose
-[**Join chat**](docs/rooms.md#join-chat-from-a-running-session) in Terminals
-or on its card in an existing room. Check the detected app and use **Change**
-to correct it. If Tether cannot tell, choose the app yourself. Select
-**Create join prompt** and copy the prompt into that conversation.
-Once it joins, select **Message** or address it by @name. It reads and
-replies through the room CLI while it is listening. No restart, invitation
-download, MCP setup or project grant is needed.
-
-To pick your own names first, use **New room** then **Running session**.
-In an existing room, use **Add agent** then **From running session**.
-A chat agent can also have a **Pin a tab** shortcut.
+For a view-only Zellij shortcut, choose **Terminal only** in **New room**,
+or **Add agent** then **From running session** in an existing room.
+You can also [open a saved room from Terminals](docs/rooms.md#open-a-room-from-terminals).
+Choose **Enable typing** to interact with the process and **Back to chat**
+to leave it running. Room messages never go to a terminal.
 
 In **Terminals**, choose a computer in the sidebar or above **Sessions**
 on a phone. With a terminal open, the sidebar shows the current session

@@ -203,6 +203,74 @@
 #setup-review dt {color:var(--muted)}
 #setup-review dd {white-space:pre-wrap;overflow-wrap:anywhere}
 
+/* Choose a running conversation, then review the exact identity. */
+#room-modal[data-catalog] {width:min(1010px,94vw)}
+#room-modal[data-catalog] #start-field:not([hidden]) {
+  display:flex;flex-wrap:wrap;gap:0;border-bottom:1px solid var(--border);margin:18px 0;
+}
+#room-modal[data-catalog] #start-field label {
+  position:relative;display:flex;align-items:center;justify-content:center;min-height:44px;
+  border:0;border-bottom:3px solid transparent;border-radius:8px 8px 0 0;
+  background:none;color:var(--muted);padding:9px 14px;
+}
+#room-modal[data-catalog] #start-field label[hidden] {display:none}
+#room-modal[data-catalog] #start-field label:hover {background:var(--surface-2);color:var(--text)}
+#room-modal[data-catalog] #start-field label:has(:checked) {
+  background:var(--accent-soft);color:var(--accent-strong);border-bottom-color:var(--accent-strong);
+}
+#room-modal[data-catalog] #start-field small {display:none}
+#room-modal[data-catalog] #start-field input {position:absolute;width:1px;height:1px;opacity:0}
+#room-modal[data-catalog]:not([data-attaching]) #room-form {max-width:760px;margin-inline:auto}
+#session-catalog p,#review-session p,.catalog-summary {font-size:14px;line-height:1.5;color:var(--muted);margin:0}
+.catalog-filters {display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr) auto;gap:12px;align-items:end}
+#room-modal .catalog-filters label {font-weight:550;min-width:0;margin:16px 0 0}
+#room-modal .catalog-filters :is(input,select,button) {min-height:42px}
+#room-modal #catalog-refresh,#room-modal #session-back {border-color:transparent;color:var(--accent-strong)}
+.catalog-summary {display:flex;gap:4px 18px;flex-wrap:wrap;margin:14px 0}
+#catalog-results {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#session-catalog #catalog-empty {text-align:center;padding:32px 16px;background:var(--surface-2);border-radius:12px}
+.catalog-card {
+  display:flex;align-items:center;justify-content:space-between;gap:14px;
+  border:1px solid var(--border);border-radius:12px;background:var(--surface-2);padding:16px;
+}
+.catalog-card h3,#session-review h3 {margin:0;font-size:16px;line-height:1.4;letter-spacing:-.2px}
+.catalog-card>div {min-width:0}
+.catalog-activity,.catalog-place,.catalog-id {font-size:13px;color:var(--muted);line-height:1.5;margin-top:4px}
+.catalog-activity {display:flex;flex-wrap:wrap;align-items:center;gap:4px 9px}
+.catalog-provider {display:inline-block;background:var(--surface-3);color:var(--text);border-radius:6px;padding:2px 7px}
+.catalog-place strong {font-weight:600;color:var(--text)}
+.catalog-id {display:block;font:12px/1.45 var(--mono)}
+#room-modal .catalog-card button {
+  flex:none;min-height:42px;color:var(--accent-strong);background:var(--accent-soft);
+  border:1px solid var(--accent-line);padding:8px 10px;
+}
+#room-modal .catalog-card button:hover {border-color:var(--accent-strong)}
+#session-review {display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin:16px 0}
+#session-review h3 {font-size:18px}
+#session-facts {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 22px;margin:18px 0}
+#session-facts dt {color:var(--muted);font-size:13px}
+#session-facts dd {margin:4px 0 0;line-height:1.45}
+#session-facts div:last-child dd {font:13px/1.5 var(--mono)}
+@media(max-width:925px) {
+  #catalog-results {grid-template-columns:minmax(0,1fr)}
+  #session-facts {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:640px) {
+  #room-modal[data-catalog] #start-field:not([hidden]) {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0}
+  #room-modal[data-catalog] #start-field label {grid-column:auto;text-align:center;padding:6px 3px}
+  #room-modal[data-catalog] #start-field label strong {font-size:13px}
+  .catalog-filters {grid-template-columns:minmax(0,1fr) auto;gap:8px}
+  #room-modal .catalog-filters label {margin-top:0}
+  #room-modal .catalog-filters label:first-child {grid-column:1/-1;margin-top:12px}
+  .catalog-summary {margin:10px 0}
+  .catalog-card {align-items:flex-start;flex-direction:column;gap:10px;padding:13px}
+  #room-modal .catalog-card button {width:100%}
+  #room-modal #session-back {padding-left:0}
+  #session-facts {gap:12px 14px}
+  #room-modal[data-attaching] .modal-foot .room-row {align-items:stretch}
+  #room-modal[data-attaching] #room-submit {padding-inline:10px}
+}
+
 /* A room for a running session */
 .term-pick .term-room {color:var(--accent-strong)}
 #session-rooms {width:min(92vw,400px);max-height:calc(100dvh - 32px);padding:18px;border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-modal);overflow-wrap:anywhere}

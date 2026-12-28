@@ -1,13 +1,13 @@
 // Invited sessions of a room: who they are, what they last read, the agents
 // they suggest and how to invite another one. Every change is one choice by the
 // person here. Nothing a session writes can approve, resume or start anything.
-import { providerName } from "./agents.js?v=82";
-import { button, el, node, same } from "./dom.js?v=82";
-import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=82";
-import { copyText, isUuid, itemLink } from "./links.js?v=82";
-import { decided, openWait, unread } from "./records.js?v=82";
-import { excerpt, sender } from "./turns.js?v=82";
-import { serveOrigin } from "./signin.js?v=82";
+import { providerName } from "./agents.js?v=83";
+import { button, el, node, same } from "./dom.js?v=83";
+import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=83";
+import { copyText, isUuid, itemLink } from "./links.js?v=83";
+import { decided, openWait, unread } from "./records.js?v=83";
+import { excerpt, sender } from "./turns.js?v=83";
+import { serveOrigin } from "./signin.js?v=83";
 
 const count = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 
@@ -93,7 +93,9 @@ export function createMembers(ctx) {
     }
     item.append(node("small", reads(r, m)));
     if (!ctx.isOpen(r)) return item;
-    const guideButton = linked
+    const guideButton = m.attachment
+      ? act(m.join_code ? "Compare code" : "Join status", m.id, "member-guide", !ctx.locked(), () => ctx.chat.attachment(m))
+      : linked
       ? act(m.state === "joined" ? "Listen again" : "Join prompt", m.id, "member-guide", ctx.chat.supported() && !ctx.locked(), () => ctx.chat.show(linked))
       : act("Join guide", m.id, "member-guide", true, () => showGuide({ room: r.id, member: m.id, name: m.name, kind: m.kind }));
     guideButton.setAttribute("aria-label", guideButton.textContent + " for " + m.name);
@@ -105,10 +107,10 @@ export function createMembers(ctx) {
       if (!m.lead && lead) b.title = "Remove " + lead.name + " as lead first";
       rest.append(b);
     }
-    if (!linked) rest.append(act("New invitation", m.id, "member-replace", sends("room_member_revoke") && canInvite(r), () => askReplace(r, m)));
+    if (!linked && !m.attachment) rest.append(act("New invitation", m.id, "member-replace", sends("room_member_revoke") && canInvite(r), () => askReplace(r, m)));
     rest.append(act("Revoke", m.id, "member-revoke danger", sends("room_member_revoke"), () => askRevoke(r, m)));
     if (linked) {
-      if (m.state === "joined") rest.prepend(guideButton);
+      if (m.state === "joined" && !m.attachment) rest.prepend(guideButton);
       item.append(rest);
       return item;
     }
@@ -117,11 +119,11 @@ export function createMembers(ctx) {
     summary.setAttribute("aria-label", "More for " + m.name);
     more.append(summary, rest);
     const actions = node("div", null, "actions");
-    actions.append(guideButton);
+    if (m.state !== "joined" || !m.attachment) actions.append(guideButton);
     if (canWait(r, m) && ctx.supports("room_member_message")) {
       actions.append(act("Message", m.id, "message-session", !ctx.locked(), () => ctx.message(m)));
     }
-    if (canWait(r, m)) {
+    if (canWait(r, m) && !m.attachment) {
       const steps = act("Wait steps", m.id, "member-steps", true, () => showGuide({ room: r.id, member: m.id, name: m.name, kind: m.kind }, true));
       steps.setAttribute("aria-label", "Wait steps for " + m.name);
       actions.append(steps);

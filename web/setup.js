@@ -1,9 +1,9 @@
 // New room: what it is for, where it works, who joins, and a review of what
-// will be saved. It only builds one request. Nothing here starts an agent,
-// attaches a session or sends a message.
-import { providerName, unique } from "./agents.js?v=82";
-import { el, linkProblem, node, options } from "./dom.js?v=82";
-import { colorLabel } from "./identity.js?v=82";
+// will be saved. Selecting or reviewing a session never sends an invitation.
+import { providerName, unique } from "./agents.js?v=83";
+import { el, linkProblem, node, options } from "./dom.js?v=83";
+import { colorLabel } from "./identity.js?v=83";
+import { createSessionCatalog } from "./session-catalog.js?v=83";
 
 export const PURPOSES = { general: "Room", task: "Task", research: "Research", live: "Running session" };
 export const briefName = purpose => ({ task: "Task", research: "Question" }[purpose] || "Brief");
@@ -64,6 +64,7 @@ export function createPlace(machineSelect, projectSelect, changed) {
 // Running rooms and terminal members use a single step with the same picker.
 export function createSetup(form, ctx) {
   const fields = form.elements;
+  const catalog = createSessionCatalog(form, ctx);
   const picker = ctx.tabs(fields.session);
   const place = createPlace(fields.room_machine, fields.room_project, () => {
     prefer();
@@ -121,7 +122,8 @@ export function createSetup(form, ctx) {
     ctx.changed();
   });
   for (const input of fields.start) input.addEventListener("change", () => {
-    if (live()) suggestTab(true);
+    if (catalog.on()) catalog.open();
+    else if (live()) suggestTab(true);
     else if (start() === "agent") {
       ctx.chooser.defaultName();
       suggestAgentTitle();
@@ -170,6 +172,7 @@ export function createSetup(form, ctx) {
   }
 
   function body() {
+    if (catalog.on()) return catalog.body();
     const data = { title: fields.title.value.trim() };
     if (live()) return { ...data, purpose: "live", agent: member() };
     if (guided()) {
@@ -198,18 +201,20 @@ export function createSetup(form, ctx) {
   }
 
   return {
-    joins, body, guided, member, tabProblem, suggestAgentTitle,
+    joins, body, guided, member, tabProblem, suggestAgentTitle, catalog,
     add(session) { autoName = true; picker.open({ session }); suggestTab(false); },
     focusTab: picker.focus,
     // The agent form shows on its own step, or at once for the short path.
     choosing: () => joins() && (!guided() || step === 2),
     agentDue: () => joins() && (!guided() || step > 1),
     last: () => !guided() || step === 3,
-    machines(next) { place.machines(next); },
+    machines(next) { place.machines(next); catalog.reported(); },
     refresh() { picker.refresh(); },
     // Call after form.reset() and chooser.open().
-    open() {
+    open(session) {
       clear();
+      catalog.open(session);
+      if (session) return;
       const draft = kept.text;
       if (draft && ctx.supported()) {
         for (const name of ["start", "title", "brief", "source_url", "join"]) fields[name].value = draft[name];
@@ -228,14 +233,16 @@ export function createSetup(form, ctx) {
     // Only a confirmed save forgets the draft.
     saved(payload) {
       saved = true;
-      if (payload.purpose !== "live") delete kept.text;
+      if (payload.purpose !== "live" && !payload.attach) delete kept.text;
     },
     layout(creating, adding) {
       const more = ctx.supported(), many = guided(), show = (id, on) => { el(id).hidden = el(id).disabled = !on; };
       const first = creating && (!many || step === 1);
-      show("start-field", first);
+      catalog.layout(creating);
+      show("start-field", first && !catalog.savedRoom());
+      el("start-terminal").textContent = catalog.supported() ? "Terminal only" : "Running session";
       for (const input of fields.start) {
-        const supported = input.value === "live" ? ctx.supportsTabs() : more;
+        const supported = input.value === "attach" ? catalog.supported() : input.value === "live" ? ctx.supportsTabs() : more;
         if (!["empty", "agent"].includes(input.value)) input.closest("label").hidden = !supported && !input.checked;
       }
       el("setup-old").hidden = !first || more;
@@ -254,15 +261,16 @@ export function createSetup(form, ctx) {
       el("setup-review").hidden = !reviewing;
       if (reviewing) review();
       el("setup-back").hidden = !creating || !many || step === 1;
-      el("setup-summary").hidden = !creating || live() || (many && step < 3);
+      el("setup-summary").hidden = !creating || live() || catalog.on() || (many && step < 3);
       const a = joins() && !many ? ctx.chooser.agent() : null;
       el("setup-summary").textContent = many ? "Create saves exactly this. No message is sent, no agent starts and nothing is typed."
         : a ? "Saves the room and " + (a.name ? "@" + a.name : "one agent") + ". Nothing starts until you send a message."
         : "Saves an empty room with this title. Nothing starts.";
-      return first;
+      return first && !catalog.selecting();
     },
     // What stops the current step, or an empty string.
     problem() {
+      if (catalog.on()) return catalog.problem();
       if (live()) return tabProblem(true);
       if (!guided()) return "";
       if (!ctx.supported()) return "This Tether server cannot save this kind of room yet. Update it, or choose Empty room.";

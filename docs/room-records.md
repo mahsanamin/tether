@@ -3,7 +3,9 @@
 The Rooms API stores work details, shared terminal shortcuts and conversation
 history for one owner. A room can start with just a title. A browser can
 add a task, research question, live session or first agent in the same
-`room_create` request. Saving a room sends nothing to a connector.
+`room_create` request. Saving a room or a terminal shortcut alone sends
+nothing to a connector. Only an explicit [running session attachment](room-members.md#running-session-enrollment)
+asks the selected connector to deliver a membership invitation.
 
 ## Discover support
 
@@ -15,6 +17,10 @@ still contain only `rooms`. If the requested array is absent, use the
 
 The new actions below advertise their exact names. Check `room_update` for
 work fields on create and `room_terminal_link` for shared terminals on create.
+Check `room_attach_session` for a running conversation. In this form send
+only `request_id`, `title` and `attach: {machine, key}` from the current
+listing. The receipt includes the pending `member_id` and, when the
+conversation has a verified terminal, its shortcut's `agent_id`.
 Check `room_tabs` for terminal agents and tab pins. Older servers may offer
 only `room_agent_add_terminal` for a session-only pin on `room_agent_add`. `room_agent_identity` allows the named
 [agent colors and extra icons](agent-options.md) on creation, addition,
@@ -26,8 +32,8 @@ and `agent_id` when addressing an existing agent. The server replies with
 first agent, `agent_id`. It then broadcasts the snapshot. A refusal returns
 `room_error` with `request_id`, `message` and an optional `code`. Show the
 message. A retry with the same UUID returns only the original receipt,
-even for a refusal, after a restart or after deletion. Request a new list
-if a snapshot was missed.
+even for a refusal. Membership retries also check that the same invitation
+still exists in the open room. Request a new list if a snapshot was missed.
 
 ## Create and edit
 

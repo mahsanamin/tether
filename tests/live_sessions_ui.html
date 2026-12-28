@@ -1,0 +1,169 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Running session catalog checks</title>
+<!-- Serve the repository locally and open /tests/live_sessions_ui.html. No live connector, server, credential or provider is used. -->
+<style>
+body {font:16px system-ui;margin:8px}
+iframe {flex:none;border:0;height:844px;display:block}
+#cases {display:flex;gap:10px}
+</style>
+<div id="result">Running…</div>
+<div id="cases"></div>
+<script type="module">
+const result = document.querySelector("#result");
+const source = await (await fetch("/web/index.html")).text();
+const assert = (ok, label) => { if (!ok) throw Error(label); };
+async function check(width, theme) {
+  const frame = document.createElement("iframe");
+  frame.width = width;
+  document.querySelector("#cases").append(frame);
+  const loaded = new Promise(resolve => frame.onload = resolve);
+  frame.srcdoc = source.replaceAll('="/', '="/web/').replace(/<script type="module"[^>]*><\/script>/, "");
+  await loaded;
+  const w = frame.contentWindow, doc = frame.contentDocument;
+  doc.documentElement.dataset.theme = theme;
+  const store = new Map();
+  Object.defineProperty(w, "localStorage", {configurable:true, value:{
+    getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k)}});
+  let socket;
+  const sent = [];
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      super();
+      socket = this;
+      queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
+    }
+    send(data) {
+      const f = JSON.parse(data);
+      if (f.type === "ping") return receive("pong", {});
+      sent.push(f);
+    }
+  };
+  const script = doc.createElement("script");
+  script.type = "module";
+  script.src = "/web/app.js";
+  const started = new Promise(resolve => script.onload = resolve);
+  doc.body.append(script);
+  await started;
+  const receive = (type, payload) => socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload})}));
+  const el = id => doc.getElementById(id), last = () => sent.at(-1);
+  const click = id => el(id).click(), shown = id => el(id).offsetHeight > 0;
+  const id = () => crypto.randomUUID();
+  const tab = {name:"MainSession",id:"a".repeat(32)};
+  const claude = {name:"Review shopping cart",id:"d".repeat(32),key:"c".repeat(32),provider:"claude",
+    status:"idle",updated:1699000100,folder:"checkout",terminal:"games",tab,pane:0};
+  const codex = {name:"Research storage options",id:"e".repeat(32),key:"f".repeat(32),provider:"codex",
+    status:"busy",updated:1699000000,folder:"notes"};
+  const machine = {name:"studio",transport:"local",reported:true,projects:[],providers:[],room_tabs:true,
+    sessions:[{name:"games",tabs:[tab.name],room_tabs:[tab],tab_providers:{[tab.id]:"claude"},exited:false}],conversations:[claude]};
+  const remote = {...machine,transport:"ssh",name:"laptop",sessions:[],conversations:[codex]};
+  const rooms = [];
+  const features = ["room_update","room_tabs","room_agent_add_terminal","room_note","room_member_invite","room_member_revoke",
+    "room_session_invite","room_session_confirm","room_member_message","room_attach_session"];
+  const state = () => receive("rooms_state",{rooms,features,session_chat:{cli:"tether-room"}});
+  const publish = () => receive("term_machines",{machines:[machine,remote]});
+  const text = name => el(name).textContent;
+  const title = el("room-form").elements.title;
+  const cards = () => [...doc.querySelectorAll(".catalog-card button")];
+  const fits = () => {
+    const modal = el("room-modal");
+    assert(modal.scrollWidth <= modal.clientWidth + 1 && modal.getBoundingClientRect().right <= width + 1,
+      "catalog fits at " + width);
+  };
+  const input = (field, value, event="input") => {
+    field.value = value;
+    field.dispatchEvent(new w.Event(event,{bubbles:true}));
+  };
+  const start = () => { click("nav-rooms"); click("new-room"); };
+  const mutations = () => sent.filter(f => !["hello","rooms_list","term_list","ping"].includes(f.type));
+  receive("welcome",{legacy:false,terminals:{machines:[machine,remote]}});
+  state();
+  start();
+  assert(el("room-modal").open && shown("session-catalog") && !shown("title-field") && !shown("room-submit"), "catalog first");
+  assert(cards().length === 2 && text("catalog-results").includes("laptop") && text("catalog-results").includes("studio"), "two machines");
+  assert(text("catalog-results").includes("No verified terminal"), "no guessed terminal for Codex");
+  fits();
+  const search = el("catalog-search"), filter = el("catalog-machine");
+  input(search,"checkout MAIN");
+  assert(cards().length === 1 && cards()[0].value === claude.key, "multiword folder and tab filter");
+  input(filter,"laptop","change");
+  assert(!cards().length && shown("catalog-empty"), "no results");
+  input(search,codex.id.slice(0,11));
+  assert(cards().length === 1 && cards()[0].value === codex.key, "search by ID");
+  click("catalog-refresh");
+  assert(sent.at(-2).type === "term_list" && last().type === "rooms_list", "refresh only reads state");
+  publish(); state();
+  cards()[0].click();
+  assert(shown("session-review") && title.value === codex.name && text("session-facts").includes(codex.id)
+    && text("session-facts").includes("No verified terminal"), "review the exact thread");
+  fits();
+  click("session-back");
+  assert(search.value && filter.value === "laptop" && cards().length === 1, "back retains filters");
+  input(filter,"","change"); input(search,"");
+  cards()[0].click();
+  assert(title.value === claude.name && text("session-facts").includes("games / MainSession / pane 0"), "review the exact pinned conversation");
+  input(title,"My custom title");
+  machine.conversations = [{...claude,key:"9".repeat(32)}];
+  publish();
+  assert(el("room-submit").disabled && title.value === "My custom title" && text("form-error").includes("changed"), "a replacement cannot inherit a review");
+  click("room-submit"); click("room-cancel");
+  machine.conversations = [claude]; publish();
+  click("nav-terms");
+  const join = () => el("term-pick").querySelector(".term-join");
+  assert(join()?.textContent === "Join room", "clear action name");
+  join().click();
+  assert(shown("session-review") && title.value === claude.name && !el("session-rooms").open, "terminal skips directly to review");
+  assert(text("room-submit") === "Create room and attach session" && !mutations().length, "no actions while browsing");
+  click("room-cancel");
+  const agent = {kind:"terminal",id:id(),name:"main",terminal:"games",tab,machine:"studio",session:null,state:"idle",paused:false};
+  const room = {id:id(),title:"Saved shortcut",purpose:"live",status:"open",revision:0,agents:[agent],messages:[],terminals:[],members:[],member_waits:[]};
+  rooms.push(room); state(); publish();
+  join().click();
+  assert(shown("session-review") && !shown("session-back") && title.value === room.title && title.readOnly &&
+    text("room-submit") === "Attach session to room" && !el("join-chat").open, "upgrade saved shortcut");
+  click("room-submit"); click("room-submit");
+  const first = last();
+  assert(mutations().length === 1 && first.type === "room_session_invite" && first.payload.agent_id === agent.id
+    && first.payload.room_id === room.id && first.payload.attach.key === claude.key &&
+    !("title" in first.payload), "exactly one invitation for the original room");
+  const m = {id:id(), name:"claude",state:"invited",kind:"claude",start_from:"latest",lead:false,read_id:null,
+    terminal_agent_id:agent.id,join_until:Date.now()/1000+900,attachment:{machine:"studio",id:claude.id,status:"requested"}};
+  room.members.push(m);
+  receive("room_ack",{request_id:first.payload.request_id,room_id:room.id,agent_id:agent.id,member_id:m.id});
+  state();
+  assert(!el("join-chat").open && text("history").includes("Waiting") && !text("history").includes("Paste"), "pending is not joined");
+  start();
+  assert(cards().length === 1 && cards()[0].value === codex.key && text("catalog-excluded").includes("1 session"), "existing membership excluded");
+  cards()[0].click();
+  input(title,"Rename <img src=x>");
+  click("room-submit");
+  const create = last();
+  assert(create.type === "room_create" && create.payload.title === title.value && create.payload.attach.machine === "laptop"
+    && create.payload.attach.key === codex.key && Object.keys(create.payload).sort().join() === "attach,request_id,title", "only title and exact target");
+  const second = {...room,id:id(),title:create.payload.title,agents:[],purpose:"general",members:[]};
+  const c = {...m,id:id(),name:"codex",kind:"codex",attachment:{machine:"laptop",id:codex.id,status:"requested"},join_code:"abcdef012345"};
+  delete c.terminal_agent_id;
+  second.members.push(c); rooms.push(second);
+  receive("room_ack",{request_id:create.payload.request_id,room_id:second.id,member_id:c.id}); state();
+  assert(text("history").includes("Compare code") && !el("room-name").querySelector("img"), "pairing needed, plain title");
+  el("history").querySelector("button").click();
+  assert(shown("join-confirm") && !shown("join-copy") && !shown("join-prompt") && text("join-compare").includes(c.join_code), "code comparison, no prompt");
+  click("join-confirm");
+  assert(last().type === "room_session_confirm" && last().payload.member_id === c.id && last().payload.code === c.join_code,"confirm the matching session");
+  receive("room_ack",{request_id:last().payload.request_id,room_id:second.id,member_id:c.id}); delete c.join_code; state();
+  assert(!shown("join-message"),"confirmation alone is pending");
+  c.state = "joined"; delete c.join_until; state();
+  assert(shown("join-message"),"genuine member enables messaging");
+  click("join-message"); input(el("draft"),"Hello"); click("room-send");
+  assert(last().type === "room_member_message" && last().payload.member_id === c.id, "real member route");
+  assert(!sent.some(f => /^(term_(open|input|typing|attach)|room_(send|run|agent))/.test(f.type)), "no terminal input, managed runs or attachment");
+}
+try {
+  const theme = location.search === "?dark" ? "dark" : "light";
+  await Promise.all([390,1440].map(width => check(width,theme)));
+  result.textContent = "PASS · 390, 1440 · " + theme;
+} catch (e) { result.textContent = e + " " + e.stack; }
+document.title = result.textContent.slice(0, 120);
+</script>

@@ -194,6 +194,11 @@ class Bridge(Connector):
                 and payload.get("backend") == "zellij"
                 and payload.get("terminal_files") is True,
                 "room_tabs": tabs,
+                **(
+                    {"session_catalog": True}
+                    if tabs and payload.get("session_catalog") is True
+                    else {}
+                ),
                 "create": create,
                 "create_tabs": create and tabs and payload.get("create_tabs") is True,
                 "manage": self.allow_manage
@@ -258,6 +263,16 @@ class Bridge(Connector):
                 if not tab_creation and "create_tabs" in reply["payload"]:
                     del reply["payload"]["create_tabs"]
                     first = json.dumps(reply)
+                catalog = (
+                    offered.get("session_catalog")
+                    and reply["payload"].get("ok") is True
+                    and reply["payload"].get("room_tabs") is True
+                    and reply["payload"].get("session_catalog") is True
+                )
+                if not catalog and "session_catalog" in reply["payload"]:
+                    del reply["payload"]["session_catalog"]
+                    reply["payload"].pop("session_origin", None)
+                    first = json.dumps(reply)
                 await pipe.send(first)
 
                 async def pump(source: Any, dest: Any) -> None:
@@ -266,6 +281,8 @@ class Bridge(Connector):
                             frame = json.loads(msg)
                             kind = frame.get("type")
                             if kind == P.TERM_CREATE_TAB and not tab_creation:
+                                continue
+                            if kind == P.TERM_SESSION_INVITE and not catalog:
                                 continue
                             if kind == P.TERM_MANAGE and not offered["manage"]:
                                 continue

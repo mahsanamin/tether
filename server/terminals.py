@@ -98,6 +98,8 @@ class Machine:
     photo_epoch: str | None = None
     terminal_files: bool = False
     room_tabs: bool = False
+    session_catalog: bool = False
+    conversations: list[dict] = field(default_factory=list)
     create_tabs: bool = False
     tab_requests: set[str] = field(default_factory=set)
 
@@ -185,11 +187,13 @@ class TermRelay:
         ui_sockets: Callable[[], list[WebSocket]],
         has_progress: Callable[[str, str], bool] | None = None,
         invalidate: Invalidate | None = None,
+        session_origin: Callable[[], str | None] | None = None,
     ):
         self._send = send
         self._ui_sockets = ui_sockets
         self._has_progress = has_progress
         self.invalidate = invalidate
+        self.session_origin = session_origin
         self.management = Management(self)
         self.photos = TerminalPhotos(self)
         self.machines: dict[str, Machine] = {}
@@ -271,6 +275,11 @@ class TermRelay:
                         item["session_tabs"] = tabs
                         if any(reasons := P.tab_reasons(source, tabs)):
                             item["tab_reasons"] = reasons
+        m.conversations = (
+            P.conversations(p.get("conversations"), m.sessions)
+            if m.session_catalog and m.complete
+            else []
+        )
         for st in list(self.streams.values()):
             if st.connector is m.ws and not self.stream_tab_available(st):
                 await self._close_stream(st.id, "Tab unavailable", tell_connector=True)
@@ -332,6 +341,7 @@ class TermRelay:
                     "claude_profiles": m.claude_profiles,
                     "transport": m.transport,
                     **({"room_tabs": True} if m.room_tabs else {}),
+                    **({"conversations": m.conversations} if m.session_catalog else {}),
                     **({"create_tabs": True} if m.create_tabs and m.complete else {}),
                     **({"pair_id": m.pair_id} if m.pair_id else {}),
                     "create": m.create,
@@ -604,6 +614,12 @@ class TermRelay:
             room_tabs = p.get("room_tabs") is True and p.get("backend") == "zellij"
             if room_tabs:
                 registration["room_tabs"] = True
+            if room_tabs and p.get("session_catalog") is True and self.session_origin:
+                origin = self.session_origin()
+                if origin is not None:
+                    registration["session_catalog"] = True
+                    if origin:
+                        registration["session_origin"] = origin
             create_tabs = (
                 room_tabs
                 and p.get("create_tabs") is True
@@ -646,6 +662,7 @@ class TermRelay:
                 create=p.get("create") is True,
                 generation=generation,
                 room_tabs=room_tabs,
+                session_catalog=registration.get("session_catalog", False),
                 create_tabs=create_tabs,
                 photo_epoch=photo_epoch,
                 terminal_files=registration.get("terminal_files", False),

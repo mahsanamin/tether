@@ -1,4 +1,4 @@
-"""Create or inspect rooms. Use --session ID from Join chat or a member file."""
+"""Create or inspect rooms. Use --session ID from Join room or a member file."""
 
 import argparse
 import asyncio
@@ -237,7 +237,7 @@ class RoomParser(argparse.ArgumentParser):
 def parser(*, session: bool = False) -> argparse.ArgumentParser:
     root = RoomParser(prog="tether-room", description=__doc__, allow_abbrev=False)
     if session:
-        root.add_argument("--session", required=True, help="member ID from Join chat")
+        root.add_argument("--session", required=True, help="member ID from Join room")
     commands = root.add_subparsers(dest="command", required=True)
     output = argparse.ArgumentParser(add_help=False)
     output.add_argument("--json", action="store_true", help="print one JSON object")
@@ -290,6 +290,11 @@ def parser(*, session: bool = False) -> argparse.ArgumentParser:
             )
             if name == "join" and session:
                 command.add_argument("room_id")
+                command.add_argument(
+                    "--running",
+                    action="store_true",
+                    help="Verify this running provider conversation.",
+                )
                 command.add_argument("--server", required=True, help="Tether origin")
                 command.add_argument("--as", required=True, dest="member_name")
                 command.add_argument("--kind", required=True, choices=KINDS)

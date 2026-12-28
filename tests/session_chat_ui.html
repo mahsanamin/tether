@@ -78,7 +78,7 @@ async function check(width, theme) {
   state();
   click("nav-terms");
   const join = el("term-pick").querySelector(".term-join");
-  assert(join?.textContent === "Join chat" && !join.disabled, "Terminals has a direct action");
+  assert(join?.textContent === "Join room" && !join.disabled, "Terminals has a direct action");
   fits("term-pick");
   join.click();
   assert(el("join-chat").open && el("join-name").value === agent.name, "opens the existing terminal room");
@@ -240,7 +240,7 @@ async function check(width, theme) {
   open();
   click("term-join-chat");
   assert(el("join-chat").open && detected("codex","Codex") && !el("session-rooms").open,
-    "standalone Join chat goes straight to the selected tab's room");
+    "standalone Join room goes straight to the selected tab's room");
   listTabs(tab,{...build,id:"e".repeat(32)});
   assert(el("join-submit").disabled && !kinds.value, "a replacement with the same name cannot inherit a choice");
   listTabs(tab,build);
