@@ -2,11 +2,11 @@
 // folding, previews of linked messages, the message menu, and where the reader
 // is. A message already on screen is never rebuilt for unrelated news, so a
 // selection, focus or an open fold survives. It shows messages. It never sends.
-import { accent, portrait, tone } from "./identity.js?v=92";
-import { button, el, node, same } from "./dom.js?v=92";
-import { copyText, isUuid, linkTo, roomLink } from "./links.js?v=92";
-import { sessionMark } from "./members.js?v=92";
-import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=92";
+import { accent, portrait, tone } from "./identity.js?v=93";
+import { button, el, node, same } from "./dom.js?v=93";
+import { copyText, isUuid, linkTo, roomLink } from "./links.js?v=93";
+import { sessionMark } from "./members.js?v=93";
+import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=93";
 
 const LONG_CHARS = 1600, LONG_LINES = 20, GAP = 5 * 60000, NEAR = 64;
 
@@ -26,7 +26,11 @@ function dayLabel(m) {
 export function byline(m, r) {
   const { kind, id } = sender(m), self = kind === "owner", session = kind === "member";
   const agent = session ? null : r.agents.find(a => a.id === (self ? m.agent_id : id));
-  if (session) return { session, label: m.author, tag: r.members?.some(o => o.id === id) ? "session" : "removed session" };
+  if (session) {
+    const member = r.members?.find(o => o.id === id);
+    const agent = member && (member.icon || member.color) ? { ...member, provider: member.kind } : null;
+    return { agent, session, label: m.author, tag: member ? "session" : "removed session" };
+  }
   if (self && m.recipient_id) return { self, label: "You", tag: "" };
   return { agent, self, tag: self && m.author_kind && !m.agent_id ? "note" : "", label: self && agent ? "You → @" + agent.name
     : self && m.agent_id ? "You → removed agent" : !self && !agent ? m.author + " (removed)" : m.author };
@@ -119,7 +123,7 @@ export function createConversation(ctx) {
     item.classList.toggle("joined", joined);
     item.classList.toggle("mine", self);
     const replyByAgent = !self && !session;
-    if (agent && replyByAgent) {
+    if (agent && !self) {
       item.classList.add("agent-reply");
       accent(item, agent);
     }
@@ -156,7 +160,7 @@ export function createConversation(ctx) {
     const content = node("div", null, "turn-body");
     if (quote) content.append(sentQuote(quote));
     content.append(...body(text, naming));
-    item.append(session ? sessionMark(m.author) : self || agent ? portrait(self ? null : agent) : node("span", "?", "portrait"));
+    item.append(session ? sessionMark(agent || m.author) : self || agent ? portrait(self ? null : agent) : node("span", "?", "portrait"));
     if (replyByAgent) {
       const head = node("div", null, "turn-head");
       head.append(by, tools);
@@ -249,7 +253,10 @@ export function createConversation(ctx) {
   function reconcile(r) {
     const next = new Map(), focus = document.activeElement;
     const agents = new Map(r.agents.map(a => [a.name.toLowerCase(), a]));
-    const palette = JSON.stringify(r.agents.map(a => [a.name, tone(a)]));
+    for (const m of r.members || []) {
+      if (m.state === "joined" && (m.icon || m.color)) agents.set(m.name.toLowerCase(), { ...m, provider: m.kind });
+    }
+    const palette = JSON.stringify([...agents.values()].map(a => [a.name, tone(a)]));
     let at = history.firstChild;
     for (const row of plan(r)) {
       const old = rows.get(row.key);

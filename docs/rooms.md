@@ -551,12 +551,21 @@ button, add another agent and choose the permission in its form.
 To add a conversation to the room you're reading, use [owner authentication](room-members.md#before-inviting-a-session)
 and choose **Add agent → From running session**. On a phone, open **Agents**
 first. **Zellij session** starts with the session and computer of the first
-agent with a saved tab. Choose another session by name and computer, or
-choose **All sessions** to include every computer and Codex threads without
-a tab. A session that goes offline stays selected until you change the filter.
+agent with a saved tab. Choose **Machine** first to limit **Zellij session**
+to that computer. **All sessions** keeps that machine selected and includes
+verified conversations without tabs. Use **All machines** to search across
+computers. An offline selection stays selected until you change it.
 
-Search by name, folder, machine, terminal, tab or session ID. Choose
-**Choose session** and check the provider, machine, session ID and room title.
+Pick a Zellij session to see its tabs in order. Each tab shows its running
+app or explains why it cannot be invited. A reserved tab cannot be used
+again. If only the app is detected, **Add & get invite** saves the exact
+tab and opens **Join room** with the name and app filled in. Create the
+invitation and paste the prompt into that running conversation. The
+session needs to join before you can message it.
+
+Search by name, folder, machine, terminal, tab or session ID. For a verified
+conversation, use **Choose tab** or **Choose session** and check the provider,
+machine, session ID and room title.
 **Choose another session** returns to your search without sending anything.
 
 Choose **Attach session to room** once. You stay in chat with the same room
@@ -571,8 +580,8 @@ that session without adding another agent or renaming the shortcut.
 In **Terminals**, choose **Join room** beside the session or in its viewer.
 If several rooms or tabs match, choose one.
 
-**Add agent** hides sessions invited to or joined in another room, even in
-search results. In this room, choose **Join status** to check a pending
+**All sessions** hides conversations invited to or joined in another room.
+A specific Zellij session shows their tabs as **Already in a room**. In this room, choose **Join status** to check a pending
 or failed invitation, **Compare code** to confirm a match or **Message**
 to write to a joined session. Revoking an invitation leaves its terminal
 shortcut in place. To invite that tab again, use **Join room** on the card.
@@ -743,6 +752,15 @@ and recipient. Open **Terminals** in the room header to see the shortcuts.
 - **Agent:** Codex and Claude Code are always shown, with the version if the connector reports it. If one is unavailable, the form says why and offers other machines that have it. It never switches machines for you. Available means the CLI was found, not that it is signed in.
 - **Claude profile:** appears when the owner started the connector with `--claude-profile NAME=/path`. If a profile is removed, its agents stop accepting messages instead of using the default account.
 - **Permission** starts at Read only. It goes back to Read only when you change the machine, project, agent or profile.
+Click the portrait on an agent or joined session to change its icon and
+color, even during a turn. Managed agents can also change their own
+appearance in a reply. Joined sessions can use [their appearance command](room-invites.md#change-your-icon-or-color).
+The change stays in this room. Choose **Open terminal** for the saved tab
+or **Terminals** for a list of this room's agent terminals. A dedicated
+progress tab is view only. A temporary display lasts only for its turn.
+If the connector supports dedicated tabs, choose **Add terminal** on a
+ready agent without a tab and pick its Zellij session.
+
 - **Color** starts on **Auto**. Codex uses blue and Claude Code uses burnt orange. The name determines the shade, so the same name and provider look consistent across rooms, reloads and changes to the roster. Pick a swatch to keep a particular color even if you change providers. Choose **Auto** to clear it. The preview, agent cards, replies, mentions and questions follow the same colors in both themes.
 - **Trait** fills in an editable role and icon. Try **Analyst**, **Coder**, **Reviewer**, **Debugger**, **Tester**, **Architect** or **Writer**. Choose **Custom** to return to your own role and icon. Your name, provider, model, project and permission stay as you set them.
 - **Role** and **Icon** are optional. You can type your own role and choose an icon independently. Only the role text goes to the provider, as one line of background when you send a message or answer a question. It grants no access. Choose **Edit** on a ready agent's card to change its role, icon or color.

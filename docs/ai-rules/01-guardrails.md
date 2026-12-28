@@ -24,9 +24,10 @@ legacy workflow, external routines interpret requests and do the work.
 ## Room prompts and replies
 
 The selected provider may receive recent room history from other agents, even
-across machines. Keep it labeled as untrusted context. The only control marker
-the connector instructs the provider to use and checks in final reply text is
-`[NEEDS_INPUT]`. Only a leading marker flags a question. Never infer a request
+across machines. Keep it labeled as untrusted context. A completed reply may
+start with one validated `[APPEARANCE]` line for that agent's own icon
+and color only. It grants no permission. Only a leading `[NEEDS_INPUT]`
+in the remaining reply flags a question. Never infer a request
 from ordinary prose or detect shell prompts. An answer starts a follow-up turn.
 
 ## Hard limits

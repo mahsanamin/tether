@@ -1,27 +1,27 @@
-import { createPrompts, promptCoverage } from "./prompts.js?v=92";
-import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=92";
-import { button, el, node, uuid, visibleViewport } from "./dom.js?v=92";
-import { createConversation } from "./conversation.js?v=92";
-import { createFileCards } from "./filecards.js?v=92";
-import { createTray } from "./filetray.js?v=92";
-import { agentTab, createDock, tabTarget } from "./dock.js?v=92";
-import { offersManagement } from "./management.js?v=92";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=92";
-import { isUuid, itemLink, linkTo } from "./links.js?v=92";
-import { createQuotes } from "./quotes.js?v=92";
-import { createMembers, sessionMark } from "./members.js?v=92";
-import { memberActivity, openWait } from "./records.js?v=92";
-import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=92";
-import { createReply } from "./reply.js?v=92";
-import { createReuse } from "./reuse.js?v=92";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=92";
-import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=92";
-import { createRoomMenu } from "./roommenu.js?v=92";
-import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=92";
-import { countText } from "./files.js?v=92";
-import { excerpt, prose, sender } from "./turns.js?v=92";
-import { usageOf } from "./usage.js?v=92";
-import { createWork, roomActions } from "./work.js?v=92";
+import { createPrompts, promptCoverage } from "./prompts.js?v=93";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=93";
+import { button, el, node, uuid, visibleViewport } from "./dom.js?v=93";
+import { createConversation } from "./conversation.js?v=93";
+import { createFileCards } from "./filecards.js?v=93";
+import { createTray } from "./filetray.js?v=93";
+import { agentTab, createDock, tabTarget } from "./dock.js?v=93";
+import { offersManagement } from "./management.js?v=93";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=93";
+import { isUuid, itemLink, linkTo } from "./links.js?v=93";
+import { createQuotes } from "./quotes.js?v=93";
+import { createMembers, sessionMark } from "./members.js?v=93";
+import { memberActivity, openWait } from "./records.js?v=93";
+import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=93";
+import { createReply } from "./reply.js?v=93";
+import { createReuse } from "./reuse.js?v=93";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=93";
+import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=93";
+import { createRoomMenu } from "./roommenu.js?v=93";
+import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=93";
+import { countText } from "./files.js?v=93";
+import { excerpt, prose, sender } from "./turns.js?v=93";
+import { usageOf } from "./usage.js?v=93";
+import { createWork, roomActions } from "./work.js?v=93";
 
 const chatAgents = r => (r?.agents || []).filter(a => a.kind !== "terminal");
 const lastAddressed = (r, id) => r.messages.findLast(post => post.recipient_id === id)?.id;
@@ -61,7 +61,7 @@ export function applyMention(text, caret, name) {
 // Changes an older server would ignore or refuse. Each is announced by name.
 const ANNOUNCED = new Set(["room_update", "room_terminal_link", "room_terminal_replace", "room_terminal_unlink", "room_close",
   "room_reopen", "room_archive", "room_restore", "room_mark_read", "room_agent_pause", "room_agent_resume", "room_agent_permission", "room_note",
-  "room_member_invite", "room_member_revoke", "room_member_lead", "room_agent_request_approve", "room_agent_request_reject",
+  "room_member_update", "room_member_invite", "room_member_revoke", "room_member_lead", "room_agent_request_approve", "room_agent_request_reject",
   "room_session_invite", "room_session_confirm", "room_member_message"]);
 // All a closed or archived room accepts. The server decides on each one.
 const LIFE = new Set(["room_close", "room_reopen", "room_archive", "room_restore", "room_delete"]);
@@ -389,6 +389,14 @@ export function createRooms(send, navigation, openLive, terms, token) {
     chooser, room: formRoom,
     supports, online, locked, isOpen, when, isProgress, hosts: () => machines, rooms: () => rooms,
     refreshCatalog() { send("term_list", {}); refresh(); },
+    inviteTab(t, add) {
+      if (!chat.supported() || !supportsTabs() || locked() || document.hidden) return;
+      if (!add) return createFromTab(t, null, true);
+      if (subject !== selected || !isOpen(formRoom()) || !supports("room_agent_add_terminal")) return;
+      const r = formRoom();
+      const { name } = liveNames(t, [...r.agents, ...r.members || []].map(a => a.name));
+      request("room_agent_add", { room_id: r.id, ...terminalAgent(t, name) }, { joinChat: true });
+    },
     showMember(id) {
       const m = formRoom()?.members?.find(m => m.id === id && m.attachment);
       if (!m || subject !== selected || !isOpen(formRoom())) return;
@@ -459,7 +467,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
       box.append(node("span", failure), button("Dismiss", () => finish()));
     }
     box.hidden = !box.childElementCount;
-    const agent = target && formRoom()?.agents.find(a => a.id === target.id);
+    const agent = target && (target.sessionMember ? formRoom()?.members : formRoom()?.agents)?.find(a => a.id === target.id);
     const deleting = operation === "room_delete", life = LIFE.has(operation), editing = operation === "room_agent_update";
     const changing = operation === "room_agent_permission";
     // A confirmation only counts for what it showed. A form for a room that
@@ -472,10 +480,13 @@ export function createRooms(send, navigation, openLive, terms, token) {
     const problem = ((choosing && some) || editing ? chooser.problem() : "") || (operation === "room_create" || addingSession() ? setup.problem() : addingTab() ? setup.tabProblem(false) : "")
       || (changing && agent ? agentProblem(agent, machines) : "") || (approving() && some ? writeProblem() : "") || copied;
     const blocked = life ? ["room_delete", "room_close", "room_archive"].includes(operation) && formRoom()?.agents.some(mustStop)
+      : operation === "appearance" ? !supports(target.sessionMember ? "room_member_update" : "room_agent_appearance")
+        || (target.sessionMember && agent?.state !== "joined")
       : editing ? agent?.state !== "idle" : changing ? agent?.state !== "idle" || agent.paused : agent && mustStop(agent);
     const parked = bar.waiting ? "Close this window to open the link." : "";
     const warning = renamed ? "Now called “" + formRoom().title + "” in another browser. Rename replaces that title."
-      : !blocked ? "" : editing || changing ? "Wait until @" + target.name + " is ready" + (agent?.paused ? " and not paused" : "") + " before you save."
+      : !blocked ? "" : operation === "appearance" ? "Appearance editing is unavailable."
+      : editing || changing ? "Wait until @" + target.name + " is ready" + (agent?.paused ? " and not paused" : "") + " before you save."
       : "Stop active agents first, including any awaiting input or confirmation.";
     el("room-submit").disabled = locked() || !!blocked || !!problem || (choosing && !some);
     const text = !modal.open ? "" : status || (pending ? "Waiting for confirmation…"
@@ -648,7 +659,8 @@ export function createRooms(send, navigation, openLive, terms, token) {
     show("ask-field", approving() && !missing);
     show("write-field", false);
     if (approving() && !missing) writeProblem();
-    show("identity-fields", (choosing && !missing) || operation === "room_agent_update");
+    show("identity-fields", (choosing && !missing) || operation === "room_agent_update" || operation === "appearance");
+    el("agent-role").closest(".field").hidden = operation === "appearance";
     el("no-machine").hidden = !missing;
     el("no-machine-title").textContent = machines.length ? "No connected machine is ready for agents." : "No machines connected.";
     keepHelp(el("no-machine-reasons"), machines.map(m => {
@@ -700,12 +712,13 @@ export function createRooms(send, navigation, openLive, terms, token) {
     const destructive = type === "room_agent_remove" || type === "room_delete", life = CONFIRM[type];
     const changing = type === "room_agent_permission", write = permission !== "workspace-write", confirming = destructive || life || changing;
     const label = { room_agent_remove: "Remove agent", room_delete: "Delete room", room_agent_add: "Add agent", room_agent_request_approve: "Approve and add",
-      room_agent_update: "Save", room_create: "Create room" }[type] || life?.[1]
+      appearance: "Save appearance", room_agent_update: "Save", room_create: "Create room" }[type] || life?.[1]
       || (changing ? write ? "Allow edits" : "Make read only" : "Rename room");
     el("modal-heading").textContent = destructive
       ? (agent ? "Remove @" + agent.name + " from “" : "Delete “") + shownTitle + "”?"
       : life ? life[0] + " “" + shownTitle + "”?"
       : changing ? write ? "Let @" + agent.name + " edit files?" : "Return @" + agent.name + " to planning?"
+      : type === "appearance" ? "Icon and color for @" + agent.name
       : updating ? "Edit @" + agent.name : request ? "Review an agent request" : source ? "Duplicate @" + source.name : label;
     const note = el("room-consequences");
     note.hidden = !confirming;
@@ -729,7 +742,8 @@ export function createRooms(send, navigation, openLive, terms, token) {
     }
     el("room-submit").className = destructive ? "danger" : "primary";
     el("room-submit").textContent = label;
-    el("title-field").hidden = fields.title.disabled = choosing || updating || !!confirming;
+    el("title-field").hidden = fields.title.disabled = choosing || updating || type === "appearance" || !!confirming;
+    if (type === "appearance") chooser.open("appearance", agent);
     if (type === "room_rename") fields.title.value = formRoom().title;
     if (choosing || updating || type === "room_create") {
       chooser.open(choosing ? "add" : updating ? "edit" : "create", agent || source);
@@ -754,6 +768,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
     feedback();
     if ((type === "room_create" || adding) && setup.catalog.on()) return setup.catalog.focus();
     if (session || addingTab()) return setup.focusTab();
+    if (type === "appearance") return el("icon-tiles").querySelector(":checked")?.focus({ preventScroll: true });
     (confirming ? el("room-cancel") : choosing ? fields.machine : updating ? fields.role : fields.title).focus();
   }
   form.onsubmit = event => {
@@ -765,6 +780,13 @@ export function createRooms(send, navigation, openLive, terms, token) {
     if (operation === "room_agent_permission") {
       return request(operation, { ...at, agent_id: target.id, expected_permission: permission,
         permission: permission === "workspace-write" ? "read-only" : "workspace-write", confirmed: true });
+    }
+    if (operation === "appearance") {
+      const changes = chooser.appearanceChanges();
+      if (!Object.keys(changes).length) return modal.close();
+      return target.sessionMember
+        ? request("room_member_update", { ...at, member_id: target.id, ...changes })
+        : request("room_agent_update", { ...at, agent_id: target.id, ...changes });
     }
     if (operation === "room_agent_remove") return request(operation, { ...at, agent_id: target.id });
     if (operation === "room_agent_update") {
@@ -1000,7 +1022,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
       row.setAttribute("aria-selected", String(i === menu.index));
       if (!pickable(a)) row.setAttribute("aria-disabled", "true");
       accent(row, a);
-      row.append(a.sessionMember ? sessionMark(a.name) : portrait(a), node("strong", "@" + a.name), node("span", stateLabel(state, a.sessionMember), "state " + state));
+      row.append(a.sessionMember ? sessionMark(a) : portrait(a), node("strong", "@" + a.name), node("span", stateLabel(state, a.sessionMember), "state " + state));
       // Act before the textarea can lose focus, which keeps a phone keyboard open.
       row.onpointerdown = e => {
         e.preventDefault();
@@ -1145,6 +1167,16 @@ export function createRooms(send, navigation, openLive, terms, token) {
     b.disabled = disabled;
     return b;
   }
+  function editablePortrait(a) {
+    const picture = portrait(a);
+    if (!isOpen(room()) || !supports(a.sessionMember ? "room_member_update" : "room_agent_appearance")) return picture;
+    const change = button("", () => edit("appearance", a), "agent-appearance");
+    change.title = "Change icon and color for @" + a.name;
+    change.setAttribute("aria-label", change.title);
+    change.disabled = locked();
+    change.append(picture);
+    return change;
+  }
   function agentCard(a) {
     const card = node("article", null, "agent-card");
     accent(card, a);
@@ -1162,7 +1194,9 @@ export function createRooms(send, navigation, openLive, terms, token) {
       name.disabled = !isOpen(room()) || !live;
       identity.append(name, node("small", [a.tab?.name, a.terminal, a.machine].join(" · ")));
       const activity = memberState(room(), m);
-      head.append(portrait({ ...a, icon: "terminal" }), identity,
+      const profile = { ...a, provider: m?.kind };
+      accent(card, profile);
+      head.append(editablePortrait(profile), identity,
         node("span", activity ? memberLabels[activity] : live ? "Terminal" : "Unavailable", "state " + (activity || state)));
       card.append(head);
       if (!isOpen(room())) {
@@ -1205,7 +1239,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
     const pill = waits ? button(badge, () => showQuestion(a)) : node("span", badge);
     pill.className = "state " + state;
     if (waits) pill.setAttribute("aria-label", badge + ". Go to the question from @" + a.name);
-    head.append(portrait(a), identity, pill);
+    head.append(editablePortrait(a), identity, pill);
     card.append(head);
     if (a.role) {
       const role = node("div", a.role, "agent-role");
@@ -1233,7 +1267,8 @@ export function createRooms(send, navigation, openLive, terms, token) {
     if (!isOpen(room())) return card;
     const actions = node("div", null, "actions");
     if (a.zellij_session) {
-      const state = a.tab_error || (a.tab ? "Progress in " : "Creating progress tab in ") + a.zellij_session;
+      const state = a.tab_error || (a.tab ? a.zellij_session + " / " + a.tab.name + " · View only"
+        : "Creating progress tab in " + a.zellij_session);
       card.append(node("div", state, a.tab_error ? "agent-error" : "agent-reason"));
       if (a.tab_error) {
         const retry = button("Retry tab", () => request("room_agent_update",
@@ -1248,8 +1283,9 @@ export function createRooms(send, navigation, openLive, terms, token) {
     if (a.terminal && !a.tab_error) {
       const t = agentTab(a, false), exists = dock.listed(t);
       const text = a.tab ? a.tab.name + (exists ? "" : " · Unavailable") : "Choose a tab in " + a.terminal;
-      const shortcut = terminalChoice(t, "›_ " + text, dock.open, !online() || (!!a.tab && !exists), "terminal-link");
-      shortcut.title = a.machine + " / " + a.terminal;
+      const shortcut = terminalChoice(t, a.zellij_session ? (exists ? "Open terminal" : "Terminal unavailable") : "›_ " + text, dock.open, !online() || (!!a.tab && !exists), "terminal-link");
+      shortcut.title = [a.machine, a.terminal, a.tab?.name].filter(Boolean).join(" / ");
+      if (a.zellij_session) shortcut.setAttribute("aria-label", shortcut.textContent + " for @" + a.name);
       actions.append(shortcut);
     }
     const attach = button(pinLabel(a), () => link(a), "attach");
@@ -1268,7 +1304,8 @@ export function createRooms(send, navigation, openLive, terms, token) {
       change.disabled = locked() || a.state !== "idle";
       change.title = a.state === "idle" ? "Edit agent identity" : "Edit when the agent is ready";
       if (canCreate && !a.terminal && !a.zellij_session) {
-        change.textContent = "Set session";
+        change.textContent = "Add terminal";
+        change.title = "Choose a Zellij session for a dedicated progress tab";
         actions.append(change);
       } else less.push(change);
     }
@@ -1477,7 +1514,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
     },
   });
   const people = createMembers({
-    ...memberContext, chat,
+    ...memberContext, chat, editablePortrait,
     clear() { if (!pending && failure) finish(); },
     review: q => edit("room_agent_request_approve", null, null, null, q),
     reveal() {

@@ -13,6 +13,7 @@ from fastapi import WebSocket
 
 from server import room_attach
 from server import room_members as members
+from server.agent_options import APPEARANCE
 from server.room_records import Data, Invalid
 
 if TYPE_CHECKING:
@@ -38,17 +39,30 @@ def linked(room: Data, aid: str) -> Data | None:
     return next((m for m in room["members"] if m.get("terminal_agent_id") == aid), None)
 
 
-def target(rooms: Rooms, room: Data, aid: str, tab: str) -> Data:
+def _saved_target(room: Data, aid: str, tab: str) -> Data | None:
     for agent in room["agents"]:
         if (
             agent["id"] == aid
             and agent.get("kind") == "terminal"
             and agent["tab"]["id"] == tab
-            and rooms.hub.term.has_tab(
-                agent["machine"], agent["terminal"], agent["tab"]
-            )
         ):
             return agent
+    return None
+
+
+def appearance_source(room: Data, member: Data) -> Data | None:
+    """Resolve the saved shortcut even when the computer is offline."""
+    if "terminal_agent_id" not in member:
+        return member
+    return _saved_target(room, member["terminal_agent_id"], member.get("tab_id", ""))
+
+
+def target(rooms: Rooms, room: Data, aid: str, tab: str) -> Data:
+    agent = _saved_target(room, aid, tab)
+    if agent and rooms.hub.term.has_tab(
+        agent["machine"], agent["terminal"], agent["tab"]
+    ):
+        return agent
     raise Invalid("Check the running session and its saved tab.", "tab_unavailable")
 
 
@@ -97,8 +111,10 @@ def proposal(rooms: Rooms, mid: str) -> Proposal | None:
     return entry
 
 
-def public(rooms: Rooms, member: Data) -> Data:
+def public(rooms: Rooms, room: Data, member: Data) -> Data:
     info = members.select(member, (*members.MEMBER_FIELDS, "start_from", "state"))
+    if source := appearance_source(room, member):
+        info.update({key: source[key] for key in APPEARANCE if key in source})
     if "terminal_agent_id" in member:
         info["terminal_agent_id"] = member["terminal_agent_id"]
     if "attachment" in member:

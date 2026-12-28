@@ -124,16 +124,18 @@ def test_progress_view_disables_first_run_overlays(tmp_path: Path) -> None:
 @pytest.mark.parametrize("provider", ["codex", "claude"])
 def test_final_and_replay(harness: tuple, tmp_path: Path, provider: str) -> None:
     runner, events = harness
+    draft = '[APPEARANCE] {"color":"gold"}\nDraft'
     if provider == "codex":
         lines = [
             dict(type="thread.started", thread_id=SESSION),
-            dict(type="item.completed", item=dict(type="agent_message", text="draft")),
+            dict(type="item.completed", item=dict(type="agent_message", text=draft)),
             dict(type="item.completed", item=dict(type="agent_message", text="final")),
             dict(type="turn.completed"),
         ]
     else:
         lines = [
-            dict(type="result", subtype="success", session_id=SESSION, result="final")
+            dict(type="assistant", message=dict(content=[dict(text=draft)])),
+            dict(type="result", subtype="success", session_id=SESSION, result="final"),
         ]
     fixture_cli(
         tmp_path / provider,
@@ -152,6 +154,7 @@ def test_final_and_replay(harness: tuple, tmp_path: Path, provider: str) -> None
 
     asyncio.run(exercise())
     assert [e["state"] for e in events] == ["working", "idle"]
+    assert all("appearance" not in event for event in events)
     assert events[-1]["text"] == "final" and events[-1]["resume_id"] == SESSION
     prompt = (tmp_path / "input").read_text()
     assert "before" in prompt and prompt.endswith(REQUEST["text"])

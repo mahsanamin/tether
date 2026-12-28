@@ -62,7 +62,7 @@ async function check(width, theme) {
   const rooms = [];
   const features = ["room_update","room_tabs","room_agent_add_terminal","room_note","room_member_invite","room_member_revoke",
     "room_session_invite","room_session_confirm","room_member_message","room_attach_session"];
-  const state = () => receive("rooms_state",{rooms,features,session_chat:{cli:"tether-room"}});
+  const state = () => receive("rooms_state",{rooms,features,session_chat:{cli:"tether-room",serve_host:"host.tail.example:8443"}});
   const publish = () => receive("term_machines",{machines:[machine,remote]});
   const text = name => el(name).textContent;
   const title = el("room-form").elements.title;
@@ -234,17 +234,19 @@ async function check(width, theme) {
   publish();
   add(true);
   const results = el("catalog-results");
-  assert(shown("catalog-scope") && scope.selectedOptions[0].text === "checkout · studio" && filter.value === "studio" &&
-    cards().length === 1 && cards()[0].value === sibling.key && text("catalog-excluded").includes("1 session"),
+  assert(shown("catalog-scope") && scope.selectedOptions[0].text === "checkout" && filter.value === "studio" &&
+    cards().length === 1 && cards()[0].value === sibling.key && text("catalog-results").includes("Already in a room"),
     "the shortcut shows only available conversations on the exact room computer and session");
-  assert([...scope.options].map(o => o.text).join() === "All sessions,games · studio,checkout · studio,checkout · laptop",
-    "every live session has a machine-specific choice");
+  assert([...scope.options].map(o => o.text).join() === "All sessions,games,checkout",
+    "only this machine’s sessions appear");
   fits();
   input(search,"Other server");
   assert(!cards().length && shown("catalog-empty"), "search cannot cross the room session");
   input(search,"");
   click("catalog-refresh"); publish(); state();
   assert(cards().length === 1 && cards()[0].value === sibling.key && mutations().length === count, "refresh keeps the room scope");
+  input(filter, "laptop", "change");
+  assert([...scope.options].map(o => o.text).join() === "All sessions,checkout", "switching machines removes stale sessions");
   chooseScope("laptop","checkout");
   assert(filter.value === "laptop" && cards().length === 1 && cards()[0].value === remoteSibling.key, "another computer with the same session name");
   receive("term_machines",{machines:[machine]});
@@ -253,15 +255,16 @@ async function check(width, theme) {
   publish();
   assert(cards().length === 1 && cards()[0].value === remoteSibling.key, "the exact session returns");
   chooseScope();
-  assert(!filter.value && cards().some(b => b.value === remoteSibling.key) && cards().some(b => b.value === codex.key),
-    "All sessions includes other computers and tabless conversations");
+  assert(filter.value === "laptop" && cards().some(b => b.value === remoteSibling.key) && cards().some(b => b.value === codex.key),
+    "All sessions stays on this machine and includes tabless conversations");
+  input(filter, "studio", "change");
   chooseScope("studio","checkout");
   assert(cards().length === 1 && cards()[0].value === sibling.key, "return to the room session");
   remote.sessions.pop(); remote.conversations.pop();
   machine.sessions[1].tabs.pop(); machine.sessions[1].room_tabs.pop(); machine.conversations.pop();
   publish();
-  assert(!cards().length && text("catalog-empty").includes("All sessions"), "no automatic fallback when only reserved tabs remain");
-  chooseScope();
+  assert(!cards().length && results.textContent.includes("Already in a room"), "no automatic fallback when only reserved tabs remain");
+  input(filter, "", "change");
   assert(!results.textContent.includes(room.title) && !results.textContent.includes(claude.name) &&
     !results.textContent.includes(thread.name) && !results.textContent.includes(extra.name) && text("catalog-excluded").includes("3 sessions"),
     "failed invitation, remote membership and same-room shortcut are hidden");
@@ -421,7 +424,7 @@ async function check(width, theme) {
   click("room-cancel");
   delete machine.conversations; delete remote.conversations; publish();
   add();
-  assert(!cards().length && text("catalog-empty").includes("older connectors"), "older connectors offer no unverified conversations");
+  assert(!cards().length && results.textContent.includes("Already in a room"), "a reserved tab stays reserved without a conversation catalog");
   kind("live").click();
   assert(shown("session-field") && !shown("session-catalog") && text("session-note").includes("does not invite"),
     "a tab on an older connector is a separate terminal-only choice");
@@ -431,6 +434,47 @@ async function check(width, theme) {
   assert(!shown("room-activity"), "old unanswered history stays quiet");
   second.messages.push(post(added)); state();
   assert(current(added) === "sent", "a fresh snapshot restores delivery without a local send or provider catalog");
+  features.push("room_agent_identity","room_agent_appearance","room_member_update"); state();
+  el("room-members").querySelector(".agent-appearance").click();
+  el("color-tiles").querySelector('[value="purple"]').click();
+  click("room-submit");
+  const paint = last();
+  assert(paint.type === "room_member_update" && paint.payload.member_id === c.id && paint.payload.color === "purple" &&
+    !("icon" in paint.payload || "agent_id" in paint.payload), "appearance belongs to this joined thread only");
+  ack(paint,{member_id:c.id}); c.color = "purple"; state();
+
+  // A running Codex process may not advertise its conversation to the daemon.
+  const live = {name:"Code",id:"b".repeat(32)};
+  const tools = machine.sessions.at(-1);
+  tools.tabs.push(live.name,"Server");
+  tools.room_tabs.push(live, {name:"Server",id:"0".repeat(32)});
+  tools.tab_providers[live.id] = "codex";
+  publish(); add(); chooseScope("studio","tools");
+  assert(text("catalog-count") === "3 tabs" && results.textContent.includes("No Claude or Codex") &&
+    results.textContent.includes("Code") && results.textContent.includes("one-time invite"), "show all running tabs with distinct states");
+  fits();
+  const manual = () => cards().find(b => b.closest("article").querySelector("h3").textContent === live.name);
+  const stale = manual(), baseline = sent.length;
+  delete tools.tab_providers[live.id]; publish(); stale.click();
+  assert(!manual() && sent.length === baseline, "stale process detection cannot start an invite");
+  tools.tab_providers[live.id] = "codex"; publish(); manual().click();
+  const link = last();
+  assert(link.type === "room_agent_add" && link.payload.kind === "terminal" && link.payload.name === live.name &&
+    link.payload.tab.id === live.id && link.payload.terminal === "tools" && link.payload.machine === "studio", "link this exact tab");
+  const shortcut = {...agent,id:id(),name:live.name,terminal:"tools",tab:live};
+  second.agents.push(shortcut); ack(link,{agent_id:shortcut.id}); state();
+  assert(el("join-chat").open && !shown("join-kinds") && text("join-provider").includes("Codex") && !shown("room-terminals"),
+    "continue to chat using the detected provider, never open the terminal");
+  click("join-submit");
+  const prompt = last();
+  assert(prompt.type === "room_session_invite" && prompt.payload.kind === "codex" && prompt.payload.name === live.name &&
+    prompt.payload.agent_id === shortcut.id && prompt.payload.tab_id === live.id, "invite keeps the exact selected tab");
+  const invited = {...m,id:id(),name:live.name,kind:"codex",terminal_agent_id:shortcut.id};
+  delete invited.attachment;
+  second.members.push(invited); ack(prompt,{member_id:invited.id}); state();
+  assert(shown("join-prompt") && el("join-prompt").value.includes(invited.id) && !sent.slice(baseline).some(f => f.type.startsWith("term_")),
+    "one-time invite without terminal input");
+  click("join-close");
   socket.dispatchEvent(new w.Event("close"));
   assert(!shown("room-activity") && !item(added), "a disconnected browser stops reporting activity");
 }

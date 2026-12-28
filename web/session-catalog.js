@@ -1,9 +1,9 @@
 // The key resolves only on the connector that advertised this conversation.
 // Never select a replacement by provider, name, folder, or terminal alone.
-import { providerName } from "./agents.js?v=92";
-import { button, el, node, options } from "./dom.js?v=92";
-import { claimedTabs, liveSessions, sameTab, selectedSession, sessionOptions, tabKey } from "./room-tabs.js?v=92";
-import { expired } from "./session-chat.js?v=92";
+import { providerName } from "./agents.js?v=93";
+import { button, el, node, options } from "./dom.js?v=93";
+import { claimedTabs, liveSessions, roomTabs, sameTab, selectedSession, sessionOptions, tabKey } from "./room-tabs.js?v=93";
+import { expired } from "./session-chat.js?v=93";
 
 const matchesTab = (s, t) => s.machine === t.machine && s.terminal === t.session && sameTab(s.tab, t.tab);
 const location = s => s.tab ? s.terminal + " / " + s.tab.name + " / pane " + s.pane : "No verified terminal";
@@ -105,10 +105,15 @@ export function createSessionCatalog(form, ctx) {
     details.append(node("strong", s.machine), s.folder ? " · " + s.folder : "");
     const id = node("span", "ID " + s.id.slice(0, 10), "catalog-id");
     id.title = s.id;
-    info.append(node("h3", s.name), activity, details, node("div", location(s), "catalog-place"), id);
+    if (current) {
+      info.append(node("h3", s.tab.name), activity);
+      if (!s.match && s.tab.name !== s.name) info.append(node("div", s.name, "catalog-place"));
+    } else info.append(node("h3", s.name), activity, details, node("div", location(s), "catalog-place"), id);
     item.append(info);
     if (s.match) {
-      info.append(node("strong", status(s.match), "catalog-membership"));
+      if (!current || !s.match.exact || s.match.member.state !== "joined") {
+        info.append(node("strong", status(s.match), "catalog-membership"));
+      } else activity.append(node("span", "Joined", "catalog-membership"));
       const { member, room, exact } = s.match;
       if (exact && room === ctx.room()?.id) {
         const label = member.state === "joined" ? "Message @" + member.name : member.join_code ? "Compare code" : "Join status";
@@ -121,27 +126,69 @@ export function createSessionCatalog(form, ctx) {
       }
       return item;
     }
-    const choose = button("Choose session", () => {
+    const choose = button(current ? "Choose tab" : "Choose session", () => {
       if (!choose.isConnected || !modal.open || !on() || selected || ctx.locked()) return;
       review(s);
       ctx.changed();
       focus();
     });
     choose.value = s.key;
-    choose.setAttribute("aria-label", "Choose session " + s.name + " on " + s.machine + " " + s.id.slice(0, 10));
+    choose.setAttribute("aria-label", (current ? "Choose tab " + s.tab.name : "Choose session " + s.name) + " on " + s.machine + " " + s.id.slice(0, 10));
     item.append(choose);
+    return item;
+  }
+  // Zellij knows the running tabs. The connector only advertises a conversation
+  // when it can address that exact thread. Never infer one from a process name.
+  function tabRows(all, available) {
+    const host = ctx.hosts().find(m => m.name === current.machine);
+    const session = host && liveSessions(host, ctx.isProgress).find(s => s.name === current.session);
+    if (!session) return [];
+    const [{ tabs }] = roomTabs([{ ...host, sessions: [session] }], ctx.isProgress);
+    const taken = claimedTabs(ctx.rooms());
+    return tabs.map(t => {
+      const row = available.find(s => matchesTab(s, t));
+      if (row) return row;
+      const provider = session.tab_providers?.[t.tab.id];
+      const used = taken.has(tabKey(t)) || all.some(s => matchesTab(s, t));
+      const enabled = ctx.supportsTabs() && (!adding || ctx.supports("room_agent_add_terminal")) &&
+        ["room_session_invite", "room_session_confirm", "room_member_message"].every(ctx.supports);
+      const progress = ctx.rooms().flatMap(r => r.agents).some(a => a.zellij_session && tabKey(a) === tabKey(t));
+      const reason = t.reason || (progress ? "Agent progress · View only" : used ? "Already in a room" : !enabled ? "Chat invitations unavailable"
+        : !provider ? "No Claude or Codex detected" : "");
+      return { ...t, provider, reason, manual: true, name: t.tab.name, terminal: t.session };
+    });
+  }
+  function tabCard(t) {
+    const item = node("article", null, "catalog-card"), info = node("div");
+    info.append(node("h3", t.name));
+    const app = t.provider ? providerName(t.provider) + " · " : "";
+    info.append(node("div", app + (t.reason || "Paste a one-time invite in this tab to join chat."), "catalog-place"));
+    item.append(info);
+    if (!t.reason) {
+      const invite = button(adding ? "Add & get invite" : "Create room & get invite", () => {
+        if (!invite.isConnected || !modal.open || !on() || selected || ctx.locked() || !ctx.online() || !current) return;
+        const live = rows().filter(s => s.machine === current.machine && s.terminal === current.session);
+        const fresh = tabRows(live, []).find(row => tabKey(row) === tabKey(t));
+        if (fresh && !fresh.reason && fresh.provider === t.provider) ctx.inviteTab(fresh, adding);
+        else draw();
+      });
+      invite.value = tabKey(t);
+      invite.disabled = ctx.locked() || !ctx.online();
+      item.append(invite);
+    }
     return item;
   }
   function draw() {
     const names = ctx.hosts().map(m => m.name);
-    sessions = ctx.hosts().flatMap(m => liveSessions(m, ctx.isProgress).map(s => ({ machine: m.name, session: s.name })));
     const selectedHost = current?.machine || machine.value;
+    sessions = ctx.hosts().filter(m => !selectedHost || m.name === selectedHost)
+      .flatMap(m => liveSessions(m, ctx.isProgress).map(s => ({ machine: m.name, session: s.name })));
     const filters = JSON.stringify([names, sessions, current, selectedHost]);
     if (hosts !== filters) {
       const pairs = names.map(n => [n, n]);
       if (selectedHost && !names.includes(selectedHost)) pairs.push([selectedHost, selectedHost + " (offline)"]);
       options(machine, [["", "All machines"], ...pairs], selectedHost);
-      sessionOptions(scope, sessions, current);
+      sessionOptions(scope, sessions, current, selectedHost ? s => s.session : undefined);
       scope.previousElementSibling.textContent = scope.selectedOptions[0].text;
       hosts = filters;
     }
@@ -155,28 +202,31 @@ export function createSessionCatalog(form, ctx) {
       .filter(s => s.match ? adding && s.match.room === ctx.room()?.id : !taken.has(tabKey(s)));
     const excluded = all.length - available.length;
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
-    const results = available.filter(s => {
-      const text = [s.name, providerName(s.provider), s.folder, s.machine, s.id, location(s)].join(" ").toLowerCase();
+    const results = (current ? tabRows(all, available) : available).filter(s => {
+      const text = [s.name, s.provider && providerName(s.provider), s.folder, s.machine, s.id, location(s)].join(" ").toLowerCase();
       return words.every(word => text.includes(word));
-    }).sort((a, b) => b.updated - a.updated || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    });
+    if (!current) results.sort((a, b) => b.updated - a.updated || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
     const waiting = ctx.hosts().some(m => m.reported === false);
     const empty = !ctx.online() ? "Waiting for a connection…" : waiting && !all.length ? "Looking for running sessions…"
+      : current && words.length ? "No matching tabs. Check the tab name."
       : available.length ? "No matching sessions. Try a different search or machine."
       : excluded ? "All running sessions here already have a room." + (current ? " Try All sessions." : "")
       : !names.length ? "Connect a machine to list its running sessions."
-      : current ? "No verified conversations in this Zellij session. Try All sessions or check the running app and update older connectors."
+      : current ? "No live tabs here. Refresh or choose another Zellij session."
       : "No verified sessions here. Check the running Claude or Codex session and update older connectors. Terminal only saves a shortcut without chat.";
-    const next = JSON.stringify([results, excluded, empty, refreshing, ctx.locked()]);
+    const next = JSON.stringify([results, current, excluded, empty, refreshing, ctx.locked(), ctx.online()]);
     if (snapshot === next) return;
     snapshot = next;
     const before = list.contains(document.activeElement) && document.activeElement.value;
     refresh.disabled = !ctx.online() || refreshing;
     refresh.textContent = refreshing ? "Refreshing…" : "Refresh";
-    el("catalog-count").textContent = label(results.length);
-    el("catalog-excluded").textContent = !excluded ? "" : label(excluded) + " already in a room " + (excluded === 1 ? "is" : "are") + " hidden.";
+    el("catalog-count").textContent = current ? results.length + (results.length === 1 ? " tab" : " tabs") : label(results.length);
+    el("catalog-excluded").textContent = current || !excluded ? "" : label(excluded) + " already in a room " + (excluded === 1 ? "is" : "are") + " hidden.";
     el("catalog-empty").hidden = !!results.length;
     el("catalog-empty").textContent = empty;
-    list.replaceChildren(...results.map(card));
+    list.classList.toggle("scoped", !!current);
+    list.replaceChildren(...results.map(s => s.manual ? tabCard(s) : card(s)));
     if (before) ([...list.querySelectorAll("button")].find(b => b.value === before) || search).focus({ preventScroll: true });
   }
   search.oninput = draw;
@@ -184,7 +234,7 @@ export function createSessionCatalog(form, ctx) {
   machine.onchange = () => { current = null; draw(); };
   scope.onchange = () => {
     current = selectedSession(scope, sessions);
-    machine.value = current?.machine || "";
+    if (current) machine.value = current.machine;
     draw();
   };
   refresh.onclick = () => {

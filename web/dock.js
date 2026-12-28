@@ -1,8 +1,9 @@
 // Rooms can show one agent at a time. A session-only link has no authority
 // to attach a tab. The owner must choose and save its target first.
-import { button, el, node, options } from "./dom.js?v=92";
-import { itemKey } from "./links.js?v=92";
-import { sameTab } from "./room-tabs.js?v=92";
+import { button, el, node, options } from "./dom.js?v=93";
+import { portrait } from "./identity.js?v=93";
+import { itemKey } from "./links.js?v=93";
+import { sameTab } from "./room-tabs.js?v=93";
 
 export function agentTab(a, progress) {
   return {
@@ -24,6 +25,9 @@ export function createDock(ctx) {
   const { terms } = ctx;
   const dock = el("room-terminals"), picker = el("room-agent-switch"), back = el("return-room");
   const show = el("show-terminals"), empty = el("room-terminal-empty");
+  const choices = node("div", null, "agent-terminal-list");
+  choices.hidden = true;
+  empty.after(choices);
   let shownRoom, attached, drawn, preview;
 
   function listed(t) {
@@ -54,7 +58,7 @@ export function createDock(ctx) {
   function release(message) {
     detach(message || "Detached. The process keeps running. Select the agent to view it again.");
     draw(ctx.room());
-    picker.focus({ preventScroll: true });
+    (choices.querySelector("button:enabled") || picker).focus({ preventScroll: true });
   }
 
   function open(choice) {
@@ -76,6 +80,9 @@ export function createDock(ctx) {
     dock.hidden = false;
     detach("Choose an agent to view its terminal.");
     if (t && ctx.online() && listed(t)) {
+      // Size the screen with the active toolbar before requesting the stream.
+      choices.hidden = true;
+      picker.parentElement.hidden = items.length === 1;
       attached = t;
       terms.open(t.machine, t.session, null, {
         ...t, detach: release,
@@ -110,7 +117,12 @@ export function createDock(ctx) {
     });
     const choice = found?.length === 1 ? found[0] : null;
     const ready = choice && ctx.online() && listed(choice);
-    const state = JSON.stringify([items, attached, preview, ready, ctx.online()]);
+    const offer = !attached && !preview?.agent && items.length > 1;
+    const agents = offer && items.map(t => {
+      const { name, icon, color, provider } = r.agents.find(a => a.id === t.agent);
+      return { name, icon, color, provider, available: !t.tab && !t.progress || listed(t) };
+    });
+    const state = JSON.stringify([items, attached, preview, ready, ctx.online(), agents]);
     if (drawn === state) return;
     drawn = state;
     if (preview) {
@@ -128,7 +140,19 @@ export function createDock(ctx) {
     // Do not disturb an open native menu when unrelated messages arrive.
     options(picker, [["", "Choose an agent"], ...items.map(t => [key(t), t.label + (!t.tab && !t.progress ? " · Choose tab" : "")])],
       key(attached || choice));
-    picker.parentElement.hidden = !items.length || (!!attached && items.length === 1);
+    choices.hidden = !offer;
+    choices.replaceChildren(...(offer ? items.map((t, i) => {
+      const a = agents[i];
+      const detail = [t.session, t.tab?.name, t.machine, t.readOnly || t.progress ? "View only" : "",
+        !a.available ? "Unavailable" : !t.tab && !t.progress ? "Choose tab" : ""].filter(Boolean).join(" · ");
+      const pick = button("", () => { if (pick.isConnected && ctx.online()) open(t); });
+      const text = node("span", t.label);
+      text.append(node("small", detail));
+      pick.append(portrait(a), text);
+      pick.disabled = !a.available || !ctx.online();
+      return pick;
+    }) : []));
+    picker.parentElement.hidden = offer || !items.length || (!!attached && items.length === 1);
     picker.disabled = !ctx.online();
     picker.onchange = () => {
       const item = items.find(t => key(t) === picker.value);

@@ -38,6 +38,7 @@ These actions leave the work details revision alone.
 | `room_session_invite` with `room_attach_session` support | `attach: {machine, key}`, optional `agent_id` | Invite the selected conversation into this room. Return `member_id` and the shortcut's `agent_id` if there is a verified tab. |
 | `room_session_confirm` | `member_id`, `code` | Accept an exact pending comparison code. The session must still join. |
 | `room_member_message` | `member_id`, `text` | Validate a joined member, prepend its @name and post as You. Return `member_id` and `message_id`. |
+| `room_member_update` | `member_id`, `icon` or `color` or both | Change a joined member's [appearance](#member-appearance) if it has no linked terminal agent. Return `member_id` and the supplied fields. |
 | `room_member_invite` | `name`, `kind`, `secret`, optional `start_from` | Reserve a member and return `member_id`. |
 | `room_create` | Optional `member` with the invitation fields | Save the room, any initial agent, invitation and receipt together. Return `room_id` and `member_id` as well as any `agent_id`. |
 | `room_member_revoke` | `member_id` | Remove an invitation or joined member, their lead permission and pending requests. |
@@ -171,7 +172,8 @@ only the listed fields alongside `request_id`.
 
 | Action | Additional payload | Additional reply fields |
 |---|---|---|
-| `room_join` | `room_id`, `member_id`, `secret` | `member` with `id`, `name`, `kind`, `read_id` and `lead`, static `help`, `agents` and the independent `wait_status` and `intent_status` flags. Joining leaves the cursor alone. |
+| `room_join` | `room_id`, `member_id`, `secret` | `member` with `id`, `name`, `kind`, `read_id` and `lead`, static `help`, `agents` and the independent `wait_status`, `intent_status` and `appearance_status` flags. Joining leaves the cursor alone. |
+| `room_appearance` | `icon` or `color` or both | The joined member's resulting `icon` and `color`. See [Member appearance](#member-appearance). |
 | `room_intent` | Optional `text` | Read your own `intent`, or receive `at` after setting or clearing it. See [Member intent](#member-intent). |
 | `room_read` | Optional `after` and `limit` | `messages`, `cursor`, `has_more` |
 | `room_agents` | None | Up to 64 `agents` with only `id`, `name`, `provider`, `state` and `paused` |
@@ -206,6 +208,25 @@ on older messages even after removal or name reuse. The kinds are `owner`,
 `member` and `agent`. Owner snapshots also include `agent_id`, null for notes
 and external posts. An explicit owner turn can carry recent conversation as
 [untrusted context](agent-options.md#choose-an-agent).
+
+## Member appearance
+
+Use `room_appearance` only if this connection's private `room_join` reply
+includes `appearance_status: true`. The connection selects the member.
+Send only a request ID and one or both [palette fields](room-invites.md#change-your-icon-or-color).
+An empty string resets a field. Omitted fields stay unchanged. An invalid
+icon, color or additional field rejects the entire change.
+
+```json
+{"type":"room_appearance","payload":{"request_id":"6c6234ec-4ab1-41d2-8b4a-19f0be545f33","icon":"code","color":"teal"}}
+```
+
+In the owner's room snapshot, each member's optional `icon` and `color`
+come from the terminal agent identified by `terminal_agent_id` when linked.
+The owner edits that shortcut with `room_agent_update`. Otherwise the
+member stores the values and the owner uses `room_member_update`. Missing
+or empty fields use the defaults. Changes start no turn, send no input
+and leave messages, work details, waits and permissions unchanged.
 
 ## Member intent
 

@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=92"></script>
-    <meta name="app-version" content="92" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=92" />
-    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=92" />
-    <link rel="manifest" href="/manifest.webmanifest?v=92" crossorigin="use-credentials" />
+    <script src="/appearance.js?v=93"></script>
+    <meta name="app-version" content="93" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=93" />
+    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=93" />
+    <link rel="manifest" href="/manifest.webmanifest?v=93" crossorigin="use-credentials" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=92" />
-    <link rel="stylesheet" href="/style.css?v=92" />
-    <link rel="stylesheet" href="/rooms.css?v=92" />
-    <link rel="stylesheet" href="/workspace.css?v=92" />
-    <link rel="stylesheet" href="/conversation.css?v=92" />
-    <link rel="stylesheet" href="/terminals.css?v=92" />
-    <link rel="stylesheet" href="/members.css?v=92" />
-    <link rel="stylesheet" href="/files.css?v=92" />
-    <link rel="stylesheet" href="/reports.css?v=92" />
-    <link rel="stylesheet" href="/reply.css?v=92" />
-    <link rel="stylesheet" href="/photos.css?v=92" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=93" />
+    <link rel="stylesheet" href="/style.css?v=93" />
+    <link rel="stylesheet" href="/rooms.css?v=93" />
+    <link rel="stylesheet" href="/workspace.css?v=93" />
+    <link rel="stylesheet" href="/conversation.css?v=93" />
+    <link rel="stylesheet" href="/terminals.css?v=93" />
+    <link rel="stylesheet" href="/members.css?v=93" />
+    <link rel="stylesheet" href="/files.css?v=93" />
+    <link rel="stylesheet" href="/reports.css?v=93" />
+    <link rel="stylesheet" href="/reply.css?v=93" />
+    <link rel="stylesheet" href="/photos.css?v=93" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -728,13 +728,13 @@
               <label><input type="radio" name="agent_kind" value="live" /><span><strong>Terminal only</strong><small>Tab shortcut</small></span></label>
             </fieldset>
             <fieldset id="session-catalog" hidden>
-              <p>Choose a running Claude or Codex conversation to invite. It keeps its history, model and permissions.</p>
+              <p>Choose a machine and Zellij session to see its tabs. Invite the running Claude or Codex conversation.</p>
               <div class="catalog-filters">
+                <label>Machine<select id="catalog-machine" aria-controls="catalog-results"></select></label>
                 <label id="catalog-scope" for="catalog-session">Zellij session
                   <span class="tab-scope"><span aria-hidden="true"></span><select id="catalog-session" aria-controls="catalog-results"></select></span>
                 </label>
-                <label>Machine<select id="catalog-machine" aria-controls="catalog-results"></select></label>
-                <label>Search sessions<input type="search" id="catalog-search" placeholder="Name, folder, machine, tab or ID" autocomplete="off" autocapitalize="none" spellcheck="false" aria-controls="catalog-results" /></label>
+                <label>Search<input type="search" id="catalog-search" placeholder="Name, folder, machine, tab or ID" autocomplete="off" autocapitalize="none" spellcheck="false" aria-controls="catalog-results" /></label>
                 <button type="button" id="catalog-refresh">Refresh</button>
               </div>
               <div class="catalog-summary" role="status"><span id="catalog-count"></span><span id="catalog-excluded"></span></div>
@@ -1173,8 +1173,8 @@
         <button type="button" class="term-btn" id="photo-share" disabled>Share files</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=92"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=92"></script>
-    <script type="module" src="/app.js?v=92"></script>
+    <script src="/vendor/xterm/xterm.js?v=93"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=93"></script>
+    <script type="module" src="/app.js?v=93"></script>
   </body>
 </html>

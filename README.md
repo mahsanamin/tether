@@ -60,12 +60,16 @@ The provider runs in the [configured workspace](docs/rooms.md#choose-an-agent)
 on the selected machine.
 
 Already working in Claude Code or Codex? With [owner authentication](docs/room-members.md#before-inviting-a-session),
-choose **Add agent → From running session** in your room. Use **Zellij
-session** to look in the room's session, another session or **All sessions**
-across connected machines. Check the conversation and room title, then choose
-**Attach session to room**. You stay in chat with your room history intact.
-The connector sends one invitation to the running app. Once the session
-joins, choose **Message** or address it by @name.
+choose **Add agent → From running session**. Pick the machine, Zellij
+session and tab. For a verified conversation, check the room title and
+choose **Attach session to room**. The connector sends one invitation
+to the running app. If only the provider is detected, choose **Add & get
+invite** and copy the join prompt into that conversation. Once it joins,
+choose **Message** or address it by @name.
+
+Click an agent's portrait to change its icon or color. **Open terminal**
+on an agent card opens its saved tab. For managed agents, dedicated
+progress tabs are view only.
 
 To start a room instead, choose **New room → Running session**, check the
 suggested title and select **Create room and attach session**. From a verified

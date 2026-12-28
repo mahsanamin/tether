@@ -14,6 +14,7 @@ from cli.room_client import Data, RoomError, Scope
 from cli.room_member import Member
 from cli.room_member_config import CREATOR_KIND, CREATOR_NAME, MEMBER_FILE, invitation
 from cli.room_member_creator import Creator
+from server.agent_options import APPEARANCE
 
 type RpcId = str | int
 type Access = Scope | Member | Creator
@@ -258,6 +259,14 @@ def member_tools(creator: bool) -> list[Data]:
         page,
     )
     add("room_agents", "List managed agents with state and pause status.", {}, roster)
+    palette = {k: {**STRING, "enum": list(v)} for k, v in APPEARANCE.items()}
+    add(
+        "room_appearance",
+        "Change your own room icon, color or both. Supply at least one field. "
+        "An empty string resets a field. Omit a field to keep its current value.",
+        palette.copy(),
+        palette.copy(),
+    )
     add(
         "room_post",
         "Post plain text as this member. No turn starts.",

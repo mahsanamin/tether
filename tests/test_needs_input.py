@@ -18,8 +18,13 @@ from server.db import Database
 
 
 @pytest.mark.parametrize("provider", ["codex", "claude"])
+@pytest.mark.parametrize("appearance", [False, True])
 def test_question_and_git_prompt_round_trip(
-    harness: tuple, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str
+    harness: tuple,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
+    appearance: bool,
 ) -> None:
     # Return a flagged final answer, then an ordinary question containing
     # the same marker in prose. The second turn must resume via stdin.
@@ -28,12 +33,17 @@ def test_question_and_git_prompt_round_trip(
         f"""
 prompt = sys.stdin.read()
 assert "[NEEDS_INPUT]" in prompt
+assert "[APPEARANCE]" in prompt
 if {SESSION!r} in sys.argv:
     assert prompt.endswith("Blue")
     text = "Done. Is [NEEDS_INPUT] a marker?"
+    fields = dict(color="blue")
 else:
     assert prompt.endswith("Choose")
     text = "[NEEDS_INPUT] Which color?"
+    fields = dict(icon="flask", color="teal")
+if {appearance!r}:
+    text = "[APPEARANCE] " + json.dumps(fields) + "\\n" + text
 if {provider!r} == "codex":
     print(json.dumps(dict(type="thread.started", thread_id={SESSION!r})))
     item = dict(type="agent_message", text=text)
@@ -98,6 +108,8 @@ else:
                 ask = room["agents"][0]
                 assert ask["state"] == "question" and ask["question"] == "Which color?"
                 assert ask["question_id"] == room["messages"][-1]["id"]
+                if appearance:
+                    assert ask["icon"] == "flask" and ask["color"] == "teal"
 
                 # A different channel asks at the same time. Only the waiting
                 # socket may get the answer, even without an attached terminal.
@@ -130,6 +142,11 @@ else:
                 room = await result()
                 assert room["agents"][0]["state"] == "idle"
                 assert room["agents"][0]["question_id"] is None
+                if appearance:
+                    assert room["agents"][0]["icon"] == "flask"
+                    assert room["agents"][0]["color"] == "blue"
+                else:
+                    assert not {"icon", "color"} & room["agents"][0].keys()
                 assert [m["text"] for m in room["messages"]] == [
                     "Choose",
                     "Which color?",

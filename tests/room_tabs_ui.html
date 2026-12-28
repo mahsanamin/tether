@@ -409,7 +409,23 @@ async function check(width, theme) {
     "edit a dedicated display by session without pinning a different tab");
   fits(dialog,"edit destination");
   click("room-cancel");
-  cards()[2].querySelector(".terminal-link").click();
+  features.push("room_agent_appearance"); state();
+  for (const [index,agentId] of [[0,"a"],[2,"c"]]) {
+    cards()[index].querySelector(".agent-appearance").click();
+    assert(shown("color-tiles") && shown("icon-tiles") && !shown("agent-role") && !shown("agent-destination"), "edit just the appearance");
+    radio("icon","shield"); radio("color","teal");
+    fits(dialog,"change appearance");
+    click("room-submit");
+    const change = last().payload;
+    assert(last().type === "room_agent_update" && change.agent_id === agentId && change.icon === "shield" &&
+      change.color === "teal" && !("role" in change || "terminal" in change || "zellij_session" in change), "cosmetic update");
+    ack(change,agentId); state();
+  }
+  assert(cards()[2].querySelector(".terminal-link").textContent.includes("Open terminal"), "explicit terminal action");
+  click("show-terminals");
+  const terminals = doc.querySelectorAll(".agent-terminal-list button");
+  assert(terminals.length === 3 && terminals[2].textContent.includes("View only"), "visible agent terminals");
+  terminals[2].click();
   assert(last().type === "term_open_tab" && last().payload.tab.id === own.id &&
     last().payload.session === "Tools", "open the verified progress tab even when the title has a suffix");
   confirm("managed");
