@@ -152,15 +152,31 @@ async function check(width, theme) {
   assert(doc.querySelectorAll("#roster [data-member]").length === 1 && !el("room-members").querySelector("[data-member]"), "one linked card");
   const details = el("agents").querySelector(".linked-chat");
   assert(details?.querySelector(".member-revoke") && details.querySelector(".member-guide").textContent === "Listen again", "chat controls");
+  assert(!shown("room-activity"), "a mention listener alone is not activity");
   type("@Designer please check");
   click("room-send");
   const send = last();
   assert(send.type === "room_member_message" && send.payload.text === "please check" && send.payload.member_id === m.id && !send.payload.agent_id, "member-only send");
+  const activity = el("room-activity"), wave = () => activity.querySelector(".activity-wave");
+  assert(shown("room-activity") && wave().dataset.state === "sending" && activity.querySelector("strong").textContent === "@Designer",
+    "immediate feedback before acknowledgement");
+  assert(wave().getAttribute("aria-hidden") === "true" && wave().querySelectorAll(":scope > i").length === 5, "decorative wave");
   const at = new Date().toISOString(), me = {at,author:"You",author_kind:"owner",author_id:"owner",agent_id:null};
-  room.messages = [{...me,id:id(),text:"A real note"}, {...me,id:id(),recipient_id:m.id,text:"@Designer please check"},
-    {at,id:id(),text:"I can see this",author:m.name,author_kind:"member",author_id:m.id,agent_id:null}];
+  room.messages = [{...me,id:id(),text:"A real note"}, {...me,id:id(),recipient_id:m.id,text:"@Designer please check"}];
   ack(send,{message_id:room.messages[1].id,member_id:m.id});
+  assert(wave().dataset.state === "sent", "receipt before the room snapshot");
+  room.read_id = room.messages[1].id;
   state();
+  assert(text("room-activity") === "Sent to @Designer" && el("agents").querySelector(".state.sent") &&
+    text("agent-summary").includes("1 sent"), "the owner cursor and a listener do not imply pickup");
+  m.read_id = room.messages[1].id;
+  state();
+  assert(wave().dataset.state === "reading" && text("room-activity").includes("picked up") &&
+    el("agents").querySelector(".state.reading") && !text("room-activity").includes("working"), "pickup without a provider report");
+  fits("room-activity");
+  room.messages.push({at,id:id(),text:"I can see this",author:m.name,author_kind:"member",author_id:m.id,agent_id:null});
+  state();
+  assert(!shown("room-activity") && !wave() && !el("agents").querySelector(".state.reading"), "member post clears its activity");
   const lines = [...el("history").querySelectorAll(".turn")];
   assert(lines.length === 3 && lines[0].querySelector(".byline").textContent.includes("note") &&
     !lines[1].querySelector(".byline").textContent.includes("note") && !lines[1].classList.contains("joined") &&
