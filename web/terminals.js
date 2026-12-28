@@ -1,16 +1,16 @@
-import { sameTab } from "./room-tabs.js?v=91";
-import { providerFix, providerNote } from "./agents.js?v=91";
-import { copyText, itemKey, linkTo } from "./links.js?v=91";
-import { button, node, visibleViewport } from "./dom.js?v=91";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=91";
-import { createPairing, hostProblem } from "./pairing.js?v=91";
-import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=91";
-import { createPrompts, promptCoverage } from "./prompts.js?v=91";
-import { createPhotos } from "./photos.js?v=91";
-import { attachTerminalHistory } from "./terminal-history.js?v=91";
-import { createTerminalText } from "./terminal-text.js?v=91";
-import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=91";
-import { serveOrigin } from "./signin.js?v=91";
+import { sameTab } from "./room-tabs.js?v=92";
+import { providerFix, providerNote } from "./agents.js?v=92";
+import { copyText, itemKey, linkTo } from "./links.js?v=92";
+import { button, node, visibleViewport } from "./dom.js?v=92";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=92";
+import { createPairing, hostProblem } from "./pairing.js?v=92";
+import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=92";
+import { createPrompts, promptCoverage } from "./prompts.js?v=92";
+import { createPhotos } from "./photos.js?v=92";
+import { attachTerminalHistory } from "./terminal-history.js?v=92";
+import { createTerminalText } from "./terminal-text.js?v=92";
+import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=92";
+import { serveOrigin } from "./signin.js?v=92";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -1628,7 +1628,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
       lastOpen = { ...target, pane, roomTab, tab, selected: ordinary, choice: ordinary ? choice : "off",
         remembered: switching && lastOpen?.remembered };
     }
-    current = { ...target, pane, roomTab, tab: lastOpen.tab, progress, again, keepTyping, fresh,
+    current = { ...target, pane, roomTab, tab: lastOpen.tab, progress: progress || roomTab?.readOnly === true, again, keepTyping, fresh,
       stream: null, photoSelection, photoEpoch: m?.photo_epoch };
     standaloneTools(!roomTab);
     (roomTab ? dock : view).append(openEl);
@@ -1636,7 +1636,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
     openEl.hidden = false;
     nameEl.textContent = roomTab ? [roomTab.tab?.name, session, machine].filter(Boolean).join(" · ") : "";
     field("term-pane").textContent = pane ? "Select pane " + pane : "";
-    typeBtn.hidden = progress;
+    typeBtn.hidden = current.progress;
     roomBtn.hidden = progress || !!roomTab;
     closeBtn.hidden = !!roomTab && !full;
     closeBtn.textContent = roomTab ? "Back to chat" : "Switch session";

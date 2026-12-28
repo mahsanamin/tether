@@ -12,8 +12,8 @@ from uuid import uuid4
 
 from fastapi import WebSocket, WebSocketDisconnect
 
+from server import agent_tabs, room_attach, session_chat
 from server import protocol as P
-from server import room_attach, session_chat
 from server import room_members as members
 from server.agent_options import (
     COLORS,
@@ -272,6 +272,7 @@ class Rooms:
         self.files: Store | None = None
         self.loaded = False
         self.runs: dict[str, Run] = {}
+        self.tabs = agent_tabs.AgentTabs(self)
         self.member_sockets: dict[WebSocket, tuple[str, str]] = {}
         self._member_waits: dict[tuple[str, str], dict[WebSocket, str]] = {}
         self.serve_host: str | None = None
@@ -348,6 +349,9 @@ class Rooms:
         ]
         for room in self.rooms:
             for agent in room["agents"]:
+                if agent.get("_tab_request") and not agent.get("tab"):
+                    agent_tabs.interrupted(agent)
+                    await self._save(room)
                 if agent["state"] == "question" and not agent.get("question_id"):
                     agent["question_id"] = str(uuid4())
                     await self._save(room)
@@ -425,7 +429,7 @@ class Rooms:
                     {
                         k: v
                         for k, v in a.items()
-                        if k not in ("resume_id", "history_after")
+                        if k not in ("resume_id", "history_after", "_tab_request")
                     }
                     for a in room["agents"]
                 ],
@@ -566,7 +570,13 @@ class Rooms:
         if not isinstance(data, dict):
             raise Invalid("Invalid agent")
         agent = new_agent(data, room["messages"])
-        if "terminal" in data or "tab" in data:
+        if "zellij_session" in data:
+            if "terminal" in data or "tab" in data:
+                raise Invalid(
+                    "Choose a new agent tab or an existing pin.", "invalid_tab"
+                )
+            self.tabs.choose(agent, data["zellij_session"])
+        elif "terminal" in data or "tab" in data:
             self._pin(agent, data)
         members.check_name(room, agent["name"])
         if agent.get("kind") != "terminal":
@@ -577,9 +587,21 @@ class Rooms:
     def _pin(self, agent: Data, data: Data) -> None:
         session = field(data, "terminal", 128, "")
         machine = agent["machine"]
+        if agent.get("zellij_session"):
+            self._require_inactive(agent)
+            if session and "tab" not in data:
+                raise Invalid("Select a specific tab.", "invalid_tab")
+            if session and (session, data["tab"]) == (
+                agent.get("terminal"),
+                agent.get("tab"),
+            ):
+                return
+            agent_tabs.clear(agent)
         if "tab" in data or agent.get("kind") == "terminal":
-            if not session or not self.hub.term.has_tab(
-                machine, session, data.get("tab")
+            if (
+                not session
+                or not self.hub.term.has_tab(machine, session, data.get("tab"))
+                or self.hub.term.machines[machine].display(data["tab"])
             ):
                 raise Invalid(
                     "The selected tab is unavailable. Check the connector and tab.",
@@ -742,15 +764,19 @@ class Rooms:
                 )
             changes = presentation(data)
             pin = "terminal" in data and ("tab" in data or data["terminal"] == "")
-            if not (changes or pin) or data.keys() - {
+            destination = "zellij_session" in data
+            if not (changes or pin or destination) or data.keys() - {
                 "request_id",
                 "room_id",
                 "agent_id",
                 *changes,
-                *(("terminal", "tab") if pin else ()),
+                "zellij_session",
+                *(("terminal", "tab") if pin and not destination else ()),
             }:
                 raise Invalid("Edit only the role, icon, color or terminal tab.")
-            if pin:
+            if destination:
+                self.tabs.choose(agent, data["zellij_session"], editing=True)
+            elif pin:
                 self._pin(agent, data)
             agent.update(changes)
             if changes.get("role"):
@@ -824,6 +850,8 @@ class Rooms:
         for key in ("claude_profile", "role"):
             if agent.get(key):
                 payload[key] = agent[key]
+        if agent.get("zellij_session"):
+            payload["agent_tab"] = self.tabs.target(agent)
         payload.update(
             room_id=room["id"],
             agent_id=aid,
@@ -905,6 +933,9 @@ class Rooms:
                 removed = session_chat.linked(previous, ack["agent_id"])
             else:
                 removed = None
+            before = agent_tabs.bindings(
+                None if kind == "room_create" else find(self.rooms, room["id"], "room")
+            )
             if kind == "room_delete":
                 await self._delete(room, reply)
                 self.rooms.remove(room)
@@ -918,6 +949,7 @@ class Rooms:
                     find(self.rooms, room["id"], "room").update(room)
                 if action in members.ATTACH_FIELDS:
                     await room_attach.notify(self, room, ack)
+            await self.tabs.changed(before, None if kind == "room_delete" else room)
             if kind == "room_agent_stop":
                 self.runs.pop(ack["agent_id"], None)
             if kind in ("room_delete", "room_archive", "room_close"):
@@ -1000,7 +1032,11 @@ class Rooms:
             if not machine or machine.ws is not ws:
                 return
             session = payload.get("session")
-            if isinstance(session, str) and SESSION_RE.fullmatch(session):
+            if (
+                not agent.get("zellij_session")
+                and isinstance(session, str)
+                and SESSION_RE.fullmatch(session)
+            ):
                 agent["session"] = session
             resume = payload.get("resume_id")
             if isinstance(resume, str) and re.fullmatch(r"[\w.-]{1,256}", resume):
@@ -1051,6 +1087,8 @@ class Rooms:
             for room in self.rooms:
                 dirty = False
                 for agent in room["agents"]:
+                    if self.tabs.disconnect(agent, ws):
+                        dirty = changed = True
                     run = self.runs.get(agent["id"])
                     if run and run.ws is ws:
                         self.runs.pop(agent["id"])

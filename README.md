@@ -53,11 +53,11 @@ to a terminal previews the destination. Choose **Open** to connect.
 Refreshing a running standalone terminal reconnects you to it. If you
 refresh a pasted standalone link from the preview, it opens view only.
 
-**New chat agent** creates a fresh agent without a terminal tab. The
-room's first linked Zellij session is shown for reference. When you message
-the agent, it runs in the [configured workspace](docs/rooms.md#choose-an-agent)
-and the connector starts a separate, view-only Zellij session for progress.
-You can [pin a tab](docs/rooms.md#pin-a-live-tab) to its card later.
+**New chat agent** suggests the room's first linked Zellij session.
+On supported local connectors, choose a session for a dedicated progress
+tab or use a temporary session per message. Send messages in the room.
+The provider runs in the [configured workspace](docs/rooms.md#choose-an-agent)
+on the selected machine.
 
 Already working in Claude Code or Codex? With [owner authentication](docs/room-members.md#before-inviting-a-session),
 choose **Add agent → From running session** in your room. Use **Zellij

@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=91"></script>
-    <meta name="app-version" content="91" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=91" />
-    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=91" />
-    <link rel="manifest" href="/manifest.webmanifest?v=91" crossorigin="use-credentials" />
+    <script src="/appearance.js?v=92"></script>
+    <meta name="app-version" content="92" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=92" />
+    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=92" />
+    <link rel="manifest" href="/manifest.webmanifest?v=92" crossorigin="use-credentials" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=91" />
-    <link rel="stylesheet" href="/style.css?v=91" />
-    <link rel="stylesheet" href="/rooms.css?v=91" />
-    <link rel="stylesheet" href="/workspace.css?v=91" />
-    <link rel="stylesheet" href="/conversation.css?v=91" />
-    <link rel="stylesheet" href="/terminals.css?v=91" />
-    <link rel="stylesheet" href="/members.css?v=91" />
-    <link rel="stylesheet" href="/files.css?v=91" />
-    <link rel="stylesheet" href="/reports.css?v=91" />
-    <link rel="stylesheet" href="/reply.css?v=91" />
-    <link rel="stylesheet" href="/photos.css?v=91" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=92" />
+    <link rel="stylesheet" href="/style.css?v=92" />
+    <link rel="stylesheet" href="/rooms.css?v=92" />
+    <link rel="stylesheet" href="/workspace.css?v=92" />
+    <link rel="stylesheet" href="/conversation.css?v=92" />
+    <link rel="stylesheet" href="/terminals.css?v=92" />
+    <link rel="stylesheet" href="/members.css?v=92" />
+    <link rel="stylesheet" href="/files.css?v=92" />
+    <link rel="stylesheet" href="/reports.css?v=92" />
+    <link rel="stylesheet" href="/reply.css?v=92" />
+    <link rel="stylesheet" href="/photos.css?v=92" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -809,6 +809,11 @@
                 </details>
               </div>
               <div id="agent-machine-note" class="full" hidden><span id="agent-machine-reason"></span><button type="button" id="open-machines">Open Machines</button></div>
+              <div class="field full" id="destination-field" hidden>
+                <label for="agent-destination">Zellij session</label>
+                <select id="agent-destination" aria-describedby="destination-note"></select>
+                <span class="field-note" id="destination-note"></span>
+              </div>
               <fieldset id="provider-field" class="full">
                 <legend>Agent</legend>
                 <div id="provider-cards"></div>
@@ -1168,8 +1173,8 @@
         <button type="button" class="term-btn" id="photo-share" disabled>Share files</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=91"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=91"></script>
-    <script type="module" src="/app.js?v=91"></script>
+    <script src="/vendor/xterm/xterm.js?v=92"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=92"></script>
+    <script type="module" src="/app.js?v=92"></script>
   </body>
 </html>

@@ -386,6 +386,35 @@ async function check(width, theme) {
   assert(el("room-submit").disabled && problem().includes("No verified tabs") && rows(live).some(t => t.textContent.includes("Update connector")), "unsupported controls explain why");
   choose(filter,"Games · lab");
   assert(rows(live).length === 1 && rows(live)[0].disabled && rows(live)[0].textContent.includes("Duplicate name"), "an ambiguous name cannot be selected");
+  click("room-cancel");
+  const capable = {...studio,agent_tabs:true};
+  for (const item of capable.sessions) item.session_tabs = item.room_tabs;
+  publish(capable,lab);
+  Object.assign(helper,{terminal:"",tab:null,zellij_session:"Tools",tab_error:"Could not create progress tab"});
+  state();
+  assert(cards()[2].textContent.includes(helper.tab_error) && !cards()[2].querySelector(".terminal-link"),
+    "failed setup shows the error without opening another terminal");
+  [...cards()[2].querySelectorAll("button")].find(b => b.textContent === "Retry tab").click();
+  assert(last().type === "room_agent_update" && last().payload.zellij_session === "Tools" &&
+    last().payload.agent_id === "c", "retry targets the same agent and session");
+  ack(last().payload,"c");
+  const own = make("7","helper-2");
+  capable.sessions = [games,row("Tools",test,own)];
+  capable.sessions[1].session_tabs = capable.sessions[1].room_tabs;
+  publish(capable,lab);
+  Object.assign(helper,{terminal:"Tools",tab:own,tab_error:""});
+  state();
+  edit();
+  assert(shown("agent-destination") && !shown("pin-field") && el("agent-destination").value === "Tools",
+    "edit a dedicated display by session without pinning a different tab");
+  fits(dialog,"edit destination");
+  click("room-cancel");
+  cards()[2].querySelector(".terminal-link").click();
+  assert(last().type === "term_open_tab" && last().payload.tab.id === own.id &&
+    last().payload.session === "Tools", "open the verified progress tab even when the title has a suffix");
+  confirm("managed");
+  assert(!shown("term-type"), "no typing controls on managed progress");
+  click("return-room");
   assert(!sent.some(m => ["room_send","room_answer","room_agent_start","term_open","term_input","term_typing","term_create"].includes(m.type)), "linking cannot dispatch, create a shell or grant typing");
 }
 try {

@@ -101,11 +101,16 @@ class Machine:
     session_catalog: bool = False
     conversations: list[dict] = field(default_factory=list)
     create_tabs: bool = False
+    agent_tabs: bool = False
+    displays: dict[str, str] = field(default_factory=dict)
     tab_requests: set[str] = field(default_factory=set)
 
     def visible(self) -> list[dict]:
         live = {s["name"] for s in self.sessions if not s["exited"]}
         return [p for p in self.prompts or [] if p["session"] in live]
+
+    def display(self, tab: dict | None) -> bool:
+        return bool(tab and tab.get("id") in self.displays.values())
 
 
 @dataclass
@@ -188,12 +193,14 @@ class TermRelay:
         has_progress: Callable[[str, str], bool] | None = None,
         invalidate: Invalidate | None = None,
         session_origin: Callable[[], str | None] | None = None,
+        agent_report: Callable[[Machine, dict | None], Awaitable[None]] | None = None,
     ):
         self._send = send
         self._ui_sockets = ui_sockets
         self._has_progress = has_progress
         self.invalidate = invalidate
         self.session_origin = session_origin
+        self.agent_report = agent_report
         self.management = Management(self)
         self.photos = TerminalPhotos(self)
         self.machines: dict[str, Machine] = {}
@@ -262,6 +269,17 @@ class TermRelay:
             and len(m.sessions) == len(raw)
             and all(type(item.get("exited")) is bool for item in raw)
         )
+        if m.agent_tabs and m.complete:
+            displays = p.get("agent_displays")
+            m.displays = (
+                {
+                    request: tab if P.opaque_id(tab) else ""
+                    for request, tab in displays.items()
+                    if P.opaque_id(request)
+                }
+                if isinstance(displays, dict)
+                else {}
+            )
         if m.room_tabs and m.complete:
             for source, item in zip(raw, m.sessions, strict=True):
                 if not self.is_progress(m.name, item["name"]) and not P.target_error(
@@ -269,7 +287,9 @@ class TermRelay:
                 ):
                     if tabs := P.listed_tabs(source):
                         item["room_tabs"] = tabs
-                        if providers := P.tab_providers(source, tabs):
+                        if providers := P.tab_providers(
+                            source, [t for t in tabs if not m.display(t)]
+                        ):
                             item["tab_providers"] = providers
                     if tabs := P.session_tabs(source):
                         item["session_tabs"] = tabs
@@ -323,6 +343,8 @@ class TermRelay:
             if job.stream.connector is m.ws and not self.photos._live(job.stream):
                 await self.photos.closed(job.stream)
         await self.broadcast_machines()
+        if m.agent_tabs and m.complete and self.agent_report:
+            await self.agent_report(m, None)
 
     # ---- state the browser sees ----
     def machines_payload(self) -> dict[str, Any]:
@@ -343,6 +365,7 @@ class TermRelay:
                     **({"room_tabs": True} if m.room_tabs else {}),
                     **({"conversations": m.conversations} if m.session_catalog else {}),
                     **({"create_tabs": True} if m.create_tabs and m.complete else {}),
+                    **({"agent_tabs": True} if m.agent_tabs and m.complete else {}),
                     **({"pair_id": m.pair_id} if m.pair_id else {}),
                     "create": m.create,
                     "manage": bool(m.generation),
@@ -630,6 +653,14 @@ class TermRelay:
             )
             if create_tabs:
                 registration["create_tabs"] = True
+            if (
+                create_tabs
+                and p.get("agent_tabs") is True
+                and p.get("transport", "local") == "local"
+                and "pair_id" not in p
+                and "pair_ticket" not in p
+            ):
+                registration["agent_tabs"] = True
             photo_epoch = None
             if p.get("photos") is True and p.get("backend", "zellij") == "zellij":
                 registration["photos"] = True
@@ -664,6 +695,7 @@ class TermRelay:
                 room_tabs=room_tabs,
                 session_catalog=registration.get("session_catalog", False),
                 create_tabs=create_tabs,
+                agent_tabs=registration.get("agent_tabs", False),
                 photo_epoch=photo_epoch,
                 terminal_files=registration.get("terminal_files", False),
             )
@@ -697,6 +729,11 @@ class TermRelay:
 
         if type_ == P.TERM_SESSIONS:
             await self._report(m, p)
+            return
+
+        if type_ == P.ROOM_TAB_FAILED:
+            if m.agent_tabs and self.agent_report:
+                await self.agent_report(m, p)
             return
 
         if type_ in (P.TERM_PHOTO_READY, P.TERM_PHOTO_FAILED):
@@ -966,8 +1003,8 @@ class TermRelay:
             await self._close_stream(st.id, "Tab unavailable", tell_connector=True)
             return
         # An already open global session can be identified as progress later.
-        if type_ in (P.TERM_TYPING, P.TERM_INPUT) and self.is_progress(
-            st.machine, st.session
+        if type_ in (P.TERM_TYPING, P.TERM_INPUT) and (
+            self.is_progress(st.machine, st.session) or (st.tab and m.display(st.tab))
         ):
             st.typing = False
             return

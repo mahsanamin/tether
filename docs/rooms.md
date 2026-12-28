@@ -665,7 +665,7 @@ first. You can still view the tab in **Terminals**.
 
 - Choose **Open terminal** on the agent card or **Terminal** in the room header. With several targets, choose **Terminals** and select the agent. **Switch agent** changes the view.
 - Check the agent, tab, session and computer above the display. Use **Enable typing** to interact. On a phone, **Send text** sends the contents of the terminal text box. Press **Enter** separately.
-- **View progress** opens a chat agent's current turn read only. Progress ends with that turn.
+- **View progress** opens a chat agent's current turn read only. Temporary displays close after the turn. Dedicated tabs stay available.
 - [Drag down to read recent output](#read-recent-terminal-output) without enabling typing. Tap **Back to live** to follow the tab again.
 - **Full screen** covers the page. Use **Exit full screen** to return. Escape also works unless you are typing in the terminal.
 - **Back to chat** returns to the same draft and recipient. Switching agents or leaving releases the connection and typing grant. The process keeps running. Returning to a visible tab after a disconnect starts view only.
@@ -705,17 +705,23 @@ In **Terminals**, **More** on an ordinary session shows a command such as
 
 **Add agent → New chat agent** creates a fresh managed agent. The same
 applies when you duplicate or copy an agent, create a room with an agent,
-or approve an agent request. None of these actions needs or pins a tab.
+or approve an agent request. You never need to pick an existing tab.
 Codex or Claude Code starts when you message the agent, using the CLI's
 sign-in on the chosen machine.
 
 **Add agent** and **Room with an agent** fill in an unused name. Change it
-or choose **Suggest** for another. **Room Zellij session** shows the first
-saved agent tab's session and computer, if any. **Add agent** suggests
-that computer. Without a saved tab it uses the room's default machine
-when available, then the original computer of a live room. Each message
-automatically gets a separate, view-only Zellij session for progress.
-Choose **View progress** during the turn to see it.
+or choose **Suggest** for another. **Add agent** suggests the computer
+and Zellij session of the first linked agent. Without a saved tab it uses
+the room's default machine when available, then the original computer
+of a live room.
+
+On a supported local connector with tab creation enabled, choose a
+**Zellij session**. Adding the agent creates its own named progress tab
+there. Anyone with access to that session may see the output. Open the
+tab from the agent card and send messages in the room. Choose **Retry tab**
+if setup failed or **Edit** to change the session. **Temporary session per
+message** uses a separate view-only display during each turn. Connectors
+without dedicated tabs use temporary displays automatically.
 
 **Working folder** shows the workspace name the connector maps to a folder
 on that computer. With one configured workspace, the form shows its name
@@ -1160,7 +1166,7 @@ process may still be running.
 
 ## What a turn does
 
-- Type @ in the message box and pick a managed agent or joined session, or tap **To @name** next to Send. On a phone the chips above the box do the same. Only an @name at the start chooses the recipient. Otherwise the last recipient stays selected. A joined session reads its mentions in the room. Each managed chat agent has its own provider session and receives up to 12 recent messages, each limited to 2,000 characters. The room retains the latest 100 messages in SQLite. Provider transcripts can last longer.
+- Type @ in the message box and pick a managed agent or joined session, or tap **To @name** next to Send. On a phone the chips above the box do the same. Only an @name at the start chooses the recipient. Otherwise the last recipient stays selected. Reloading the same browser tab restores the recipient if still in the room. Unsent text stays in memory only. A joined session reads its mentions in the room. Each managed chat agent has its own provider session and receives up to 12 recent messages, each limited to 2,000 characters. The room retains the latest 100 messages in SQLite. Provider transcripts can last longer.
 - Read only is the default. Codex uses its sandbox without interactive approvals. Claude uses restricted file tools and adds Edit and Write for workspace write. Use separate OS accounts for stronger isolation. Keep credentials out of messages.
 - An agent can flag a question by starting its final reply with `[NEEDS_INPUT]`. The question appears in a card above the message box in its room, with a reply box and **See in chat**. **Needs input** on the agent card takes you to it. Answer it there or in [**Needs input**](needs-input.md), which lists flagged questions from open rooms and opt-in Git editor prompts. Both boxes share one draft, and either sends the same follow-up. **Dismiss** asks first, then stops the agent without an answer. It takes no new messages until you choose **Start**. If the agent has an available pinned tab or a progress view, a button on the card opens it. Ordinary questions remain in the conversation. This does not approve CLI permissions or detect arbitrary shell prompts.
 - **Stop** requests cancellation and disables new messages until **Start**. Changes already made can remain on disk. A dropped browser connection leaves a run alone. An interrupted connector run is never automatically replayed. Check the project before retrying.

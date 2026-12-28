@@ -13,8 +13,9 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from pathlib import Path
-from typing import NamedTuple
+from typing import BinaryIO, NamedTuple
 from uuid import uuid4
 
 from server.agent_options import (
@@ -432,9 +433,11 @@ class RoomRunner:
         *,
         zellij: str | None = None,
         claude_profiles: dict[str, Path] | None = None,
+        open_display: Callable[[dict], Awaitable[BinaryIO]] | None = None,
     ) -> None:
         self.projects = {alias: path.resolve() for alias, path in projects.items()}
         self.send = send
+        self.open_display = open_display
         self.zellij = zellij or shutil.which("zellij")
         enabled = os.getenv("TETHER_PROVIDERS", "codex,claude").split(",")
 
@@ -553,31 +556,46 @@ class RoomRunner:
                 profile = self.claude_profiles[alias]
                 if not profile_available(profile):
                     raise ValueError
-            session = "room-" + uuid4().hex[:16]
-            reason = "Could not start Zellij supervision"
-            with tempfile.TemporaryDirectory(prefix="room-") as tmp:
-                directory = Path(tmp)
-                with (directory / "output").open(
-                    "w", encoding="utf-8", buffering=1
-                ) as out:
-
-                    def display(text: str) -> None:
-                        # Prevent terminal escape sequences from provider output.
-                        out.write(
-                            "".join(c for c in text if c.isprintable() or c == "\n")
-                            + "\n"
-                        )
-
-                    display(f"{p['provider']} ({p.get('permission', 'read-only')})")
-                    await _view(self.zellij, session, directory)
-                    await self.send(
-                        "room_event", {**ids, "state": "working", "session": session}
+            with ExitStack() as stack:
+                directory = session = None
+                if "agent_tab" in p:
+                    reason = (
+                        "Cannot verify the agent tab. Check Zellij before retrying."
                     )
-                    # The folder can disappear while Zellij starts.
-                    if profile is not None and not profile_available(profile):
-                        reason = PROFILE_ERROR
+                    if not self.open_display:
                         raise ValueError
-                    reason = "Provider failed or returned no final answer"
+                    out = stack.enter_context(await self.open_display(p))
+                else:
+                    reason = "Could not start Zellij supervision"
+                    session = "room-" + uuid4().hex[:16]
+                    tmp = stack.enter_context(
+                        tempfile.TemporaryDirectory(prefix="room-")
+                    )
+                    directory = Path(tmp)
+                    out = stack.enter_context(
+                        (directory / "output").open("wb", buffering=0)
+                    )
+
+                def display(text: str) -> None:
+                    # Show only provider events, never prompts or terminal controls.
+                    line = "".join(c for c in text if c.isprintable() or c == "\n")
+                    try:
+                        out.write((line + "\n").encode())
+                    except BrokenPipeError:
+                        # A closed display must not discard the provider's reply.
+                        pass
+
+                display(f"{p['provider']} ({p.get('permission', 'read-only')})")
+                if directory:
+                    await _view(self.zellij, session, directory)
+                await self.send(
+                    "room_event", {**ids, "state": "working", "session": session}
+                )
+                if profile is not None and not profile_available(profile):
+                    reason = PROFILE_ERROR
+                    raise ValueError
+                reason = "Provider failed or returned no final answer"
+                try:
                     result = await _execute(
                         command,
                         cwd,
@@ -587,12 +605,21 @@ class RoomRunner:
                         profile,
                         resumed=p.get("resume_id") is not None,
                     )
+                except asyncio.CancelledError:
+                    display("Stopped")
+                    raise
+                except Exception:
+                    display("Run failed")
+                    raise
+                if directory:
                     (directory / "done").touch()
                     # Give the pane a chance to flush, even for brief turns.
                     for _ in range(10):
                         if (directory / "flushed").exists():
                             break
                         await asyncio.sleep(0.05)
+                else:
+                    display("Needs input" if result.get("needs_input") else "Completed")
         except UsageLimit:
             event = {
                 "state": "error",

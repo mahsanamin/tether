@@ -98,6 +98,14 @@ the same counter. Agent actions, messages and read markers leave it alone.
 
 ## Room tabs
 
+For a dedicated progress tab, send `zellij_session` on a managed agent
+instead of a manual pin. Require `agent_tabs` on the selected machine.
+An accepted request records the destination. Wait for `terminal` and
+`tab` in the snapshot before opening it. Show any `tab_error` and retry
+with the same destination via `room_agent_update` while idle. Send
+an empty `zellij_session` to return to per-turn displays.
+
+
 For `room_create.agent` or the settings in `room_agent_add`, a terminal
 agent takes exactly these fields.
 

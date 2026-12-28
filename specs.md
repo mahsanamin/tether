@@ -218,14 +218,18 @@ lists and broadcasts retain the `{rooms}` payload.
   the configured workspace. Multiple aliases require a choice unless a
   valid room default or copied setting supplies one. Managed creation,
   duplication, copying and request approval omit `terminal` and `tab`.
-  Each turn has a separate, temporary Zellij progress display on the
-  chosen connector. A later pin is only a shortcut. The browser shows
+  On machines reporting `agent_tabs`, a managed agent can specify the name
+  of a live `zellij_session` for a dedicated progress tab. The connector
+  creates and verifies a fresh tab and reports its exact address. The
+  browser suggests the room's first linked session on the chosen computer.
+  Without a destination each turn has a temporary progress display.
+  A manual pin is only a shortcut. The browser shows
   the new agent in chat after the receipt and room snapshot, keeping
   any existing draft addressed as before.
   Duplicating an agent copies its choices into a new add request. Each
   addition gets a fresh agent ID, history boundary and provider session.
   `room_agent_update` accepts `room_id`, `agent_id` and at least one of
-  `role`, `icon`, `color` and a tab pin while the agent is idle. Empty strings
+  `role`, `icon`, `color`, `zellij_session` and a tab pin while the agent is idle. Empty strings
   clear those fields. Use `terminal: ""` without a tab to unpin.
   The owner feature `room_agent_identity` enables named colors and the
   additional icons. Trait presets fill in the editable role and icon locally.

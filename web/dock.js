@@ -1,13 +1,13 @@
 // Rooms can show one agent at a time. A session-only link has no authority
 // to attach a tab. The owner must choose and save its target first.
-import { button, el, node, options } from "./dom.js?v=91";
-import { itemKey } from "./links.js?v=91";
-import { sameTab } from "./room-tabs.js?v=91";
+import { button, el, node, options } from "./dom.js?v=92";
+import { itemKey } from "./links.js?v=92";
+import { sameTab } from "./room-tabs.js?v=92";
 
 export function agentTab(a, progress) {
   return {
     agent: a.id, name: a.name, machine: a.machine, session: progress ? a.session : a.terminal,
-    progress: !!progress, tab: progress ? null : a.tab,
+    progress: !!progress, readOnly: !!a.zellij_session, tab: progress ? null : a.tab,
     label: "@" + a.name + (progress ? " progress" : ""),
   };
 }
@@ -17,7 +17,7 @@ export function tabTarget(room, t) {
 }
 const key = t => t ? JSON.stringify([t.agent, t.progress, t.machine, t.session, t.tab?.id, t.tab?.name]) : "";
 const targets = r => r.agents.flatMap(a => [
-  a.terminal && agentTab(a, false), a.session && agentTab(a, true),
+  a.terminal && !a.tab_error && agentTab(a, false), a.session && agentTab(a, true),
 ].filter(Boolean));
 
 export function createDock(ctx) {
