@@ -89,14 +89,28 @@
 #reply-quote .ask {position:sticky;bottom:-8px;flex-wrap:wrap;padding:6px 0;background:var(--surface-2);border-top:1px solid var(--border)}
 
 /* Activity and questions */
-#room-activity {display:flex;align-items:center;gap:8px;flex:none;margin:4px max(18px,calc((100% - 720px)/2)) 0;color:var(--muted);font-size:13px}
-#room-activity>span:not(.dots) {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#room-activity {display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;max-height:20dvh;overflow:auto;flex:none;margin:4px max(18px,calc((100% - 720px)/2)) 4px;color:var(--muted);font-size:13px}
+.activity-item {display:inline-flex;align-items:center;gap:9px;min-width:0;max-width:100%;padding:6px 12px;border-radius:14px;background:color-mix(in srgb,var(--accent-strong) 8%,transparent);line-height:18px}
+.activity-text {color:color-mix(in srgb,var(--text) 45%,var(--muted));min-width:0;overflow-wrap:anywhere}
+.activity-text strong,.state:is(.working,.reading) {color:var(--accent-strong)}
+.activity-wave {display:inline-flex;align-items:center;gap:2px;flex:none;color:var(--accent-strong)}
+.activity-wave i {width:3px;height:16px;border-radius:3px;background:currentColor;transform:scaleY(.33);animation:activity-wave 2.4s ease-in-out infinite}
+.activity-wave i:nth-child(2) {animation-delay:-2.2s;transform:scaleY(.65)}
+.activity-wave i:nth-child(3) {animation-delay:-1.93s;transform:scaleY(.95)}
+.activity-wave i:nth-child(4) {animation-delay:-1.74s;transform:scaleY(.55)}
+.activity-wave i:nth-child(5) {animation-delay:-1.58s}
+.activity-wave[data-state=working] i {animation-duration:1.36s}
+.activity-wave[data-state=reading] i {animation-duration:1.78s}
+.activity-item[data-state=offline] {background:transparent}
+.activity-item[data-state=offline] :is(strong,.activity-wave) {color:inherit}
+.activity-wave[data-state=offline] i {animation:none}
+@keyframes activity-wave {
+  0%,56%,100% {transform:scaleY(.22);opacity:.55}
+  19% {transform:scaleY(.95);opacity:1}
+  39% {transform:scaleY(.42);opacity:.8}
+  72% {transform:scaleY(.68);opacity:.95}
+}
 #workspace #room-activity :is(button,a) {flex:none;min-height:26px;padding:2px 9px;border:0;background:none;color:var(--accent-strong);font-size:13px}
-.dots {display:inline-flex;gap:3px;flex:none}
-.dots i {width:5px;height:5px;border-radius:50%;background:var(--accent-strong);animation:dots 1.2s infinite ease-in-out}
-.dots i:nth-child(2) {animation-delay:.15s}
-.dots i:nth-child(3) {animation-delay:.3s}
-@keyframes dots {0%,60%,100% {opacity:.3} 30% {opacity:1}}
 :is(.question-card,#waiting) .actions {flex-wrap:wrap;justify-content:flex-end}
 .dismiss-ask {order:1;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;flex:1 1 100%;font-size:13px;line-height:1.4}
 .dismiss-ask span {flex:1 1 200px}
@@ -121,4 +135,4 @@
   html[data-keyboard] #reply-quote :is(.quote-text,details) {display:none}
   #workspace .question-card .actions button {min-height:36px;padding:6px 10px;font-size:14px}
 }
-@media(prefers-reduced-motion:reduce) {.dots i {animation:none;opacity:.8}}
+@media(prefers-reduced-motion:reduce) {.activity-wave i {animation:none;opacity:.8}}

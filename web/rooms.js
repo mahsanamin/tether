@@ -1,29 +1,31 @@
-import { createPrompts, promptCoverage } from "./prompts.js?v=88";
-import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=88";
-import { button, el, node, uuid, visibleViewport } from "./dom.js?v=88";
-import { createConversation } from "./conversation.js?v=88";
-import { createFileCards } from "./filecards.js?v=88";
-import { createTray } from "./filetray.js?v=88";
-import { agentTab, createDock, tabTarget } from "./dock.js?v=88";
-import { offersManagement } from "./management.js?v=88";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=88";
-import { isUuid, itemLink, linkTo } from "./links.js?v=88";
-import { createQuotes } from "./quotes.js?v=88";
-import { createMembers, sessionMark } from "./members.js?v=88";
-import { openWait } from "./records.js?v=88";
-import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=88";
-import { createReply } from "./reply.js?v=88";
-import { createReuse } from "./reuse.js?v=88";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=88";
-import { createTabPicker, roomTabs, sameTab } from "./room-tabs.js?v=88";
-import { createRoomMenu } from "./roommenu.js?v=88";
-import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=88";
-import { countText } from "./files.js?v=88";
-import { excerpt, prose, sender } from "./turns.js?v=88";
-import { usageOf } from "./usage.js?v=88";
-import { createWork, roomActions } from "./work.js?v=88";
+import { createPrompts, promptCoverage } from "./prompts.js?v=89";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=89";
+import { button, el, node, uuid, visibleViewport } from "./dom.js?v=89";
+import { createConversation } from "./conversation.js?v=89";
+import { createFileCards } from "./filecards.js?v=89";
+import { createTray } from "./filetray.js?v=89";
+import { agentTab, createDock, tabTarget } from "./dock.js?v=89";
+import { offersManagement } from "./management.js?v=89";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=89";
+import { isUuid, itemLink, linkTo } from "./links.js?v=89";
+import { createQuotes } from "./quotes.js?v=89";
+import { createMembers, sessionMark } from "./members.js?v=89";
+import { memberActivity, openWait } from "./records.js?v=89";
+import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=89";
+import { createReply } from "./reply.js?v=89";
+import { createReuse } from "./reuse.js?v=89";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=89";
+import { createTabPicker, roomTabs, sameTab } from "./room-tabs.js?v=89";
+import { createRoomMenu } from "./roommenu.js?v=89";
+import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=89";
+import { countText } from "./files.js?v=89";
+import { excerpt, prose, sender } from "./turns.js?v=89";
+import { usageOf } from "./usage.js?v=89";
+import { createWork, roomActions } from "./work.js?v=89";
 
 const chatAgents = r => (r?.agents || []).filter(a => a.kind !== "terminal");
+const lastAddressed = (r, id) => r.messages.findLast(post => post.recipient_id === id)?.id;
+const memberLabels = { sending: "Sending", sent: "Sent", reading: "Picked up", working: "Working", waiting: "Awaiting reply", offline: "Offline" };
 
 export function directed(agents, selected, raw) {
   const input = raw.trim();
@@ -536,7 +538,15 @@ export function createRooms(send, navigation, openLive, terms, token) {
     done?.(p);
     if (action === "room_create" && !direct) setup.saved(payload);
     if (action === "room_answer") answers.delete(payload.question_id);
-    if (action === "room_member_message" && payload.member_id === attachedId) attachedId = null;
+    if (action === "room_member_message") {
+      if (payload.member_id === attachedId) attachedId = null;
+      // A receipt normally arrives just before the room snapshot. A retry can
+      // instead acknowledge a post that is already in the room, even answered.
+      const r = rooms.find(item => item.id === payload.room_id);
+      if (p.message_id && r && !r.messages.some(item => item.id === p.message_id) && !pending.uncertain) {
+        receipt = { room_id: r.id, member_id: payload.member_id, until: Date.now() + 15000 };
+      }
+    }
     if (["room_send", "room_note", "room_member_message"].includes(action)) written(payload.room_id, raw, quote);
     modal.close();
     finish();
@@ -782,14 +792,15 @@ export function createRooms(send, navigation, openLive, terms, token) {
   }
 
   function status(a) {
-    if (a.sessionMember) return "joined";
+    if (a.sessionMember) return memberState(room(), a) || "joined";
     if (a.kind === "terminal") return online() && dock.listed(agentTab(a, false)) ? "idle" : "offline";
     if (online() && a.state === "unconfirmed") return a.state;
     if (!online() || agentProblem(a, machines)) return "offline";
     if (a.paused && ["idle", "error", "offline"].includes(a.state)) return "paused";
     return a.state === "offline" ? "error" : a.state;
   }
-  function stateLabel(state) {
+  function stateLabel(state, member) {
+    if (member && memberLabels[state]) return memberLabels[state];
     if (state === "joined") return "Joined";
     if (state === "idle") return "Ready";
     if (state === "working" || state === "waiting") return "Working";
@@ -888,7 +899,8 @@ export function createRooms(send, navigation, openLive, terms, token) {
       : session?.terminal_agent_id ? "@" + session.name + " has not joined yet. Open Join room in Agents."
       : session ? session.name + " is an invited session. It reads the room itself, so add a note instead."
       : draft.value.trim() && error && !mentionStart() ? error
-      : to?.sessionMember ? "Posts @" + to.name + " in this room. " + openWait(room(), to, online()).text + " The session must read or wait to reply." : "";
+      : to?.sessionMember ? "Posts @" + to.name + " in this room. " + openWait(room(), to, online()).text
+        + (memberState(room(), to) ? "" : " The session must read or wait to reply.") : "";
     return agent;
   }
   // Address an agent explicitly, replacing any leading @name in the draft.
@@ -945,7 +957,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
       row.setAttribute("aria-selected", String(i === menu.index));
       if (!pickable(a)) row.setAttribute("aria-disabled", "true");
       accent(row, a);
-      row.append(a.sessionMember ? sessionMark(a.name) : portrait(a), node("strong", "@" + a.name), node("span", stateLabel(state), "state " + state));
+      row.append(a.sessionMember ? sessionMark(a.name) : portrait(a), node("strong", "@" + a.name), node("span", stateLabel(state, a.sessionMember), "state " + state));
       // Act before the textarea can lose focus, which keeps a phone keyboard open.
       row.onpointerdown = e => {
         e.preventDefault();
@@ -1033,7 +1045,8 @@ export function createRooms(send, navigation, openLive, terms, token) {
     const { text } = directed(recipients(room()), agent.id, draft.value);
     remember(agent.id);
     if (agent.sessionMember) {
-      request("room_member_message", { room_id: selected, member_id: agent.id, text: quotes.add(text) }, { quote: quotes.current() });
+      request("room_member_message", { room_id: selected, member_id: agent.id, text: quotes.add(text) },
+        { quote: quotes.current(), after: lastAddressed(room(), agent.id) });
       return;
     }
     request("room_send", { room_id: selected, agent_id: agent.id, text: quotes.add(text) }, { quote: quotes.current() });
@@ -1052,10 +1065,9 @@ export function createRooms(send, navigation, openLive, terms, token) {
       const chip = button("@" + a.name, () => address(a.id), "chip");
       accent(chip, a);
       chip.dataset.agent = a.id;
-      if (!pickable(a)) {
-        chip.classList.add("busy");
-        chip.append(node("small", stateLabel(state)));
-      }
+      const blocked = !pickable(a);
+      if (blocked) chip.classList.add("busy");
+      if (blocked || (a.sessionMember && state !== "joined")) chip.append(node("small", stateLabel(state, a.sessionMember)));
       return chip;
     }));
   }
@@ -1106,7 +1118,9 @@ export function createRooms(send, navigation, openLive, terms, token) {
       name.title = "Open terminal for " + label;
       name.disabled = !isOpen(room()) || !live;
       identity.append(name, node("small", [a.tab?.name, a.terminal, a.machine].join(" · ")));
-      head.append(portrait({ ...a, icon: "terminal" }), identity, node("span", live ? "Terminal" : "Unavailable", "state " + state));
+      const activity = memberState(room(), m);
+      head.append(portrait({ ...a, icon: "terminal" }), identity,
+        node("span", activity ? memberLabels[activity] : live ? "Terminal" : "Unavailable", "state " + (activity || state)));
       card.append(head);
       if (!isOpen(room())) {
         if (m) card.append(people.linked(room(), m, a));
@@ -1283,11 +1297,12 @@ export function createRooms(send, navigation, openLive, terms, token) {
   }
   function workload(r) {
     const duties = r.agents.map(a => {
-      const invite = r.members?.find(m => m.terminal_agent_id === a.id && m.state === "invited");
-      if (!invite) return duty(a);
-      return invite.attachment?.status === "failed" ? "failed" : "invited";
+      const member = linkedSession(r, a);
+      if (member?.state === "invited") return member.attachment?.status === "failed" ? "failed" : "invited";
+      return memberState(r, member) || duty(a);
     });
-    return [["working", "working"], ["ready", "ready"], ["invited", "invited"], ["failed", "delivery unconfirmed"], ["paused", "paused"], ["stopped", "stopped"], ["check", "to check"], ["offline", "offline"]]
+    return [["working", "working"], ["sending", "sending"], ["sent", "sent"], ["reading", "picked up"], ["waiting", "awaiting reply"],
+      ["ready", "ready"], ["invited", "invited"], ["failed", "delivery unconfirmed"], ["paused", "paused"], ["stopped", "stopped"], ["check", "to check"], ["offline", "offline"]]
       .map(([id, label]) => [duties.filter(d => d === id).length, label]).filter(([n]) => n).map(([n, label]) => n + " " + label);
   }
   // Paused and stopped agents take no messages, so they sit in their own group.
@@ -1384,6 +1399,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
   }
   const memberContext = {
     rooms: () => rooms, room, supports, online, locked, isOpen, when, request, notice, message: messageSession,
+    memberState, memberLabels,
     waiting: type => pending?.type === type ? pending : null,
     retry: () => { if (pending?.uncertain && online()) transmit(); },
     dismiss: () => finish(),
@@ -1521,23 +1537,65 @@ export function createRooms(send, navigation, openLive, terms, token) {
     work.close(false);
     reply.close(false);
   }
-  // Agents that are working on a turn right now, as the connector reports it.
-  let activityKey;
+  // Rebuild from the current snapshots so reloads and other browsers agree.
+  // The only local states bridge Send to its receipt and the next snapshot.
+  const activeMembers = new Map();
+  let activityTimer, receipt, activityKey;
+  function memberState(r, m) {
+    return m && activeMembers.get(r.id)?.get(m.id)?.state;
+  }
+  function updateActivity() {
+    clearTimeout(activityTimer);
+    activeMembers.clear();
+    if (!online() || !supports("room_member_message")) return;
+    const now = Date.now();
+    let next = Infinity;
+    const sending = pending?.type === "room_member_message" && !pending.uncertain && pending.payload;
+    for (const r of rooms) {
+      if (!isOpen(r) || !r.members?.length) continue;
+      const active = memberActivity(r, machines, now);
+      const post = sending?.room_id === r.id && pending.after === lastAddressed(r, sending.member_id) ? sending : receipt;
+      if (post?.room_id === r.id && (post === sending || now < post.until)) {
+        const m = r.members.find(item => item.id === post.member_id && item.state === "joined");
+        if (m) active.set(m.id, { name: m.name, state: post === sending ? "sending" : "sent", until: post.until });
+      }
+      if (active.size) activeMembers.set(r.id, active);
+      for (const item of active.values()) if (item.until < next) next = item.until;
+    }
+    // An idle room may receive no more frames before a status expires.
+    if (next < Infinity) activityTimer = setTimeout(render, Math.max(1, next - Date.now()));
+  }
+  function activityItem(state, name, before, after) {
+    const item = node("span", null, "activity-item"), wave = node("span", null, "activity-wave");
+    item.dataset.state = wave.dataset.state = state;
+    wave.setAttribute("aria-hidden", "true");
+    wave.append(node("i"), node("i"), node("i"), node("i"), node("i"));
+    const text = node("span", null, "activity-text");
+    text.append(before, node("strong", name), after);
+    item.append(wave, text);
+    return item;
+  }
   function activity(r) {
-    const busy = isOpen(r) ? r.agents.filter(a => ["working", "waiting"].includes(status(a))) : [];
+    const busy = isOpen(r) ? chatAgents(r).filter(a => ["working", "waiting"].includes(status(a))) : [];
+    // A newer timestamp with the same visible status must not restart the
+    // animation or announce the same message again.
+    const sessions = [...(activeMembers.get(r?.id) || [])].map(([id, m]) => [id, m.name, m.state]);
     const box = el("room-activity"), views = busy.filter(a => a.session && dock.listed(agentTab(a, true)));
-    const key = JSON.stringify([r.id, busy.map(a => [a.id, a.name, a.paused]), views.map(a => [a.id, a.session])]);
+    const key = JSON.stringify([r?.id, sessions, busy.map(a => [a.id, a.name, a.paused]), views.map(a => [a.id, a.session])]);
     if (key === activityKey) return;
     activityKey = key;
-    box.hidden = !busy.length;
-    const dots = node("span", null, "dots");
-    dots.setAttribute("aria-hidden", "true");
-    dots.append(node("i"), node("i"), node("i"));
-    const names = busy.map(a => "@" + a.name), text = names.length < 3 ? names.join(" and ") : names.length + " agents";
-    box.replaceChildren(...(busy.length ? [dots, node("span", text + (names.length === 1 ? " is" : " are") + " working"
-      + (busy.every(a => a.paused) ? ", then pausing" : ""))] : []), ...views.slice(0, 2).map(a => {
-      return progressButton(a, tab => dock.open(tab), views.length > 1);
-    }));
+    const phrases = {
+      sending: ["Sending to ", ""], sent: ["Sent to ", ""], reading: ["", " picked up your message"],
+      working: ["", " is working"], waiting: ["Awaiting reply from ", ""], offline: ["Sent to ", " · Machine offline"],
+    };
+    const items = sessions.map(([, name, state]) => activityItem(state, "@" + name, ...phrases[state]));
+    if (busy.length) {
+      const names = busy.map(a => "@" + a.name), text = names.length < 3 ? names.join(" and ") : names.length + " agents";
+      items.push(activityItem("working", text, "", (names.length === 1 ? " is" : " are") + " working"
+        + (busy.every(a => a.paused) ? ", then pausing" : "")));
+    }
+    box.hidden = !items.length;
+    box.replaceChildren(...items, ...views.slice(0, 2).map(a => progressButton(a, tab => dock.open(tab), views.length > 1)));
   }
   const picker = el("terminal-picker"), linkTabs = tabs(el("link-session"));
   let linking, openPin;
@@ -1634,6 +1692,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
   };
 
   function render() {
+    updateActivity();
     feedback();
     const r = room();
     dock.draw(r);
@@ -1664,7 +1723,9 @@ export function createRooms(send, navigation, openLive, terms, token) {
       lines.set(item.id, made);
     }
     const made = lines.get(item.id), [b, more] = made.children, count = unread(item), last = item.messages.at(-1)?.at;
-    const working = online() ? item.agents.filter(a => a.state === "working").length : 0, requests = requestsOf(item).length;
+    const working = online() ? item.agents.filter(a => a.state === "working").length
+      + [...(activeMembers.get(item.id)?.values() || [])].filter(m => m.state === "working").length : 0;
+    const requests = requestsOf(item).length;
     const waits = item.agents.some(a => a.state === "question");
     const label = waits ? "Needs input" : requests ? plural(requests, "request") : working ? working + " working" : "";
     const tag = roomTag(item, rooms), sessions = item.members?.filter(m => !m.terminal_agent_id).length;
@@ -1718,6 +1779,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
     reply.render();
     chooser.refresh();
     if (!r) {
+      activity(null);
       if (lost) empty(el("room-empty"), "Room not found", "The room in this link is not here. It may have been deleted, or the link belongs to another Tether. No other room was opened.",
         ...(rooms.length ? ["Open the latest room", () => select(ordered()[0].id)] : ["Create room", el("new-room").onclick]));
       else if (!ready || selected) empty(el("room-empty"), "Waiting for rooms", "Your rooms will appear when Tether syncs.");
@@ -2320,6 +2382,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
     frame(type, p) {
       if (type === "rooms_state") {
         clearTimeout(snapshotTimer);
+        receipt = null;
         rooms = p.rooms;
         // A form sends line breaks as CR LF. Show the note as it was typed.
         for (const m of rooms.flatMap(r => r.messages)) if (m.attachments?.length) m.text = m.text.replace(/\r\n/g, "\n");
@@ -2387,6 +2450,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
     },
     reset() {
       clearTimeout(snapshotTimer);
+      receipt = null;
       connected = ready = false;
       openSaved = null;
       marked.clear();

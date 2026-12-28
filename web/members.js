@@ -1,13 +1,13 @@
 // Invited sessions of a room: who they are, what they last read, the agents
 // they suggest and how to invite another one. Every change is one choice by the
 // person here. Nothing a session writes can approve, resume or start anything.
-import { providerName } from "./agents.js?v=88";
-import { button, el, node, same } from "./dom.js?v=88";
-import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=88";
-import { copyText, isUuid, itemLink } from "./links.js?v=88";
-import { decided, openWait, unread } from "./records.js?v=88";
-import { excerpt, sender } from "./turns.js?v=88";
-import { serveOrigin } from "./signin.js?v=88";
+import { providerName } from "./agents.js?v=89";
+import { button, el, node, same } from "./dom.js?v=89";
+import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=89";
+import { copyText, isUuid, itemLink } from "./links.js?v=89";
+import { decided, openWait, unread } from "./records.js?v=89";
+import { excerpt, sender } from "./turns.js?v=89";
+import { serveOrigin } from "./signin.js?v=89";
 
 const count = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 
@@ -78,8 +78,9 @@ export function createMembers(ctx) {
     } else {
       const head = node("div", null, "room-row"), who = node("div", null, "identity");
       who.append(node("strong", m.name), link, node("small", (KINDS[m.kind] || "Session") + " session"));
-      const label = m.state === "joined" ? "Joined" : "Invited";
-      head.append(sessionMark(m.name), who, node("span", label, "state member-state " + m.state));
+      const activity = ctx.memberState(r, m);
+      const label = activity ? ctx.memberLabels[activity] : m.state === "joined" ? "Joined" : "Invited";
+      head.append(sessionMark(m.name), who, node("span", label, "state member-state " + (activity || m.state)));
       item.append(head);
     }
     if (m.lead) item.append(node("div", "Lead. It can pause agents, and only you can resume them.", "member-lead-note"));
@@ -140,7 +141,7 @@ export function createMembers(ctx) {
       return [p, home?.title, m?.state, ctx.isOpen(home)];
     });
     redraw(panel, [r.id, on, ctx.isOpen(r), ctx.locked(), members(r).length, members(r).find(m => m.lead)?.id,
-      list, list.map(m => [progress(r, m), reads(r, m)]), states], () => {
+      list, list.map(m => [progress(r, m), reads(r, m), ctx.memberState(r, m)]), states], () => {
       const head = node("div", null, "room-row"), parts = [head], heading = node("strong", "Invited sessions" + (list.length ? " (" + list.length + ")" : ""));
       heading.id = "members-title";
       head.append(heading);
@@ -160,7 +161,7 @@ export function createMembers(ctx) {
       parts.push(...list.map(m => row(r, m)));
       if (list.some(m => m.state === "joined")) parts.push(node("p", "Joined means the invitation was used. Unread means its tools have not fetched the message."
         + (list.some(m => canWait(r, m)) ? " An open wait is a wait command that is connected now. A session can run without one." : "")
-        + " Tether cannot tell whether a session is running or will reply."));
+        + " Tether cannot tell whether a session will reply."));
       if (states.length) parts.push(history(states));
       return parts;
     });

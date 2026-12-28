@@ -266,7 +266,60 @@ async function check(width, theme) {
   input(el("draft"),"Check the discounts"); click("room-send");
   assert(last().type === "room_member_message" && last().payload.room_id === second.id && last().payload.member_id === added.id &&
     last().payload.text === "Check the discounts", "send to the joined member in the original room");
-  ack(last(),{member_id:added.id,message_id:id()});
+  const now = Date.now(), owner = {author:"You",author_kind:"owner",author_id:"owner",agent_id:null};
+  const post = (m, ago = 0) => ({...owner,id:id(),at:new Date(now-ago).toISOString(),recipient_id:m.id,text:"@" + m.name + " Check the discounts"});
+  const reply = m => ({id:id(),at:new Date(now).toISOString(),author:m.name,author_kind:"member",author_id:m.id,agent_id:null,text:"Checked"});
+  const activity = el("room-activity"), item = m => [...activity.querySelectorAll(".activity-item")]
+    .find(row => row.querySelector("strong").textContent === "@" + m.name);
+  const current = m => item(m)?.dataset.state;
+  const addressed = post(added, 2000);
+  ack(last(),{member_id:added.id,message_id:addressed.id});
+  second.messages.push(addressed);
+  second.member_waits = [{member_id:added.id,mode:"mentions"}];
+  Object.assign(extra, {status:"busy",updated:Math.floor(now / 1000)});
+  publish(); state();
+  assert(current(added) === "sent", "even a busy provider has not necessarily fetched the message");
+  second.messages.push({...owner,id:id(),at:addressed.at,text:"@codex This is only a note"});
+  added.read_id = second.messages.at(-1).id;
+  state();
+  assert(current(added) === "working" && !item(c) && text("agent-summary").includes("1 working") &&
+    el("agents").querySelector(".state.working") && el("recipient-chips").querySelector('[data-agent="' + added.id + '"] small').textContent === "Working",
+    "the exact busy conversation and a later read cursor agree across chat, card, summary and phone chips");
+  click("send-to");
+  assert(el("mention-" + added.id).querySelector(".state.working") && !el("mention-" + added.id).hasAttribute("aria-disabled"),
+    "a joined session stays addressable while working");
+  click("send-to");
+  const working = item(added);
+  state();
+  assert(item(added) === working, "unchanged news keeps the animation");
+  extra.updated -= 60; publish();
+  assert(current(added) === "reading", "busy before the message proves nothing");
+  extra.updated += 60;
+  machine.conversations = [{...extra,id:claude.id}]; publish();
+  assert(current(added) === "reading", "a different conversation in the same tab is not evidence");
+  machine.conversations = [extra]; extra.status = "unknown"; publish();
+  assert(current(added) === "reading", "pickup stays visible without a provider status");
+  receive("term_machines",{machines:[remote]});
+  assert(current(added) === "offline" && el("agents").querySelector(".state.offline"), "missing machine stops busy activity");
+  machine.conversations = [claude,extra]; publish();
+  const other = post(c, 60000);
+  second.messages.push(other);
+  c.read_id = other.id;
+  state();
+  assert(current(added) === "reading" && current(c) === "waiting" && el("room-members").querySelector(".member-state.waiting"),
+    "a tabless session from history can await a reply alongside a linked one");
+  assert(activity.scrollWidth <= activity.clientWidth + 1 && doc.documentElement.scrollWidth <= width, "multiple activities fit");
+  second.messages.push(reply({...added,id:id()}),reply(c)); state();
+  assert(current(added) === "reading" && !item(c), "only a post by the addressed member clears its status");
+  second.messages.push(post(added)); state();
+  assert(current(added) === "sent" && activity.childElementCount === 1, "latest message needs its own pickup");
+  second.messages.push(reply(added),post(c)); state();
+  assert(current(c) === "sent" && !item(added), "a second send can target a different session");
+  second.members = [added]; state();
+  assert(!shown("room-activity"), "removing a member clears outstanding activity");
+  second.members.unshift(c);
+  second.messages.push(reply(c)); state();
+  assert(!shown("room-activity"), "a fresh snapshot with a reply stays quiet");
 
   // No project grant or terminal is required to add a verified Codex thread.
   machine.projects = []; machine.providers = []; publish();
@@ -306,6 +359,12 @@ async function check(width, theme) {
     "a tab on an older connector is a separate terminal-only choice");
   click("room-cancel");
   assert(!sent.some(f => /^(term_(open|input|typing|attach)|room_(send|run|agent))/.test(f.type)), "no terminal input, managed runs or attachment");
+  second.messages.push(post(added, 16 * 60000)); state();
+  assert(!shown("room-activity"), "old unanswered history stays quiet");
+  second.messages.push(post(added)); state();
+  assert(current(added) === "sent", "a fresh snapshot restores delivery without a local send or provider catalog");
+  socket.dispatchEvent(new w.Event("close"));
+  assert(!shown("room-activity") && !item(added), "a disconnected browser stops reporting activity");
 }
 try {
   const theme = location.search === "?dark" ? "dark" : "light";

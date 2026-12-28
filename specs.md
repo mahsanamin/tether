@@ -279,6 +279,19 @@ After the member actually joins, `room_member_message` posts an owner
 @mention with a stable `recipient_id`. Only a managed turn uses `room_send`.
 Neither enrollment nor messaging opens a stream or launches a process.
 
+The owner UI [shows activity](docs/rooms.md#join-room-from-a-running-session)
+for the latest addressed post per joined member in an open room. A later
+member post with the matching `author_id` clears it. The browser compares
+the member's `read_id` with the addressed post in retained message order.
+After pickup it shows **Picked up** for the first 30 seconds after sending,
+then **Awaiting reply**. **Working** requires pickup and a busy report for
+the same attachment machine, conversation ID and provider. The report's
+`updated` time in whole seconds must be at least the send time in seconds
+and less than two minutes old. Without a matching report the browser keeps
+the delivery status. A missing machine shows **Machine offline**.
+The browser clears activity on disconnect and recomputes it from fresh
+snapshots. Each post expires from this display after 15 minutes.
+
 With `room_attach_session` advertised, New room and Add agent share a search
 and review for verified running conversations across machines. Both hide
 sessions with a current invitation, membership or reserved terminal tab
