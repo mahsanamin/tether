@@ -481,15 +481,15 @@ the computer and session together. If you chose a specific tab in the
 viewer, **Open room**, **Create room** and **Join room** use only that tab.
 Return to the session list to see rooms for other tabs.
 
-- **Open room** takes you to the one open room that uses this session. If it has a saved agent tab for this session, the tab opens view only. If several agents have tabs here, choose one.
-- **Choose room** lists each matching open room once. Choose the room you want. Closed and archived rooms stay in history.
+- **Open room** takes you straight to chat, even if several agents have tabs in this session.
+- **Choose room** lists each matching open room once. Select a room to open its chat. Closed and archived rooms stay in history.
 - **Create room** opens review when Tether can identify the running conversation. For an ordinary terminal it saves the verified tab and opens it view only. If several tabs are available, choose one first.
 - **Join room** lets a verified conversation join its saved room or opens review for a new one. After it joins, use **Message**.
 - **Room help** explains why the session has no [verified tab](#when-a-tab-is-unavailable). A name in the session preview alone cannot identify a tab.
 
-A room can still open from its original session or an old shared link.
-Without a saved agent tab, you land in the room conversation. A saved tab
-that has changed stays unavailable until you check and update it.
+You can also reach chat from the room's original session or an old shared
+link. To view a saved tab, choose [**Open terminal**](#view-terminals-in-a-room)
+on its agent card. A changed tab stays unavailable until you check and update it.
 
 ## Create a room
 

@@ -1,27 +1,27 @@
-import { createPrompts, promptCoverage } from "./prompts.js?v=87";
-import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=87";
-import { button, el, node, uuid, visibleViewport } from "./dom.js?v=87";
-import { createConversation } from "./conversation.js?v=87";
-import { createFileCards } from "./filecards.js?v=87";
-import { createTray } from "./filetray.js?v=87";
-import { agentTab, createDock, tabTarget } from "./dock.js?v=87";
-import { offersManagement } from "./management.js?v=87";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=87";
-import { isUuid, itemLink, linkTo } from "./links.js?v=87";
-import { createQuotes } from "./quotes.js?v=87";
-import { createMembers, sessionMark } from "./members.js?v=87";
-import { openWait } from "./records.js?v=87";
-import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=87";
-import { createReply } from "./reply.js?v=87";
-import { createReuse } from "./reuse.js?v=87";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=87";
-import { createTabPicker, roomTabs, sameTab } from "./room-tabs.js?v=87";
-import { createRoomMenu } from "./roommenu.js?v=87";
-import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=87";
-import { countText } from "./files.js?v=87";
-import { excerpt, prose, sender } from "./turns.js?v=87";
-import { usageOf } from "./usage.js?v=87";
-import { createWork, roomActions } from "./work.js?v=87";
+import { createPrompts, promptCoverage } from "./prompts.js?v=88";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=88";
+import { button, el, node, uuid, visibleViewport } from "./dom.js?v=88";
+import { createConversation } from "./conversation.js?v=88";
+import { createFileCards } from "./filecards.js?v=88";
+import { createTray } from "./filetray.js?v=88";
+import { agentTab, createDock, tabTarget } from "./dock.js?v=88";
+import { offersManagement } from "./management.js?v=88";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=88";
+import { isUuid, itemLink, linkTo } from "./links.js?v=88";
+import { createQuotes } from "./quotes.js?v=88";
+import { createMembers, sessionMark } from "./members.js?v=88";
+import { openWait } from "./records.js?v=88";
+import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=88";
+import { createReply } from "./reply.js?v=88";
+import { createReuse } from "./reuse.js?v=88";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=88";
+import { createTabPicker, roomTabs, sameTab } from "./room-tabs.js?v=88";
+import { createRoomMenu } from "./roommenu.js?v=88";
+import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=88";
+import { countText } from "./files.js?v=88";
+import { excerpt, prose, sender } from "./turns.js?v=88";
+import { usageOf } from "./usage.js?v=88";
+import { createWork, roomActions } from "./work.js?v=88";
 
 const chatAgents = r => (r?.agents || []).filter(a => a.kind !== "terminal");
 
@@ -2131,8 +2131,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
       const agents = r.agents.filter(a => a.machine === machine && a.terminal === session && (!tab || sameTab(a.tab, tab)));
       const why = agents.length ? agents.map(a => "@" + a.name).join(", ")
         : tab ? "" : r.terminals?.some(hit) ? "Linked session" : hit(r.live_source) ? "Started from this session" : "";
-      const pins = agents.filter(a => a.tab).map(a => agentTab(a, false));
-      return why ? [{ id: r.id, title: r.title, why, pins }] : [];
+      return why ? [{ id: r.id, title: r.title, why }] : [];
     });
   }
   function usableTabs(host, session, tab) {
@@ -2246,7 +2245,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
     const found = linkedRooms(machine, session, tab);
     const host = () => machines.find(m => m.name === machine);
     const tabs = () => usableTabs(host(), session, tab);
-    // Do not turn an old choice into a new room, another pin or a replacement tab.
+    // Do not turn an old choice into a different room or a replacement tab.
     const snapshot = () => JSON.stringify([linkedRooms(machine, session, tab), supportsTabs(),
       found.length ? null : tabs().map(t => [t, setup.catalog.forTab(t)?.key])]);
     const offered = snapshot();
@@ -2266,16 +2265,9 @@ export function createRooms(send, navigation, openLive, terms, token) {
       if (detail) b.append(node("small", detail));
       return b;
     }
-    function enter(r, pin) {
-      roomsFor.close();
-      // Legacy links identify the room only. They cannot authorize attaching a tab.
-      select(r.id, undefined, pin);
-      if (pin) dock.open(pin);
-    }
     function openRoom(r) {
-      if (r.pins.length <= 1) return enter(r, r.pins[0]);
-      showChoices("Choose a tab", place, r.pins.map(pin =>
-        option(pin.tab.name, pin.label, () => enter(r, pin))));
+      roomsFor.close();
+      bar.go({ room: r.id });
     }
     if (found.length === 1) return openRoom(found[0]);
     if (found.length) return showChoices("Choose a room", place, found.map(r =>

@@ -562,6 +562,8 @@ async function check(width, theme) {
   a.pick("@builder progress");
   assert(a.at() === PROGRESS + " on studio" && !a.shown("term-type") && a.el("term-attach").hidden && a.viewOnly(), "progress cannot type or attach");
   a.click("return-room");
+  const recipient = a.text("send-to");
+  a.click("show-work");
   a.click("nav-terms");
   a.global("build","studio");
   // The same heading moves inside the full screen focus boundary.
@@ -574,14 +576,16 @@ async function check(width, theme) {
   a.click("term-full");
   assert(standalone(), "leaving full screen restores a single top title");
   assert(a.text("term-room") === "Open room", "one matching room");
+  const beforeRoom = a.sent.length;
   a.click("term-room");
-  const found = [...a.el("session-rooms-list").children];
-  assert(a.el("session-rooms").open && a.text("session-rooms-title") === "Choose a tab" && found.length === 2 &&
-    found[0].textContent.includes("@builder") && found[1].textContent.includes("@reviewer"), "only this session's two saved tabs");
-  assert(a.at() === "build on studio" && !a.el("room-modal").open, "no switch until a tab is chosen");
-  found[1].click();
+  assert(!a.el("session-rooms").open && !a.shown("room-work") && !a.shown("room-terminals") &&
+    a.shown("history") && a.shown("draft") && a.text("room-name") === release.title, "two saved tabs go straight to room chat");
+  assert(!a.at() && !a.sent.slice(beforeRoom).some(f => ["term_open","term_open_tab"].includes(f.type)) &&
+    a.el("draft").value === "Unsent words" && a.text("send-to") === recipient, "opening chat detaches and keeps the draft and recipient");
+  a.click("show-terminals");
+  a.pick("@reviewer");
   assert(a.viewOnly() && a.last("term_open_tab").tab.name === "unit tests" && a.text("term-note").includes("@reviewer"),
-    "opens the chosen agent view only");
+    "an explicit choice opens the chosen agent view only");
   a.click("return-room");
   assert(!a.at() && !a.shown("room-terminals") && a.el("draft").value === "Unsent words", "room draft survives the switch");
   const entry = a.el("agents").querySelector(".view-progress");

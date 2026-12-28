@@ -830,9 +830,10 @@ The action in the Terminals list and viewer matches open rooms by exact
 machine and session across agent pins, shared links and `live_source`.
 In a standalone viewer scoped to a tab, room entry and Join room require
 the same tab ID and name. Session links and other tabs cannot match.
-Tether opens a sole match or asks which room to enter. Only a saved agent
-tab on that pair can open a scoped stream. Without a room, the action
-uses the sole verified tab or asks which verified tab to use. A matching
+**Open room** goes directly to chat. With multiple matches, **Choose room**
+lists each room once and opens the selected chat. Neither action asks for
+a tab or attaches a terminal. Without a room, **Create room** uses the
+sole verified tab or asks which verified tab to use. A matching
 running conversation opens review. For ordinary terminals the action sends
 one `room_create` with purpose `live` and a terminal agent. An empty
 verified list offers help. A link or history traversal only previews
