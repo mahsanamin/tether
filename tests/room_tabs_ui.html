@@ -188,7 +188,10 @@ async function check(width, theme) {
   radio("agent_kind","live");
   assert(text("session-note").includes("does not invite") && !shown("session-catalog"), "shortcut explains that it cannot chat");
   tapSize("room-live");
-  assert(geometry() === initial && !selected(live) && !filter.value && !search.value, "new member keeps the modal top and starts fresh");
+  assert(geometry() === initial && !selected(live) && filter.selectedOptions[0].text === "Games · studio" &&
+    !search.value && names(live) === "Build" && el("room-submit").disabled,
+    "Terminal only keeps the modal top and defaults only the first agent's session");
+  choose(filter,"All sessions");
   assert(names(live) === "Build,Tests,Designer", "only the exact saved terminal agent disappears");
   pick(live,"Build","Games · studio");
   const claimed = {...room,id:"other",title:"Other",agents:[{...room.agents[0],id:"remote",tab:build}]};
@@ -220,13 +223,49 @@ async function check(width, theme) {
   confirm("again");
   click("return-room");
 
-  // The regular chat agent, then both ways to edit its optional pin.
+  // Add a managed agent beside a terminal agent, even with a different
+  // default computer and a single remaining tab in the room session.
+  const secondary = {...lab,projects:["site"],providers:["codex"]};
+  room.machine = "lab"; room.project = "site";
+  publish(secondary,studio); state();
   click("add-agent");
-  el("more-fields").open = true;
+  const pinScope = el("agent-terminal-filter");
   tapSize("agent-terminal");
-  assert(names(pin) === "Build,Tests" && !selected(pin) && !el("agent-terminal-filter").value &&
-    pin.querySelector(".tab-info button").hidden, "agent machine's tabs, no pin by default");
+  assert(shown("pin-field") && !el("more-fields").open && !el("more-fields").contains(pin) &&
+    pin.getBoundingClientRect().top < el("provider-field").getBoundingClientRect().top &&
+    text("agent-kind-note").includes("project") && text("agent-kind-note").includes("shortcut") &&
+    text("pin-label").includes("required") && text("pin-note").includes("Tabs → New tab"),
+    "the session and tab come before provider settings with shortcut and creation guidance");
+  assert(f.machine.value === "studio" && f.project.value === "api" && pinScope.selectedOptions[0].text === "Games · studio" &&
+    names(pin) === "Build" && !selected(pin) && el("room-submit").disabled && pin.querySelector(".tab-info button").hidden,
+    "the first agent wins over room and machine defaults without choosing the only free tab");
   type(f.name,"helper");
+  const untouched = sent.length;
+  click("room-submit");
+  el("room-form").dispatchEvent(new w.Event("submit",{cancelable:true}));
+  assert(sent.length === untouched, "no unpinned add through a click or form submission");
+  pick(pin,"Build");
+  choose(f.permission,"Workspace write");
+  choose(f.machine,"lab · SSH");
+  assert(f.permission.value === "read-only" && !selected(pin) && el("room-submit").disabled &&
+    !names(pin).includes("Build"), "switching machine clears the choice and write access");
+  choose(f.machine,"studio · local");
+  assert(names(pin) === "Build" && !selected(pin) && el("room-submit").disabled, "switching back restores only the session");
+  pick(pin,"Build");
+  choose(pinScope,"Tools · studio");
+  assert(names(pin) === "Tests" && !selected(pin) && el("room-submit").disabled, "switching session needs a fresh tab");
+  choose(pinScope,"Games · studio");
+  pick(pin,"Build");
+  rooms.push(claimed); state();
+  assert(!names(pin) && !selected(pin) && el("room-submit").disabled && pin.querySelector(".tab-empty").textContent.includes("already saved") &&
+    text("pin-field").includes("Terminals"), "a concurrent reservation leaves an actionable empty picker");
+  rooms.pop();
+  publish({...studio,sessions:[row("Games",artist,make("e","Build"))]},lab); state();
+  assert(names(pin) === "Build" && !selected(pin) && el("room-submit").disabled && problem().includes("unavailable"),
+    "a replacement with the same name cannot satisfy a pick");
+  publish(studio,lab);
+  choose(pinScope,"Tools · studio");
+  choose(pinScope,"All sessions");
   type(el("agent-terminal-search"),"Games");
   assert(names(pin) === "Build", "chat pin searches sessions and skips claimed tabs");
   pick(pin,"Build","Games");
@@ -237,7 +276,10 @@ async function check(width, theme) {
   room.agents.push(helper);
   ack(chat,"c");
   state();
-  assert(opens().length === 4, "a chat pin is only a shortcut");
+  assert(opens().length === 4 && !shown("room-terminals") && text("send-to") === "To @helper" &&
+    shown("link-notice") && text("link-notice").includes("@helper") && text("link-notice").includes("Build") &&
+    doc.activeElement === el("draft") && cards()[2].querySelector(".terminal-link").textContent.includes("Build"),
+    "receipt before state reveals and addresses the new agent without opening the shortcut");
   const edit = () => cards()[2].querySelector(".edit-agent").click();
   edit();
   assert(selected(pin).textContent === "Build" && el("agent-terminal-filter").selectedOptions[0].text === "Games · studio" && !shown("model-field"), "edit shows the actual pin in its session");
@@ -267,6 +309,17 @@ async function check(width, theme) {
   delete helper.tab;
   ack(last().payload,"c");
   state();
+  features.push("room_agent_pause"); state();
+  if (width <= 1100) click("toggle-agents");
+  const directPin = el("agents").querySelector('[data-agent="c"] .attach');
+  assert(directPin.offsetHeight && directPin.textContent === "Pin a tab" && !directPin.closest("details"),
+    "an unpinned agent offers Pin a tab outside More");
+  directPin.click();
+  assert(scope.selectedOptions[0].text === "Games · studio" && names(link) === "Build" && !selected(link) &&
+    el("save-link").disabled, "an existing agent starts at the room session and still needs an explicit pick");
+  click("cancel-link");
+  if (width <= 1100) click("toggle-agents");
+  features.pop(); state();
   type(el("draft"),"@Designer do not send this");
   assert(el("room-send").disabled && text("draft-note").includes("Enable typing"), "no fake chat recipient");
   click("room-send");

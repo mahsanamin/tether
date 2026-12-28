@@ -213,6 +213,13 @@ lists and broadcasts retain the `{rooms}` payload.
   rejects a new agent or changed pin targeting a reserved tab under the room
   lock with `session_in_room`. A chat pin alone does not reserve a tab.
 - For a chat agent, `room_agent_add` selects a connector and project.
+  In the browser, Add agent defaults to the machine and Zellij session
+  of the first agent with a saved tab. In that case it requires an
+  explicit available tab on the selected machine and includes `terminal`
+  and `tab` in the same add request. Without a saved tab the pin stays
+  optional. A managed agent's pin is only a shortcut. The browser shows
+  the new agent in chat after the receipt and room snapshot, keeping
+  any existing draft addressed as before.
   Duplicating an agent copies its choices into a new add request. Each
   addition gets a fresh agent ID, history boundary and provider session.
   `room_agent_update` accepts `room_id`, `agent_id` and at least one of
@@ -293,7 +300,9 @@ The browser clears activity on disconnect and recomputes it from fresh
 snapshots. Each post expires from this display after 15 minutes.
 
 With `room_attach_session` advertised, New room and Add agent share a search
-and review for verified running conversations across machines. Both hide
+and review for verified running conversations across machines. Add agent
+initially filters by the same saved machine and Zellij session when present.
+All sessions clears this filter, including for tabless threads. Both hide
 sessions with a current invitation, membership or reserved terminal tab
 from the list and search results. Add agent retains status and actions for
 members in the current room. Matches use the conversation ID or the exact

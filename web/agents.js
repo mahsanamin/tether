@@ -1,8 +1,8 @@
 // The agent chooser: which machine, coding agent and project, and how the agent
 // looks. It reads what connectors report and builds one request. It never starts
 // anything, and it never moves a choice the user made to something else.
-import { el, node } from "./dom.js?v=89";
-import { createIdentity, needsIdentity, providerMark } from "./identity.js?v=89";
+import { el, node } from "./dom.js?v=90";
+import { createIdentity, needsIdentity, providerMark } from "./identity.js?v=90";
 
 // Keep a command flag such as --project on one line.
 const phrase = text => text.split(/(--[a-z-]+)/).map((part, i) => i % 2 ? node("span", part, "flag") : part);
@@ -409,11 +409,17 @@ export function createChooser(form, ctx) {
     if (pinnedOn !== host) {
       pinnedOn = host;
       const saved = mode === "edit" && target.terminal;
-      pin.open({ host, allowNone: true, target: saved ? { machine: host, session: saved, tab: target.tab } : null });
+      const preferred = ctx.tabSession();
+      pin.open({
+        host, allowNone: mode !== "add" || !preferred,
+        session: preferred?.machine === host ? preferred : null,
+        target: saved ? { machine: host, session: saved, tab: target.tab } : null,
+      });
     } else pin.refresh();
     fields.terminal.disabled = !host;
   }
   function pinProblem() {
+    if (mode === "add" && ctx.tabSession() && !ctx.supportsTabs()) return "Update the Tether server to choose a live tab.";
     return mode === "edit" && !pin.changed() ? "" : pin.problem();
   }
   function profiles() {
@@ -548,9 +554,11 @@ export function createChooser(form, ctx) {
     el("name-note").textContent = value && used ? "Already used in this room." : "";
   }
   function summary() {
+    const inside = el("more-fields").contains(fields.terminal);
     const set = [fields.model.value.trim(), !fields.start_from.disabled && fields.start_from.value !== "recent" && "history",
-      pin.value()?.tab.name].filter(Boolean);
-    el("more-summary").textContent = set.length ? set.join(" · ") : fields.start_from.disabled ? "Model, terminal" : "Model, history, terminal";
+      inside && pin.value()?.tab.name].filter(Boolean);
+    const labels = ["Model", !fields.start_from.disabled && "history", inside && ctx.supportsTabs() && "terminal"];
+    el("more-summary").textContent = set.length ? set.join(" · ") : labels.filter(Boolean).join(", ");
   }
   function draw() {
     pins();
@@ -679,7 +687,17 @@ export function createChooser(form, ctx) {
     // choice made here, and permission stays Read only.
     prefer(name, project) {
       const m = machines.find(item => item.name === name);
-      if (!mode || touched || !ready(m)) return;
+      if (!mode || touched) return;
+      if (!ready(m)) {
+        // Do not silently substitute another computer for a room's tab.
+        if (mode === "add" && ctx.tabSession()) {
+          listMachines(m ? name : "");
+          follow();
+          if (!m) notice = "Machine " + name + " is offline. Connect it or choose another machine.";
+          draw();
+        }
+        return;
+      }
       if (fields.machine.value !== name) {
         listMachines(name);
         readOnly("machine");
@@ -743,7 +761,7 @@ export function createChooser(form, ctx) {
           : m.agent_options !== true ? "Update Tether on " + m.name + " to give agents a role." : pinProblem();
       }
       const m = machine(), model = fields.model.value.trim();
-      if (!m) return "";
+      if (!m) return ctx.tabSession() ? "Choose a machine to see its tabs." : "";
       if (!ready(m)) return m.name + " is not ready for agents. Set it up or choose another machine.";
       if (text && m.agent_options !== true) return "Update Tether on " + m.name + " to use a role, or clear it.";
       if (provider() === "claude" && profile && !(m.agent_options === true && m.claude_profiles?.includes(profile))) {

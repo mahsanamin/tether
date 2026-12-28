@@ -184,19 +184,49 @@ async function check(width, theme) {
   second.messages.push({id:id(),at:new Date().toISOString(),author:"You",author_kind:"owner",author_id:"owner",agent_id:null,text:"Keep room history"});
   publish(); state();
   const kind = value => doc.querySelector('[name=agent_kind][value="' + value + '"]');
-  const add = () => {
+  const add = (shortcut = false) => {
     if (width <= 1100 && el("toggle-agents").getAttribute("aria-expanded") !== "true") click("toggle-agents");
     click("add-agent");
     assert(el("room-modal").open && shown("agent-kind"), "Add agent opens its own form");
     const running = [...el("agent-kind").querySelectorAll("label")].find(l => l.textContent.trim() === "From running session");
     assert(running?.offsetHeight && kind("live").closest("label").textContent.trim() === "Terminal only", "chat and terminal shortcuts are separate");
-    running.querySelector("input").click();
+    if (shortcut) click("use-running-session");
+    else running.querySelector("input").click();
     assert(shown("session-catalog") && !shown("session-field") && !shown("agent-fields") &&
       !shown("room-submit") && !shown("start-field"), "search for chat without room creation or a tab form");
   };
   const count = mutations().length;
-  add();
+  // The saved tab is reserved. One other conversation belongs to this
+  // session, and a different machine has a Zellij session with the same name.
+  const free = {...oldTab,id:"b".repeat(32),name:"server"};
+  const sibling = {...extra,id:"c".repeat(32),key:"d".repeat(32),name:"Check server",tab:free};
+  const remoteSibling = {...sibling,id:"6".repeat(32),key:"7".repeat(32),name:"Other server"};
+  machine.sessions[1].tabs.push(free.name);
+  machine.sessions[1].room_tabs.push(free);
+  machine.conversations.push(sibling);
+  remote.sessions.push({name:saved.terminal,tabs:[free.name],room_tabs:[free],exited:false});
+  remote.conversations.push(remoteSibling);
+  publish();
+  add(true);
   const results = el("catalog-results");
+  assert(shown("catalog-scope") && text("catalog-room-session") === "checkout · studio" && filter.value === "studio" &&
+    cards().length === 1 && cards()[0].value === sibling.key && text("catalog-excluded").includes("1 session"),
+    "the shortcut shows only available conversations on the exact room computer and session");
+  input(search,"Other server");
+  assert(!cards().length && shown("catalog-empty"), "search cannot cross the room session");
+  input(search,"");
+  click("catalog-refresh"); publish(); state();
+  assert(cards().length === 1 && cards()[0].value === sibling.key && mutations().length === count, "refresh keeps the room scope");
+  click("catalog-all");
+  assert(!filter.value && cards().some(b => b.value === remoteSibling.key) && cards().some(b => b.value === codex.key),
+    "All sessions includes other computers and tabless conversations");
+  click("catalog-room-session");
+  assert(cards().length === 1 && cards()[0].value === sibling.key, "return to the room session");
+  remote.sessions.pop(); remote.conversations.pop();
+  machine.sessions[1].tabs.pop(); machine.sessions[1].room_tabs.pop(); machine.conversations.pop();
+  publish();
+  assert(!cards().length && text("catalog-empty").includes("All sessions"), "no automatic fallback when only reserved tabs remain");
+  click("catalog-all");
   assert(!results.textContent.includes(room.title) && !results.textContent.includes(claude.name) &&
     !results.textContent.includes(thread.name) && !results.textContent.includes(extra.name) && text("catalog-excluded").includes("3 sessions"),
     "failed invitation, remote membership and same-room shortcut are hidden");
@@ -343,7 +373,7 @@ async function check(width, theme) {
   const fresh = {...extra,id:"7".repeat(32),key:"8".repeat(32),terminal:"tools",tab:{...tab,id:"9".repeat(32)}};
   machine.sessions.push({name:"tools",tabs:[tab.name],room_tabs:[fresh.tab],tab_providers:{[fresh.tab.id]:"claude"},exited:false});
   machine.conversations.push(fresh); publish();
-  add(); input(search,"tools MainSession"); cards()[0].click(); click("room-submit");
+  add(); click("catalog-all"); input(search,"tools MainSession"); cards()[0].click(); click("room-submit");
   const createShortcut = last();
   assert(createShortcut.type === "room_session_invite" && createShortcut.payload.room_id === second.id &&
     createShortcut.payload.attach.key === fresh.key && !("agent_id" in createShortcut.payload) && mutations().length === count+4,
