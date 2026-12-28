@@ -52,7 +52,7 @@ import websockets
 from websockets.exceptions import InvalidStatus
 from websockets.headers import build_authorization_basic
 
-from cli import zellij_focus, zellij_new_tab
+from cli import live_invite, zellij_focus, zellij_new_tab
 from cli.prompt_socket import PromptSocket, check_directory
 from cli.terminal_identity import Instance, count_created, socket_directory, socket_root
 from cli.terminal_photos import Receiver
@@ -560,6 +560,8 @@ class Connector:
             OrderedDict()
         )
         self.room_tabs = False
+        self.catalog: live_invite.Catalog | None = None
+        self.catalog_profiles = tuple((claude_profiles or {}).values())
         self.senders: dict[str, asyncio.Future] = {}
         self.known: set[str] = set()
         self.ws = None
@@ -610,6 +612,11 @@ class Connector:
         revision = self.list_revision
         self.fresh = []
         sessions, err = await self.backend.sessions()
+        if self.catalog:
+            if err:
+                self.catalog.targets.clear()
+            else:
+                await self.catalog.refresh(sessions)
         if revision != self.list_revision:
             return  # a terminal change superseded this poll
         # This list can be older than a session created while it was read.
@@ -669,10 +676,17 @@ class Connector:
                 # The relay prunes prompts on a session report. A short-lived
                 # editor can arrive between two otherwise identical polls.
                 self.published = None
-        snapshot = (encoded, err)
+        catalog = (
+            self.catalog.public(sessions, MAX_LIST_BYTES - len(encoded))
+            if self.catalog and not err
+            else []
+        )
+        snapshot = (encoded, err, catalog)
         if request or tab_request or snapshot != self.published:
             self.published = snapshot
             payload = {"sessions": sessions, "error": err}
+            if self.catalog:
+                payload["conversations"] = catalog
             if request:
                 payload["managed_request"] = request
             if tab_request:
@@ -1069,6 +1083,8 @@ class Connector:
                 return
         if t in ("room_run", "room_cancel") and self.runner:
             await self.runner.handle(frame)
+        elif t == P.TERM_SESSION_INVITE and self.catalog:
+            self.catalog.invite(p)
         elif t == P.TERM_PHOTO:
             await self.photos.receive(p)
         elif t == P.TERM_CREATE:
@@ -1223,6 +1239,7 @@ class Connector:
                         "photos": bool(self.backend.binary),
                         "terminal_files": bool(self.backend.binary),
                         "room_tabs": bool(self.backend.binary),
+                        "session_catalog": bool(self.backend.binary),
                         "token": "" if stdio else TOKEN,
                         "projects": list(self.projects),
                         "providers": self.runner.providers if self.runner else [],
@@ -1264,6 +1281,9 @@ class Connector:
         self.create_tabs = (
             offer_tabs and self.room_tabs and reply.get("create_tabs") is True
         )
+        if self.room_tabs and reply.get("session_catalog") is True:
+            if origin := live_invite.origin(reply, "" if stdio else self.url):
+                self.catalog = live_invite.Catalog(self, origin)
         generation = reply.get("generation")
         if self.allow_manage and reply.get("ok") is True and P.opaque_id(generation):
             self.generation = generation
@@ -1282,6 +1302,9 @@ class Connector:
             self.create_tabs = False
             self.photos.clear()
             tasks = [t for t in (poller, self.creating, self.managing) if t]
+            if self.catalog:
+                tasks.extend(self.catalog.tasks)
+                self.catalog = None
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)

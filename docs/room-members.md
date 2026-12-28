@@ -34,6 +34,8 @@ These actions leave the work details revision alone.
 |---|---|---|
 | `room_note` | `text` | Append a note by You and return `message_id`. |
 | `room_session_invite` | `agent_id`, `tab_id`, `name`, `kind`, optional `start_from` | Reserve a pending member for the saved live terminal tab. Return `member_id`. |
+| `room_create` with `room_attach_session` support | `title`, `attach: {machine, key}` | Save a room and a pending member for one listed conversation. Save a terminal shortcut only for a verified tab. |
+| `room_session_invite` with `room_attach_session` support | `agent_id`, `attach: {machine, key}` | Invite the conversation from that exact saved tab into its existing room. |
 | `room_session_confirm` | `member_id`, `code` | Accept an exact pending comparison code. The session must still join. |
 | `room_member_message` | `member_id`, `text` | Validate a joined member, prepend its @name and post as You. Return `member_id` and `message_id`. |
 | `room_member_invite` | `name`, `kind`, `secret`, optional `start_from` | Reserve a member and return `member_id`. |
@@ -72,7 +74,23 @@ can mention earlier material. Removing access cannot recall text already read.
 
 ## Running session enrollment
 
-The [Join chat prompt](rooms.md#join-chat-from-a-running-session) uses
+**[Join room](rooms.md#join-room-from-a-running-session)** accepts one
+selection from the connector's current `conversations` list. The server
+checks the registered machine and exact key under the room lock. It refuses
+duplicates across rooms and rejects additional fields, including permission,
+provider, executable, text and history choices. An existing shortcut must
+still identify that verified tab. The member starts at `latest` with the
+provider's name, plus a numeric suffix if another participant has it.
+
+The room, invitation and request receipt are committed together before a
+single `term_session_invite`. Retrying the request returns the receipt without
+sending a second invitation. A member's public `attachment` gives the machine,
+stable opaque conversation ID and delivery status. `requested` means the
+connector submitted the invitation. `unconfirmed` or `failed` leaves delivery
+uncertain. None of these states grants chat access. Only the scoped member
+socket can join.
+
+For a manual invitation, the copyable prompt uses
 `session_chat.cli` and `session_chat.serve_host` from feature discovery.
 The configured Serve host takes precedence over the browser origin. Only the
 verified Serve hop and the custom host's verified browser session establish
@@ -80,16 +98,19 @@ a login. Native clients connect through Serve with no cookie. Owner token
 checks still apply to the owner socket when configured. Room file access
 keeps its independent token requirement.
 
-An optional `tab_providers` entry can prefill the app in **Join chat**.
+An optional `tab_providers` entry can prefill the app in **Join room**.
 Choosing **Create join prompt** sends the owner's selected `kind` in
 `room_session_invite`. Later listings cannot change an issued invitation.
 Detection grants no permissions and skips no join checks.
 
-The owner snapshot links a pending member by `terminal_agent_id` and gives
+The owner snapshot links a saved tab by `terminal_agent_id` and gives
 `join_until` in Unix seconds. A new CLI generates its own 32-byte key and
 sends the usual `room_join` with an additional `claim` containing `name`,
-`kind` and `tab_id` (null if unavailable). The server checks the original
-live tab, open room, 15-minute deadline and inviting login. The local tab
+`kind` and `tab_id` (null if unavailable). For automatic invitations,
+`tether-room --session ID join ... --running` also derives `conversation_id`
+from the running provider's local identity. It checks that identity before
+reusing the scoped key. The server checks the original conversation and
+registration, any saved tab, open room, 15-minute deadline and inviting login. The local tab
 ID catches mistakes. It provides no authentication or proof of process
 identity. A mismatched ID or different Serve account is refused.
 

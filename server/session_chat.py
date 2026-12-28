@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import WebSocket
 
+from server import room_attach
 from server import room_members as members
 from server.room_records import Data, Invalid
 
@@ -97,6 +98,11 @@ def public(rooms: Rooms, member: Data) -> Data:
     info = members.select(member, (*members.MEMBER_FIELDS, "start_from", "state"))
     if "terminal_agent_id" in member:
         info["terminal_agent_id"] = member["terminal_agent_id"]
+    if "attachment" in member:
+        info["attachment"] = members.select(
+            member["attachment"], ("id", "machine", "status")
+        )
+    if "invited_by" in member:
         if member["state"] == "invited":
             info["join_until"] = member["join_until"]
             if entry := proposal(rooms, member["id"]):
@@ -109,7 +115,10 @@ def check_pending(rooms: Rooms, room: Data, member: Data) -> None:
         raise Invalid(
             "The invitation expired. Revoke it and try again.", "stale_request"
         )
-    target(rooms, room, member["terminal_agent_id"], member["tab_id"])
+    if "attachment" in member:
+        room_attach.check(rooms, member)
+    if "terminal_agent_id" in member:
+        target(rooms, room, member["terminal_agent_id"], member["tab_id"])
 
 
 async def confirm(rooms: Rooms, ws: WebSocket, room: Data, data: Data) -> str:
@@ -118,7 +127,7 @@ async def confirm(rooms: Rooms, ws: WebSocket, room: Data, data: Data) -> str:
     member = members.member_in(room, data["member_id"])
     if (
         member
-        and member.get("terminal_agent_id")
+        and "invited_by" in member
         and member["state"] == "invited"
         and member["invited_by"] == login(ws)
     ):
@@ -137,21 +146,31 @@ async def confirm(rooms: Rooms, ws: WebSocket, room: Data, data: Data) -> str:
 
 def check_claim(ws: WebSocket, member: Data, data: Data) -> None:
     denied = Invalid("Room access denied.", "unauthorized")
-    if "terminal_agent_id" not in member:
+    if "invited_by" not in member:
         if "claim" in data:
             raise denied
         return
     if member["invited_by"] != login(ws):
         raise denied
     if "claim" not in data:
+        if "attachment" in member and member["state"] == "invited":
+            raise denied
         return
     claim = data["claim"]
+    fields = {"name", "kind", "tab_id"}
+    if "attachment" in member:
+        fields.add("conversation_id")
+        if (
+            not isinstance(claim, dict)
+            or claim.get("conversation_id") != member["attachment"]["id"]
+        ):
+            raise denied
     if (
         not isinstance(claim, dict)
-        or claim.keys() != {"name", "kind", "tab_id"}
+        or claim.keys() != fields
         or claim["name"] != member["name"]
         or claim["kind"] != member["kind"]
-        or claim["tab_id"] not in (None, member["tab_id"])
+        or claim["tab_id"] not in (None, member.get("tab_id"))
     ):
         raise denied
 
@@ -165,7 +184,7 @@ async def enroll(
     deployment never asks the agent for the owner's credential.
     """
     denied = Invalid("Room access denied.", "unauthorized")
-    if not member.get("terminal_agent_id") or member["state"] != "invited":
+    if "invited_by" not in member or member["state"] != "invited":
         raise denied
     check_claim(ws, member, data)
     check_pending(rooms, room, member)
@@ -190,4 +209,4 @@ async def enroll(
         code = hashlib.sha256(("pair:" + data["secret"]).encode()).hexdigest()[:12]
         rooms.chat_proposals[mid] = Proposal(code, key, monotonic() + 180)
         await rooms._publish()
-    raise Invalid("Confirm the matching code in Join chat.", "join_pending")
+    raise Invalid("Confirm the matching code in Join room.", "join_pending")

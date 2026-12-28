@@ -13,8 +13,8 @@ from uuid import uuid4
 from fastapi import WebSocket, WebSocketDisconnect
 
 from server import protocol as P
+from server import room_attach, session_chat
 from server import room_members as members
-from server import session_chat
 from server.agent_options import (
     COLORS,
     ICONS,
@@ -283,6 +283,12 @@ class Rooms:
             return bool(session_chat.login(ws))
         return members.enabled(self.hub.auth_token)
 
+    def session_origin(self) -> str | None:
+        if self.serve_host:
+            return f"https://{self.serve_host}"
+        # A direct connector can derive the origin from its own trusted URL.
+        return "" if members.enabled(self.hub.auth_token) else None
+
     def _wait_mode(self, room_id: str, member_id: str) -> str | None:
         waits = self._member_waits.get((room_id, member_id))
         if not waits:
@@ -439,6 +445,7 @@ class Rooms:
                 *(("room_note",) if enabled or membership else ()),
                 *(members.FEATURES if enabled else ()),
                 *(session_chat.ACTIONS if enabled else ()),
+                *((room_attach.FEATURE,) if enabled else ()),
             ]
             if enabled:
                 payload["session_chat"] = {
@@ -642,6 +649,8 @@ class Rooms:
         if kind not in ACTIONS:
             raise Invalid("Unknown room request")
         if kind == "room_create":
+            if "attach" in data:
+                return room_attach.reserve(self, data, ack, actor), None
             setup = {k: v for k, v in data.items() if k != "member"}
             room = members.initialize(new_room(setup, self.hub.term))
             if "agent" in data:
@@ -675,6 +684,8 @@ class Rooms:
             )
             return room, None
         if kind == "room_session_invite":
+            if "attach" in data:
+                return room_attach.reserve(self, data, ack, actor, room), None
             ack["member_id"] = session_chat.reserve(self, room, data, actor)
             return room, None
         if kind == "room_session_confirm":
@@ -829,6 +840,8 @@ class Rooms:
                 if kind in session_chat.ACTIONS
                 else members.owner_action(kind, data)
             )
+            if kind in ("room_create", "room_session_invite") and "attach" in data:
+                action = kind + "_attach"
             rid = members.uuid_string(data.get("request_id"), legacy=action is None)
             if not rid:
                 error = dict(request_id="", message="Invalid request_id")
@@ -890,6 +903,8 @@ class Rooms:
                     self.rooms.append(room)
                 else:
                     find(self.rooms, room["id"], "room").update(room)
+                if action in ("room_create_attach", "room_session_invite_attach"):
+                    await room_attach.notify(self, room, ack)
             if kind == "room_agent_stop":
                 self.runs.pop(ack["agent_id"], None)
             if kind in ("room_delete", "room_archive", "room_close"):

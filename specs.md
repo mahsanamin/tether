@@ -267,7 +267,19 @@ detect a mismatch. It cannot authenticate a client. The copyable prompt
 contains no credential. The CLI generates and keeps the scoped key locally.
 After the member actually joins, `room_member_message` posts an owner
 @mention with a stable `recipient_id`. Only a managed turn uses `room_send`.
-Neither enrollment nor messaging opens a stream or dispatches a process.
+Neither enrollment nor messaging opens a stream or launches a process.
+
+With `room_attach_session` advertised, the default New room view searches
+running conversations across machines. A verified terminal shortcut can
+open the same review directly. Current invitations and joined memberships
+exclude the same conversation. Reviewing and refreshing only read state.
+`room_create` takes `title` and `attach: {machine, key}`. The alternate
+`room_session_invite` form takes `room_id`, `agent_id` and the same `attach`
+to add membership to a saved terminal shortcut. Both require the owner,
+record a pending member before notifying the connector once, and reuse
+the request receipt. A CLI claim must still match the selected conversation.
+Only a successful `room_join` enables messaging. A connector result, a
+comparison code or a saved shortcut alone leaves the invitation pending.
 
 The separate member socket accepts `room_join` with a room ID, member ID
 and invitation secret. It receives no UI broadcasts. The session can
@@ -474,14 +486,16 @@ input for that stream.
 
 | direction | type | payload | meaning |
 |---|---|---|---|
-| connector to server | `term_register` | `{ token, machine, backend?, create?, create_tabs?, manage?, photos?, terminal_files?, room_tabs?, transport?, projects?, providers?, provider_status?, agent_options?, claude_profiles?, pair_id?, pair_ticket? }` | the connector uses the routine token rule. `create`, `create_tabs`, `manage`, `photos` and `room_tabs` are separate offers |
-| connector to server | `term_sessions` | `{ sessions[], error?, managed_request?, tab_request? }` | each session has `{ name, tabs[], exited, created, manage_id?, room_tabs?, session_tabs?, tab_reasons?, tab_providers? }`. Management and tab creation results follow their tagged lists |
+| connector to server | `term_register` | `{ token, machine, backend?, create?, create_tabs?, manage?, photos?, terminal_files?, room_tabs?, session_catalog?, transport?, projects?, providers?, provider_status?, agent_options?, claude_profiles?, pair_id?, pair_ticket? }` | the connector uses the routine token rule. `create`, `create_tabs`, `manage`, `photos`, `room_tabs` and `session_catalog` are separate offers |
+| connector to server | `term_sessions` | `{ sessions[], conversations?, error?, managed_request?, tab_request? }` | each session has `{ name, tabs[], exited, created, manage_id?, room_tabs?, session_tabs?, tab_reasons?, tab_providers? }`. Management and tab creation results follow their tagged lists |
 | connector to server | `term_output` | `{ stream, data }` | bytes from an attached session |
 | connector to server | `term_closed` | `{ stream, reason? }` | the attachment ended |
 | connector to server | `term_created` | `{ request, session }` | a new session is running and listed |
 | connector to server | `term_create_failed` | `{ request, code }` | no new session is confirmed |
 | server to connector | `term_create` | `{ request }` | start one new session; `request` is chosen by the server |
-| server to connector | `term_registered` | `{ ok, generation?, photos?, terminal_files?, room_tabs?, create_tabs? }` | registration accepted. Only management registrations get a generation |
+| server to connector | `term_registered` | `{ ok, generation?, photos?, terminal_files?, room_tabs?, create_tabs?, session_catalog?, session_origin? }` | registration accepted. Only management registrations get a generation |
+| server to connector | `term_session_invite` | `{ room_id, member_id, key, slot? }` | send one fixed enrollment invitation to the exact live provider. Optional numeric slot disambiguates a member name |
+| connector to server | `term_session_result` | `{ room_id, member_id, key, status }` | `requested` or `failed` for this connector's pending invitation |
 | server to connector | `term_attach` / `term_detach` | `{ stream, session, cols, rows, manage_id?, viewer? }` / `{ stream }` | open or close an attachment |
 | server to connector | `term_attach_tab` | `{ stream, session, tab, cols, rows, manage_id?, standalone? }` | verify a scoped tab before use |
 | connector to server | `term_tab_ready` | `{ stream, session, tab }` | exact checked target, required before output |
@@ -794,11 +808,12 @@ and unlink protocol remains available to older clients.
 
 The action in the Terminals list and viewer matches open rooms by exact
 machine and session across agent pins, shared links and `live_source`.
-In a standalone viewer scoped to a tab, room entry and Join chat require
+In a standalone viewer scoped to a tab, room entry and Join room require
 the same tab ID and name. Session links and other tabs cannot match.
 Tether opens a sole match or asks which room to enter. Only a saved agent
 tab on that pair can open a scoped stream. Without a room, the action
-uses the sole verified tab or asks which verified tab to use, then sends
+uses the sole verified tab or asks which verified tab to use. A matching
+running conversation opens review. For ordinary terminals the action sends
 one `room_create` with purpose `live` and a terminal agent. An empty
 verified list offers help. A link or history traversal only previews
 the destination. It never invokes this action.
@@ -820,7 +835,7 @@ With `room_tabs` negotiated, an optional session field `tab_providers`
 maps verified room tab IDs to `"claude"` or `"codex"`. The relay drops
 unknown values and unmatched IDs. When `session_tabs` is present the same
 address must appear there too. SSH forwards the same session report.
-The map is a display hint for Join chat, separate from tab addresses,
+The map is a display hint for Join room, separate from tab addresses,
 stored agents and the machine's managed provider capabilities.
 
 On Zellij 0.46.1 and 0.46.2 the connector checks the live tab and pane
@@ -833,6 +848,34 @@ never identify an app. Commands, paths and raw statuses stay local.
 A missing hint on a later report clears the automatic selection. An
 explicit choice survives refreshes for that tab. Older peers can omit
 the map. The owner still issues the invitation explicitly.
+
+**Running conversations.** With authenticated membership, Zellij connectors
+can negotiate `session_catalog: true` alongside `room_tabs`. SSH forwards the
+offer and acknowledgement. The remote connector needs a configured Serve
+origin. A direct connector may instead use its own HTTPS or loopback origin.
+The connector respects `TETHER_PROVIDERS` and reports up to 100 conversations
+as `{id, key, provider, name, folder, status, updated, terminal?, tab?, pane?}`.
+The last three fields travel together. A folder is just its last component.
+The opaque ID hashes the provider and conversation UUID. The key also binds
+the provider instance, folder and any terminal coordinates to this
+registration. Full paths, resume IDs, process environments, transcripts,
+previews and credentials stay off the relay. Missing or malformed catalogs
+clear the list. Terminal access works independently.
+
+Claude Code needs an owned interactive registry record, matching process
+start, live peer socket and verified Zellij session and pane. The connector
+checks the peer PID and revalidates the registry before using the private
+[Claude peer v1 protocol](https://github.com/osaighi/talk-to-claude-code/blob/98b1a3d7d1c966e2b7ade07ab79d95a7de83573a/src/peer.ts#L269-L286).
+Codex needs a loaded CLI thread on the same user's running
+[app server](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md).
+The connector rechecks the loaded ID and thread metadata before
+`thread/queue/add`. It never starts the daemon, resumes a thread or infers
+a tab from a title or working directory. A tabless thread requires owner
+code comparison. Both provider interfaces are version dependent. The
+invitation contains fixed enrollment instructions and public identifiers.
+It conveys no room content, owner credentials, project grant or change to
+the running app's permissions. Provider acceptance remains unconfirmed until
+the actual member joins. Subsequent posts and reads use the member protocol.
 
 The relay validates the current listing and the connector validates the
 live socket again. `term_open_tab` and `term_attach_tab` are distinct from

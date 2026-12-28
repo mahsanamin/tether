@@ -56,6 +56,7 @@ class Hub:
             lambda: list(self.ui.keys()),
             self.rooms.has_progress,
             self.rooms.invalidate_terminals,
+            self.rooms.session_origin,
         )
 
     # ---- send helpers ----

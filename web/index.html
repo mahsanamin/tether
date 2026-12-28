@@ -7,24 +7,24 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=82"></script>
-    <meta name="app-version" content="82" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=82" />
-    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=82" />
-    <link rel="manifest" href="/manifest.webmanifest?v=82" crossorigin="use-credentials" />
+    <script src="/appearance.js?v=83"></script>
+    <meta name="app-version" content="83" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=83" />
+    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=83" />
+    <link rel="manifest" href="/manifest.webmanifest?v=83" crossorigin="use-credentials" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=82" />
-    <link rel="stylesheet" href="/style.css?v=82" />
-    <link rel="stylesheet" href="/rooms.css?v=82" />
-    <link rel="stylesheet" href="/workspace.css?v=82" />
-    <link rel="stylesheet" href="/conversation.css?v=82" />
-    <link rel="stylesheet" href="/terminals.css?v=82" />
-    <link rel="stylesheet" href="/members.css?v=82" />
-    <link rel="stylesheet" href="/files.css?v=82" />
-    <link rel="stylesheet" href="/reports.css?v=82" />
-    <link rel="stylesheet" href="/reply.css?v=82" />
-    <link rel="stylesheet" href="/photos.css?v=82" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=83" />
+    <link rel="stylesheet" href="/style.css?v=83" />
+    <link rel="stylesheet" href="/rooms.css?v=83" />
+    <link rel="stylesheet" href="/workspace.css?v=83" />
+    <link rel="stylesheet" href="/conversation.css?v=83" />
+    <link rel="stylesheet" href="/terminals.css?v=83" />
+    <link rel="stylesheet" href="/members.css?v=83" />
+    <link rel="stylesheet" href="/files.css?v=83" />
+    <link rel="stylesheet" href="/reports.css?v=83" />
+    <link rel="stylesheet" href="/reply.css?v=83" />
+    <link rel="stylesheet" href="/photos.css?v=83" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -165,6 +165,7 @@
                   <div id="room-activity" role="status" hidden></div>
                   <div id="room-questions" role="region" aria-label="Questions waiting for you" hidden></div>
                   <div id="request-notice" role="status" hidden></div>
+                  <div id="room-attachment" role="status" hidden><span></span><button type="button">Join status</button></div>
                   <div id="reply-bar" hidden><span id="reply-bar-text" role="status"></span><button type="button" id="reply-open" aria-expanded="false" aria-controls="reply-review">Review</button></div>
                   <form id="room-compose" hidden>
                     <div id="mention-list" role="listbox" aria-label="Agents" hidden></div>
@@ -568,7 +569,7 @@
           </div>
         </dialog>
         <dialog id="join-chat" aria-labelledby="join-title">
-          <h2 id="join-title">Join chat</h2>
+          <h2 id="join-title">Join room</h2>
           <p id="join-where"></p>
           <form id="join-form" autocomplete="off">
             <fieldset id="join-options">
@@ -714,12 +715,28 @@
           <form id="room-form">
             <h2 id="modal-heading"></h2>
             <fieldset id="start-field" aria-label="Start with">
+              <label hidden><input type="radio" name="start" value="attach" /><span><strong>Running session</strong></span></label>
+              <label><input type="radio" name="start" value="task" /><span><strong>New task</strong><small>Write down what needs doing.</small></span></label>
+              <label><input type="radio" name="start" value="research" /><span><strong>Research</strong><small>Keep a question and its findings.</small></span></label>
               <label><input type="radio" name="start" value="empty" checked /><span><strong>Empty room</strong><small>Add agents any time.</small></span></label>
               <label><input type="radio" name="start" value="agent" /><span><strong>Room with an agent</strong><small>Choose its machine now.</small></span></label>
-              <label><input type="radio" name="start" value="task" /><span><strong>Task</strong><small>Write down what needs doing.</small></span></label>
-              <label><input type="radio" name="start" value="research" /><span><strong>Research</strong><small>Keep a question and its findings.</small></span></label>
-              <label><input type="radio" name="start" value="live" /><span><strong>Running session</strong><small>Use a live Zellij tab as the first agent.</small></span></label>
+              <label><input type="radio" name="start" value="live" /><span><strong id="start-terminal">Terminal only</strong><small>Use a live Zellij tab as the first agent.</small></span></label>
             </fieldset>
+            <fieldset id="session-catalog" hidden>
+              <p>Choose an existing Claude or Codex session. It keeps its conversation, model and permissions.</p>
+              <div class="catalog-filters">
+                <label>Search sessions<input type="search" id="catalog-search" placeholder="Name, folder, machine, tab or ID" autocomplete="off" autocapitalize="none" spellcheck="false" aria-controls="catalog-results" /></label>
+                <label>Machine<select id="catalog-machine" aria-controls="catalog-results"></select></label>
+                <button type="button" id="catalog-refresh">Refresh</button>
+              </div>
+              <div class="catalog-summary" role="status"><span id="catalog-count"></span><span id="catalog-excluded"></span></div>
+              <div id="catalog-results"></div>
+              <p id="catalog-empty" hidden></p>
+            </fieldset>
+            <div id="session-review" hidden>
+              <h3 tabindex="-1" id="review-heading">Review room details</h3>
+              <button type="button" id="session-back">Choose another session</button>
+            </div>
             <fieldset id="agent-kind" aria-label="Add agent from" hidden>
               <label><input type="radio" name="agent_kind" value="chat" checked /><span><strong>New chat agent</strong></span></label>
               <label><input type="radio" name="agent_kind" value="live" /><span><strong>From running session</strong></span></label>
@@ -734,6 +751,10 @@
               <div class="field"><label for="terminal-agent-name">Agent name</label><input id="terminal-agent-name" name="terminal_name" required maxlength="32" pattern="[a-zA-Z0-9_\-]+" title="Letters, numbers, - and _" autocomplete="off" autocapitalize="none" spellcheck="false" /></div>
             </fieldset>
             <label id="title-field">Room title<input name="title" required maxlength="160" placeholder="Release planning" /></label>
+            <section id="review-session" aria-labelledby="review-heading" hidden>
+              <dl id="session-facts"></dl>
+              <p>Only this session will be invited. It can read new messages and reply once it joins. Its provider can see what it reads. Tether sends no terminal input.</p>
+            </section>
             <fieldset id="source-field" hidden><label>Source link (optional)<input name="source_url" type="text" inputmode="url" maxlength="2048" placeholder="https://" autocapitalize="none" spellcheck="false" /></label></fieldset>
             <fieldset id="place-field" hidden>
               <div class="pair">
@@ -883,7 +904,7 @@
                 <svg width="20" height="20" aria-hidden="true"><use href="#photo-icon"/></svg>
               </button>
               <button id="term-room" class="term-btn" type="button" disabled>Create room</button>
-              <button id="term-join-chat" class="term-btn" type="button" hidden>Join chat</button>
+              <button id="term-join-chat" class="term-btn" type="button" hidden>Join room</button>
               <button id="term-type" class="term-btn" type="button" aria-pressed="false">Enable typing</button>
               <div class="term-controls">
                 <button id="term-tabs" class="term-btn" type="button" aria-haspopup="dialog" aria-controls="term-tabs-dialog" hidden>Tabs</button>
@@ -1129,8 +1150,8 @@
         <button type="button" class="term-btn" id="photo-share" disabled>Share files</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=82"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=82"></script>
-    <script type="module" src="/app.js?v=82"></script>
+    <script src="/vendor/xterm/xterm.js?v=83"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=83"></script>
+    <script type="module" src="/app.js?v=83"></script>
   </body>
 </html>

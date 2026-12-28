@@ -111,7 +111,7 @@ async def _join(rooms: Rooms, ws: WebSocket, data: Data, ack: Data) -> bool:
         raise Invalid("Too many connections for this member.", "limit")
     changed = member["state"] == "invited"
     if changed:
-        if "terminal_agent_id" in member:
+        if "invited_by" in member:
             session_chat.check_pending(rooms, original, member)
         member = dict(member, state="joined")
         member.pop("join_until", None)

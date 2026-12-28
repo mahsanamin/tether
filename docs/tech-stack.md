@@ -20,6 +20,7 @@ launch opted-in coding CLIs. Legacy routines are optional.
 | Photo processing | Pillow | Validate and orient still images, resize, flatten transparency and choose the smaller of a clean PNG and a single quality-60 JPEG encode. |
 | Frontend | Buildless: HTML + vanilla JS (ES modules) + CSS | No npm, no build step; one WebSocket; light and swappable later |
 | Rooms | SQLite, WebSockets, Codex CLI or Claude Code | Keep provider credentials and execution on the chosen computer |
+| Running session invitations | Native `/bin/ps`, Claude Code peer v1 and the Codex app server over local Unix sockets | Verify an existing process or loaded thread and deliver one fixed invitation without terminal input, provider launches or new dependencies. |
 | [External room tools](mcp.md) | Local `tether-mcp` stdio adapter and `tether-room` CLI (Python stdlib and `websockets`) | Create rooms and read explicitly selected rooms through the UI socket without a new listener |
 | Remote connector | OpenSSH with verified host keys, including `ssh-keygen` for optional pairing | A separate connector can create a dedicated Ed25519 identity per computer. The web server never handles SSH private keys. |
 | Terminal view | `xterm.js` 5.5 + fit addon, vendored as plain files in `web/vendor/xterm/` | Draws a real terminal in the browser for the Terminals view; vendored so there is still no npm and no build step |

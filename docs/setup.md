@@ -25,7 +25,7 @@ Every listed login reaches the same workspace. With token checks off, each
 has full owner access immediately. If you set a token, Tether still asks for
 it on a new browser. [Room files](room-files.md) work with verified Serve
 login alone, including through a signed-in custom browser hostname.
-[Join chat](rooms.md#join-chat-from-a-running-session) and member invitations
+[Join room](rooms.md#join-room-from-a-running-session) and member invitations
 also work with Serve login alone. The running session connects through the
 configured Serve address, including when you use a custom browser hostname.
 

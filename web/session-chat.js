@@ -1,14 +1,21 @@
 // Room and member IDs select a pending invitation. Only the member handshake
 // can turn it into a participant. No terminal text is used or sent here.
-import { copyField, el } from "./dom.js?v=82";
-import { address, KINDS, nameProblem } from "./invites.js?v=82";
-import { isUuid } from "./links.js?v=82";
-import { openWait } from "./records.js?v=82";
-import { sameTab } from "./room-tabs.js?v=82";
-import { serveOrigin } from "./signin.js?v=82";
+import { copyField, el } from "./dom.js?v=83";
+import { address, KINDS, nameProblem } from "./invites.js?v=83";
+import { isUuid } from "./links.js?v=83";
+import { openWait } from "./records.js?v=83";
+import { sameTab } from "./room-tabs.js?v=83";
+import { serveOrigin } from "./signin.js?v=83";
 
 export const linkedSession = (room, agent) => room?.members?.find(m => m.terminal_agent_id === agent.id);
 export const expired = member => member?.state === "invited" && member.join_until * 1000 <= Date.now();
+export function attachmentStatus(m) {
+  if (expired(m)) return "Invitation expired. Revoke it in Agents before trying again.";
+  if (m.join_code) return "Compare the code shown in the running session before confirming.";
+  if (m.attachment.status === "failed") return "Delivery could not be confirmed. Check the session and revoke this invitation in Agents before trying again.";
+  return (m.attachment.status === "requested" ? "Invitation sent. " : "Invitation saved. Delivery is unconfirmed. ")
+    + "Waiting for @" + m.name + " to join. Check the running session for any approval request.";
+}
 
 function destination(room, agent) {
   const parts = [room.title], named = new Set(room.title.split(" · "));
@@ -49,14 +56,28 @@ export function createSessionChat(ctx) {
   const waiting = () => ctx.waiting("room_session_invite") || ctx.waiting("room_session_confirm");
   function current() {
     const r = ctx.room(), a = r?.agents.find(a => a.id === target?.agent);
+    if (target?.attachment && r?.id === target.room && ctx.isOpen(r)) {
+      return { r, m: r.members.find(m => m.id === target.member && m.attachment) };
+    }
     if (r?.id !== target?.room || !ctx.isOpen(r) || a?.kind !== "terminal" || a.terminal !== target.session
         || a.machine !== target.machine || !sameTab(a.tab, target.tab)) return {};
     return { r, a, m: linkedSession(r, a) };
+  }
+  function attachment(m) {
+    const r = ctx.room();
+    if (!ctx.isOpen(r) || !m?.attachment || ctx.locked() || dialog.open) return;
+    target = { room: r.id, member: m.id, attachment: true };
+    error = "";
+    dialog.showModal();
+    render();
+    el("join-close").focus();
   }
   function show(a) {
     const r = ctx.room();
     if (!ctx.isOpen(r) || !supported() || ctx.locked() || dialog.open || a?.kind !== "terminal") return;
     const m = linkedSession(r, a);
+    if (m?.attachment) return attachment(m);
+    if (!m && ctx.review(a)) return;
     target = { room: r.id, agent: a.id, session: a.terminal, machine: a.machine, tab: a.tab, member: m?.id };
     form.reset();
     fields.name.value = nameProblem(a.name, []) ? a.name + "-chat" : a.name;
@@ -70,21 +91,22 @@ export function createSessionChat(ctx) {
     clearTimeout(timer);
     if (!dialog.open) return;
     const { r, a, m } = current(), wait = waiting(), retry = !!wait?.uncertain;
-    if (ctx.online() && (!a || !supported() || (target.member && m?.id !== target.member && !wait))) {
+    if (ctx.online() && ((!a && !target.attachment) || !supported() || (target.member && m?.id !== target.member && !wait))) {
       dialog.close();
       ctx.notice("The session or invitation changed. Check the room before joining.");
       return;
     }
-    if (!a) return;
-    const live = ctx.online() && ctx.live(a), joined = m?.state === "joined", old = expired(m);
+    if (!a && !m?.attachment) return;
+    const automatic = !!m?.attachment;
+    const live = ctx.online() && (automatic || ctx.live(a)), joined = m?.state === "joined", old = expired(m);
     if (m) target.member = m.id;
     const blocked = ctx.locked() || !live;
-    const names = [...r.agents.filter(item => item.id !== a.id), ...(r.members || [])].map(item => item.name);
+    const names = [...r.agents.filter(item => item.id !== a?.id), ...(r.members || [])].map(item => item.name);
     const name = fields.name.value.trim(), invalid = !m && nameProblem(name, names);
-    const text = m && sessionPrompt(r.id, m, ctx.settings());
+    const text = automatic ? "" : m && sessionPrompt(r.id, m, ctx.settings());
     const pairing = m && !old && !joined && /^[0-9a-f]{12}$/.test(m.join_code);
-    el("join-title").textContent = joined ? "Joined as @" + m.name : old ? "Invitation expired" : m ? "Pending · @" + m.name : "Join chat";
-    el("join-where").textContent = destination(r, a);
+    el("join-title").textContent = joined ? "Joined as @" + m.name : old ? "Invitation expired" : m ? "Pending · @" + m.name : "Join room";
+    el("join-where").textContent = automatic ? [r.title, KINDS[m.kind], m.attachment.machine].join(" · ") : destination(r, a);
     form.hidden = el("join-submit").hidden = !!m;
     el("join-options").disabled = !!wait || !live;
     if (!m && !wait) {
@@ -99,15 +121,17 @@ export function createSessionChat(ctx) {
     }
     el("join-submit").disabled = blocked || !!invalid || !name || !Object.hasOwn(KINDS, fields.kind.value);
     el("join-guide").hidden = !m || old;
+    prompt.hidden = automatic;
     if (m && !old) {
       if (!joined) timer = setTimeout(render, Math.max(1, m.join_until * 1000 - Date.now() + 10));
-      el("join-instructions").textContent = joined ? "To resume listening, use this prompt again in the same session."
+      el("join-instructions").textContent = automatic ? (joined ? "This session joined the room." : attachmentStatus(m))
+        : joined ? "To resume listening, use this prompt again in the same session."
         : "Copy this prompt and paste it into the running " + KINDS[m.kind] + " conversation in the tab above. Tether sends no keys. Join within 15 minutes.";
       if (prompt.value !== text) prompt.value = text;
       el("join-compare").hidden = !pairing;
       if (pairing) el("join-compare").textContent = "Only confirm if the running session shows this same code: " + m.join_code;
     }
-    copy.hidden = !m || old || !!pairing;
+    copy.hidden = automatic || !m || old || !!pairing;
     copy.disabled = blocked || !text;
     confirm.hidden = !pairing;
     confirm.disabled = blocked;
@@ -118,8 +142,9 @@ export function createSessionChat(ctx) {
     el("join-close").textContent = retry ? "Dismiss" : m ? "Done" : "Cancel";
     el("join-close").disabled = !!wait && !retry;
     el("join-status").textContent = !ctx.online() ? "Offline. Reconnecting…" : retry ? "Not confirmed. Retry uses the same request."
-      : wait ? "Waiting for confirmation…" : error || invalid || (old ? "Revoke this invitation in Agents and choose Join chat again."
+      : wait ? "Waiting for confirmation…" : error || invalid || (old ? "Revoke this invitation in Agents and choose Join room again."
       : joined ? openWait(r, m, true).text + " The session must read or wait to see your messages."
+      : automatic ? ""
       : !live ? "This tab is unavailable. Check the computer and session." : m && !text ? "Check the server address and session name."
       : m ? "Waiting for the session to join." : "");
   }
@@ -170,5 +195,5 @@ export function createSessionChat(ctx) {
     prompt.value = "";
     if (waiting()?.uncertain) ctx.dismiss();
   };
-  return { show, render, supported };
+  return { show, attachment, render, supported };
 }

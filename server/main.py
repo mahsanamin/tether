@@ -25,7 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.formparsers import MultiPartException
 
 from server import config as config_mod
-from server import photos, room_files, room_members_ws, tailscale, uploads
+from server import photos, room_attach, room_files, room_members_ws, tailscale, uploads
 from server import protocol as P
 from server.chat_photos import ChatPhotos
 from server.db import Database
@@ -504,7 +504,11 @@ async def ws_terminal(ws: WebSocket) -> None:
             if not isinstance(data, dict):
                 await ws.close(code=1008)
                 return
-            if data.get("type") == "room_event":
+            if data.get("type") == P.TERM_SESSION_RESULT:
+                payload = data.get("payload")
+                if ws in hub.term.by_ws and isinstance(payload, dict):
+                    await room_attach.result(hub.rooms, ws, payload)
+            elif data.get("type") == "room_event":
                 payload = data.get("payload")
                 if ws in hub.term.by_ws and isinstance(payload, dict):
                     await hub.rooms.event(ws, payload)

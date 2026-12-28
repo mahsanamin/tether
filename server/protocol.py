@@ -62,6 +62,7 @@ PAIR_ERROR = "pair_error"
 # connector -> server
 TERM_REGISTER = "term_register"
 TERM_SESSIONS = "term_sessions"
+TERM_SESSION_RESULT = "term_session_result"
 TERM_TAB_READY = "term_tab_ready"
 TERM_TAB_CREATED = "term_tab_created"  # also server -> UI
 TERM_TAB_CREATE_FAILED = "term_tab_create_failed"  # also server -> UI
@@ -73,6 +74,7 @@ TERM_MANAGED = "term_managed"  # also server -> UI
 TERM_MANAGE_FAILED = "term_manage_failed"  # also server -> UI
 # server -> connector
 TERM_REGISTERED = "term_registered"
+TERM_SESSION_INVITE = "term_session_invite"
 TERM_ATTACH = "term_attach"
 TERM_ATTACH_TAB = "term_attach_tab"
 TERM_DETACH = "term_detach"
@@ -106,6 +108,7 @@ MAX_MANAGE_REQUESTS = 4096  # per registration, no eviction or replay
 MAX_ROOM_TABS = 50
 MAX_SESSION_TABS = 200
 MAX_TAB_REQUESTS = 4096  # per registration, no eviction or replay
+MAX_CONVERSATIONS = 100
 TAB_CREATE_ERRORS = ("refused", "stale", "unavailable", "busy", "limit", "unconfirmed")
 MANAGE_ERRORS = (
     "invalid",
@@ -156,6 +159,63 @@ def valid_tab(value: object) -> bool:
         and opaque_id(value["id"])
         and valid_tab_name(value["name"])
     )
+
+
+def conversations(rows: object, sessions: list[dict]) -> list[dict]:
+    """Only complete, unambiguous provider identities with public display fields."""
+    if not isinstance(rows, list) or len(rows) > MAX_CONVERSATIONS:
+        return []
+    fields = {"key", "id", "name", "provider", "folder", "status", "updated"}
+    targets = {
+        (s["name"], tab["id"]): (tab, s["tab_providers"].get(tab["id"]))
+        for s in sessions
+        if s.get("tab_providers") and not s.get("exited")
+        for tab in s.get("room_tabs", ())
+    }
+    keys, ids, tabs, panes = set(), set(), set(), set()
+    for row in rows:
+        if (
+            not isinstance(row, dict)
+            or not fields <= row.keys()
+            or not opaque_id(row["key"])
+            or not opaque_id(row["id"])
+            or row["key"] in keys
+            or row["id"] in ids
+            or row["provider"] not in ("claude", "codex")
+            or row["status"] not in ("idle", "busy", "unknown")
+            or type(row["updated"]) is not int
+            or not 0 <= row["updated"] < 10**11
+            or not all(
+                isinstance(row[k], str) and len(row[k]) <= 160 and row[k].isprintable()
+                for k in ("name", "folder")
+            )
+            or not row["name"].strip()
+            or "/" in row["folder"]
+        ):
+            return []
+        keys.add(row["key"])
+        ids.add(row["id"])
+        if row["provider"] == "codex" and row.keys() == fields:
+            continue  # A loaded thread does not establish a Zellij address.
+        if (
+            row.keys() != fields | {"terminal", "tab", "pane"}
+            or not valid_tab(row["tab"])
+            or not isinstance(row["terminal"], str)
+            or type(row["pane"]) is not int
+            or not 0 <= row["pane"] < 2**32
+        ):
+            return []
+        tab = (row["terminal"], row["tab"]["id"])
+        pane = (row["terminal"], row["pane"])
+        if (
+            targets.get(tab) != (row["tab"], row["provider"])
+            or tab in tabs
+            or pane in panes
+        ):
+            return []
+        tabs.add(tab)
+        panes.add(pane)
+    return rows
 
 
 def listed_tabs(item: dict) -> list[dict]:

@@ -10,17 +10,21 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from test_room_attach import CODEX, invitation, listing, register
 from test_room_members import MEMBER, TOKEN, change, owner, server, snapshot
 from test_session_chat import pinned, reserve
 from websockets.asyncio.server import serve
 
-from cli import session_chat
+from cli import live_sessions, session_chat
 from cli.room_client import RoomError
 
 CLI = Path(sys.executable).with_name("tether-room")
 
 
-def test_paste_from_another_project_pair_post_read_and_wait(tmp_path, monkeypatch):
+@pytest.mark.parametrize("running", [False, True])
+def test_join_from_another_project_pair_post_read_and_wait(
+    tmp_path, monkeypatch, running
+):
     project = tmp_path / "another project"
     project.mkdir()
     env = dict(
@@ -36,8 +40,22 @@ def test_paste_from_another_project_pair_post_read_and_wait(tmp_path, monkeypatc
         owner(client) as ui,
         client.websocket_connect("/ws/terminal") as term,
     ):
-        target = pinned(ui, term)
-        creds = reserve(ui, target)
+        if running:
+            register(term)
+            row = dict(
+                CODEX, id=live_sessions.identity("codex", env["CODEX_THREAD_ID"])
+            )
+            listing(ui, term, row)
+            creds = change(
+                ui,
+                "room_create",
+                title="New room",
+                attach=dict(machine="box", key=row["key"]),
+            )
+            invitation(term, creds, row)
+        else:
+            target = pinned(ui, term)
+            creds = reserve(ui, target)
         mid, room = creds["member_id"], creds["room_id"]
         joins, frames = [], []
 
@@ -96,21 +114,24 @@ def test_paste_from_another_project_pair_post_read_and_wait(tmp_path, monkeypatc
         async def check():
             async with serve(relay, "127.0.0.1", 0) as sock:
                 url = f"http://127.0.0.1:{sock.sockets[0].getsockname()[1]}"
+                name = "codex" if running else "Designer"
                 join = (
                     "join",
                     room,
                     "--server",
                     url,
-                    "--as=Designer",
+                    "--as=" + name,
                     "--kind",
                     "codex",
+                    *(["--running"] if running else []),
                 )
                 proc = await start(*join)
                 line = await asyncio.wait_for(proc.stderr.readline(), 6)
                 claim = joins[0]
-                assert claim["claim"] == dict(
-                    name="Designer", kind="codex", tab_id=None
-                )
+                expected = dict(name=name, kind="codex", tab_id=None)
+                if running:
+                    expected["conversation_id"] = row["id"]
+                assert claim["claim"] == expected
                 secret = claim["secret"]
                 assert secret.encode() not in line and TOKEN.encode() not in line
                 code = hashlib.sha256(("pair:" + secret).encode()).hexdigest()[:12]
@@ -120,7 +141,7 @@ def test_paste_from_another_project_pair_post_read_and_wait(tmp_path, monkeypatc
                     ui, "room_session_confirm", room_id=room, member_id=mid, code=code
                 )
                 joined = await result(proc)
-                assert "Joined as @Designer" in joined and "--session " + mid in joined
+                assert "Joined as @" + name in joined and "--session " + mid in joined
                 assert "wait --follow --mentions" in joined
                 [folder] = list(tmp_path.glob("tether-chat-*"))
                 [key] = list(folder.iterdir())
@@ -149,7 +170,7 @@ def test_paste_from_another_project_pair_post_read_and_wait(tmp_path, monkeypatc
                 )
                 answer = json.loads(await result(listening))
                 assert [m["text"] for m in answer["messages"]] == [
-                    "@Designer Are you there?"
+                    f"@{name} Are you there?"
                 ]
                 assert "Joined as" in await result(await start(*join))
                 assert all(j["secret"] == secret for j in joins)

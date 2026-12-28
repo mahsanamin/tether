@@ -13,6 +13,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from cli import live_sessions
 from cli.room_client import Data, RoomError, unique_fields, valid_uuid
 from cli.room_member import Member, PairingRequired
 from cli.room_member_config import Invitation, _private_bytes, member_target
@@ -105,10 +106,31 @@ def _endpoint(origin: str) -> str:
     return member_target("ws" + origin[4:] + "/ws/ui")[0]
 
 
+def _running_id(kind: str) -> str:
+    if kind == "codex":
+        return live_sessions.identity(kind, os.environ.get("CODEX_THREAD_ID", ""))
+    value = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    socket = os.environ.get("CLAUDE_CODE_MESSAGING_SOCKET")
+    if socket:
+        path = Path(socket)
+        if not path.is_absolute() or not re.fullmatch(r"[1-9][0-9]*\.sock", path.name):
+            raise ValueError
+        root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+        entry = live_sessions.registry_entry(root / "sessions" / (path.stem + ".json"))
+        if (
+            entry.get("messagingSocketPath") != socket
+            or str(entry.get("pid")) != path.stem
+            or (value and value != entry.get("sessionId"))
+        ):
+            raise ValueError
+        value = entry.get("sessionId")
+    return live_sessions.identity(kind, value or "")
+
+
 def session_member(args: argparse.Namespace) -> Member:
     mid = args.session
     if not valid_uuid(mid) or mid != mid.lower():
-        raise RoomError("Use the session ID from Join chat.")
+        raise RoomError("Use the session ID from Join room.")
     joining = args.command == "join"
     if joining:
         _endpoint(args.server)
@@ -117,7 +139,7 @@ def session_member(args: argparse.Namespace) -> Member:
             or args.room_id != args.room_id.lower()
             or not valid_name(args.member_name)
         ):
-            raise RoomError("Check the room and name in Join chat.")
+            raise RoomError("Check the room and name in Join room.")
         selected = dict(
             server=args.server,
             room_id=args.room_id,
@@ -126,6 +148,8 @@ def session_member(args: argparse.Namespace) -> Member:
             kind=args.kind,
         )
     try:
+        if joining and getattr(args, "running", False):
+            selected["conversation_id"] = _running_id(args.kind)
         path = _profile(mid)
         if joining:
             try:
@@ -140,7 +164,7 @@ def session_member(args: argparse.Namespace) -> Member:
         data = json.loads(_private_bytes(str(path)), object_pairs_hook=unique_fields)
         if (
             not isinstance(data, dict)
-            or data.keys()
+            or data.keys() - {"conversation_id"}
             != {"server", "room_id", "member_id", "name", "kind", "secret"}
             or not all(isinstance(v, str) for v in data.values())
             or data["member_id"] != mid
@@ -148,13 +172,19 @@ def session_member(args: argparse.Namespace) -> Member:
             or not valid_name(data["name"])
             or data["kind"] not in KINDS
             or not re.fullmatch("[0-9a-f]{64}", data["secret"])
-            or (joining and any(data[k] != v for k, v in selected.items()))
+            or (
+                "conversation_id" in data
+                and data["conversation_id"] != _running_id(data["kind"])
+            )
+            or (
+                joining and {k: v for k, v in data.items() if k != "secret"} != selected
+            )
         ):
             raise ValueError
     except (ValueError, OSError, RecursionError):
         raise RoomError(
             "Check the private session state. Use the same running session, server "
-            "and Join chat prompt. If the key was lost, revoke and invite again."
+            "and invitation. If the key was lost, revoke and invite again."
         ) from None
     invitation = Invitation(
         _endpoint(data["server"]), data["room_id"], mid, data["secret"]
@@ -165,6 +195,11 @@ def session_member(args: argparse.Namespace) -> Member:
         if joining
         else None
     )
+    if claim and "conversation_id" in data:
+        claim["conversation_id"] = data["conversation_id"]
+        if data["kind"] == "codex":
+            # A loaded Codex thread has no independently verified tab binding.
+            claim["tab_id"] = None
     return Member(invitation, identity, claim)
 
 
@@ -189,11 +224,11 @@ async def join(member: Member, query: Data) -> Data:
                     if not shown:
                         print(
                             f"Show the owner this code: {code}. Confirm only a match "
-                            "in Join chat within 3 minutes.",
+                            "in Join room within 3 minutes.",
                             file=sys.stderr,
                             flush=True,
                         )
                         shown = True
                     await asyncio.sleep(2)
     except TimeoutError:
-        raise RoomError("Pairing expired. Check Join chat and repeat join.") from None
+        raise RoomError("Pairing expired. Check Join room and repeat join.") from None
