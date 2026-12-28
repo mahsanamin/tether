@@ -275,6 +275,7 @@ class Rooms:
         self.member_sockets: dict[WebSocket, tuple[str, str]] = {}
         self._member_waits: dict[tuple[str, str], dict[WebSocket, str]] = {}
         self.serve_host: str | None = None
+        self.shared_owner_logins: frozenset[str] = frozenset()
         self.chat_proposals: dict[str, session_chat.Proposal] = {}
 
     def members_enabled(self, ws: WebSocket) -> bool:

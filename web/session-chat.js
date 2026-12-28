@@ -1,11 +1,11 @@
 // Room and member IDs select a pending invitation. Only the member handshake
 // can turn it into a participant. No terminal text is used or sent here.
-import { copyField, el } from "./dom.js?v=86";
-import { address, KINDS, nameProblem, tabAlias } from "./invites.js?v=86";
-import { isUuid } from "./links.js?v=86";
-import { openWait } from "./records.js?v=86";
-import { sameTab } from "./room-tabs.js?v=86";
-import { serveOrigin } from "./signin.js?v=86";
+import { copyField, el } from "./dom.js?v=87";
+import { address, KINDS, nameProblem, tabAlias } from "./invites.js?v=87";
+import { isUuid } from "./links.js?v=87";
+import { openWait } from "./records.js?v=87";
+import { sameTab } from "./room-tabs.js?v=87";
+import { serveOrigin } from "./signin.js?v=87";
 
 export const linkedSession = (room, agent) => room?.members?.find(m => m.terminal_agent_id === agent.id);
 const takenNames = (r, a) => [...r.agents.filter(item => item.id !== a?.id), ...(r.members || [])].map(item => item.name);
@@ -18,7 +18,8 @@ export function attachmentStatus(m) {
   if (m.join_code) return "Compare the code shown in the running session before confirming.";
   if (m.attachment.status === "failed") return "Delivery could not be confirmed. Check the session first. " + retry;
   return (m.attachment.status === "requested" ? "Invitation sent. " : "Invitation saved. Delivery is unconfirmed. ")
-    + "Waiting for @" + m.name + " to join. Check the running session for any approval request.";
+    + "Waiting for @" + m.name + " to join. There’s nothing to accept here right now. "
+    + (m.terminal_agent_id ? "Choose Open terminal to check whether the agent needs permission to run the join command." : "Check the running session for a comparison code.");
 }
 
 function destination(room, agent) {

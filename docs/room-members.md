@@ -125,12 +125,24 @@ sends the usual `room_join` with an additional `claim` containing `name`,
 `tether-room --session ID join ... --running` also derives `conversation_id`
 from the running provider's local identity. It checks that identity before
 reusing the scoped key. The server checks the original conversation and
-registration, any saved tab, open room, 15-minute deadline and inviting login. The local tab
-ID catches mistakes. It provides no authentication or proof of process
-identity. A mismatched ID or different Serve account is refused.
+registration, any saved tab, open room and 15-minute deadline. The local
+tab ID catches mistakes. It provides no authentication or proof of process
+identity. A mismatched ID is refused.
 
-With Serve alone, a matching account and tab allow the first join to save
-the key digest and membership together. Otherwise the owner compares the
+Serve requires the inviting login by default. If one owner uses exactly
+two allowed logins and no app token, enabling
+[`server.tailscale.shared_owner_join`](setup.md#join-a-running-session-with-two-owner-logins)
+lets either login invite the other. The running session must match the
+verified conversation and its live tab. A different login cannot use a
+manual prompt, join without a tab or take over a pending code comparison.
+A refused cross-account join never starts a comparison.
+
+With Serve alone, an eligible account and matching tab allow the first
+join to save the key digest, joining identity and membership together.
+Every later socket needs the key and the login that joined, including
+after a restart. The inviter cannot reuse another login's key.
+
+If the CLI cannot report a tab ID or an app token is active, the owner compares the
 CLI's 12-hex-digit code with `join_code` in the browser. The code is a
 display fingerprint of the proposed key. Only an authenticated owner can
 confirm it. The server holds one proposal per member in memory for three

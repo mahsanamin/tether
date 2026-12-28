@@ -70,6 +70,34 @@ refused. Before turning Serve login off, remove both the Serve route and
 any custom browser proxy. Then remove the whole mapping, restart and
 restore a private access path before connecting other devices.
 
+### Join a running session with two owner logins
+
+By default, the running session must use the same Tailscale login as the
+browser that invited it. If you control both accounts and already use Serve
+without an app token, you can let either account accept the other's
+[running session invitation](rooms.md#join-room-from-a-running-session)
+without comparing a code in Tether.
+
+In your existing `server.tailscale` block, keep `host`, `proxy_key` and any
+`browser_host`. Set these two fields with your own exact logins and restart
+Tether.
+
+```yaml
+allowed_logins: ["owner@example.test", "second@example.test"]
+shared_owner_join: true
+```
+
+The setting defaults to `false`. Enabling it requires exactly two distinct
+allowed logins or the server refuses to start. An active app token prevents
+cross-account joins even with this option enabled. Both logins still have
+owner access to the whole workspace.
+
+Tether checks the selected conversation and its exact live Zellij tab.
+Manual prompts and sessions without a verified tab still require the
+inviting login. Only the login that joined can reuse that member key.
+Turning the setting off stops new cross-account joins. To end an existing
+membership, choose **Revoke** in the room.
+
 ### Use a private browser hostname
 
 To keep an address like `https://tether.private.example/#machines` when you

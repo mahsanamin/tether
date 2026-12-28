@@ -67,7 +67,8 @@ def _login(value: object) -> bool:
 def validate(server: dict[str, Any]) -> None:
     """Validate the effective listener and the entire opt-in, without echoing it."""
     settings = server["tailscale"]
-    if not isinstance(settings, dict) or settings.keys() - {"browser_host"} != {
+    optional = {"browser_host", "shared_owner_join"}
+    if not isinstance(settings, dict) or settings.keys() - optional != {
         "host",
         "allowed_logins",
         "proxy_key",
@@ -105,6 +106,12 @@ def validate(server: dict[str, Any]) -> None:
     ):
         raise ValueError(
             "server.tailscale.allowed_logins needs unique email addresses."
+        )
+    shared = settings.get("shared_owner_join", False)
+    if type(shared) is not bool or (shared and len(logins) != 2):
+        raise ValueError(
+            "server.tailscale.shared_owner_join must be a boolean and requires "
+            "exactly two allowed logins when enabled."
         )
     key = settings["proxy_key"]
     if not isinstance(key, str) or not re.fullmatch("[0-9a-f]{64}", key):

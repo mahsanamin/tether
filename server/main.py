@@ -25,7 +25,15 @@ from fastapi.staticfiles import StaticFiles
 from starlette.formparsers import MultiPartException
 
 from server import config as config_mod
-from server import photos, room_attach, room_files, room_members_ws, tailscale, uploads
+from server import (
+    photos,
+    room_attach,
+    room_files,
+    room_members_ws,
+    session_chat,
+    tailscale,
+    uploads,
+)
 from server import protocol as P
 from server.chat_photos import ChatPhotos
 from server.db import Database
@@ -52,7 +60,14 @@ hub = Hub(db)
 hub.legacy = CFG["server"]["legacy_routines"] is True
 hub.auth_token = AUTH_TOKEN
 if TAILSCALE:
-    hub.rooms.serve_host = CFG["server"]["tailscale"]["host"]
+    serve = CFG["server"]["tailscale"]
+    hub.rooms.serve_host = serve["host"]
+    if serve.get("shared_owner_join") is True and not config_mod.auth_required(
+        AUTH_TOKEN
+    ):
+        hub.rooms.shared_owner_logins = frozenset(
+            map(session_chat.login_digest, serve["allowed_logins"])
+        )
 hub.voice_provider = CFG["voice"]["provider"]
 
 

@@ -25,10 +25,13 @@ _BIN = Path(sys.prefix) / "bin" / "tether-room"
 CLI = str(_BIN) if _BIN.is_absolute() and _BIN.is_file() else "tether-room"
 
 
+def login_digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest() if value else ""
+
+
 def login(ws: WebSocket) -> str:
     # Set only by the authenticated Serve hop or its browser ticket exchange.
-    value = getattr(ws, "scope", {}).get("tether.login")
-    return hashlib.sha256(value.encode()).hexdigest() if value else ""
+    return login_digest(getattr(ws, "scope", {}).get("tether.login", ""))
 
 
 def linked(room: Data, aid: str) -> Data | None:
@@ -115,10 +118,13 @@ def check_pending(rooms: Rooms, room: Data, member: Data) -> None:
         raise Invalid(
             "The invitation expired. Revoke it and try again.", "stale_request"
         )
-    if "attachment" in member:
-        room_attach.check(rooms, member)
+    row = room_attach.check(rooms, member) if "attachment" in member else None
     if "terminal_agent_id" in member:
-        target(rooms, room, member["terminal_agent_id"], member["tab_id"])
+        agent = target(rooms, room, member["terminal_agent_id"], member["tab_id"])
+        if row and not room_attach.same_tab(
+            agent, member["attachment"]["machine"], row
+        ):
+            raise Invalid("Check the running conversation.", "session_unavailable")
 
 
 async def confirm(rooms: Rooms, ws: WebSocket, room: Data, data: Data) -> str:
@@ -145,13 +151,20 @@ async def confirm(rooms: Rooms, ws: WebSocket, room: Data, data: Data) -> str:
 
 
 def check_claim(ws: WebSocket, member: Data, data: Data) -> None:
+    # A bound key always belongs to one login, even when the opt-in is on.
+    if "invited_by" in member and login(ws) != member.get(
+        "joined_by", member["invited_by"]
+    ):
+        raise Invalid("Room access denied.", "unauthorized")
+    _check_fields(member, data)
+
+
+def _check_fields(member: Data, data: Data) -> None:
     denied = Invalid("Room access denied.", "unauthorized")
     if "invited_by" not in member:
         if "claim" in data:
             raise denied
         return
-    if member["invited_by"] != login(ws):
-        raise denied
     if "claim" not in data:
         if "attachment" in member and member["state"] == "invited":
             raise denied
@@ -178,7 +191,7 @@ def check_claim(ws: WebSocket, member: Data, data: Data) -> None:
 async def enroll(
     rooms: Rooms, ws: WebSocket, room: Data, member: Data, data: Data
 ) -> str:
-    """Require the inviting Serve account or an explicit code comparison.
+    """Stage a first key on a copy of the invited member.
 
     Room and member IDs are public. They never authorize a first key. A token
     deployment never asks the agent for the owner's credential.
@@ -186,18 +199,32 @@ async def enroll(
     denied = Invalid("Room access denied.", "unauthorized")
     if "invited_by" not in member or member["state"] != "invited":
         raise denied
-    check_claim(ws, member, data)
-    check_pending(rooms, room, member)
-    conn = rooms.hub.db.conn
-    key = await members.new_key(conn, "room_member_invite", data, rooms.hub.auth_token)
+    _check_fields(member, data)
     # The locally reported tab catches a paste in the wrong session. It is
     # public metadata, never a credential or a substitute for the login.
-    if (
+    direct = (
         rooms.serve_host
         and not members.enabled(rooms.hub.auth_token)
         and data["claim"]["tab_id"]
         and member["invited_by"]
-    ):
+    )
+    actor = login(ws)
+    if actor != member["invited_by"]:
+        # Only this exact configured pair may share an unclaimed, live
+        # attachment. Never turn a different login into a pairing proposal.
+        if not (
+            direct
+            and {actor, member["invited_by"]} == rooms.shared_owner_logins
+            and "attachment" in member
+            and "terminal_agent_id" in member
+            and not proposal(rooms, member["id"])
+        ):
+            raise denied
+        member["joined_by"] = actor
+    check_pending(rooms, room, member)
+    conn = rooms.hub.db.conn
+    key = await members.new_key(conn, "room_member_invite", data, rooms.hub.auth_token)
+    if direct:
         return key
     # No matching local tab or owner login. The CLI displays a comparison code.
     # Keep only the key digest in memory and wait for the authenticated owner.
