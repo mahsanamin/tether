@@ -264,6 +264,16 @@ async function check(width, theme) {
     checkAction("Open room");
     assert(!chooser.open && shown("rooms-view") && session.get("tether-room") === origin.id &&
       sent.length === count + 2, "the original room opens without a verified tab or a whole-session fallback");
+    second.status = "open";
+    second.agents = [worker("a",{terminal:target.name,tab:generic}),worker("b",{terminal:target.name,tab:named})];
+    list(target);
+    broadcast();
+    click("nav-terms");
+    checkAction("Choose room");
+    const beforeChoice = sent.length;
+    choices()[1].click();
+    assert(!chooser.open && shown("history") && !shown("room-terminals") && session.get("tether-room") === second.id &&
+      sent.length === beforeChoice, "choosing a room with two pins opens its chat without a second choice or terminal request");
     db.rooms = [];
     broadcast();
     publish(studio,lab);
@@ -514,10 +524,13 @@ async function check(width, theme) {
     click("return-room");
     assert(last().type === "term_close" && last().payload.stream === "s1", "back detaches");
     click("nav-terms");
+    const beforeRoom = sent.length;
     el("term-pick").querySelector('[aria-label="Open room for build on lab"]').click();
-    assert(!el("session-rooms").open && text("room-name") === "build · Designer" && last().type === "term_open_tab" &&
-      last().payload.machine === "lab" && last().payload.tab.id === tab("build").id &&
-      sent.slice(count).filter(m => m.type === "room_create").length === 1, "a single room and its exact pin reopen immediately");
+    assert(!el("session-rooms").open && text("room-name") === "build · Designer" && shown("history") &&
+      !shown("room-terminals") && sent.length === beforeRoom, "a single saved pin reopens the room in chat");
+    click("show-terminals");
+    assert(last().type === "term_open_tab" && last().payload.machine === "lab" && last().payload.tab.id === tab("build").id,
+      "the room's Terminal button opens the saved tab explicitly");
     receive("term_opened", {stream:"s2",machine:"lab",session:"build",tab:tab("build")});
     click("return-room");
     click("add-agent");

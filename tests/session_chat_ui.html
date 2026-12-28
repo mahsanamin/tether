@@ -225,9 +225,14 @@ async function check(width, theme) {
   click("join-close");
   click("nav-terms");
   assert(open().tab.id === build.id && text("term-room") === "Open room", "standalone return keeps the selection");
+  const beforeRoom = sent.length;
   click("term-room");
+  assert(shown("history") && text("room-name") === next.title && !shown("room-terminals") && !el("session-rooms").open &&
+    !sent.slice(beforeRoom).some(f => ["term_open","term_open_tab"].includes(f.type)), "the scoped tab opens only its room chat");
+  if (width <= 1100) click("toggle-agents");
+  el("agents").querySelector(".terminal-link").click();
   const pinned = opened();
-  assert(pinned.tab.id === build.id && !pinned.standalone && !el("session-rooms").open, "open room uses the exact saved pin");
+  assert(pinned.tab.id === build.id && !pinned.standalone, "Open terminal uses the exact saved pin");
   click("term-join-chat");
   assert(detected("codex","Codex") && el("join-name").value === "Build", "the pinned room viewer agrees");
   click("join-close");
