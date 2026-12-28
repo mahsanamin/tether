@@ -570,8 +570,14 @@ async def assert_management_blocked(hub: Hub, ui: Socket, ids: dict) -> None:
         assert ui.last("room_error")["request_id"] == frame["payload"]["request_id"]
         assert "Stop" in ui.last("room_error")["message"]
     assert len(ui.frames) == before + 2
+    for extra in (dict(role="Edit"), dict(terminal=""), dict(zellij_session="games")):
+        edit = request("room_agent_update", **ids, icon="bug", **extra)
+        await hub.ui_message(ui, edit)
+        assert ui.frames[-1]["payload"]["code"] == "agent_not_idle"
+    await hub.ui_message(ui, request("rooms_list"))
+    agent = ui.room["agents"][0]
     await hub.ui_message(ui, request("room_agent_update", **ids, icon="bug"))
-    assert ui.frames[-1]["payload"]["code"] == "agent_not_idle"
+    assert ui.room["agents"][0] == dict(agent, icon="bug")
 
 
 def test_management_requires_stop_for_runs_and_questions(tmp_path: Path) -> None:
@@ -976,7 +982,7 @@ def test_invalid_agent_options_rejected_on_both_create_and_add(tmp_path: Path) -
     asyncio.run(check())
 
 
-def test_agent_color_is_owner_only_and_works_on_old_connectors(tmp_path: Path) -> None:
+def test_owner_can_edit_color_during_a_run_on_old_connectors(tmp_path: Path) -> None:
     async def check() -> None:
         path = tmp_path / "db"
         async with peers(path) as (hub, ui, other, connector):
@@ -1009,10 +1015,11 @@ def test_agent_color_is_owner_only_and_works_on_old_connectors(tmp_path: Path) -
             assert run["permission"] == "read-only" and run["text"] == "Check"
             assert not {"color", "role", "trait", "icon"} & run.keys()
             await hub.ui_message(ui, request("room_agent_update", **ids, color=""))
-            assert ui.frames[-1]["payload"]["code"] == "agent_not_idle"
+            assert other.room["agents"][0]["color"] == ""
+            assert other.room["agents"][0]["state"] == "working"
             await hub.rooms.event(connector, dict(run, state="idle", text="OK"))
             assert "color" not in str(ui.room["messages"])
-            assert ui.room["agents"][0]["color"] == "gold"
+            assert ui.room["agents"][0]["color"] == ""
             await hub.ui_message(ui, request("room_agent_update", **ids, color=""))
             assert other.room["agents"][0]["color"] == ""
             assert len(connector.frames) == 1
@@ -1074,7 +1081,8 @@ def test_idle_edit_is_scoped_and_legacy_agents_keep_working(tmp_path: Path) -> N
             )
             await hub.ui_message(ui, request("room_agent_stop", **ids))
             await hub.ui_message(ui, request("room_agent_update", **ids, icon="bot"))
-            assert ui.frames[-1]["payload"]["code"] == "agent_not_idle"
+            assert other.room["agents"][0]["icon"] == "bot"
+            assert other.room["agents"][0]["state"] == "stopped"
             assert len(connector.frames) == 2
 
     asyncio.run(check())

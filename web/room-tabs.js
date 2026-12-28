@@ -1,5 +1,5 @@
 // Only a live address from the connector can become a room agent or pin.
-import { button, node, options } from "./dom.js?v=92";
+import { button, node, options } from "./dom.js?v=93";
 
 export const sameTab = (a, b) => !!a && !!b && a.id === b.id && a.name === b.name;
 const pair = t => JSON.stringify([t.machine, t.session]);
@@ -13,10 +13,10 @@ export function liveSessions(m, isProgress) {
 
 // Select by both names. Keep an unavailable selection visible on refresh
 // instead of silently showing tabs or conversations on another machine.
-export function sessionOptions(filter, sessions, current) {
-  const filters = sessions.map(s => [pair(s), place(s)]);
+export function sessionOptions(filter, sessions, current, describe = place) {
+  const filters = sessions.map(s => [pair(s), describe(s)]);
   const missing = current && !sessions.some(s => pair(s) === pair(current));
-  if (missing) filters.push([pair(current), place(current) + " (unavailable)"]);
+  if (missing) filters.push([pair(current), describe(current) + " (unavailable)"]);
   options(filter, [["", "All sessions"], ...filters], current ? pair(current) : "");
   if (missing) filter.selectedOptions[0].disabled = true;
 }

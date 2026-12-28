@@ -134,7 +134,9 @@ links do not reserve tabs.
 
 Use `room_agent_terminal` with `terminal` and `tab` to change the saved
 target on the same machine. A terminal agent can be removed. Chat, answers,
-provider controls and identity edits are refused with `terminal_only`.
+provider controls and role edits are refused with `terminal_only`.
+With `room_agent_appearance`, use `room_agent_update` with just `icon`,
+`color` or both to edit the terminal agent and its linked session.
 Only chat agents appear in provider lists for external members and MCP.
 
 The protocol accepts the same two pin fields for a chat agent on create,
@@ -209,3 +211,4 @@ connector options. It preserves history and the provider session.
 Handle `agent_not_idle`, `invalid_permission` and `stale_permission` by
 reviewing the current agent before trying again. `room_agent_update`
 accepts role, icon, color and optional tab pin changes for idle chat agents.
+[Appearance changes](agent-options.md) alone can also apply during a turn.

@@ -15,6 +15,7 @@ from cli.room_client import Data, RoomError, Scope
 from cli.room_member import MAX_HISTORY, Member
 from cli.room_member_config import MEMBER_FILE, invitation
 from cli.room_member_data import DEFAULT_LIMIT, FIELDS, KINDS, MAX_INTENT, MAX_POST
+from server.agent_options import APPEARANCE
 
 # Room text must not drive the terminal, reorder it or fake a line of output.
 UNSAFE = re.compile(
@@ -207,6 +208,9 @@ def show_member(result: Data) -> None:
             print(f"Posted message {result['message_id']}")
         elif "agent_request_id" in result:
             print(f"Pending owner review: {result['agent_request_id']}")
+        elif "icon" in result:
+            print(f"Your icon is {result['icon'] or 'default'}.")
+            print(f"Your color is {result['color'] or 'auto'}.")
         else:
             print(f"Pause acknowledged for {result['agent_id']}")
         print(f"Request: {result['request_id']}")
@@ -338,10 +342,11 @@ def parser(*, session: bool = False) -> argparse.ArgumentParser:
                 )
         for name, summary in (
             ("post", "Post plain text without starting a turn."),
+            ("appearance", "Change your own room icon, color or both."),
             ("request-agent", "Ask the room owner to review an agent request."),
             ("pause", "Pause a managed agent as the appointed lead."),
         ):
-            if session and name != "post":
+            if session and name not in ("post", "appearance"):
                 continue
             command = add(name, participate, show_member, summary)
             command.add_argument(
@@ -349,7 +354,16 @@ def parser(*, session: bool = False) -> argparse.ArgumentParser:
                 default=argparse.SUPPRESS,
                 help="fresh UUID, reuse only for an identical retry",
             )
-            if name == "post" and session:
+            if name == "appearance":
+                for key, palette in APPEARANCE.items():
+                    command.add_argument(
+                        "--" + key,
+                        default=argparse.SUPPRESS,
+                        choices=palette,
+                        metavar=key.upper(),
+                        help=f"choose {', '.join(palette[1:])} or '' to reset",
+                    )
+            elif name == "post" and session:
                 text = command.add_mutually_exclusive_group(required=True)
                 text.add_argument("text", nargs="?")
                 text.add_argument(

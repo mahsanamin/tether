@@ -16,10 +16,10 @@ from server import agent_tabs, room_attach, session_chat
 from server import protocol as P
 from server import room_members as members
 from server.agent_options import (
-    COLORS,
-    ICONS,
+    APPEARANCE,
     PROFILE_RE,
     ROOM_PROVIDERS,
+    appearance_error,
     valid_model,
     valid_role,
 )
@@ -29,6 +29,7 @@ from server.room_records import (
     TRANSITIONS,
     Data,
     Invalid,
+    check_appearance,
     edit_record,
     field,
     live_session,
@@ -55,6 +56,7 @@ FEATURES = (
     *AGENT_CONTROLS,
     "room_agent_add_terminal",
     "room_agent_identity",
+    "room_agent_appearance",
     "room_tabs",
 )
 ACTIONS = (
@@ -163,11 +165,12 @@ def presentation(data: Data) -> Data:
         raise Invalid(
             "Use up to 240 printable characters for the role.", "invalid_role"
         )
-    if "icon" in data and data["icon"] not in ICONS:
-        raise Invalid("Choose an agent icon from the list.", "invalid_icon")
-    if "color" in data and data["color"] not in COLORS:
-        raise Invalid("Choose an agent color from the list.", "invalid_color")
-    return {k: data[k] for k in ("role", "icon", "color") if k in data}
+    changes = {key: data[key] for key in APPEARANCE if key in data}
+    if changes:
+        check_appearance(changes)
+    if "role" in data:
+        changes["role"] = data["role"]
+    return changes
 
 
 def new_agent(data: Data, messages: list[Data]) -> Data:
@@ -422,7 +425,9 @@ class Rooms:
             {
                 **room,
                 "messages": owner_messages(room, files),
-                "members": [session_chat.public(self, m) for m in room["members"]],
+                "members": [
+                    session_chat.public(self, room, m) for m in room["members"]
+                ],
                 "member_progress": members.progress(room),
                 **({"member_intents": members.intents(room)} if enabled else {}),
                 "agents": [
@@ -747,6 +752,12 @@ class Rooms:
             return room, None
         agent = find(agents, data.get("agent_id"), "agent")
         aid = ack["agent_id"] = agent["id"]
+        if kind == "room_agent_update":
+            fields = data.keys() - {"request_id", "room_id", "agent_id"}
+            if fields and fields <= APPEARANCE.keys():
+                # This path cannot edit a role, retarget a tab or disturb a run.
+                agent.update(presentation(data))
+                return room, None
         if agent.get("kind") == "terminal" and kind not in (
             "room_agent_remove",
             "room_agent_terminal",
@@ -1045,6 +1056,9 @@ class Rooms:
             if state == "idle":
                 text = payload.get("text")
                 if isinstance(text, str) and text.strip() and len(text) <= 65536:
+                    appearance = payload.get("appearance")
+                    if appearance_error(appearance) is None:
+                        agent.update(appearance)
                     message_id = append(room, agent, agent["name"], text)
                     raw = payload.get("usage")
                     # A resumed CLI total may include more than this invocation.

@@ -1,9 +1,9 @@
 // The agent chooser: which machine, coding agent and project, and how the agent
 // looks. It reads what connectors report and builds one request. It never starts
 // anything, and it never moves a choice the user made to something else.
-import { liveSessions } from "./room-tabs.js?v=92";
-import { el, node, options } from "./dom.js?v=92";
-import { createIdentity, needsIdentity, providerMark } from "./identity.js?v=92";
+import { liveSessions } from "./room-tabs.js?v=93";
+import { el, node, options } from "./dom.js?v=93";
+import { createIdentity, needsIdentity, providerMark } from "./identity.js?v=93";
 
 // Keep a command flag such as --project on one line.
 const phrase = text => text.split(/(--[a-z-]+)/).map((part, i) => i % 2 ? node("span", part, "flag") : part);
@@ -529,7 +529,7 @@ export function createChooser(form, ctx) {
     for (const b of box.children) b.setAttribute("aria-pressed", String(b.value === fields.model.value.trim()));
   }
   function appearanceChanges() {
-    const before = mode === "edit" ? target : null, data = {};
+    const before = mode === "edit" || mode === "appearance" ? target : null, data = {};
     for (const key of ["icon", "color"]) {
       if (fields[key].value !== (before?.[key] || "")) data[key] = fields[key].value;
     }
@@ -601,6 +601,11 @@ export function createChooser(form, ctx) {
     draw();
   };
   function draw() {
+    if (mode === "appearance") {
+      appearance.draw({ name: target.name, provider: target.provider }, true, false);
+      ctx.changed();
+      return;
+    }
     destinations();
     if (mode === "edit") pin.refresh();
     else {
@@ -720,6 +725,12 @@ export function createChooser(form, ctx) {
       el("workspace-help").open = false;
       fields.terminal.disabled = mode !== "edit";
       appearance.open(agent, ctx.identity());
+      if (mode === "appearance") {
+        el("icon-field").hidden = false;
+        el("destination-field").hidden = true;
+        draw();
+        return;
+      }
       if (mode === "edit") {
         fields.role.value = agent.role || "";
         const host = agent.machine, preferred = ctx.tabSession();
@@ -770,7 +781,7 @@ export function createChooser(form, ctx) {
       const before = usable().length;
       machines = next;
       if (!mode) return;
-      if (mode !== "edit") {
+      if (mode !== "edit" && mode !== "appearance") {
         const name = fields.machine.value, project = fields.project.value, chosen = provider(), m = machine();
         if (!name) {
           listMachines(!before && !notice ? usable()[0]?.name || "" : "");
@@ -802,6 +813,7 @@ export function createChooser(form, ctx) {
     },
     // Room data changed: names, history and sessions in the form follow it.
     refresh() { if (mode) draw(); },
+    appearanceChanges,
     hasDestination: () => !el("destination-field").hidden,
     notice: () => notice,
     // What stops this form from being saved, or an empty string.

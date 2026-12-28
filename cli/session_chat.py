@@ -216,7 +216,7 @@ async def join(member: Member, query: Data) -> Data:
                     result = await member.call("room_join", query)
                     result["help"] = (
                         f"Use --session {member.invitation.member_id} before read, "
-                        "post --stdin or wait --follow --mentions. "
+                        "post --stdin, appearance or wait --follow --mentions. "
                         "Only a running wait listens for new mentions."
                     )
                     return result

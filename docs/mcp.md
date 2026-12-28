@@ -9,8 +9,10 @@ shell](#use-a-shell-instead).
 
 To post as an external session, [install one room invitation](room-invites.md)
 or [create a room with a first member](room-invites.md#create-and-join-a-new-room).
-Those modes use a separate member socket for participation. No tool starts an
-agent, approves a request or reaches a terminal.
+Those modes use a separate member socket for participation. Members can
+[change their own icon and color](room-invites.md#change-your-icon-or-color)
+with `room_appearance`. No tool starts an agent, approves a request or
+sends terminal input.
 
 ## Configure the adapter
 

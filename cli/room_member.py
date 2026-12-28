@@ -24,6 +24,7 @@ from cli.room_member_data import (
     roster,
 )
 from server import protocol as P
+from server.agent_options import APPEARANCE, appearance_error
 
 # Allow for JSON escaping of the server's bounded history page.
 MAX_FRAME = 8 * 1024 * 1024
@@ -35,7 +36,7 @@ UNAVAILABLE = (
 )
 NO_INTENT = "This server does not offer work statements. Nothing was changed."
 # Only a literal true in this connection's own join reply counts as an offer.
-OFFERS = ("wait_status", "intent_status")
+OFFERS = ("wait_status", "intent_status", "appearance_status")
 REFUSALS = {
     "unauthorized": DENIED,
     "room_closed": DENIED,
@@ -168,6 +169,8 @@ class Member:
                     sent = bool(query)
                     ack = await self._exchange(ws, action, query)
                     return {**base, **intent(ack, query, self.invitation.secret)}
+                if action == "room_appearance" and "appearance_status" not in offers:
+                    raise RoomError("This server does not offer appearance changes.")
                 if action == "room_pause":
                     if not member["lead"]:
                         raise RoomError(
@@ -187,6 +190,13 @@ class Member:
                 }
                 if action == "room_request_agent":
                     result["status"] = "pending_owner_review"
+                if action == "room_appearance":
+                    fields = {k: ack[k] for k in APPEARANCE}
+                    if appearance_error(fields) or any(
+                        fields[k] != query[k] for k in APPEARANCE if k in query
+                    ):
+                        raise ValueError
+                    result.update(fields)
                 return result
         except RoomError:
             raise

@@ -100,7 +100,14 @@ Send `room_agent_update` with a fresh `request_id`, `room_id`, `agent_id`
 and a change to `role`, `icon`, `color` or the optional tab pin. A pin change
 can accompany the other edits. Omitted fields stay unchanged.
 Empty strings clear those fields.
-The agent must be idle or the server returns `agent_not_idle`. Invalid
+With `room_agent_appearance`, a change containing only `icon` and/or
+`color` works on terminal agents and during a turn. A managed agent
+can prefix its own final reply with a line like
+`[APPEARANCE] {"icon":"search","color":"teal"}` followed by a newline
+and a nonempty reply or question. The connector checks the fields, and
+the relay validates the active run and the cosmetic fields again. A
+malformed prefix remains reply text. Role and pin changes still require
+an idle agent or the server returns `agent_not_idle`. Invalid
 choices give `invalid_role`, `invalid_icon`, `invalid_color`, `invalid_profile`,
 `invalid_start_from` or `invalid_model`. Show the returned
 `room_error.message` to the user. Replaying a request ID returns the

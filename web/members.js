@@ -1,13 +1,14 @@
 // Invited sessions of a room: who they are, what they last read, the agents
 // they suggest and how to invite another one. Every change is one choice by the
 // person here. Nothing a session writes can approve, resume or start anything.
-import { providerName } from "./agents.js?v=92";
-import { button, el, node, same } from "./dom.js?v=92";
-import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=92";
-import { copyText, isUuid, itemLink } from "./links.js?v=92";
-import { decided, openWait, unread } from "./records.js?v=92";
-import { excerpt, sender } from "./turns.js?v=92";
-import { serveOrigin } from "./signin.js?v=92";
+import { portrait } from "./identity.js?v=93";
+import { providerName } from "./agents.js?v=93";
+import { button, el, node, same } from "./dom.js?v=93";
+import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=93";
+import { copyText, isUuid, itemLink } from "./links.js?v=93";
+import { decided, openWait, unread } from "./records.js?v=93";
+import { excerpt, sender } from "./turns.js?v=93";
+import { serveOrigin } from "./signin.js?v=93";
 
 const count = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 
@@ -80,7 +81,9 @@ export function createMembers(ctx) {
       who.append(node("strong", m.name), link, node("small", (KINDS[m.kind] || "Session") + " session"));
       const activity = ctx.memberState(r, m);
       const label = activity ? ctx.memberLabels[activity] : m.state === "joined" ? "Joined" : "Invited";
-      head.append(sessionMark(m.name), who, node("span", label, "state member-state " + (activity || m.state)));
+      const picture = m.state === "joined" && ctx.supports("room_member_update")
+        ? ctx.editablePortrait({ ...m, sessionMember: true, provider: m.kind }) : sessionMark(m);
+      head.append(picture, who, node("span", label, "state member-state " + (activity || m.state)));
       item.append(head);
     }
     if (m.lead) item.append(node("div", "Lead. It can pause agents, and only you can resume them.", "member-lead-note"));
@@ -140,7 +143,7 @@ export function createMembers(ctx) {
       const home = ctx.rooms().find(item => item.id === p.room), m = members(home).find(item => item.id === p.member);
       return [p, home?.title, m?.state, ctx.isOpen(home)];
     });
-    redraw(panel, [r.id, on, ctx.isOpen(r), ctx.locked(), members(r).length, members(r).find(m => m.lead)?.id,
+    redraw(panel, [r.id, on, ctx.supports("room_member_update"), ctx.isOpen(r), ctx.locked(), members(r).length, members(r).find(m => m.lead)?.id,
       list, list.map(m => [progress(r, m), reads(r, m), ctx.memberState(r, m)]), states], () => {
       const head = node("div", null, "room-row"), parts = [head], heading = node("strong", "Invited sessions" + (list.length ? " (" + list.length + ")" : ""));
       heading.id = "members-title";
@@ -571,8 +574,10 @@ export function createMembers(ctx) {
   };
 }
 
-// A session has no agent portrait. Its first letter marks it instead.
-export function sessionMark(name) {
+// Preserve the initial for older sessions without an appearance.
+export function sessionMark(member) {
+  if (member.icon || member.color) return portrait({ ...member, provider: member.kind });
+  const name = member.name || member;
   const mark = node("span", name.slice(0, 1).toUpperCase(), "portrait session");
   mark.setAttribute("aria-hidden", "true");
   return mark;

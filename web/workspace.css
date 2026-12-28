@@ -233,7 +233,7 @@
 #workspace-help p {margin:5px 0;color:var(--muted)}
 #room-modal #use-workspace {margin-top:6px;color:var(--accent-strong)}
 #room-modal #use-running-session {padding:0;border:0;color:var(--accent-strong);background:none;text-decoration:underline;text-underline-offset:3px}
-.catalog-filters {display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1.65fr) auto;gap:12px;align-items:end}
+.catalog-filters {display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1.3fr) minmax(0,1.4fr) auto;gap:12px;align-items:end}
 #room-modal .catalog-filters label {font-weight:550;min-width:0;margin:16px 0 0}
 #catalog-scope .tab-scope {font-weight:400}
 #catalog-scope .tab-scope span {min-width:0}
@@ -241,6 +241,14 @@
 #room-modal #catalog-refresh,#room-modal #session-back {border-color:transparent;color:var(--accent-strong)}
 .catalog-summary {display:flex;gap:4px 18px;flex-wrap:wrap;margin:14px 0}
 #catalog-results {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#catalog-results.scoped {grid-template-columns:minmax(0,1fr);gap:7px}
+#catalog-results.scoped .catalog-card {padding:11px 14px}
+#catalog-results .catalog-activity .catalog-membership {margin:0;font-size:13px}
+@media(max-width:640px) {
+  #room-modal #session-catalog>p:first-child {display:none}
+  #room-modal #catalog-results.scoped .catalog-card {gap:6px}
+  #catalog-results.scoped .catalog-activity time {display:none}
+}
 #session-catalog #catalog-empty {text-align:center;padding:32px 16px;background:var(--surface-2);border-radius:12px}
 .catalog-card {
   display:flex;align-items:center;justify-content:space-between;gap:14px;

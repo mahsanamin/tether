@@ -233,6 +233,9 @@ lists and broadcasts retain the `{rooms}` payload.
   clear those fields. Use `terminal: ""` without a tab to unpin.
   The owner feature `room_agent_identity` enables named colors and the
   additional icons. Trait presets fill in the editable role and icon locally.
+  With `room_agent_appearance`, icon and color alone can change while
+  busy or on terminal agents. Joined sessions can edit their own appearance
+  through [member commands](docs/room-members.md#member-appearance).
   See [Agent options](docs/agent-options.md) for field limits and errors.
   `room_agent_terminal` pins or clears a chat agent's Zellij shortcut.
   Legacy session-only links survive loading. A name alone cannot replace a
@@ -248,7 +251,9 @@ lists and broadcasts retain the `{rooms}` payload.
   Replaying a request ID returns its saved receipt even after deletion.
 - `room_send` targets one chat agent. `room_answer` also checks the question ID.
   A mutation carries a request UUID and receives `room_ack` or `room_error`.
-  A final reply beginning with `[NEEDS_INPUT]` and a nonempty question
+  A managed agent may prepend an [appearance line](docs/agent-options.md)
+  to a final reply. Only its own icon and color can change.
+  After removing a valid line, a final reply beginning with `[NEEDS_INPUT]` and a nonempty question
   makes the connector set `needs_input` on the result. **Needs input**
   counts open rooms' chat agents in `question` state with a question,
   plus current Git editor prompts. A `waiting` run is still active.
@@ -309,10 +314,13 @@ With `room_attach_session` advertised, New room and Add agent share a search
 and review for verified running conversations across machines. The Zellij
 session selector identifies a session by machine and name. Add agent
 initially selects the first saved agent tab's session when present. The
-owner can select another pair or choose All sessions to include tabless
-threads across machines. Both forms hide
-sessions with a current invitation, membership or reserved terminal tab
-from the list and search results. Add agent retains status and actions for
+machine filter limits both the session menu and All sessions, including
+tabless threads. All machines restores the global conversation list.
+A specific session lists its tabs in Zellij order. Reserved tabs show a
+status and cannot be invited twice. If the connector identifies the app
+without a verified conversation, an explicit action saves the tab and
+opens the manual invitation flow. Only verified conversations use direct
+delivery. The global list excludes reserved or invited conversations. Add agent retains status and actions for
 members in the current room. Matches use the conversation ID or the exact
 terminal agent tab. Reviewing and refreshing only read state.
 

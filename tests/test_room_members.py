@@ -146,6 +146,7 @@ def test_owner_only_invite_authenticated_room_scope_and_no_secrets(
             "room_create_member",
             "room_member_revoke",
             "room_member_lead",
+            "room_member_update",
             "room_note",
             "room_agent_request_approve",
             "room_agent_request_reject",
@@ -208,9 +209,11 @@ def test_owner_only_invite_authenticated_room_scope_and_no_secrets(
                 "agents",
                 "wait_status",
                 "intent_status",
+                "appearance_status",
             }
             assert join["wait_status"] is True
             assert join["intent_status"] is True
+            assert join["appearance_status"] is True
             assert secret not in str(join) and digest not in str(join)
             assert "Owner only" not in str(join)
             assert len(main.hub.ui) == 2 and len(main.hub.rooms.member_sockets) == 1
@@ -246,6 +249,8 @@ def test_open_owner_service_allows_notes_but_never_invites(
     with server(monkeypatch, token=token) as client, owner(client) as ui:
         features = state(ui)["features"]
         assert "room_note" in features and "room_member_invite" not in features
+        assert "room_member_update" not in features
+        change(ui, "room_member_update", color="blue", error="auth_required")
         change(
             ui, "room_create", title="No", member=invitation(), error="auth_required"
         )

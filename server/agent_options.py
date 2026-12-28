@@ -30,6 +30,21 @@ ICONS = (
     "layers",
 )
 COLORS = ("", "blue", "orange", "teal", "purple", "rose", "gold")
+APPEARANCE = {"icon": ICONS, "color": COLORS}
+
+
+def appearance_error(changes: Any) -> str | None:
+    """Accept only a nonempty, cosmetic-only patch. Empty strings reset a field."""
+    if (
+        not isinstance(changes, dict)
+        or not changes
+        or changes.keys() - APPEARANCE.keys()
+    ):
+        return "invalid_request"
+    for key, choices in APPEARANCE.items():
+        if key in changes and changes[key] not in choices:
+            return f"invalid_{key}"
+    return None
 
 
 def valid_model(provider: str, model: Any) -> bool:

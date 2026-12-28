@@ -12,13 +12,14 @@ from uuid import UUID, uuid4
 import aiosqlite
 
 from server import protocol as P
-from server.agent_options import ROOM_PROVIDERS
-from server.room_records import Data, Invalid
+from server.agent_options import APPEARANCE, ROOM_PROVIDERS
+from server.room_records import Data, Invalid, check_appearance
 
 OWNER_ACTIONS = (
     "room_member_invite",
     "room_member_revoke",
     "room_member_lead",
+    "room_member_update",
     "room_agent_request_approve",
     "room_agent_request_reject",
 )
@@ -30,8 +31,8 @@ ATTACH_FIELDS = {
     "room_catalog_invite": {"room_id"},
 }
 LISTED_CHANGES = ("room_post", "room_request_agent", "room_pause", "room_leave")
-# Only the private join advertises room_intent, outside owner discovery.
-MEMBER_CHANGES = (*LISTED_CHANGES, "room_intent")
+# Only the private join advertises these self-service operations.
+MEMBER_CHANGES = (*LISTED_CHANGES, "room_intent", "room_appearance")
 FEATURES = (
     *OWNER_ACTIONS,
     "room_create_member",
@@ -291,6 +292,15 @@ async def owner_retry(
     elif action == "room_member_lead":
         if not member or member["lead"] is not data.get("lead"):
             raise stale
+    elif action == "room_member_update":
+        if (
+            not member
+            or member["state"] != "joined"
+            or "terminal_agent_id" in member
+            or data != ack
+            or any(member.get(k) != ack[k] for k in APPEARANCE if k in ack)
+        ):
+            raise stale
     elif action in ("room_note", "room_member_message"):
         text = data.get("text")
         if action == "room_member_message":
@@ -403,11 +413,19 @@ def manage(room: Data, action: str, data: Data, ack: Data) -> Data | None:
     if action == "room_member_invite":
         ack["member_id"] = invite(room, {k: data[k] for k in fields})
         return None
-    if action in ("room_member_revoke", "room_member_lead"):
+    if action in ("room_member_revoke", "room_member_lead", "room_member_update"):
         member = member_in(room, data.get("member_id"))
         if not member:
             raise Invalid("Check the current member list.", "stale_request")
         ack["member_id"] = member["id"]
+        if action == "room_member_update":
+            if member["state"] != "joined" or "terminal_agent_id" in member:
+                raise Invalid("Choose a joined session without a tab.", "stale_request")
+            changes = {k: data[k] for k in fields - {"member_id"}}
+            check_appearance(changes)
+            member.update(changes)
+            ack.update(changes)
+            return None
         if action == "room_member_revoke" and fields == {"member_id"}:
             remove(room, member, "revocation")
             return None

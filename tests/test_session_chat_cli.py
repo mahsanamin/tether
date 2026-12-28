@@ -148,6 +148,45 @@ def test_join_from_another_project_pair_post_read_and_wait(
                 assert stat.S_IMODE(folder.stat().st_mode) == 0o700
                 assert stat.S_IMODE(key.stat().st_mode) == 0o600
                 assert not list(project.iterdir())
+                assert "appearance" in joined
+                look = json.loads(
+                    await result(
+                        await start(
+                            "appearance", "--icon", "flask", "--color", "gold", "--json"
+                        )
+                    )
+                )
+                assert look["icon"] == "flask" and look["color"] == "gold"
+                assert look["member_id"] == mid and look["room_id"] == room
+                saved = snapshot(ui, room)
+                assert not saved["messages"]
+                assert saved["members"][0]["icon"] == "flask"
+                assert saved["members"][0]["color"] == "gold"
+                if running:
+                    assert not saved["agents"]
+                    change(
+                        ui,
+                        "room_member_update",
+                        room_id=room,
+                        member_id=mid,
+                        color="teal",
+                    )
+                else:
+                    assert saved["agents"][0]["icon"] == "flask"
+                    assert saved["agents"][0]["color"] == "gold"
+                    change(
+                        ui,
+                        "room_member_update",
+                        room_id=room,
+                        member_id=mid,
+                        color="rose",
+                        error="stale_request",
+                    )
+                    change(ui, "room_agent_update", **target, color="teal")
+                assert snapshot(ui, room)["members"][0]["color"] == "teal"
+                reset = await result(await start("appearance", "--icon", ""))
+                assert "default" in reset and "teal" in reset
+                assert snapshot(ui, room)["members"][0]["icon"] == ""
                 assert "Posted message" in await result(
                     await start("post", "--stdin"), b"Hello $HOME\nPlain text."
                 )
@@ -174,7 +213,12 @@ def test_join_from_another_project_pair_post_read_and_wait(
                 ]
                 assert "Joined as" in await result(await start(*join))
                 assert all(j["secret"] == secret for j in joins)
-                assert set(frames) == {"room_join", "room_post", "room_read"}
+                assert set(frames) == {
+                    "room_join",
+                    "room_post",
+                    "room_read",
+                    "room_appearance",
+                }
                 count = len(joins)
                 assert "private session state" in await result(
                     await start("read", context=env | {"CODEX_THREAD_ID": "other"}),

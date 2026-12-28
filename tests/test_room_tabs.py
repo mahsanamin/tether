@@ -79,6 +79,21 @@ def test_terminal_member_round_trip_and_no_chat_route(tmp_path):
             ):
                 await hub.ui_message(ui, request(kind, **ids, text="echo no"))
                 assert ui.last("room_error")["code"] == "terminal_only"
+            for extra in (
+                dict(role="Edit"),
+                dict(permission="workspace-write"),
+                dict(terminal="games", tab=OTHER),
+                dict(zellij_session="games"),
+            ):
+                edit = request("room_agent_update", **ids, icon="bug", **extra)
+                await hub.ui_message(ui, edit)
+                assert ui.frames[-1]["payload"]["code"] == "terminal_only"
+            await hub.ui_message(ui, request("room_agent_update", **ids, color="red"))
+            assert ui.frames[-1]["payload"]["code"] == "invalid_color"
+            edit = request("room_agent_update", **ids, icon="flask", color="teal")
+            await hub.ui_message(ui, edit)
+            agent = dict(agent, icon="flask", color="teal")
+            assert other.room["agents"] == [agent]
             for pin in (
                 {"terminal": ""},
                 {"terminal": "games"},
