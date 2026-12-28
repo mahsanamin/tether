@@ -378,6 +378,37 @@ class Directory:
             return {}
         return layout.report() if layout else {}
 
+    async def live_report(self, session: str, names: list[str]) -> dict:
+        """Add optional Join chat hints without changing tab availability."""
+        report = await asyncio.to_thread(self.report, session, names)
+        if not self.socket_id or not report.get("room_tabs"):
+            return report
+        try:
+            # One read-only pair of native queries for the entire session.
+            # Recompute target IDs afterwards to catch a replaced socket.
+            async with asyncio.timeout(1), self.client(session) as client:
+                if sorted(await client.names()) != sorted(names):
+                    return report
+                panes = await client._list(98)
+                targets = await asyncio.to_thread(self.targets, session, names)
+                providers = {}
+                for target in targets:
+                    if target.tab not in report["room_tabs"] or target.tab_id is None:
+                        continue
+                    try:
+                        row = client.verified_pane(
+                            panes, target.tab["name"], target.tab_id, target.pane
+                        )
+                    except (ValueError, KeyError, TypeError):
+                        continue
+                    if kind := modern.pane_provider(row):
+                        providers[target.tab["id"]] = kind
+                if providers:
+                    report["tab_providers"] = providers
+        except (OSError, EOFError, ValueError, TypeError, KeyError, RecursionError):
+            pass  # Older or unavailable native listings leave the choice manual.
+        return report
+
     def targets(
         self, session: str, names: list[str], *, standalone: bool = False
     ) -> list[Target]:

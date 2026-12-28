@@ -265,6 +265,8 @@ class TermRelay:
                 ):
                     if tabs := P.listed_tabs(source):
                         item["room_tabs"] = tabs
+                        if providers := P.tab_providers(source, tabs):
+                            item["tab_providers"] = providers
                     if tabs := P.session_tabs(source):
                         item["session_tabs"] = tabs
                         if any(reasons := P.tab_reasons(source, tabs)):

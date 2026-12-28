@@ -331,9 +331,7 @@ class Zellij:
                 ]
                 directory = self.tab_dirs.get(s["name"])
                 if directory and names == s["tabs"]:
-                    s.update(
-                        await asyncio.to_thread(directory.report, s["name"], names)
-                    )
+                    s.update(await directory.live_report(s["name"], names))
 
         await asyncio.gather(*(list_tabs(s) for s in sessions[:200]))
         return sessions, None
@@ -631,6 +629,7 @@ class Connector:
             item.pop("manage_id", None)
             if not self.room_tabs or err:
                 item.pop("room_tabs", None)
+                item.pop("tab_providers", None)
                 item.pop("session_tabs", None)
                 item.pop("tab_reasons", None)
             name = item["name"]
@@ -656,6 +655,7 @@ class Connector:
                 if item.get("tabs"):
                     size = len(json.dumps(item))
                     item.pop("room_tabs", None)
+                    item.pop("tab_providers", None)
                     item.pop("session_tabs", None)
                     item.pop("tab_reasons", None)
                     item["tabs"] = []
@@ -780,6 +780,7 @@ class Connector:
                 sessions = [s.copy() for s in self.sessions]
                 [row] = [s for s in sessions if s["name"] == att.session]
                 row.pop("room_tabs", None)
+                row.pop("tab_providers", None)
                 row.pop("tab_reasons", None)
                 row.update(report)
                 await self._snapshot(sessions, None, tab_request=p["request"])

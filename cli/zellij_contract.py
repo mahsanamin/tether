@@ -19,6 +19,45 @@ CONTRACT = "contract_version_1"
 SOCKET_ID = re.compile(r"[0-9a-f]{12}")
 
 
+def pane_provider(row: dict) -> str | None:
+    """Read only the current program and executable of a verified pane."""
+    state = row.get("command_state")
+    if "command_state" in row and (
+        not isinstance(state, dict) or state.get("phase") not in ("Running", "Unknown")
+    ):
+        return None
+    # A shell can host either provider. Never search its arguments or the
+    # shell's current/last command text (which may come from the screen).
+    command = row.get("pane_command")
+    if command is not None and not isinstance(command, str):
+        return None
+    executable = (command or "").partition(" ")[0]
+    if not executable.isprintable():
+        return None
+    if executable.startswith("/"):
+        executable = executable.rsplit("/", 1)[-1]
+    direct = executable if executable in ("claude", "codex") else None
+    statuses = row.get("program_status", [])
+    if statuses == []:
+        return direct
+    if not isinstance(statuses, list) or len(statuses) != 1:
+        return None
+    status = statuses[0]
+    if not isinstance(status, dict) or status.get("state") not in (
+        "Idle",
+        "Working",
+        "Done",
+        "Blocked",
+        "Error",
+    ):
+        return None
+    app = status.get("app")
+    if app not in ("claude-code", "codex"):
+        return None
+    kind = "claude" if app == "claude-code" else "codex"
+    return kind if direct is None or direct == kind else None
+
+
 def _varint(n: int) -> bytes:
     if not 0 <= n < 2**32:
         raise ValueError("Out of range")
@@ -155,8 +194,20 @@ class PaneClient(Connection):
     async def verify(
         self, name: str, tab_id: int, pane: int, *, standalone: bool = False
     ) -> None:
+        self.verified_pane(
+            await self._list(98), name, tab_id, pane, standalone=standalone
+        )
+
+    def verified_pane(
+        self,
+        panes: list[dict],
+        name: str,
+        tab_id: int,
+        pane: int,
+        *,
+        standalone: bool = False,
+    ) -> dict:
         [tab] = [t for t in self.tabs if t.get("tab_id") == tab_id]
-        panes = await self._list(98)
         [row] = [p for p in panes if p["tab_id"] == tab_id and p["is_plugin"] is False]
         if (
             type(tab["tab_id"]) is not int
@@ -177,6 +228,7 @@ class PaneClient(Connection):
             or not self._expanded(tab, row)
         ):
             raise ValueError("Pane changed")
+        return row
 
     def subscribe(self, pane: int) -> None:
         self.pane = b"\x08" + _varint(pane)  # PaneId.terminal
