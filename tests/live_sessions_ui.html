@@ -85,7 +85,10 @@ async function check(width, theme) {
   assert(cards().length === 2 && text("catalog-results").includes("laptop") && text("catalog-results").includes("studio"), "two machines");
   assert(text("catalog-results").includes("No verified terminal"), "no guessed terminal for Codex");
   fits();
-  const search = el("catalog-search"), filter = el("catalog-machine");
+  const search = el("catalog-search"), filter = el("catalog-machine"), scope = el("catalog-session");
+  const chooseScope = (machine, name) => input(scope, machine ? JSON.stringify([machine,name]) : "", "change");
+  assert(shown("catalog-scope") && !scope.value && scope.labels[0].textContent.includes("Zellij session") &&
+    scope.selectedOptions[0].text === "All sessions", "New room shows conversations across sessions");
   input(search,"checkout MAIN");
   assert(cards().length === 1 && cards()[0].value === claude.key, "multiword folder and tab filter");
   input(filter,"laptop","change");
@@ -189,7 +192,7 @@ async function check(width, theme) {
     click("add-agent");
     assert(el("room-modal").open && shown("agent-kind"), "Add agent opens its own form");
     const running = [...el("agent-kind").querySelectorAll("label")].find(l => l.textContent.trim() === "From running session");
-    assert(running?.offsetHeight && kind("live").closest("label").textContent.trim() === "Terminal only", "chat and terminal shortcuts are separate");
+    assert(running?.offsetHeight && kind("live").closest("label").textContent.includes("Tab shortcut"), "chat and terminal shortcuts are separate");
     if (shortcut) click("use-running-session");
     else running.querySelector("input").click();
     assert(shown("session-catalog") && !shown("session-field") && !shown("agent-fields") &&
@@ -209,24 +212,34 @@ async function check(width, theme) {
   publish();
   add(true);
   const results = el("catalog-results");
-  assert(shown("catalog-scope") && text("catalog-room-session") === "checkout · studio" && filter.value === "studio" &&
+  assert(shown("catalog-scope") && scope.selectedOptions[0].text === "checkout · studio" && filter.value === "studio" &&
     cards().length === 1 && cards()[0].value === sibling.key && text("catalog-excluded").includes("1 session"),
     "the shortcut shows only available conversations on the exact room computer and session");
+  assert([...scope.options].map(o => o.text).join() === "All sessions,games · studio,checkout · studio,checkout · laptop",
+    "every live session has a machine-specific choice");
+  fits();
   input(search,"Other server");
   assert(!cards().length && shown("catalog-empty"), "search cannot cross the room session");
   input(search,"");
   click("catalog-refresh"); publish(); state();
   assert(cards().length === 1 && cards()[0].value === sibling.key && mutations().length === count, "refresh keeps the room scope");
-  click("catalog-all");
+  chooseScope("laptop","checkout");
+  assert(filter.value === "laptop" && cards().length === 1 && cards()[0].value === remoteSibling.key, "another computer with the same session name");
+  receive("term_machines",{machines:[machine]});
+  assert(!cards().length && scope.selectedOptions[0].text.includes("unavailable") && filter.value === "laptop",
+    "a disappearing computer never widens a session filter");
+  publish();
+  assert(cards().length === 1 && cards()[0].value === remoteSibling.key, "the exact session returns");
+  chooseScope();
   assert(!filter.value && cards().some(b => b.value === remoteSibling.key) && cards().some(b => b.value === codex.key),
     "All sessions includes other computers and tabless conversations");
-  click("catalog-room-session");
+  chooseScope("studio","checkout");
   assert(cards().length === 1 && cards()[0].value === sibling.key, "return to the room session");
   remote.sessions.pop(); remote.conversations.pop();
   machine.sessions[1].tabs.pop(); machine.sessions[1].room_tabs.pop(); machine.conversations.pop();
   publish();
   assert(!cards().length && text("catalog-empty").includes("All sessions"), "no automatic fallback when only reserved tabs remain");
-  click("catalog-all");
+  chooseScope();
   assert(!results.textContent.includes(room.title) && !results.textContent.includes(claude.name) &&
     !results.textContent.includes(thread.name) && !results.textContent.includes(extra.name) && text("catalog-excluded").includes("3 sessions"),
     "failed invitation, remote membership and same-room shortcut are hidden");
@@ -373,7 +386,7 @@ async function check(width, theme) {
   const fresh = {...extra,id:"7".repeat(32),key:"8".repeat(32),terminal:"tools",tab:{...tab,id:"9".repeat(32)}};
   machine.sessions.push({name:"tools",tabs:[tab.name],room_tabs:[fresh.tab],tab_providers:{[fresh.tab.id]:"claude"},exited:false});
   machine.conversations.push(fresh); publish();
-  add(); click("catalog-all"); input(search,"tools MainSession"); cards()[0].click(); click("room-submit");
+  add(); chooseScope("studio","tools"); input(search,"tools MainSession"); cards()[0].click(); click("room-submit");
   const createShortcut = last();
   assert(createShortcut.type === "room_session_invite" && createShortcut.payload.room_id === second.id &&
     createShortcut.payload.attach.key === fresh.key && !("agent_id" in createShortcut.payload) && mutations().length === count+4,

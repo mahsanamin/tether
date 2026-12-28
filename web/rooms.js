@@ -1,27 +1,27 @@
-import { createPrompts, promptCoverage } from "./prompts.js?v=90";
-import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=90";
-import { button, el, node, uuid, visibleViewport } from "./dom.js?v=90";
-import { createConversation } from "./conversation.js?v=90";
-import { createFileCards } from "./filecards.js?v=90";
-import { createTray } from "./filetray.js?v=90";
-import { agentTab, createDock, tabTarget } from "./dock.js?v=90";
-import { offersManagement } from "./management.js?v=90";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=90";
-import { isUuid, itemLink, linkTo } from "./links.js?v=90";
-import { createQuotes } from "./quotes.js?v=90";
-import { createMembers, sessionMark } from "./members.js?v=90";
-import { memberActivity, openWait } from "./records.js?v=90";
-import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=90";
-import { createReply } from "./reply.js?v=90";
-import { createReuse } from "./reuse.js?v=90";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=90";
-import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=90";
-import { createRoomMenu } from "./roommenu.js?v=90";
-import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=90";
-import { countText } from "./files.js?v=90";
-import { excerpt, prose, sender } from "./turns.js?v=90";
-import { usageOf } from "./usage.js?v=90";
-import { createWork, roomActions } from "./work.js?v=90";
+import { createPrompts, promptCoverage } from "./prompts.js?v=91";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=91";
+import { button, el, node, uuid, visibleViewport } from "./dom.js?v=91";
+import { createConversation } from "./conversation.js?v=91";
+import { createFileCards } from "./filecards.js?v=91";
+import { createTray } from "./filetray.js?v=91";
+import { agentTab, createDock, tabTarget } from "./dock.js?v=91";
+import { offersManagement } from "./management.js?v=91";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=91";
+import { isUuid, itemLink, linkTo } from "./links.js?v=91";
+import { createQuotes } from "./quotes.js?v=91";
+import { createMembers, sessionMark } from "./members.js?v=91";
+import { memberActivity, openWait } from "./records.js?v=91";
+import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=91";
+import { createReply } from "./reply.js?v=91";
+import { createReuse } from "./reuse.js?v=91";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=91";
+import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=91";
+import { createRoomMenu } from "./roommenu.js?v=91";
+import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=91";
+import { countText } from "./files.js?v=91";
+import { excerpt, prose, sender } from "./turns.js?v=91";
+import { usageOf } from "./usage.js?v=91";
+import { createWork, roomActions } from "./work.js?v=91";
 
 const chatAgents = r => (r?.agents || []).filter(a => a.kind !== "terminal");
 const lastAddressed = (r, id) => r.messages.findLast(post => post.recipient_id === id)?.id;
@@ -369,7 +369,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
   const chooser = createChooser(form, {
     rooms: () => rooms, room: formRoom,
     identity: () => supports("room_agent_identity"),
-    tabs, supportsTabs, tabSession: () => tabSession,
+    tabs, tabSession: () => tabSession,
     setup() {
       modal.close();
       navigate("machines");
@@ -429,7 +429,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
     if (key !== writeKey) fields.confirm_write.checked = false;
     writeKey = key;
     box.hidden = box.disabled = !write;
-    el("write-text").textContent = "Yes, it can change files in project " + fields.project.value + " on " + fields.machine.value + ".";
+    el("write-text").textContent = "Yes, it can change files in workspace " + fields.project.value + " on " + fields.machine.value + ".";
     return write && !fields.confirm_write.checked ? "Confirm that this agent can change files, or choose Read only." : "";
   }
   function mustStop(a) {
@@ -609,7 +609,11 @@ export function createRooms(send, navigation, openLive, terms, token) {
     const show = (id, on) => { el(id).hidden = el(id).disabled = !on; };
     const first = setup.layout(creating, adding);
     show("agent-kind", adding && (supportsTabs() || setup.catalog.supported() || addingSession() || addingTab()));
-    show("agent-kind-note", adding && choosing);
+    show("agent-kind-note", choosing);
+    if (choosing) {
+      const linked = !creating && firstTabSession(formRoom());
+      el("agent-room-session").textContent = linked ? linked.session + " · " + linked.machine : "None linked";
+    }
     show("use-running-session", adding && choosing && setup.catalog.supported());
     if (creating || adding) {
       const showTitle = first || !!setup.catalog.savedRoom();
@@ -617,7 +621,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
       fields.title.disabled = !showTitle;
       // Replacing the label on field blur cancels the click in WebKit.
       const submit = el("room-submit"), caption = setup.catalog.savedRoom() ? "Attach session to room"
-        : adding ? addingTab() ? "Add and open terminal" : "Add agent"
+        : adding ? addingTab() ? "Save and open shortcut" : "Add agent"
         : setup.catalog.on() ? "Create room and attach session" : setup.last() ? "Create room" : "Next";
       if (submit.textContent !== caption) submit.textContent = caption;
     }
@@ -625,7 +629,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
     show("agent-fields", choosing && !missing);
     const editPin = operation === "room_agent_update" && supportsTabs();
     show("extra-fields", (choosing && !missing) || editPin);
-    show("pin-field", supportsTabs());
+    show("pin-field", editPin);
     show("model-field", !editPin);
     el("start-note").hidden = editPin;
     if (editPin) {
@@ -679,17 +683,8 @@ export function createRooms(send, navigation, openLive, terms, token) {
     adding = type === "room_agent_add" && !source;
     reuse.reset();
     const choosing = type === "room_agent_add" || !!request, updating = type === "room_agent_update";
-    // Keep the opening context through inventory updates. A lost or newly
-    // reserved tab must never turn a required choice into an optional pin.
-    const addAgent = type === "room_agent_add";
-    tabSession = addAgent || updating ? firstTabSession(formRoom()) : null;
-    const pin = el("pin-field");
-    if (addAgent) el("provider-field").before(pin);
-    else el("more-fields").append(pin);
-    el("pin-label").textContent = addAgent && tabSession ? "Zellij tab (required)" : "Pin a tab (optional)";
-    el("pin-note").textContent = addAgent
-      ? "Need another tab? Open the session in Terminals and choose Tabs → New tab if allowed."
-      : "Messages still go to the chat agent.";
+    // Keep the initial session filter stable while reports and tabs change.
+    tabSession = adding || updating ? firstTabSession(formRoom()) : null;
     target = agent;
     shownTitle = formRoom()?.title;
     shownStatus = formRoom() && statusOf(formRoom());
@@ -778,9 +773,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
       return request(setup.catalog.savedRoom() ? "room_session_invite" : operation, setup.body());
     }
     if (addingTab()) return request(operation, { ...at, ...setup.member() });
-    const pin = chooser.terminal();
-    if (tabSession && !pin) return say(chooser.problem() || "Choose a live tab.");
-    const agent = { ...chooser.agent(), ...pin };
+    const agent = chooser.agent();
     if (approving()) {
       if (writeProblem()) return;
       return request(operation, { ...at, agent_request_id: asked.id, agent });

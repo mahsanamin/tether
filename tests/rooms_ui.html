@@ -114,15 +114,13 @@ async function check(width, theme) {
   receive("rooms_state",{rooms:[],features:["room_tabs"]});
   fits();
   {
-    // Create room: empty by default, or with one agent and an optional pin.
+    // Create room: empty by default, or with one fresh managed agent.
     const f = el("room-form").elements, note = () => el("form-error").textContent;
     const set = (name, value) => {
-      if (name === "terminal") return value ? pickTab(f.terminal, value) : f.terminal.querySelector(".tab-info button").click();
       f[name].value = value;
       f[name].dispatchEvent(new w.Event("change",{bubbles:true}));
     };
     const start = value => [...f.start].find(r => r.value === value).click();
-    const names = field => tabRows(field).map(row => JSON.parse(row.value)[1]).join();
     const terms = (...machines) => receive("term_machines",{machines});
     const count = sent.length;
     const studio = {...machine,transport:"local",projects:["demo","site"],sessions:[session("code"),session("shell"),
@@ -142,30 +140,24 @@ async function check(width, theme) {
     assert(!el("room-submit").disabled, "back to an empty room");
     start("agent");
     terms(studio, lab);
-    assert(f.machine.value === "studio" && !note() && !el("room-submit").disabled && el("agent-fields").offsetHeight, "first machine appears");
+    assert(f.machine.value === "studio" && !f.project.value && el("room-submit").disabled && el("agent-fields").offsetHeight, "first machine appears without choosing a workspace");
     assert([...f.machine.options].map(o => o.text).join() === "studio · local,lab · SSH", "local and SSH machines");
-    assert(names(f.terminal) === "code,shell" && !pinned(f.terminal) && f.permission.value === "read-only", "live sessions, no pin, read only");
-    set("terminal","code");
+    el("more-fields").open = true;
+    assert(!el("pin-field").offsetHeight && f.terminal.disabled && f.permission.value === "read-only", "no tab picker in more options");
     set("machine","lab");
-    assert(!pinned(f.terminal) && names(f.terminal) === "code", "a pin never follows to another machine");
+    assert(!f.project.offsetHeight && f.project.value === "demo" && el("configured-workspace").offsetHeight, "only one workspace");
     set("machine","studio");
+    assert(!f.project.value && !!f.project.offsetHeight, "the previous computer does not choose a workspace");
     set("permission","workspace-write");
     set("project","site");
     assert(f.permission.value === "read-only" && el("permission-note").offsetHeight &&
       el("permission-note").textContent.includes("back to Read only"), "write access is not inherited");
-    // A pinned session that ends is named, and blocks saving until changed.
-    set("terminal","code");
-    terms({...studio,sessions:[session("shell")]}, lab);
-    assert(note().includes("tab is unavailable") && el("room-submit").disabled && !pinned(f.terminal) &&
-      names(f.terminal) === "shell" && f.terminal.querySelector(".tab-info").textContent.includes("code"), "stale pin");
-    set("terminal","");
-    assert(!note() && !el("room-submit").disabled && names(f.terminal) === "shell", "stale pin cleared");
+    terms({...studio,sessions:[],room_tabs:false}, lab);
+    assert(!note() && !el("room-submit").disabled && f.project.value === "site", "no live tabs or tab support needed");
     // The selected machine leaves. Nothing else is picked in its place.
-    set("terminal","shell");
     set("permission","workspace-write");
     terms(lab);
-    assert(!f.machine.value && !pinned(f.terminal) && f.permission.value === "read-only" &&
-      note().includes("machine and terminal again"), "machine leaves");
+    assert(!f.machine.value && f.permission.value === "read-only" && note().includes("machine again"), "machine leaves");
     f.title.value = "Release planning";
     f.name.value = "reviewer";
     click("room-submit");
@@ -189,23 +181,26 @@ async function check(width, theme) {
     f.title.value = " Release planning ";
     f.title.dispatchEvent(new w.Event("input"));
     start("agent");
+    set("project","demo");
     f.name.value = "bad name";
     click("room-submit");
     assert(sent.length === count, "invalid agent name");
     f.name.value = "reviewer";
     f.model.value = " opus ";
-    set("terminal","shell");
+    start("live");
+    pickTab(f.session,"shell");
+    start("agent");
     click("room-submit");
     const {request_id, ...body} = last().payload;
     assert(last().type === "room_create" && JSON.stringify(body) === JSON.stringify({title:"Release planning",
-      agent:{name:"reviewer",machine:"studio",project:"demo",provider:"codex",model:"opus",permission:"read-only",terminal:"shell",tab:tab("shell")}}),
-      "one request with the whole selection");
+      agent:{name:"reviewer",machine:"studio",project:"demo",provider:"codex",model:"opus",permission:"read-only"}}),
+      "a terminal-only choice never leaks into a room with a chat agent");
     click("room-submit");
     el("room-form").dispatchEvent(new w.Event("submit",{cancelable:true}));
     assert(sent.length === count + 1, "repeat submission ignored");
-    receive("room_error",{request_id,message:"Terminal unavailable on this machine"});
-    assert(dialog.open && note().includes("Terminal unavailable") && f.name.value === "reviewer" && pinned(f.terminal) === tabChoice("studio","shell"), "refused setup keeps its choices");
-    set("terminal","");
+    receive("room_error",{request_id,message:"Workspace unavailable on this machine"});
+    assert(dialog.open && note().includes("Workspace unavailable") && f.name.value === "reviewer" && f.project.value === "demo", "refused setup keeps its choices");
+    set("project","site");
     assert(!note() && !el("room-submit").disabled, "changing a choice clears the refusal");
     start("empty");
     click("room-submit");
@@ -216,14 +211,17 @@ async function check(width, theme) {
     receive("room_ack",{request_id:last().payload.request_id,room_id:"s",agent_id:"s1"});
     receive("rooms_state",{rooms:[{id:"s",title:"Release planning",messages:[],agents:[{...body.agent,id:"s1",state:"idle"}]}]});
     assert(!dialog.open && el("room-name").textContent === "Release planning" && el("send-to").textContent === "To @reviewer" &&
-      el("agents").querySelector(".terminal-link").textContent.includes("shell"), "opens the room with its agent and pin");
+      !el("agents").querySelector(".terminal-link"), "opens the room with its agent in chat");
     assert(sent.every(m => !["room_send","term_input","term_open"].includes(m.type)), "setup never sends a message or keys");
     // A managed agent's own pin supplies the session without reserving its tab.
+    receive("rooms_state",{rooms:[{id:"s",title:"Release planning",messages:[],agents:[{...body.agent,id:"s1",state:"idle",terminal:"shell",tab:tab("shell")}]}]});
     if (width <= 1100) click("toggle-agents");
     click("add-agent");
-    assert(!el("start-field").offsetHeight && !el("more-fields").open && el("pin-field").offsetHeight &&
-      !pinned(f.terminal) && names(f.terminal) === "shell" && el("room-submit").disabled,
-      "Add agent starts in the first pin's session and waits for a tab");
+    assert(!el("start-field").offsetHeight && !el("pin-field").offsetHeight && f.terminal.disabled &&
+      el("agent-room-session").textContent === "shell · studio" && !f.project.value && el("room-submit").disabled,
+      "the first pin supplies context only, even with multiple workspaces");
+    set("project","site");
+    assert(!el("room-submit").disabled, "the workspace is enough to add a chat agent");
     click("room-cancel");
     terms(machine);
     receive("rooms_state",{rooms:[]});
@@ -256,7 +254,7 @@ async function check(width, theme) {
   click("room-cancel");
   receive("term_machines",{machines:[machine]});
   click("add-agent");
-  assert(el("pin-field").offsetHeight && el("pin-label").textContent.includes("optional") &&
+  assert(!el("pin-field").offsetHeight && el("agent-room-session").textContent === "None linked" &&
     !el("room-submit").disabled, "without a saved tab, chat still works without choosing a terminal");
   el("room-form").elements.name.value = "reviewer";
   click("room-submit");
@@ -336,7 +334,9 @@ async function check(width, theme) {
     receive("term_machines",{machines:[{...machine,projects:["other"]}]});
     dup(0).click();
     assert(f.machine.value === "studio" && f.project.selectedIndex === -1 && f.provider.value === "codex" &&
-      el("form-error").textContent.includes("Project demo"), "missing project named");
+      el("form-error").textContent.includes("Workspace demo") && el("use-workspace").offsetHeight && el("room-submit").disabled, "missing workspace named");
+    click("use-workspace");
+    assert(f.project.value === "other" && f.permission.value === "read-only" && !el("room-submit").disabled, "explicit replacement resets access");
     click("room-cancel");
     // A machine that leaves while the dialog is open.
     receive("term_machines",{machines:[machine, lab]});
