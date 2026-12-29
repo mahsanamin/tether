@@ -52,8 +52,11 @@ Open [Tether on this Mac](http://127.0.0.1:4444). Look for `studio` in
 
 Use **Add agent → New chat agent** for a [fresh agent](docs/rooms.md#choose-an-agent).
 On a phone, open **Agents** first. Pick a recipient or start with its `@name`.
-Only that agent runs when you send a message. Its provider can see recent
-room history across computers. Keep private projects in separate rooms.
+To ask several agents at once, start with their names together, for example
+`@Reviewer @Tester Check the cart total`. Check the recipients before sending.
+Each selected managed agent gets a separate turn. Joined sessions read the
+same post in the room. Providers can see recent room history across computers.
+Keep private projects in separate rooms.
 
 On supported local connectors, select a **Zellij session** for a dedicated,
 view-only progress tab or use **Temporary session per message**. Choose

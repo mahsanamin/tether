@@ -1,0 +1,268 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Room recipient checks</title>
+<!-- Serve the repository locally and open /tests/mentions_ui.html. No live connector, server, credential or provider is used. -->
+<style>
+body {font:16px system-ui;margin:8px}
+iframe {flex:none;border:0;height:844px;display:block}
+#cases {display:flex;gap:10px}
+</style>
+<div id="result">Running…</div>
+<div id="cases"></div>
+<script type="module">
+const result = document.querySelector("#result");
+const source = await (await fetch("/web/index.html")).text();
+const assert = (ok, label) => { if (!ok) throw Error(label); };
+async function check(width, theme) {
+  const frame = document.createElement("iframe");
+  frame.width = width;
+  document.querySelector("#cases").append(frame);
+  const loaded = new Promise(resolve => frame.onload = resolve);
+  frame.srcdoc = source.replaceAll('="/', '="/web/').replace(/<script type="module"[^>]*><\/script>/, "");
+  await loaded;
+  const w = frame.contentWindow, doc = frame.contentDocument;
+  doc.documentElement.dataset.theme = theme;
+  const store = new Map();
+  Object.defineProperty(w, "localStorage", {configurable:true, value:{
+    getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k)}});
+  let socket;
+  const sent = [];
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      super();
+      socket = this;
+      queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
+    }
+    send(data) {
+      const f = JSON.parse(data);
+      if (f.type === "ping") return receive("pong", {});
+      sent.push(f);
+    }
+  };
+  const script = doc.createElement("script");
+  script.type = "module";
+  script.src = "/web/app.js";
+  const started = new Promise(resolve => script.onload = resolve);
+  doc.body.append(script);
+  await started;
+  const receive = (type, payload) => socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload})}));
+  const el = id => doc.getElementById(id), last = () => sent.at(-1);
+  const click = id => el(id).click(), shown = id => el(id).offsetHeight > 0;
+  const id = () => crypto.randomUUID();
+  const tab = {name:"MainSession",id:"a".repeat(32)};
+  const thread = {id:"b".repeat(32),provider:"claude",status:"idle",updated:Math.floor(Date.now()/1000)};
+  const machine = {name:"studio",transport:"local",reported:true,projects:["app"],providers:["codex"],room_tabs:true,
+    sessions:[{name:"work",tabs:[tab.name],room_tabs:[tab],exited:false}],conversations:[thread]};
+  const terminal = {id:id(),kind:"terminal",name:tab.name,machine:"studio",terminal:"work",tab,state:"idle"};
+  const reviewer = {id:id(),name:"reviewer",machine:"studio",project:"app",provider:"codex",state:"idle",permission:"read-only"};
+  const builder = {...reviewer,id:id(),name:"builder"};
+  const main = {id:id(),name:tab.name,kind:"claude",terminal_agent_id:terminal.id,state:"joined",start_from:"latest",
+    attachment:{machine:"studio",id:thread.id,status:"requested"}};
+  const scout = {id:id(),name:"scout",kind:"codex",state:"joined",start_from:"latest"};
+  const owner = {author_kind:"owner",author_id:"owner",agent_id:null,author:"You"};
+  const note = {...owner,id:id(),at:new Date().toISOString(),text:"@builder @scout in a note"};
+  const room = {id:id(),title:"Code review",agents:[terminal,reviewer,builder],members:[main,scout],
+    messages:[note],status:"open",revision:0,member_waits:[]};
+  const features = ["room_update","room_tabs","room_note","room_member_message","room_session_invite","room_session_confirm"];
+  const state = (many = true) => receive("rooms_state",{rooms:[room],features:many ? [...features,"room_send_many"] : features});
+  const welcome = () => receive("welcome",{legacy:false,terminals:{machines:[machine]}});
+  const text = field => el(field).textContent;
+  const draft = el("draft"), send = el("room-send"), choices = el("selected-recipients");
+  const type = value => {
+    draft.value = value;
+    draft.dispatchEvent(new w.Event("input",{bubbles:true}));
+  };
+  const key = key => draft.dispatchEvent(new w.KeyboardEvent("keydown",{key,bubbles:true,cancelable:true}));
+  const pick = a => el("mention-" + a.id).dispatchEvent(new w.PointerEvent("pointerdown",{bubbles:true,cancelable:true}));
+  const writes = () => sent.filter(f => !["hello","rooms_list","room_mark_read"].includes(f.type));
+  const status = a => [...el("room-activity").querySelectorAll(".activity-item")]
+    .find(row => row.querySelector("strong").textContent === "@" + a.name)?.dataset.state;
+  const group = (...targets) => {
+    const buttons = [...choices.querySelectorAll("button")];
+    assert(shown("selected-recipients") && shown("send-to") && buttons.length === targets.length, "visible choices and Change");
+    for (const [i,a] of targets.entries()) {
+      const b = buttons[i], rect = b.getBoundingClientRect();
+      assert(b.dataset.agent === a.id && b.textContent.includes("@" + a.name) && b.getAttribute("aria-label") === "Remove @" + a.name,
+        "ordered, removable @" + a.name);
+      assert(rect.width > 0 && rect.left >= 0 && rect.right <= width + 1 && b.scrollWidth <= b.clientWidth + 1, "name fits at " + width);
+    }
+    for (const box of [choices,el("room-compose"),doc.documentElement]) assert(box.scrollWidth <= box.clientWidth + 1, "no horizontal overflow");
+  };
+  const post = (targets, body) => {
+    const n = writes().length;
+    assert(!send.disabled, "ready to send " + body + " " + text("draft-note"));
+    send.click();
+    send.click();
+    const {type,payload:p} = last();
+    assert(writes().length === n + 1 && type === "room_send_many" && p.room_id === room.id && p.request_id &&
+      Object.keys(p).sort().join() === "recipient_ids,request_id,room_id,text" && p.text === body &&
+      p.recipient_ids.join() === targets.map(a => a.id).join(), "one group request, exact IDs and body");
+    return {...owner,id:id(),at:new Date().toISOString(),recipient_ids:p.recipient_ids,text:targets.map(a => "@" + a.name).join(" ") + " " + body};
+  };
+  const ack = (message, request = last()) => receive("room_ack",{request_id:request.payload.request_id,room_id:room.id,
+    message_id:message.id,recipient_ids:message.recipient_ids});
+  const blocked = (raw, hint) => {
+    const n = writes().length;
+    type(raw);
+    el("room-compose").requestSubmit();
+    assert(send.disabled && writes().length === n && draft.value === raw && text("draft-note").includes(hint),
+      "blocked " + hint + " " + text("draft-note"));
+  };
+
+  welcome(); state();
+  const body = "both do the great job guys please,", raw = "@MainSession @reviewer " + body;
+  type(raw);
+  group(main,reviewer);
+  const mixed = post([main,reviewer],body);
+  assert(status(main) === "sending" && !status(scout), "only the addressed session is sending");
+  ack(mixed);
+  assert(!draft.value && status(main) === "sent", "acknowledged before the snapshot");
+  group(main,reviewer);
+  reviewer.state = "working";
+  room.messages.push(mixed);
+  main.read_id = mixed.id;
+  state();
+  const row = el("history").querySelector('[data-message="' + mixed.id + '"]');
+  assert(row?.classList.contains("mine") && !row.classList.contains("joined") && !row.querySelector(".turn-tag") &&
+    row.querySelector(".prose").textContent === raw, "one canonical addressed post, separate from the note");
+  assert(status(main) === "reading" && status(reviewer) === "working", "session pickup and managed work are independent");
+  group(main,reviewer);
+  blocked("Next message", "@reviewer");
+  reviewer.state = "idle"; state();
+  const followUp = post([main,reviewer],"Next message");
+  room.messages.push(followUp);
+  state();
+  assert(status(main) === "sent", "snapshot before ack replaces the sending state");
+  ack(followUp);
+  group(main,reviewer);
+  choices.querySelector('[data-agent="' + main.id + '"]').click();
+  assert(!shown("selected-recipients") && text("send-to") === "To @reviewer", "remove one after send");
+
+  // Autocomplete each leading word. A later completion belongs to the body.
+  type("@re"); key("Tab");
+  type(draft.value + "@Ma");
+  assert(!el("mention-" + terminal.id) && el("mention-" + main.id), "only the joined ID is offered");
+  pick(main);
+  assert(draft.value === "@reviewer @MainSession " && send.disabled, "a body is required");
+  group(reviewer,main);
+  type(draft.value + "Ask @bui"); key("Enter");
+  assert(draft.value.endsWith("Ask @builder "), "later autocomplete inserts literal text");
+  group(reviewer,main);
+  const reverse = post([reviewer,main],"Ask @builder");
+  type("Still writing");
+  ack(reverse);
+  assert(draft.value === "Still writing", "a late ack keeps edits");
+  group(reviewer,main);
+
+  type("  @REVIEWER\t@builder\n@reviewer   Keep @scout literal");
+  group(reviewer,builder);
+  const pair = post([reviewer,builder],"Keep @scout literal");
+  ack(pair);
+  group(reviewer,builder);
+  type("@MainSession @scout check both");
+  const sessions = post([main,scout],"check both");
+  assert(status(main) === "sending" && status(scout) === "sending", "both pending");
+  ack(sessions);
+  assert(status(main) === "sent" && status(scout) === "sent", "both acknowledged");
+  room.messages.push(sessions);
+  main.read_id = scout.read_id = sessions.id;
+  Object.assign(thread,{status:"busy",updated:Math.floor(Date.now()/1000)});
+  receive("term_machines",{machines:[machine]}); state();
+  assert(status(main) === "reading" && status(scout) === "reading", "a busy conversation does not prove either session is working");
+  room.messages.push({author_kind:"member",author_id:scout.id,author:scout.name,id:id(),at:new Date().toISOString(),text:"Done"});
+  state();
+  assert(status(main) === "reading" && !status(scout), "a reply clears only its own session");
+  const reply = el("history").querySelector('[data-message="' + room.messages.at(-1).id + '"]');
+  assert(!reply.classList.contains("mine") && reply.querySelector(".turn-tag").textContent === "session", "session reply belongs to its author");
+
+  type("@reviewer @MainSession @builder Review");
+  group(reviewer,main,builder);
+  const trio = post([reviewer,main,builder],"Review");
+  ack(trio);
+  group(reviewer,main,builder);
+  assert(w.sessionStorage.getItem("tether-recipient:" + room.id) === [reviewer.id,main.id,builder.id].join(),
+    "only stable IDs are saved for a reload");
+  type("@reviewer @MainSession @builder Review");
+  choices.querySelector('[data-agent="' + main.id + '"]').click();
+  group(reviewer,builder);
+  assert(draft.value === "@reviewer @builder Review", "remove a name before sending");
+  click("send-to"); pick(scout);
+  assert(draft.value === "Review" && text("send-to") === "To @scout", "Change replaces the whole prefix");
+  type("@MainSession @MAINSESSION Hello"); send.click();
+  assert(last().type === "room_member_message" && last().payload.member_id === main.id && last().payload.text === "Hello", "single joined route after deduplication");
+  ack({id:id()});
+  type("@reviewer Tell @MainSession now"); send.click();
+  assert(last().type === "room_send" && last().payload.agent_id === reviewer.id && last().payload.text === "Tell @MainSession now", "single managed route");
+  ack({id:id()});
+
+  // Never fan out a partial group, even if the first name is usable.
+  blocked("@reviewer @missing check", "@missing");
+  blocked("@reviewer@MainSession check", "Unknown");
+  blocked("@reviewer @MainSession", "Write a message");
+  const pending = {...scout,name:"visitor",id:id(),state:"invited"};
+  const shell = {...terminal,name:"shell",id:id(),tab:{name:"shell",id:"f".repeat(32)}};
+  room.members.push(pending); room.agents.push(shell); state();
+  blocked("@reviewer @visitor check", "@visitor");
+  blocked("@reviewer @shell check", "Enable typing");
+  room.members.pop(); room.agents.pop();
+  builder.paused = true; state();
+  blocked("@MainSession @builder check", "Resume");
+  builder.paused = false; state(false);
+  blocked(raw,"Update Tether");
+  state();
+  const original = reviewer.id;
+  reviewer.id = id(); state();
+  blocked(raw + " edited","removed");
+  click("send-to"); pick(reviewer);
+  assert(!send.disabled && draft.value === body + " edited", "explicit reassignment recovers a removed draft");
+  reviewer.id = original;
+  type(""); state();
+  type(raw);
+  const joined = main.id;
+  main.id = id(); state();
+  blocked(raw,"removed");
+  main.id = joined; state();
+  blocked("@reviewer @MainSession " + "x".repeat(32768 - "@reviewer @MainSession ".length + 1),"Too long");
+
+  type(raw);
+  el("history").querySelector(".turn-more").click();
+  el("turn-menu").querySelector("[data-act=reply]").click();
+  const quote = el("reply-quote").querySelector("pre").textContent;
+  assert(text("quote-to").includes("@MainSession") && text("quote-to").includes("@reviewer"), "quote lists both recipients");
+  post([main,reviewer],body + "\n\n" + quote);
+  receive("room_error",{request_id:last().payload.request_id,message:"Try again."});
+  assert(draft.value === raw && shown("reply-quote"), "refusal keeps the quote and draft");
+  click("add-note");
+  assert(last().type === "room_note" && last().payload.text === raw + "\n\n" + quote && !last().payload.recipient_ids, "a note keeps its literal names and quote");
+  ack({id:id()});
+  type(raw);
+  const uncertain = post([main,reviewer],body);
+  const count = writes().length;
+  receive("room_error",{request_id:last().payload.request_id,code:"run_unconfirmed",room_id:room.id,
+    message_id:uncertain.id,recipient_ids:uncertain.recipient_ids,uncertain_ids:[reviewer.id]});
+  assert(!draft.value && text("room-feedback").includes("@reviewer") && !text("room-feedback").includes("@MainSession"), "unconfirmed delivery names only that agent");
+  room.messages.push(uncertain); state(); state();
+  assert(writes().length === count && writes().every(f => !f.type.startsWith("term_")), "no resend or terminal traffic");
+  group(main,reviewer);
+  const long = {...builder,id:id(),name:"W".repeat(32)};
+  room.agents.push(long); state();
+  type("@reviewer @" + long.name + " Check the layout");
+  group(reviewer,long);
+  post([reviewer,long],"Check the layout");
+  const previous = socket, pendingCount = writes().length;
+  socket.dispatchEvent(new w.Event("close"));
+  for (let i = 0; socket === previous && i < 80; i++) await new Promise(done => setTimeout(done,100));
+  assert(socket !== previous, "reconnected");
+  welcome(); state();
+  assert(writes().length === pendingCount && send.disabled && draft.value.endsWith("Check the layout"), "no automatic resend on reconnect");
+  group(reviewer,long);
+}
+try {
+  const theme = location.search === "?dark" ? "dark" : "light";
+  await Promise.all([390,1440].map(width => check(width,theme)));
+  result.textContent = "PASS · 390, 1440 · " + theme;
+} catch (e) { result.textContent = e + " " + e.stack; }
+document.title = result.textContent.slice(0, 120);
+</script>

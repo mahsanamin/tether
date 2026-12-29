@@ -353,16 +353,20 @@ async function check(width, theme) {
   second.messages.push({...owner,id:id(),at:addressed.at,text:"@codex This is only a note"});
   added.read_id = second.messages.at(-1).id;
   state();
-  assert(current(added) === "working" && !item(c) && text("agent-summary").includes("1 working") &&
-    el("agents").querySelector(".state.working") && el("recipient-chips").querySelector('[data-agent="' + added.id + '"] small').textContent === "Working",
-    "the exact busy conversation and a later read cursor agree across chat, card, summary and phone chips");
+  assert(current(added) === "reading" && !item(c) && !text("agent-summary").includes("1 working") &&
+    el("agents").querySelector(".state.reading") && el("recipient-chips").querySelector('[data-agent="' + added.id + '"] small').textContent === "Picked up",
+    "a busy provider listening for mentions has only confirmed pickup");
+  assert(w.getComputedStyle(item(added).querySelector(".activity-wave i")).animationName === "none", "pickup has no working animation");
   click("send-to");
-  assert(el("mention-" + added.id).querySelector(".state.working") && !el("mention-" + added.id).hasAttribute("aria-disabled"),
-    "a joined session stays addressable while working");
+  assert(el("mention-" + added.id).querySelector(".state.reading") && !el("mention-" + added.id).hasAttribute("aria-disabled"),
+    "a joined session stays addressable after pickup");
   click("send-to");
-  const working = item(added);
-  state();
-  assert(item(added) === working, "unchanged news keeps the animation");
+  const picked = item(added);
+  second.member_waits = []; state();
+  assert(item(added) === picked, "busy without an open wait still does not identify the task");
+  addressed.at = new Date(now - 60000).toISOString(); state();
+  assert(current(added) === "waiting" && item(added).textContent.includes("Awaiting reply"), "busy session without a reply settles to waiting");
+  addressed.at = new Date(now - 2000).toISOString(); state();
   extra.updated -= 60; publish();
   assert(current(added) === "reading", "busy before the message proves nothing");
   extra.updated += 60;

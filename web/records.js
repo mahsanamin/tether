@@ -2,8 +2,8 @@
 // agent suggestions were decided and what they have not read yet. People and
 // agents are matched by id, because a name can be used again. A read cursor,
 // a provider's activity report and an open wait are separate facts.
-import { providerName } from "./agents.js?v=95";
-import { sender } from "./turns.js?v=95";
+import { providerName } from "./agents.js?v=96";
+import { sender } from "./turns.js?v=96";
 
 const count = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 const alike = (a, b) => a.toLowerCase() === b.toLowerCase();
@@ -59,7 +59,9 @@ export function unread(r, m, when) {
 // The owner snapshot keeps messages in room order, even when timestamps tie.
 // The first post by or to each member, looking backwards, settles its status.
 // Never infer a recipient from @text or use the owner's read position.
-const SHOW_FOR = 15 * 60_000, PICKED_UP_FOR = 30_000, BUSY_FOR = 2 * 60_000;
+export const addressedIds = post => Array.isArray(post.recipient_ids) ? post.recipient_ids
+  : post.recipient_id ? [post.recipient_id] : [];
+const SHOW_FOR = 15 * 60_000, PICKED_UP_FOR = 30_000;
 export function memberActivity(r, machines, now = Date.now()) {
   const joined = new Map((r.members || []).filter(m => m.state === "joined").map(m => [m.id, m]));
   const activity = new Map(), newer = new Set();
@@ -67,32 +69,32 @@ export function memberActivity(r, machines, now = Date.now()) {
     const post = r.messages[i];
     newer.add(post.id);
     if (post.author_kind === "member") joined.delete(post.author_id);
-    const m = joined.get(post.recipient_id);
-    if (!m || post.author_kind !== "owner") continue;
-    joined.delete(m.id);
+    if (post.author_kind !== "owner") continue;
     const at = Date.parse(post.at), end = at + SHOW_FOR;
-    // A phone's clock can lag the server slightly.
-    if (!Number.isFinite(at) || at > now + 30_000 || now >= end) continue;
+    for (const id of addressedIds(post)) {
+      const m = joined.get(id);
+      if (!m) continue;
+      joined.delete(id);
+      // A phone's clock can lag the server slightly.
+      if (!Number.isFinite(at) || at > now + 30_000 || now >= end) continue;
+      activity.set(id, delivery(m, at, end));
+    }
+  }
+  return activity;
+
+  function delivery(m, at, end) {
     const picked = m.read_id && newer.has(m.read_id);
     const host = m.attachment && machines.find(h => h.name === m.attachment.machine);
-    const conversation = host && !host.error && host.reported !== false && m.attachment.id &&
-      host.conversations?.find(c => c.id === m.attachment.id && c.provider === m.kind);
-    // Providers timestamp their reports in whole seconds. A session can already
-    // be busy with a different task when the message is sent.
-    const updated = Number.isInteger(conversation?.updated) ? conversation.updated * 1000 : NaN;
+    // A provider may report busy while listening for more posts or doing
+    // unrelated work. Only managed turns have a run tied to this request.
     let state = "sent", until = end;
     if (m.attachment && !host) state = "offline";
-    else if (picked && conversation?.status === "busy" && updated >= Math.floor(at / 1000) * 1000
-        && updated <= now && now < updated + BUSY_FOR) {
-      state = "working";
-      until = Math.min(end, updated + BUSY_FOR);
-    } else if (picked && now < at + PICKED_UP_FOR) {
+    else if (picked && now < at + PICKED_UP_FOR) {
       state = "reading";
       until = at + PICKED_UP_FOR;
     } else if (picked) state = "waiting";
-    activity.set(m.id, { name: m.name, state, until });
+    return { name: m.name, state, until };
   }
-  return activity;
 }
 
 // The foreground wait a joined session has open: { state, text }. It says what

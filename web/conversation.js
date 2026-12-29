@@ -2,11 +2,11 @@
 // folding, previews of linked messages, the message menu, and where the reader
 // is. A message already on screen is never rebuilt for unrelated news, so a
 // selection, focus or an open fold survives. It shows messages. It never sends.
-import { accent, portrait, tone } from "./identity.js?v=95";
-import { button, el, node, same } from "./dom.js?v=95";
-import { copyText, isUuid, linkTo, roomLink } from "./links.js?v=95";
-import { sessionMark } from "./members.js?v=95";
-import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=95";
+import { accent, portrait, tone } from "./identity.js?v=96";
+import { button, el, node, same } from "./dom.js?v=96";
+import { copyText, isUuid, linkTo, roomLink } from "./links.js?v=96";
+import { sessionMark } from "./members.js?v=96";
+import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=96";
 
 const LONG_CHARS = 1600, LONG_LINES = 20, GAP = 5 * 60000, NEAR = 64;
 
@@ -31,7 +31,7 @@ export function byline(m, r) {
     const agent = member && (member.icon || member.color) ? { ...member, provider: member.kind } : null;
     return { agent, session, label: m.author, tag: member ? "session" : "removed session" };
   }
-  if (self && m.recipient_id) return { self, label: "You", tag: "" };
+  if (self && (m.recipient_id || m.recipient_ids?.length)) return { self, label: "You", tag: "" };
   return { agent, self, tag: self && m.author_kind && !m.agent_id ? "note" : "", label: self && agent ? "You → @" + agent.name
     : self && m.agent_id ? "You → removed agent" : !self && !agent ? m.author + " (removed)" : m.author };
 }
@@ -125,7 +125,7 @@ export function createConversation(ctx) {
     if (m.id) item.dataset.message = m.id;
     item.tabIndex = -1;
     item.classList.toggle("joined", joined);
-    item.classList.toggle("mine", self);
+    item.classList.toggle("mine", Boolean(self));
     const replyByAgent = !self && !session;
     if (agent && !self) {
       item.classList.add("agent-reply");
@@ -238,7 +238,7 @@ export function createConversation(ctx) {
         return line;
       } });
       const joined = !!last && !starts && today === day && same(sender(last), sender(m)) && last.author === m.author
-        && last.agent_id === m.agent_id && last.recipient_id === m.recipient_id
+        && last.agent_id === m.agent_id && last.recipient_id === m.recipient_id && same(last.recipient_ids, m.recipient_ids)
         && Math.abs(date(m) - date(last)) < GAP;
       const key = m.id || "at " + i, old = rows.get(key);
       const targets = old?.text === m.text ? old.targets : messageLinks((sender(m).kind === "owner" && splitQuote(m.text)?.text) || m.text);

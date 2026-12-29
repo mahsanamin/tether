@@ -52,6 +52,7 @@ INACTIVE = ("idle", "stopped", "offline", "error")
 PERMISSIONS = ("read-only", "workspace-write")
 AGENT_CONTROLS = ("room_agent_pause", "room_agent_resume", "room_agent_permission")
 FEATURES = (
+    "room_send_many",
     *RECORD_ACTIONS,
     *AGENT_CONTROLS,
     "room_agent_add_terminal",
@@ -75,6 +76,7 @@ ACTIONS = (
     "room_agent_start",
     "room_agent_stop",
     "room_send",
+    "room_send_many",
     "room_answer",
 )
 HISTORY = 100
@@ -684,8 +686,14 @@ class Rooms:
         agent["paused"] = pause
 
     def _change(
-        self, kind: str, data: Data, ack: Data, actor: str = ""
-    ) -> tuple[Data, Dispatch | None]:
+        self,
+        kind: str,
+        data: Data,
+        ack: Data,
+        actor: str = "",
+        *,
+        allow_members: bool = False,
+    ) -> tuple[Data, Dispatch | list[Dispatch] | None]:
         if kind not in ACTIONS:
             raise Invalid("Unknown room request")
         if kind == "room_create":
@@ -732,6 +740,8 @@ class Rooms:
             ack["member_id"] = data["member_id"]
             ack["code"] = data["code"]
             return room, None
+        if kind == "room_send_many":
+            return room, self._group(room, data, ack, allow_members)
         if kind == "room_member_message":
             text = session_chat.message(room, data)
             ack["member_id"] = data["member_id"]
@@ -831,24 +841,35 @@ class Rooms:
                     P.frame("room_cancel", dict(agent_id=aid, run_id=run.id)),
                 )
             return room, None
-        if agent["paused"]:
-            raise Invalid("Resume the agent first.", "agent_paused")
-        if agent["state"] == "unconfirmed":
-            raise Invalid(UNCONFIRMED)
-        if run:
-            raise Invalid("Agent is busy")
-        ws = self._socket(agent)
         if kind == "room_agent_start":
+            self._available(agent)
             self._require_inactive(agent)
             agent.update(state="idle", error=None, session=None)
             return room, None
         if kind not in ("room_send", "room_answer"):
             raise Invalid("Unknown room request")
+        dispatch = self._turn(room, agent, data, answer=kind == "room_answer")
+        append(room, agent, "You", data["text"])
+        return room, dispatch
+
+    def _available(self, agent: Data) -> WebSocket:
+        if agent["paused"]:
+            raise Invalid("Resume the agent first.", "agent_paused")
+        if agent["state"] == "unconfirmed":
+            raise Invalid(UNCONFIRMED)
+        if agent["id"] in self.runs:
+            raise Invalid("Agent is busy")
+        return self._socket(agent)
+
+    def _turn(
+        self, room: Data, agent: Data, data: Data, *, answer: bool = False
+    ) -> Dispatch:
+        ws = self._available(agent)
         if agent["state"] == "stopped":
             raise Invalid("Start the agent first")
         if agent["state"] != "question" and not self._inactive(agent):
             raise Invalid("Agent is busy")
-        if kind == "room_answer":
+        if answer:
             if agent["state"] != "question" or field(
                 data, "question_id", 36
             ) != agent.get("question_id"):
@@ -865,16 +886,52 @@ class Rooms:
             payload["agent_tab"] = self.tabs.target(agent)
         payload.update(
             room_id=room["id"],
-            agent_id=aid,
+            agent_id=agent["id"],
             run_id=str(uuid4()),
             text=text,
             context=context_for(agent, room["messages"]),
         )
-        append(room, agent, "You", text)
         agent.update(
             state="working", session=None, error=None, question=None, question_id=None
         )
-        return room, (ws, P.frame("room_run", payload))
+        return ws, P.frame("room_run", payload)
+
+    def _group(
+        self, room: Data, data: Data, ack: Data, allow_members: bool
+    ) -> list[Dispatch]:
+        """Validate every explicit ID on the staged room before recording a post."""
+        ids = data.get("recipient_ids")
+        recipients = {a["id"]: a for a in room["agents"]}
+        if allow_members:
+            recipients.update(
+                (m["id"], m) for m in room["members"] if m["state"] == "joined"
+            )
+        if (
+            data.keys() != {"room_id", "request_id", "recipient_ids", "text"}
+            or not isinstance(ids, list)
+            or len(ids) < 2
+            or not all(members.uuid_string(i) for i in ids)
+            or len(set(ids)) != len(ids)
+        ):
+            raise Invalid("Choose at least two distinct recipients.", "invalid_request")
+        if any(i not in recipients for i in ids):
+            raise Invalid(
+                "A recipient is no longer available. Check the names.", "stale_request"
+            )
+        prefix = " ".join("@" + recipients[i]["name"] for i in ids)
+        text = members.plain_text(prefix + " " + members.plain_text(data["text"]))
+        runs = []
+        for target in ids:
+            if members.member_in(room, target):
+                continue
+            agent = recipients[target]
+            try:
+                runs.append(self._turn(room, agent, data))
+            except Invalid as exc:
+                raise Invalid(f"@{agent['name']}: {exc}", exc.code) from exc
+        ack.update(message_id=append(room, None, "You", text), recipient_ids=ids)
+        room["messages"][-1]["recipient_ids"] = ids
+        return runs
 
     async def ui_message(self, ws: WebSocket, kind: str, data: Data) -> None:
         async with defer_member_closes() as closing, self.lock:
@@ -899,7 +956,11 @@ class Rooms:
                 error = dict(request_id="", message="Invalid request_id")
                 await self._send(ws, P.frame("room_error", error))
                 return
-            if action and action != "room_note" and not self.members_enabled(ws):
+            if (
+                action
+                and action not in ("room_note", "room_send_many")
+                and not self.members_enabled(ws)
+            ):
                 error = dict(
                     request_id=rid,
                     message="Configure an owner token or Tailscale Serve login first.",
@@ -923,7 +984,13 @@ class Rooms:
                 if kind == "room_session_confirm":
                     current = find(self.rooms, data.get("room_id"), "room")
                     key = await session_chat.confirm(self, ws, current, data)
-                room, dispatch = self._change(kind, data, ack, session_chat.login(ws))
+                room, dispatch = self._change(
+                    kind,
+                    data,
+                    ack,
+                    session_chat.login(ws),
+                    allow_members=self.members_enabled(ws),
+                )
                 reply = (
                     await self._dispatch(room, ack, dispatch)
                     if dispatch
@@ -980,45 +1047,92 @@ class Rooms:
             finally:
                 await self._publish()
 
-    async def _dispatch(self, room: Data, ack: Data, dispatch: Dispatch) -> Data:
-        # Reserve before network I/O. A crash between send and commit must
-        # never cause a retried UI request to launch a second run.
-        ws, frame = dispatch
-        is_run = frame["type"] == "room_run"
-        uncertain = P.frame(
-            "room_error",
-            dict(**ack, message=UNCONFIRMED if is_run else "Cancellation unconfirmed"),
-        )
-        aid = ack["agent_id"]
-        agent = find(room["agents"], aid, "agent")
-        machine = self.hub.term.machines.get(agent["machine"])
-        if not machine or machine.ws is not ws:
-            raise Invalid("Machine disconnected")
-        if is_run:
-            self._socket(agent)
-            # The transport cannot tell us whether the other end received a
-            # failed write. Persist the prompt and block before sending, so
-            # even a process crash cannot turn this into an automatic retry.
-            agent.update(state="unconfirmed", error=UNCONFIRMED)
-            uncertain["payload"]["code"] = "run_unconfirmed"
-        await self._save(room if is_run else None, uncertain)
-        try:
-            async with asyncio.timeout(DISPATCH_TIMEOUT):
-                await ws.send_text(json.dumps(frame))
-        except Exception as exc:
-            if not is_run:
+    async def _dispatch(
+        self, room: Data, ack: Data, dispatch: Dispatch | list[Dispatch]
+    ) -> Data:
+        if not isinstance(dispatch, list) and dispatch[1]["type"] == "room_cancel":
+            ws, frame = dispatch
+            agent = find(room["agents"], ack["agent_id"], "agent")
+            machine = self.hub.term.machines.get(agent["machine"])
+            if not machine or machine.ws is not ws:
+                raise Invalid("Machine disconnected")
+            await self._save(
+                None,
+                P.frame("room_error", dict(**ack, message="Cancellation unconfirmed")),
+            )
+            try:
+                async with asyncio.timeout(DISPATCH_TIMEOUT):
+                    await ws.send_text(json.dumps(frame))
+            except Exception as exc:
                 raise Invalid("Cancellation unconfirmed") from exc
-            self.runs[aid] = Run(ws, frame["payload"]["run_id"], room["id"])
-            return uncertain
-        current = self.hub.term.machines.get(agent["machine"])
-        if not current or current.ws is not ws:
-            if is_run:
-                return uncertain
-            raise Invalid("Machine disconnected")
-        if is_run:
-            agent.update(state="working", error=None)
-            self.runs[aid] = Run(ws, frame["payload"]["run_id"], room["id"])
-        return P.frame("room_ack", ack)
+            current = self.hub.term.machines.get(agent["machine"])
+            if not current or current.ws is not ws:
+                raise Invalid("Machine disconnected")
+            return P.frame("room_ack", ack)
+
+        # Reserve the entire selection and one receipt before the first write.
+        # A retry after partial delivery must never repeat a successful turn.
+        grouped = isinstance(dispatch, list)
+        turns = dispatch if grouped else [dispatch]
+        agents = {a["id"]: a for a in room["agents"]}
+        for ws, frame in turns:
+            agent = agents[frame["payload"]["agent_id"]]
+            if self._socket(agent) is not ws:
+                raise Invalid("Machine disconnected")
+            agent.update(state="unconfirmed", error=UNCONFIRMED)
+        uncertain = P.frame(
+            "room_error", dict(**ack, message=UNCONFIRMED, code="run_unconfirmed")
+        )
+        if grouped:
+            uncertain["payload"]["uncertain_ids"] = [
+                f["payload"]["agent_id"] for _, f in turns
+            ]
+        await self._save(
+            room, dict(uncertain, _action="room_send_many") if grouped else uncertain
+        )
+        # Independent connections can progress together. Serialize each socket's
+        # writes within a single deadline so a slow connector cannot hold the room.
+        batches: dict[WebSocket, list[Data]] = {}
+        for ws, frame in turns:
+            batches.setdefault(ws, []).append(frame)
+
+        async def deliver(ws: WebSocket, frames: list[Data]) -> None:
+            async with asyncio.timeout(DISPATCH_TIMEOUT):
+                for frame in frames:
+                    payload = frame["payload"]
+                    aid = payload["agent_id"]
+                    agent = agents[aid]
+                    current = self.hub.term.machines.get(agent["machine"])
+                    if not current or current.ws is not ws:
+                        continue
+                    self.runs[aid] = Run(ws, payload["run_id"], room["id"])
+                    try:
+                        await ws.send_text(json.dumps(frame))
+                    except Exception:
+                        continue
+                    current = self.hub.term.machines.get(agent["machine"])
+                    if current and current.ws is ws:
+                        agent.update(state="working", error=None)
+
+        async def bounded(ws: WebSocket, frames: list[Data]) -> None:
+            try:
+                await deliver(ws, frames)
+            except TimeoutError:
+                pass
+
+        async with asyncio.TaskGroup() as tasks:
+            for ws, frames in batches.items():
+                tasks.create_task(bounded(ws, frames))
+        failed = [
+            f["payload"]["agent_id"]
+            for _, f in turns
+            if agents[f["payload"]["agent_id"]]["state"] == "unconfirmed"
+        ]
+        if not failed:
+            return P.frame("room_ack", ack)
+        if grouped:
+            uncertain["payload"]["uncertain_ids"] = failed
+        return uncertain
 
     async def event(self, ws: WebSocket, payload: Data) -> None:
         if not isinstance(payload, dict):

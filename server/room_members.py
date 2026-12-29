@@ -80,7 +80,7 @@ def uuid_string(value: Any, *, legacy: bool = False) -> str:
 def owner_action(kind: str, data: Data) -> str | None:
     if kind == "room_create" and "member" in data:
         return "room_create_member"
-    if kind == "room_note" or kind in OWNER_ACTIONS:
+    if kind in ("room_note", "room_send_many") or kind in OWNER_ACTIONS:
         return kind
     return None
 
@@ -299,6 +299,23 @@ async def owner_retry(
             or "terminal_agent_id" in member
             or data != ack
             or any(member.get(k) != ack[k] for k in APPEARANCE if k in ack)
+        ):
+            raise stale
+    elif action == "room_send_many":
+        ids = ack["recipient_ids"]
+        targets = {item["id"]: item for item in room["agents"] + room["members"]}
+        if (
+            data.get("recipient_ids") != ids
+            or not all(i in targets for i in ids)
+            or not isinstance(data.get("text"), str)
+        ):
+            raise stale
+        text = " ".join("@" + targets[i]["name"] for i in ids) + " " + data["text"]
+        if not any(
+            m["id"] == ack["message_id"]
+            and m["text"] == text
+            and m.get("recipient_ids") == ids
+            for m in room["messages"]
         ):
             raise stale
     elif action in ("room_note", "room_member_message"):

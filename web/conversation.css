@@ -104,10 +104,10 @@
 .activity-wave i:nth-child(4) {animation-delay:-1.74s;transform:scaleY(.55)}
 .activity-wave i:nth-child(5) {animation-delay:-1.58s}
 .activity-wave[data-state=working] i {animation-duration:1.36s}
-.activity-wave[data-state=reading] i {animation-duration:1.78s}
+.activity-wave:not([data-state=working],[data-state=sending]) {width:7px;height:7px;border-radius:50%;background:currentColor}
+.activity-wave:not([data-state=working],[data-state=sending]) i {display:none;animation:none}
 .activity-item[data-state=offline] {background:transparent}
 .activity-item[data-state=offline] :is(strong,.activity-wave) {color:inherit}
-.activity-wave[data-state=offline] i {animation:none}
 @keyframes activity-wave {
   0%,56%,100% {transform:scaleY(.22);opacity:.55}
   19% {transform:scaleY(.95);opacity:1}

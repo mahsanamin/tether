@@ -72,6 +72,10 @@
 #mention-list .mention[aria-selected=true] {background:var(--accent-soft);color:var(--accent-strong)}
 #mention-list .mention[aria-disabled=true] {opacity:.55;cursor:default}
 #recipient-chips {display:none}
+#selected-recipients:not([hidden]) {display:flex;align-items:center;flex-wrap:wrap;gap:6px;max-height:25dvh;overflow:auto;margin-bottom:8px;color:var(--muted);font-size:14px}
+#workspace #selected-recipients button {display:flex;align-items:center;gap:7px;min-height:36px;padding:5px 10px;border-radius:18px;color:var(--tone);background:color-mix(in srgb,var(--tone) 9%,var(--surface));border-color:color-mix(in srgb,var(--tone) 45%,transparent);overflow-wrap:anywhere}
+#workspace #selected-recipients button:hover {border-color:var(--tone)}
+#selected-recipients button span {font-size:18px;line-height:1}
 #draft-note {font-size:12px}
 .room-page {width:min(800px,100%);margin:0 auto;padding:36px 22px;overflow:auto}
 .room-page h3 {margin-top:32px}
