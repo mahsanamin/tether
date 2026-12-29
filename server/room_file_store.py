@@ -232,7 +232,13 @@ def owner_messages(room: Data, store: Store | None) -> list[Data]:
             item = item.copy()
             files = item.pop("attachments")
             if store:
-                item["attachments"] = [store.public(room["id"], f) for f in files]
+                for file in files:
+                    view = store.public(room["id"], file)
+                    if "source_url" in file:
+                        view["source_url"] = file["source_url"]
+                        item.setdefault("artifacts", []).append(view)
+                    else:
+                        item.setdefault("attachments", []).append(view)
             elif not item["text"]:
                 item["text"] = "[Attachment]"
         messages.append(item)

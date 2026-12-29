@@ -97,7 +97,8 @@ async def confirmation(request: Request) -> str:
 class _Parts:
     """Keep only the bounded fields and files. No provisional handles or paths."""
 
-    def __init__(self, policy: dict[str, int]) -> None:
+    def __init__(self, policy: dict[str, int], *, linked: bool = False) -> None:
+        self.linked = linked
         self.policy = policy
         self.total = 0
         self.complete = False
@@ -138,11 +139,15 @@ class _Parts:
                 )
             )
         elif (
-            self.field not in ("request_id", "text")
+            self.field not in ("request_id", "source_url" if self.linked else "text")
             or self.field in self.fields
             or b"filename" in options
         ):
-            raise Invalid("Send one request_id, optional text and files.")
+            raise Invalid(
+                "Send one request_id, source_url and file."
+                if self.linked
+                else "Send one request_id, optional text and files."
+            )
         self.headers.clear()
 
     def part_data(self, data: bytes, start: int, end: int) -> None:
@@ -174,8 +179,21 @@ class _Parts:
         stored = 0
         for raw, claimed, data in self.files:
             try:
-                name = safe_name(raw)
-                mime = media_type(name, claimed, data)
+                if self.linked and raw.lower().endswith(".apk"):
+                    # Only an explicitly linked Android build may use this suffix.
+                    # Never open the package. It is always download only.
+                    if not re.fullmatch(
+                        r"[A-Za-z0-9][A-Za-z0-9._-]{0,115}\.apk", raw, re.I | re.ASCII
+                    ) or not data.startswith(b"PK\x03\x04"):
+                        raise InvalidFile(
+                            "Choose an Android package with a plain name."
+                        )
+                    if safe_name(raw, linked_apk=True) != raw:
+                        raise InvalidFile("Choose a plain filename for the package.")
+                    name, mime = raw, "application/octet-stream"
+                else:
+                    name = safe_name(raw)
+                    mime = media_type(name, claimed, data)
             except InvalidFile as exc:
                 raise Invalid(str(exc), "invalid_file") from exc
             digest = hashlib.sha256(data).hexdigest()
@@ -205,7 +223,8 @@ async def note(
     boundary = options.get(b"boundary", b"")
     if mime != b"multipart/form-data" or not re.fullmatch(rb"[!-~]{1,70}", boundary):
         raise Invalid("Send files using multipart form data.")
-    parts = _Parts(policy)
+    linked = "message_id" in request.path_params
+    parts = _Parts(policy, linked=linked)
     parser = MultipartParser(
         boundary,
         {
@@ -226,6 +245,11 @@ async def note(
     if not parts.complete or not parts.files:
         raise Invalid("Send at least one file and finish the upload.")
     rid = _request_id(parts.fields.get("request_id"))
+    if linked:
+        source = parts.fields.get("source_url", "")
+        if len(parts.files) != 1 or not source or len(source) > 2048:
+            raise Invalid("Send one source_url and one matching file.")
+        return rid, source, await asyncio.to_thread(parts.validate)
     text = parts.fields.get("text", "")
     if text:
         members.plain_text(text)

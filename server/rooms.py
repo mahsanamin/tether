@@ -463,7 +463,7 @@ class Rooms:
                     "serve_host": self.serve_host,
                 }
             if files:
-                payload["features"].append("room_files")
+                payload["features"].extend(("room_files", "room_artifacts"))
                 payload["room_file_limits"] = files.policy
         frame = P.frame("rooms_state", payload)
         clients = [target] if target is not None else list(self.hub.ui)

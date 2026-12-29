@@ -859,6 +859,27 @@ shown in their `xn--` form. Links with a login, other schemes and malformed
 links stay plain text. An `mdnest://` address is shown in full for you to
 select and copy, because Tether does not know which site serves it.
 
+### Download a build or view screenshots
+
+When an agent or joined session shares a direct HTTPS link to an Android
+build (`.apk` or `.aab`), look in **Work → Overview** or **Outcomes**. This
+also works for earlier messages the room still has. Select the link to
+open the original site or **See message** to go back to the conversation.
+
+If an owner has added a copy, choose **Download** in the message or in
+Work to save the build from Tether. Select a screenshot below the message
+to view it full size and download it. **Show more** reveals folded text
+and the original links. The links stay usable after a copy expires.
+
+To add copies in an open room, use **⋯ → Attach matching files** on the
+agent or session message. Choose the local APK or screenshots. Tether
+uploads each match as soon as you choose it. The filename must match
+exactly one missing link. Two different links with the same filename
+cannot be matched. This leaves the original text and your draft alone.
+The action requires [owner sign-in and a server that supports linked files](room-files.md#share-a-copy-of-a-linked-build-or-screenshot).
+
+### Reply and follow new messages
+
 **Replies.** **Reply** puts a quote above the message box. Your draft and
 the recipient stay as they are, so check **To @name** before sending. Names
 inside the quote never choose who gets the message. Open **What is added
@@ -943,7 +964,8 @@ label in the middle of a line, in a quote or in code. A line directly under a
 quoted one still belongs to the quote, so leave an empty line first.
 
 - **Outcomes** groups current reports, reports that disagree and discarded results separately. A report is what one writer said. Tether does not check it, change your details or tell anyone.
-- **Links** includes your saved source and links. It also lists web links, room links and `mdnest://` addresses from messages. Addresses in reported results stay with those results under **Outcomes**. A link alone is never treated as a result.
+- **Links** includes your saved source and links. It also lists web links, room links and `mdnest://` addresses from messages. Addresses in labeled reports stay under **Outcomes**.
+- A plain or Markdown [Android build link](#download-a-build-or-view-screenshots) from an agent or joined session appears in both **Links** and **Outcomes** without a label. Your own messages, quoted text and code never add a build automatically. Other links still need a label to count as results.
 - **History** keeps every report and mention of the same thing, including repeats, corrections and results reported again after a discard. Only a writer's own newer report replaces their earlier one at the top. If someone else disagrees, both stay in view. Two sessions with the same name are told apart by ID.
 - Pages of one pull request on `https://github.com` are grouped, and so are links to one `/browse/KEY-123` ticket on the same site. Each entry keeps its own address. Plain results are grouped when their words match, except for capitals, spacing, code marks and bold.
 - A labeled web link shows the site it opens. The full list also shows the address. A link with a login, or another scheme, stays text.

@@ -115,6 +115,10 @@ On a direct connector, `--allow-new-tabs` enables [**Tabs → New tab**](docs/ro
 - **To a room.** With owner authentication, choose **Attach** and add a
   [room note](docs/rooms.md#add-files-to-a-note). The files stay on Tether
   for signed-in readers. Agents can see the note text, but don't get the files.
+- **With a build.** Android build links from agents and joined sessions
+  appear in **Work → Outcomes**. Choose **⋯ → Attach matching files** on
+  the message to [share a local APK or screenshots](docs/room-files.md#share-a-copy-of-a-linked-build-or-screenshot).
+  You can then download the APK from Work or chat and open images inline.
 
 ## Add another computer
 

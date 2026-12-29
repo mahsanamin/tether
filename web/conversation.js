@@ -2,11 +2,11 @@
 // folding, previews of linked messages, the message menu, and where the reader
 // is. A message already on screen is never rebuilt for unrelated news, so a
 // selection, focus or an open fold survives. It shows messages. It never sends.
-import { accent, portrait, tone } from "./identity.js?v=94";
-import { button, el, node, same } from "./dom.js?v=94";
-import { copyText, isUuid, linkTo, roomLink } from "./links.js?v=94";
-import { sessionMark } from "./members.js?v=94";
-import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=94";
+import { accent, portrait, tone } from "./identity.js?v=95";
+import { button, el, node, same } from "./dom.js?v=95";
+import { copyText, isUuid, linkTo, roomLink } from "./links.js?v=95";
+import { sessionMark } from "./members.js?v=95";
+import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=95";
 
 const LONG_CHARS = 1600, LONG_LINES = 20, GAP = 5 * 60000, NEAR = 64;
 
@@ -171,7 +171,12 @@ export function createConversation(ctx) {
       item.append(head);
     } else item.append(by, tools);
     item.append(content);
-    if (text.length > LONG_CHARS || text.split("\n", LONG_LINES + 1).length > LONG_LINES) {
+    const files = ctx.files?.list(m, r);
+    // Several standalone image links can take screens of space on a phone.
+    // Keep their original text in the fold and the controls outside it.
+    const gallery = files?.querySelector(".file-gallery");
+    if (text.length > LONG_CHARS || text.split("\n", LONG_LINES + 1).length > LONG_LINES
+      || gallery?.childElementCount >= 4 && (text.length > 400 || text.split("\n", 7).length > 6)) {
       item.append(button("Show more", () => {
         const full = !open.has(key), top = offset(item);
         if (full) open.add(key);
@@ -191,7 +196,6 @@ export function createConversation(ctx) {
         fold(item, key);
       });
     }
-    const files = ctx.files?.list(m, r);
     if (files) item.append(files);
     for (const p of links) item.append(card(p, room.id));
     item.oncontextmenu = e => {
@@ -241,7 +245,7 @@ export function createConversation(ctx) {
       const links = targets.map(preview), named = old?.text === m.text ? old.named : /#room=/i.test(m.text);
       const { label: by, tag, agent } = byline(m, r);
       list.push({ key, text: m.text, targets, named,
-        sig: JSON.stringify([by, tag, agent && [agent.icon, tone(agent)], m.at, joined, links.map(p => p.key), named && titles(m.text), m.attachments]),
+        sig: JSON.stringify([by, tag, agent && [agent.icon, tone(agent)], m.at, joined, links.map(p => p.key), named && titles(m.text), m.attachments, m.artifacts]),
         make: () => build(m, key, r, joined, links) });
       last = m;
       day = today;
@@ -351,7 +355,8 @@ export function createConversation(ctx) {
   function show(id) {
     const item = find(id);
     if (!item || !history.clientHeight) return false;
-    open.add(id);
+    // Jump straight to the previews when the message lists many image URLs.
+    if (!item.querySelector(".file-gallery")) open.add(id);
     fold(item, id);
     linked = id;
     mark();
@@ -488,6 +493,7 @@ export function createConversation(ctx) {
       ...(m.text ? [act("text", "Copy text", () => copy(m.text, "Text copied"))] : []),
       ...(ctx.usable(m) ? [act("collect", ctx.picked().has(m.id) ? "Remove from reply draft" : "Add to reply draft", () => ctx.collect(m))] : [])];
     if (ctx.canReply(room)) items.push(act("reply", "Reply", () => ctx.reply(m)));
+    if (ctx.files?.canAttach(room.id, m.id)) items.push(act("artifacts", "Attach matching files", () => ctx.files.attach(room.id, m.id)));
     if (ctx.canInvite(room)) items.push(act("invite", "Invite a session from here", () => ctx.invite(m)));
     const head = node("div", [authorOf(m), stamp(m)].filter(Boolean).join(" · "), "menu-head");
     head.setAttribute("aria-hidden", "true");

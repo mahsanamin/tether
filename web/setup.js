@@ -1,10 +1,10 @@
 // New room: what it is for, where it works, who joins, and a review of what
 // will be saved. Selecting or reviewing a session never sends an invitation.
-import { providerName } from "./agents.js?v=94";
-import { el, linkProblem, node, options } from "./dom.js?v=94";
-import { colorLabel } from "./identity.js?v=94";
-import { tabAlias } from "./invites.js?v=94";
-import { createSessionCatalog } from "./session-catalog.js?v=94";
+import { providerName } from "./agents.js?v=95";
+import { el, linkProblem, node, options } from "./dom.js?v=95";
+import { colorLabel } from "./identity.js?v=95";
+import { tabAlias } from "./invites.js?v=95";
+import { createSessionCatalog } from "./session-catalog.js?v=95";
 
 export const PURPOSES = { general: "Room", task: "Task", research: "Research", live: "Running session" };
 export const briefName = purpose => ({ task: "Task", research: "Question" }[purpose] || "Brief");

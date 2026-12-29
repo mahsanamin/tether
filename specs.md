@@ -393,6 +393,14 @@ can preview, download or remove files. See the [room file protocol](docs/room-fi
 for the request fields, retry rules and visibility of each message.
 Posting a file sends no turn, task or terminal input.
 
+With `room_artifacts`, the owner may also supply one local file for a
+matching HTTPS link in an agent or joined session message. The relay
+never fetches a link. It stores the file with that message under the
+existing file policy and returns its descriptor and `source_url` only
+in the owner snapshot's `artifacts` list. Linked APKs are download only.
+Work can show a direct Android build link as a reported outcome without
+modifying the saved plan or sending anything to the agent.
+
 The following message, media and routine examples describe legacy mode.
 
 ### Envelope

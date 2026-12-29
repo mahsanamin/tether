@@ -49,12 +49,15 @@ class InvalidFile(ValueError):
     """A file refused by the shared policy, with a public explanation."""
 
 
-def safe_name(name: str) -> str:
+def safe_name(name: str, *, linked_apk: bool = False) -> str:
     """Bound the basename, preserving its suffix. Never accept a path or stream."""
     name = unicodedata.normalize("NFKC", name).strip().rstrip(". ")
     if not name or re.search(r"[/\\:\x00-\x1f\x7f]", name):
         raise InvalidFile("Choose a file with a plain filename.")
-    if any(part.strip().lower() in BLOCKED for part in name.split(".")[1:]):
+    parts = name.split(".")[1:]
+    if linked_apk and name.lower().endswith(".apk"):
+        parts = parts[:-1]
+    if any(part.strip().lower() in BLOCKED for part in parts):
         raise InvalidFile("Scripts, active files and executables are blocked.")
     name = re.sub(r"[^A-Za-z0-9._ -]", "_", name).lstrip(". ")
     if re.match(r"^(con|prn|aux|nul|com\d|lpt\d) *(\.|$)", name, re.I):
@@ -65,7 +68,8 @@ def safe_name(name: str) -> str:
             name = stem[: 119 - len(suffix)].rstrip(". ") + dot + suffix
         else:
             name = name[:120].rstrip(". ")
-    if not name or name.rpartition(".")[2].lower() in BLOCKED:
+    suffix = name.rpartition(".")[2].lower()
+    if not name or (suffix in BLOCKED and not (linked_apk and suffix == "apk")):
         raise InvalidFile("Choose a different file type.")
     return name
 
