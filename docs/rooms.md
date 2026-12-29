@@ -610,16 +610,16 @@ An invitation expires after 15 minutes. If delivery is unconfirmed, check
 the original session before revoking the invitation and trying again.
 
 After **Joined**, choose **Message**, pick the session beside **Send** or
-start with its @name. Everyone who can read the message sees this post and
+start with its @name. You can [address several recipients](#address-a-room-message)
+in the same post. Everyone who can read the message sees this post and
 the session's reply. **Add note** still writes an ordinary note.
 
 Above the message box, each session you message has its own status.
 **Sending** changes to **Sent** when Tether saves the post. **Picked up**
-means the session's tools fetched it. **Working** means the provider also
-reported activity in that conversation since you sent the message. The
-session could be doing other work. An open wait alone never shows as work.
-
-After pickup, **Awaiting reply** means there's no recent busy report.
+means the session's tools fetched it. After 30 seconds from sending,
+a fetched message without a reply shows **Awaiting reply**. A joined
+session can be listening for mentions or busy on another task.
+**Working** and its animation are reserved for managed agent turns.
 **Machine offline** means the session's computer disconnected from Tether.
 You can still post to the room. Refreshing restores the status of recent
 unanswered messages. The indicator clears when that session posts, leaves
@@ -800,6 +800,33 @@ This does not show how much of your account's quota is left.
 
 ## Read and reply in a room
 
+### Address a room message
+
+Type @ and pick a name, or choose **To @name** beside **Send**. On a phone
+you can also tap a name above the message box.
+
+To reach more than one recipient, start with their @names separated by
+spaces or line breaks. For example, `@MainSession @reviewer Check the cart
+with @builder` addresses **@MainSession** and **@reviewer**. Later names
+like **@builder** stay in the text. You can mix joined sessions and managed
+agents in either order. Repeating a name addresses it once. When a session
+and its terminal shortcut share a name, the message goes to the joined session.
+
+Check the names beside **To** before you send. In a group, select the **×**
+beside a name to remove it. **Change** replaces the group with one recipient. **Send** posts
+one message in the room. The same recipients stay selected for your next
+message. To choose a different group, type the new names at the start.
+Reloading this tab restores the selection if everyone is still in the room.
+Unsent text stays in memory only.
+
+If a name is unknown or someone is unavailable, correct the name, remove
+it or wait until they are ready. Tether keeps the whole draft. If your
+server doesn't support multiple recipients, update Tether or choose one
+recipient. After a connection loss, check the room before retrying.
+Tether never resends a message automatically.
+
+### Message actions
+
 **Copy message** on an agent reply copies that reply exactly as written,
 including link syntax, code fences and any folded text. Grouped replies
 each have their own button. If the browser refuses, copy the selected text
@@ -881,11 +908,11 @@ The action requires [owner sign-in and a server that supports linked files](room
 ### Reply and follow new messages
 
 **Replies.** **Reply** puts a quote above the message box. Your draft and
-the recipient stay as they are, so check **To @name** before sending. Names
+the selection stay as they are, so check **To** before sending. Names
 inside the quote never choose who gets the message. Open **What is added
 below your message** to see the exact text. The quote is limited to 600
-characters, marked as untrusted text, and sent below your own words to that
-one agent. **Cancel** removes the quote and keeps your draft. Each room keeps
+characters, marked as untrusted text, and sent below your own words to
+the selected recipients. **Cancel** removes the quote and keeps your draft. Each room keeps
 its own quote in the current tab until you send or cancel it.
 
 **New messages.** A **New** line marks where unread messages start. If you
@@ -1013,7 +1040,7 @@ name starts without one.
 **Add note** keeps your text in the room without asking an agent. It works in
 a room with no agents. Starting a note with @name or @all changes nothing: a
 note never chooses or starts an agent. Only the button adds one. Enter sends
-a message to the agent shown, or starts a new line if the room has no agents.
+a message to the recipients shown, or starts a new line if the room has no recipients.
 
 Later messages to an agent can include recent notes as untrusted background,
 so keep credentials out of notes too. You can quote any message in a note.
@@ -1192,8 +1219,8 @@ that change nothing.
 - **Duplicate** on an agent card opens Add agent filled with that agent's choices, including its profile, role, icon, color setting and history start, under a new name. The pin is not copied. Write access goes back to Read only if you pick another machine, project, agent or profile. Nothing is saved until you press Add agent.
 - **Delete room** removes the room, its agents and its messages from Tether. There is no undo.
 
-If a draft was addressed to a removed agent, choose a recipient again
-before sending. Reusing the name does not redirect the draft.
+If any recipient of your draft is removed, choose who gets it again
+before sending. Reusing an agent or session name does not redirect the draft.
 
 Check the name in the confirmation before continuing. Both actions leave
 project files, terminal sessions, provider transcripts and backups alone.
@@ -1206,7 +1233,7 @@ process may still be running.
 
 ## What a turn does
 
-- Type @ in the message box and pick a managed agent or joined session, or tap **To @name** next to Send. On a phone the chips above the box do the same. Only an @name at the start chooses the recipient. Otherwise the last recipient stays selected. Reloading the same browser tab restores the recipient if still in the room. Unsent text stays in memory only. A joined session reads its mentions in the room. Each managed chat agent has its own provider session and receives up to 12 recent messages, each limited to 2,000 characters. The room retains the latest 100 messages in SQLite. Provider transcripts can last longer.
+- Each [addressed](#address-a-room-message) managed chat agent gets a turn in its own provider session. A joined session reads its mentions in the room. You can follow [each session's status](#join-room-from-a-running-session) independently. Managed agents receive up to 12 recent messages, each limited to 2,000 characters. The room retains the latest 100 messages in SQLite. Provider transcripts can last longer.
 - Read only is the default. Codex uses its sandbox without interactive approvals. Claude uses restricted file tools and adds Edit and Write for workspace write. Use separate OS accounts for stronger isolation. Keep credentials out of messages.
 - An agent can flag a question by starting its final reply with `[NEEDS_INPUT]`. The question appears in a card above the message box in its room, with a reply box and **See in chat**. **Needs input** on the agent card takes you to it. Answer it there or in [**Needs input**](needs-input.md), which lists flagged questions from open rooms and opt-in Git editor prompts. Both boxes share one draft, and either sends the same follow-up. **Dismiss** asks first, then stops the agent without an answer. It takes no new messages until you choose **Start**. If the agent has an available pinned tab or a progress view, a button on the card opens it. Ordinary questions remain in the conversation. This does not approve CLI permissions or detect arbitrary shell prompts.
 - **Stop** requests cancellation and disables new messages until **Start**. Changes already made can remain on disk. A dropped browser connection leaves a run alone. An interrupted connector run is never automatically replayed. Check the project before retrying.

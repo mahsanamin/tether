@@ -67,6 +67,7 @@ def test_two_websockets_discover_features_and_share_ssh_session(
         assert state["rooms"] == []
         assert set(state["features"]) == {
             "room_update",
+            "room_send_many",
             "room_terminal_link",
             "room_terminal_replace",
             "room_terminal_unlink",

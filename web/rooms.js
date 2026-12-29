@@ -1,43 +1,51 @@
-import { createPrompts, promptCoverage } from "./prompts.js?v=95";
-import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=95";
-import { button, el, node, uuid, visibleViewport } from "./dom.js?v=95";
-import { createConversation } from "./conversation.js?v=95";
-import { createFileCards } from "./filecards.js?v=95";
-import { createTray } from "./filetray.js?v=95";
-import { agentTab, createDock, tabTarget } from "./dock.js?v=95";
-import { offersManagement } from "./management.js?v=95";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=95";
-import { isUuid, itemLink, linkTo } from "./links.js?v=95";
-import { createQuotes } from "./quotes.js?v=95";
-import { createMembers, sessionMark } from "./members.js?v=95";
-import { memberActivity, openWait } from "./records.js?v=95";
-import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=95";
-import { createReply } from "./reply.js?v=95";
-import { createReuse } from "./reuse.js?v=95";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=95";
-import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=95";
-import { createRoomMenu } from "./roommenu.js?v=95";
-import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=95";
-import { countText } from "./files.js?v=95";
-import { excerpt, prose, sender } from "./turns.js?v=95";
-import { usageOf } from "./usage.js?v=95";
-import { createWork, roomActions } from "./work.js?v=95";
+import { createPrompts, promptCoverage } from "./prompts.js?v=96";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=96";
+import { button, el, node, same, uuid, visibleViewport } from "./dom.js?v=96";
+import { createConversation } from "./conversation.js?v=96";
+import { createFileCards } from "./filecards.js?v=96";
+import { createTray } from "./filetray.js?v=96";
+import { agentTab, createDock, tabTarget } from "./dock.js?v=96";
+import { offersManagement } from "./management.js?v=96";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=96";
+import { isUuid, itemLink, linkTo } from "./links.js?v=96";
+import { createQuotes } from "./quotes.js?v=96";
+import { createMembers, sessionMark } from "./members.js?v=96";
+import { addressedIds, memberActivity, openWait } from "./records.js?v=96";
+import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=96";
+import { createReply } from "./reply.js?v=96";
+import { createReuse } from "./reuse.js?v=96";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=96";
+import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=96";
+import { createRoomMenu } from "./roommenu.js?v=96";
+import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=96";
+import { countText } from "./files.js?v=96";
+import { excerpt, prose, sender } from "./turns.js?v=96";
+import { usageOf } from "./usage.js?v=96";
+import { createWork, roomActions } from "./work.js?v=96";
 
 const chatAgents = r => (r?.agents || []).filter(a => a.kind !== "terminal");
-const lastAddressed = (r, id) => r.messages.findLast(post => post.recipient_id === id)?.id;
+const lastAddressed = (r, id) => r.messages.findLast(post => addressedIds(post).includes(id))?.id;
 const memberLabels = { sending: "Sending", sent: "Sent", reading: "Picked up", working: "Working", waiting: "Awaiting reply", offline: "Offline" };
 
+// Only the uninterrupted run of leading @words can address a message.
+// Keep malformed words intact so an unknown address blocks the whole send.
+function addressPrefix(raw) {
+  const prefix = /^\s*@\S*(?:\s+@\S*)*/.exec(raw)?.[0];
+  return prefix ? { names: prefix.trim().split(/\s+/), body: raw.slice(prefix.length).trimStart() }
+    : { names: [], body: raw };
+}
+
 export function directed(agents, selected, raw) {
-  const input = raw.trim();
-  const mention = /^@(\S*)/.exec(input);
-  const agent = agents.find(a => mention
-    ? a.name.toLowerCase() === mention[1].toLowerCase()
-    : a.id === selected);
-  const text = input.slice(mention?.[0].length || 0).trim();
-  if (!agent) return { error: mention ? "Unknown agent. Check the name after @." : "Select an agent." };
-  if (agent.kind === "terminal") return { error: "Open @" + agent.name + " in Agents and select Enable typing there." };
-  if (!text) return { error: "Write a message." };
-  return { agent, text };
+  const { names, body } = addressPrefix(raw);
+  const targets = new Map();
+  let unknown;
+  for (const name of names) {
+    const key = name.slice(1).toLowerCase();
+    const a = agents.find(item => item.kind !== "terminal" && item.name.toLowerCase() === key);
+    if (a) targets.set(a.id, a);
+    else unknown ??= name;
+  }
+  return { to: names.length ? [...targets.values()] : selected, unknown, text: body.trim() };
 }
 
 // The partial @name being typed at the caret, or null. Only an @ at the start
@@ -62,7 +70,7 @@ export function applyMention(text, caret, name) {
 const ANNOUNCED = new Set(["room_update", "room_terminal_link", "room_terminal_replace", "room_terminal_unlink", "room_close",
   "room_reopen", "room_archive", "room_restore", "room_mark_read", "room_agent_pause", "room_agent_resume", "room_agent_permission", "room_note",
   "room_member_update", "room_member_invite", "room_member_revoke", "room_member_lead", "room_agent_request_approve", "room_agent_request_reject",
-  "room_session_invite", "room_session_confirm", "room_member_message"]);
+  "room_session_invite", "room_session_confirm", "room_member_message", "room_send_many"]);
 // All a closed or archived room accepts. The server decides on each one.
 const LIFE = new Set(["room_close", "room_reopen", "room_archive", "room_restore", "room_delete"]);
 const REVISED = new Set([...LIFE, "room_rename", "room_terminal_link", "room_terminal_replace", "room_terminal_unlink"]);
@@ -77,7 +85,7 @@ const CONFIRM = {
 export function createRooms(send, navigation, openLive, terms, token) {
   const { address: bar, navigate, showView, openSidebar } = navigation;
   const draft = el("draft"), history = el("history");
-  const sendTo = el("send-to"), list = el("mention-list"), chips = el("recipient-chips");
+  const sendTo = el("send-to"), list = el("mention-list"), chips = el("recipient-chips"), chosen = el("selected-recipients");
   const modal = el("room-modal"), form = el("room-form"), fields = form.elements;
   const prompts = createPrompts(el("git-input"), send, openLive);
   let rooms = [], machines = [], selected, view, operation, pending, failure;
@@ -116,35 +124,32 @@ export function createRooms(send, navigation, openLive, terms, token) {
   const saved = () => drafts.get(selected) || {};
   const invited = (r, id) => r?.members?.find(m => m.id === id && m.attachment && m.state === "invited");
   let attachedId;
-  // Remember only the chosen identity in this browser tab. Never persist a draft.
+  // A single ID stays compatible with existing tabs. Never persist a draft.
   const recipientKey = id => "tether-recipient:" + id;
   function remember(to) {
     if (!selected) return;
     drafts.set(selected, { text: draft.value, to });
-    if (isUuid(selected) && isUuid(to)) {
-      try { sessionStorage.setItem(recipientKey(selected), to); } catch {}
+    if (isUuid(selected) && to?.length && to.every(isUuid)) {
+      try { sessionStorage.setItem(recipientKey(selected), to.join(",")); } catch {}
     }
   }
   let reveal; // a room to show in the list once it is known
-  // Text written while the room has no agent is for nobody. An agent that is
-  // added later never becomes its recipient unless the person picks it.
-  const NOBODY = "nobody";
+  // An empty selection means the draft was written for nobody. An agent
+  // added later never gets that text unless the owner picks it.
   function save() {
-    if (draft.value.trim() && invited(room(), saved().to) && !recipients(room()).length) return remember(NOBODY);
-    remember(saved().to || (room() && draft.value.trim() ? recipients(room())[0]?.id || NOBODY : undefined));
+    const { to } = saved();
+    if (!draft.value.trim()) return remember(to?.length ? to : undefined);
+    const agents = recipients(room());
+    if (invited(room(), to?.[0]) && !agents.length) return remember([]);
+    remember(to || agents.slice(0, 1).map(a => a.id));
   }
   // A draft written for a removed agent never moves to another one, even one
   // that reuses the name. The user must pick a recipient again.
-  function orphaned() {
-    const to = saved().to;
-    return !!to && !!draft.value.trim() && !invited(room(), to) && !recipients(room()).some(a => a.id === to);
-  }
-  // The agent last addressed in this room, else the first agent.
-  function recipient() {
-    const agents = recipients(room());
-    // The invitation can arrive before the join. Never fall back to a
-    // managed agent while the selected session is still pending.
-    return (saved().to ? agents.find(a => a.id === saved().to) : agents[0]) || null;
+  function selection(agents) {
+    const { to } = saved();
+    if (!to) return agents.slice(0, 1);
+    const current = to.map(id => agents.find(a => a.id === id));
+    return current.every(Boolean) ? current : [];
   }
   function select(id, to, target) {
     save();
@@ -161,7 +166,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
     selected = id;
     try { sessionStorage.setItem("tether-room", id); } catch {}
     if (draft.value !== (drafts.get(id)?.text || "")) draft.value = drafts.get(id)?.text || "";
-    if (to && !draft.value) remember(to);
+    if (to && !draft.value) remember([to]);
     el("toggle-agents").setAttribute("aria-expanded", "false");
     reveal = target?.filter ? null : id;
     showView("rooms");
@@ -558,18 +563,23 @@ export function createRooms(send, navigation, openLive, terms, token) {
     done?.(p);
     if (action === "room_create" && !direct) setup.saved(payload);
     if (action === "room_answer") answers.delete(payload.question_id);
-    if (action === "room_member_message") {
-      if (payload.member_id === attachedId) attachedId = null;
+    if (pending.after?.size) {
+      if (pending.after.has(attachedId)) attachedId = null;
       // A receipt normally arrives just before the room snapshot. A retry can
       // instead acknowledge a post that is already in the room, even answered.
       const r = rooms.find(item => item.id === payload.room_id);
       if (p.message_id && r && !r.messages.some(item => item.id === p.message_id) && !pending.uncertain) {
-        receipt = { room_id: r.id, member_id: payload.member_id, until: Date.now() + 15000 };
+        receipt = { room_id: r.id, after: pending.after, until: Date.now() + 15000 };
       }
     }
-    if (["room_send", "room_note", "room_member_message"].includes(action)) written(payload.room_id, raw, quote);
+    if (["room_send", "room_send_many", "room_note", "room_member_message"].includes(action)) written(payload.room_id, raw, quote);
+    let warning;
+    if (action === "room_send_many" && p.code === "run_unconfirmed") {
+      const names = pending.to.filter(a => p.uncertain_ids?.includes(a.id)).map(a => "@" + a.name);
+      warning = "Delivery unconfirmed" + (names.length ? " for " + names.join(", ") : "") + ". Check the room and project before sending again.";
+    }
     modal.close();
-    finish();
+    finish(warning);
     if (bar.waiting) return;
     if (payload.attach) {
       if (p.room_id && p.member_id) {
@@ -607,7 +617,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
     const saved = drafts.get(id);
     if (saved?.text === raw) {
       saved.text = "";
-      if (saved.to === NOBODY) delete saved.to;
+      if (!saved.to?.length) delete saved.to;
     }
     if (selected === id && draft.value === raw) draft.value = "";
     quotes.sent(quote);
@@ -906,77 +916,118 @@ export function createRooms(send, navigation, openLive, terms, token) {
     draft.setAttribute("aria-label", solo ? "Write a note" : hasSessions ? "Message an agent or session" : "Message agent");
     return over;
   }
-  function compose() {
+  function compose(edited = false) {
     grow();
     const agents = recipients(room()), over = noteTools(!agents.length);
-    if (agents.length && tray.count()) return withFiles(over);
     if (!agents.length) {
-      quotes.render(null, true);
+      displayRecipients([]);
+      quotes.render([], true);
       el("room-send").disabled = true;
       el("draft-note").textContent = !online() ? "Offline. Draft kept in this tab." : over > 0 ? "Too long to add by " + over + " characters." : tray.problem();
       return;
     }
-    return routed();
+    return routed(agents, edited, over);
   }
-  function displayRecipient(to) {
-    accent(sendTo, to);
-    sendTo.textContent = to ? "To @" + to.name : "Choose recipient";
-    sendTo.title = to ? "Change recipient" : "Choose who gets this draft";
-    for (const chip of chips.children) chip.setAttribute("aria-pressed", String(chip.dataset.agent === to?.id));
+  function displayRecipients(to) {
+    const many = to.length > 1, one = many ? null : to[0];
+    accent(sendTo, one);
+    sendTo.textContent = many ? "Change" : one ? "To @" + one.name : "Choose recipient";
+    sendTo.title = many ? "Replace these recipients with one" : one ? "Change recipient" : "Choose who gets this draft";
+    for (const chip of chips.children) chip.setAttribute("aria-pressed", String(to.some(a => a.id === chip.dataset.agent)));
+    chips.hidden = many || chips.childElementCount < 2;
+    chosen.hidden = !many;
+    // Keep the same buttons while typing or receiving unrelated room updates.
+    const key = many ? JSON.stringify(to.map(a => [a.id, a.name, tone(a)])) : "";
+    if (chosen.dataset.key === key) return;
+    chosen.dataset.key = key;
+    chosen.replaceChildren();
+    if (!many) return;
+    chosen.append(node("span", "To"));
+    for (const a of to) {
+      const remove = button("@" + a.name, () => {
+        if (!remove.isConnected) return;
+        const { names, body } = addressPrefix(draft.value);
+        const keep = names.filter(n => n.slice(1).toLowerCase() !== a.name.toLowerCase());
+        if (names.length) draft.value = keep.join(" ") + " " + body;
+        remember(to.filter(item => item.id !== a.id).map(item => item.id));
+        compose();
+        draft.focus();
+      });
+      remove.dataset.agent = a.id;
+      remove.setAttribute("aria-label", "Remove @" + a.name);
+      remove.title = "Remove @" + a.name;
+      remove.append(node("span", "×"));
+      accent(remove, a);
+      chosen.append(remove);
+    }
   }
   // Files only go into a note. Sending the text alone to an agent while files
   // wait here would look as if the agent got them too.
-  function withFiles(over) {
-    const to = orphaned() ? null : recipient();
-    quotes.render(null, true);
-    displayRecipient(to);
+  function withFiles(over, to) {
+    quotes.render([], true);
+    displayRecipients(to);
     el("room-send").disabled = true;
     el("draft-note").textContent = !online() ? "Offline. Draft and files kept in this tab." : over > 0 ? "Too long to add by " + over + " characters."
-      : tray.problem() || "No agent gets files. Choose Add note, or remove the files to send a message" + (to ? " to @" + to.name : "") + ".";
-    return null;
+      : tray.problem() || "No agent gets files. Choose Add note, or remove the files to send a message" + (to.length ? " to " + to.map(a => "@" + a.name).join(", ") : "") + ".";
   }
-  function routed() {
-    const agents = [...recipients(room()), ...room().agents.filter(a => a.kind === "terminal")];
-    const orphan = orphaned();
-    const result = orphan ? {} : directed(agents, recipient()?.id, draft.value);
-    const { agent } = result, prefix = agent?.sessionMember ? agent.name.length + 2 : 0;
-    const over = result.text ? quotes.add(result.text).length + prefix - 32768 : 0;
-    const error = result.error || (over > 0 ? "Too long to send by " + over + " characters." : "");
-    if (agent && draft.value.trim().startsWith("@") && agent.id !== saved().to) remember(agent.id);
-    const to = orphan ? null : recipient();
-    quotes.render(to?.name, false, to?.sessionMember);
-    displayRecipient(to);
-    if (orphan) {
-      el("room-send").disabled = true;
-      el("draft-note").textContent = saved().to === NOBODY ? "Written before this room had an agent. Choose one to send it, or add it as a note."
-        : "Recipient removed. Choose an agent to send this draft.";
-      return;
-    }
-    const named = !agent && /^@(\S+)/.exec(draft.value.trim())?.[1].toLowerCase();
-    const session = named ? room().members?.find(m => m.name.toLowerCase() === named) : !agent && invited(room(), saved().to);
-    const blocked = agent && !pickable(agent);
-    el("room-send").disabled = locked() || !!error || blocked;
-    el("draft-note").textContent = !online() ? "Offline. Draft kept in this tab."
-      : agent?.state === "unconfirmed" ? agent.error
-      : displayIssue(agent || to) ? displayIssue(agent || to)
-      : blocked ? "@" + agent.name + " is " + (agent.paused ? "paused. Resume it to send." : status(agent) + ".")
-      : session?.attachment ? "Waiting for @" + session.name + " to join chat. Check Join status or choose another recipient."
-      : session?.terminal_agent_id ? "@" + session.name + " has not joined yet. Open Join room in Agents."
-      : session ? session.name + " is an invited session. It reads the room itself, so add a note instead."
-      : draft.value.trim() && error && !mentionStart() ? error
-      : to?.sessionMember ? "Posts @" + to.name + " in this room. " + openWait(room(), to, online()).text
-        + (memberState(room(), to) ? "" : " The session must read or wait to reply.") : "";
-    return agent;
+  function unknownReason(name) {
+    const matches = a => a.name.toLowerCase() === name.slice(1).toLowerCase();
+    const session = room().members?.find(matches);
+    if (session?.state === "joined") return name + " is an invited session. Update Tether to message it or add a note instead.";
+    if (session?.attachment) return "Waiting for " + name + " to join chat. Check Join status or choose another recipient.";
+    if (session?.terminal_agent_id) return name + " has not joined yet. Open Join room in Agents.";
+    if (session) return name + " is an invited session. Wait for it to join or choose another recipient.";
+    if (room().agents.some(a => a.kind === "terminal" && matches(a))) return name + " is a terminal. Use Join room for chat or Enable typing in the terminal.";
+    return name === "@" ? "Choose a name after @." : "Unknown recipient " + name + ". Check the spelling or choose a different recipient.";
   }
-  // Address an agent explicitly, replacing any leading @name in the draft.
+  function blockedReason(a) {
+    const state = status(a), name = "@" + a.name;
+    if (a.paused) return name + " is paused. Resume it in Agents or change recipients.";
+    if (state === "working" || state === "waiting") return name + " is working. Wait for it to finish or change recipients.";
+    if (state === "unconfirmed") return name + " has unconfirmed delivery. Check the project before sending again.";
+    return name + ": " + (displayIssue(a) || unavailableReason(a, state)) + " You can also change recipients.";
+  }
+  function routed(agents, edited, noteOver) {
+    const current = selection(agents), ids = saved().to, waiting = invited(room(), ids?.[0]);
+    const { to, unknown, text } = directed(agents, current, draft.value);
+    // Bind names only as the owner edits the draft. A snapshot cannot silently
+    // substitute another ID, even if the old name appears again.
+    const orphan = ids && !current.length && !waiting && !!draft.value.trim();
+    const next = to.map(a => a.id);
+    const changed = !same(current.map(a => a.id), next);
+    const stale = orphan || (!edited && changed && !unknown);
+    if (edited && !orphan && changed && to.length) remember(next);
+    const shown = stale ? [] : to;
+    if (tray.count()) return withFiles(noteOver, shown);
+    quotes.render(shown);
+    displayRecipients(shown);
+    const many = to.length > 1, first = to[0], blocked = to.find(a => !pickable(a));
+    const prefix = many || first?.sessionMember ? to.reduce((n, a) => n + a.name.length + 2, 0) : 0;
+    const over = quotes.add(text).length + prefix - 32768;
+    const error = !online() ? "Offline. Draft kept in this tab."
+      : stale ? ids?.length === 0 ? "Written before this room had an agent. Choose one to send it, or add it as a note."
+        : "Recipient removed or changed. Choose who gets this draft again."
+      : unknown ? unknownReason(unknown)
+      : !first && waiting ? unknownReason("@" + waiting.name)
+      : !first ? "Choose a recipient."
+      : many && !supports("room_send_many") ? "This server cannot send to multiple recipients. Update Tether or choose one recipient."
+      : blocked && text ? blockedReason(blocked)
+      : over > 0 ? "Too long to send by " + over + " characters." : "";
+    el("room-send").disabled = locked() || !isOpen(room()) || !text || !!error;
+    el("draft-note").textContent = error || (!text && draft.value.trim() ? "Write a message."
+      : !many && first?.sessionMember ? "Posts @" + first.name + " in this room. " + openWait(room(), first, online()).text
+        + (memberState(room(), first) ? "" : " The session must read or wait to reply.") : "");
+    return { to, text };
+  }
+  // Choosing one recipient replaces the complete address, keeping the body.
   function address(id) {
     if (dock.shown() || bar.current?.panel === "agents" || bar.current?.agent) {
       dock.leave();
       bar.push({ room: selected });
       locate();
     }
-    draft.value = draft.value.replace(/^\s*@[\w-]+\s*/, "");
-    remember(id);
+    draft.value = addressPrefix(draft.value).body;
+    remember([id]);
     compose();
     draft.focus();
   }
@@ -1056,10 +1107,8 @@ export function createRooms(send, navigation, openLive, terms, token) {
     draft.value = next.text;
     draft.focus();
     draft.setSelectionRange(next.caret, next.caret);
-    // Only a leading @name chooses the recipient.
-    if (draft.value.trimStart().toLowerCase().startsWith("@" + a.name.toLowerCase() + " ")) remember(a.id);
-    else save();
-    compose();
+    compose(true);
+    save();
   }
   list.onmousedown = e => e.preventDefault();
   sendTo.onmousedown = e => { if (menu) e.preventDefault(); };
@@ -1069,7 +1118,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
     draft.focus();
   };
   draft.oninput = () => {
-    compose();
+    compose(true);
     save();
     openMenu("mention");
   };
@@ -1104,17 +1153,17 @@ export function createRooms(send, navigation, openLive, terms, token) {
   };
   el("room-compose").onsubmit = e => {
     e.preventDefault();
-    const agent = compose();
+    const result = compose();
     if (el("room-send").disabled) return;
     // Only the person's own draft is read for a recipient. A quote is added after.
-    const { text } = directed(recipients(room()), agent.id, draft.value);
-    remember(agent.id);
-    if (agent.sessionMember) {
-      request("room_member_message", { room_id: selected, member_id: agent.id, text: quotes.add(text) },
-        { quote: quotes.current(), after: lastAddressed(room(), agent.id) });
-      return;
-    }
-    request("room_send", { room_id: selected, agent_id: agent.id, text: quotes.add(text) }, { quote: quotes.current() });
+    const { to, text } = result, ids = to.map(a => a.id);
+    remember(ids);
+    const data = { room_id: selected, text: quotes.add(text) };
+    const after = new Map(to.filter(a => a.sessionMember).map(a => [a.id, lastAddressed(room(), a.id)]));
+    const extra = { quote: quotes.current(), after, to };
+    if (ids.length > 1) request("room_send_many", { ...data, recipient_ids: ids }, extra);
+    else if (to[0].sessionMember) request("room_member_message", { ...data, member_id: ids[0] }, extra);
+    else request("room_send", { ...data, agent_id: ids[0] }, extra);
   };
   el("add-note").onclick = () => {
     compose();
@@ -1474,7 +1523,8 @@ export function createRooms(send, navigation, openLive, terms, token) {
       r.agents.length === 1 ? "Open @" + r.agents[0].name : "Choose an agent", () => dock.open());
     else if (r.agents.length && r.brief) empty(history, "Ready when you are", "Put the saved " + (r.purpose === "research" ? "question" : "brief")
       + " in the message box, check it and send it yourself.", "Use it in a message", () => openWork("brief-agent"));
-    else if (r.agents.length) empty(history, "Start a conversation", "Type @ to pick an agent, then write your message.");
+    else if (r.agents.length) empty(history, "Start a conversation", supports("room_send_many") && recipients(r).length > 1
+      ? "Start with one or more @names, then write your message." : "Type @ to pick an agent, then write your message.");
     else if (canAdd()) empty(history, "Add your first agent", (setup.catalog.supported() ? "Invite a running session to chat or set up a new chat agent."
       : supportsTabs() ? "Choose a live terminal tab or set up a chat agent." : "Choose a machine, project and provider. Agents start when you message them.") + noteToo(),
       "Add agent", el("add-agent").onclick, inviteToo(r));
@@ -1645,14 +1695,17 @@ export function createRooms(send, navigation, openLive, terms, token) {
     if (!online() || !supports("room_member_message")) return;
     const now = Date.now();
     let next = Infinity;
-    const sending = pending?.type === "room_member_message" && !pending.uncertain && pending.payload;
+    const sending = pending?.after?.size && !pending.uncertain && pending.payload;
     for (const r of rooms) {
       if (!isOpen(r) || !r.members?.length) continue;
       const active = memberActivity(r, machines, now);
-      const post = sending?.room_id === r.id && pending.after === lastAddressed(r, sending.member_id) ? sending : receipt;
-      if (post?.room_id === r.id && (post === sending || now < post.until)) {
-        const m = r.members.find(item => item.id === post.member_id && item.state === "joined");
-        if (m) active.set(m.id, { name: m.name, state: post === sending ? "sending" : "sent", until: post.until });
+      const posting = sending?.room_id === r.id;
+      const after = posting ? pending.after : receipt?.room_id === r.id && now < receipt.until ? receipt.after : null;
+      if (after) {
+        for (const m of r.members) {
+          if (m.state !== "joined" || !after.has(m.id) || after.get(m.id) !== lastAddressed(r, m.id)) continue;
+          active.set(m.id, { name: m.name, state: posting ? "sending" : "sent", until: posting ? Infinity : receipt.until });
+        }
       }
       if (active.size) activeMembers.set(r.id, active);
       for (const item of active.values()) if (item.until < next) next = item.until;
@@ -1762,7 +1815,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
       if (!a && awaitingState) openSaved = t;
       if (!a || a.kind === "terminal" || !isOpen(room()) || modal.open) return;
       notice("Added @" + a.name + "." + (a.zellij_session ? " Progress in " + a.zellij_session + "." : a.tab ? " Terminal shortcut: " + a.tab.name + " in " + a.terminal + "." : "")
-        + (draft.value.trim() && saved().to !== a.id ? " Your draft kept its recipient." : ""));
+        + (draft.value.trim() && !saved().to?.includes(a.id) ? " Your draft kept its recipient." : ""));
       const card = [...el("agents").querySelectorAll(".agent-card")].find(c => c.dataset.agent === a.id);
       card?.scrollIntoView({ block: "nearest" });
       const chip = [...chips.children].find(c => c.dataset.agent === a.id);
@@ -2271,9 +2324,9 @@ export function createRooms(send, navigation, openLive, terms, token) {
     addressed(id, text) {
       if (!isOpen(room())) return;
       if (dock.shown()) dock.leave();
-      const before = draft.value.replace(/^\s*@[\w-]+\s*/, "").trimEnd();
+      const before = addressPrefix(draft.value).body.trimEnd();
       draft.value = before ? before + "\n\n" + text : text;
-      remember(id);
+      remember([id]);
       render();
       draft.focus();
     },
@@ -2521,13 +2574,15 @@ export function createRooms(send, navigation, openLive, terms, token) {
         for (const r of rooms) {
           if (!drafts.has(r.id) && isUuid(r.id)) {
             try {
-              const to = sessionStorage.getItem(recipientKey(r.id));
-              if (to && recipients(r).some(a => a.id === to)) drafts.set(r.id, { text: "", to });
+              const to = sessionStorage.getItem(recipientKey(r.id))?.split(",");
+              if (to?.length && new Set(to).size === to.length && to.every(id => recipients(r).some(a => a.id === id))) {
+                drafts.set(r.id, { text: "", to });
+              }
             } catch {}
           }
           const entry = drafts.get(r.id);
           const text = r.id === selected ? draft.value : entry?.text;
-          if (entry?.to && !text?.trim() && !invited(r, entry.to) && !recipients(r).some(a => a.id === entry.to)) delete entry.to;
+          if (entry?.to && !text?.trim() && entry.to.some(id => !invited(r, id) && !recipients(r).some(a => a.id === id))) delete entry.to;
         }
         const gone = selected && !room();
         if (gone) {

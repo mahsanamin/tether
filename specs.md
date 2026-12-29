@@ -7,8 +7,8 @@ Tether is a self-hosted control panel for one trusted operator. The browser
 opens on Rooms. The legacy routine path requires explicit opt-in.
 
 - **[Rooms](docs/rooms.md)** stores conversations, notes and posts from
-  [invited sessions](docs/room-members.md). The server forwards each turn
-  to one chat agent chosen by the owner. Only the connector launches the coding CLI.
+  [invited sessions](docs/room-members.md). The server forwards one turn
+  per chat agent explicitly chosen by the owner. Only the connector launches the coding CLI.
   A terminal agent opens an existing Zellij tab for direct interaction.
 - **Terminals** opens existing Zellij sessions through a connector on each
   machine. A direct connector can allow shell tabs in those sessions with
@@ -257,6 +257,20 @@ lists and broadcasts retain the `{rooms}` payload.
   makes the connector set `needs_input` on the result. **Needs input**
   counts open rooms' chat agents in `question` state with a question,
   plus current Git editor prompts. A `waiting` run is still active.
+- With the `room_send_many` feature, the owner can send a single message
+  to multiple recipients. The browser resolves consecutive leading names
+  against the current room before adding a quote. It sends `room_id`,
+  `request_id`, two or more distinct ordered `recipient_ids` and the remaining
+  `text`. The server checks every ID, including joined session access,
+  before posting or dispatching. A terminal ID alone is never a recipient.
+  The owner message has `agent_id: null`, `recipient_ids` and the canonical
+  names prefixed to its text. Joined sessions can read it as usual.
+  Each selected managed agent receives the same body with its own project,
+  history boundary, permissions and run ID. No reply starts another turn.
+  The server reserves one receipt and all pending turns before dispatch.
+  Acknowledgements include `room_id`, `request_id`, `message_id` and
+  `recipient_ids`. A partial delivery returns `run_unconfirmed` with the
+  affected `uncertain_ids`. Repeating the request never replays a turn.
 - The server sends `room_run` or `room_cancel` to the chosen connector.
   A run includes a nonempty `role` or `claude_profile` only on a connector
   advertising `agent_options: true`. The relay selects `context` using
@@ -294,19 +308,18 @@ or an app token is active, the owner compares codes and confirms with
 cannot authenticate a client. The copyable prompt
 contains no credential. The CLI generates and keeps the scoped key locally.
 After the member actually joins, `room_member_message` posts an owner
-@mention with a stable `recipient_id`. Only a managed turn uses `room_send`.
-Neither enrollment nor messaging opens a stream or launches a process.
+@mention with a stable `recipient_id`. A group post uses `recipient_ids` instead.
+Neither enrollment nor addressing a joined session opens a stream or
+launches a process for that session.
 
 The owner UI [shows activity](docs/rooms.md#join-room-from-a-running-session)
 for the latest addressed post per joined member in an open room. A later
 member post with the matching `author_id` clears it. The browser compares
 the member's `read_id` with the addressed post in retained message order.
 After pickup it shows **Picked up** for the first 30 seconds after sending,
-then **Awaiting reply**. **Working** requires pickup and a busy report for
-the same attachment machine, conversation ID and provider. The report's
-`updated` time in whole seconds must be at least the send time in seconds
-and less than two minutes old. Without a matching report the browser keeps
-the delivery status. A missing machine shows **Machine offline**.
+then **Awaiting reply**. Only a tracked managed turn shows **Working**.
+A provider's busy signal, an open wait and a read cursor cannot establish
+that a joined session is acting on a particular post. A missing machine shows **Machine offline**.
 The browser clears activity on disconnect and recomputes it from fresh
 snapshots. Each post expires from this display after 15 minutes.
 
