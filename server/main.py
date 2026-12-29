@@ -121,7 +121,9 @@ async def no_cache_assets(request: Request, call_next):
     a deploy is always picked up. The assets are tiny and local, so the cost is
     negligible."""
     path = request.url.path
-    if re.fullmatch(r"/api/rooms/[^/]+/files(?:/[^/]+(?:/preview)?)?", path):
+    if re.fullmatch(
+        r"/api/rooms/[^/]+/files(?:/[^/]+(?:/(?:preview|artifacts))?)?", path
+    ):
         return await call_next(request)
     if not hub.legacy and path.startswith(("/api/", "/upload", "/attachment/")):
         return JSONResponse({"detail": "Legacy routines disabled"}, status_code=403)
@@ -172,6 +174,7 @@ async def health() -> dict[str, str]:
 
 
 @app.post("/api/rooms/{room_id}/files")
+@app.post("/api/rooms/{room_id}/files/{message_id}/artifacts")
 @app.get("/api/rooms/{room_id}/files/{file_id}")
 @app.get("/api/rooms/{room_id}/files/{file_id}/preview")
 @app.delete("/api/rooms/{room_id}/files/{file_id}")

@@ -216,7 +216,11 @@ async function check(width, theme, modern) {
     assert(blue === otherBuilder && blue === ink(card(1)) && blue === style(turn(2).querySelector(".byline strong")).color,
       "the same name has the same color across rooms, ids and case");
     assert(channels(blue)[2] > channels(blue)[0] && blue !== shade, "different Codex names have distinct blue shades");
-    assert(!turn(1).querySelector(".copy-message") && !turn(1).classList.contains("agent-reply"), "owner message stays neutral");
+    assert(!turn(1).querySelector(".copy-message") && !turn(1).classList.contains("agent-reply"), "owner keeps its own identity");
+    for (const item of [turn(1), turn(2), grouped]) {
+      assert(style(item).borderTopWidth === "1px" && !["transparent", "rgba(0, 0, 0, 0)"].includes(style(item).backgroundColor),
+        "each message has a visible border and background, including consecutive replies");
+    }
     for (const item of [turn(2), grouped, card(1)]) {
       assert(style(item).borderTopWidth === "1px" && style(item).borderTopColor === style(turn(2)).borderTopColor &&
         style(item).backgroundColor !== style(turn(1)).backgroundColor, "matching border and subtle tint on replies and cards");

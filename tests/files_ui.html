@@ -155,18 +155,27 @@ async function check(width, theme) {
     }
   };
   let answer = null, hold = null;
-  w.fetch = async (url, {method = "GET", headers = {}, body, signal} = {}) => {
+  w.fetch = async (url, {method = "GET", headers = {}, body, signal, mode, credentials, redirect} = {}) => {
     if (!String(url).startsWith("/api/rooms/")) return new Promise(() => {});
-    calls.push({url, method, headers, body});
+    calls.push({url, method, headers, body, mode, credentials, redirect});
     const reply = (status, data, type = "application/json") => new w.Response(data instanceof Uint8Array ? data : typeof data === "string" ? data : JSON.stringify(data), {status, headers:{"Content-Type":type}});
     if (hold) await Promise.race([hold, new Promise((_, stop) => signal?.addEventListener("abort", () => stop(Error("aborted"))))]);
     const special = answer?.(method, url);
     if (special === "lost") throw Error("network");
     if (special) return reply(...special);
-    const [, , , room, , id, small] = url.split("/"), r = rooms.find(item => item.id === room), m = r?.messages.find(item => item.attachments?.some(f => f.id === id)), f = m?.attachments.find(item => item.id === id);
+    const [, , , room, , id, small] = url.split("/"), r = rooms.find(item => item.id === room);
     if (headers["X-Tether-Token"] !== TOKEN) return reply(403, no(403, "unauthorized", "Sign in.").body);
+    if (method === "POST" && small === "artifacts") {
+      const post = r.messages.find(m => m.id === id), file = body.get("files"), source_url = body.get("source_url");
+      const f = stored(file.name, new Uint8Array(await file.arrayBuffer()), {source_url, expires_at:null});
+      (post.artifacts ||= []).push(f);
+      state();
+      return reply(200, {room_id:room, message_id:id, artifact_id:f.id, request_id:body.get("request_id")});
+    }
+    const f = r?.messages.flatMap(m => [...m.attachments || [], ...m.artifacts || []]).find(f => f.id === id);
     if (!f) return reply(404, {code:"not_found", message:"Room or file not found."});
     if (method === "DELETE") {
+      const m = r.messages.find(m => m.attachments?.includes(f));
       const {request_id, confirmed} = JSON.parse(body);
       assert(confirmed === true && headers["Content-Type"] === "application/json", "confirmed removal");
       delete f.id;
@@ -577,6 +586,136 @@ async function check(width, theme) {
   state();
   assert(!el("file-dialog").open && text("link-notice").includes("was removed") && removals().length === 2, "removed elsewhere closes the question");
   await until(() => doc.activeElement.classList.contains("turn"), "focus after the question");
+
+  // ---- linked builds and images ----
+  const base = "https://github.com/example/project/blob/main/dist/", apk = base + "game-release.apk";
+  const sources = Array.from({length:9}, (_, i) => base + "screenshots/android-preview-portrait-" + (i + 1) + "-large-screen-test-device-with-a-long-name.jpg");
+  const delivery = "The Android build is ready.\n\nAPK:\n" + apk + "\n\nScreenshots:\n" + sources.join("\n") + "\n\nTry a new game.";
+  const agent = busy.agents[0], post = message(delivery, null, {author:agent.name, author_id:agent.id, author_kind:"agent", agent_id:agent.id});
+  const menu = () => {
+    hist.querySelector(".turn-more").click();
+    const action = el("turn-menu").querySelector('[data-act="artifacts"]');
+    if (!action) hist.querySelector(".turn-more").click();
+    else {
+      const box = action.getBoundingClientRect();
+      assert(action.textContent === "Attach matching files" && doc.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === action, "matching files action is reachable");
+    }
+    return action;
+  };
+  const input = el("artifact-input"), sendCopies = files => {
+    menu().click();
+    Object.defineProperty(input, "files", {configurable:true, value:files});
+    input.dispatchEvent(new w.Event("change"));
+  };
+  let opened = 0;
+  input.click = () => opened++;
+  const begin = calls.length, copies = () => calls.slice(begin).filter(c => c.method === "POST");
+  busy.messages = [post];
+  state();
+  assert(!menu() && !hist.querySelector(".linked-file,.file-gallery") && hist.querySelector('a[href="' + apk + '"]'), "older feature list leaves original links");
+  features = [...FULL, "room_artifacts"];
+  announce();
+  busy.status = "closed";
+  state();
+  assert(!menu(), "cannot attach in a closed room");
+  busy.status = "open";
+  fill("Keep my draft");
+  state();
+  const local = file("game-release.apk", "PK-test"), second = file(sources[0].split("/").at(-1));
+  sendCopies([local, local, file("other.apk")]);
+  assert(!copies().length && text("link-notice").includes("exact same filename"), "no duplicate or unmatched upload");
+  answer = () => [400, no(400,"invalid_file","Check this package.").body];
+  sendCopies([file("other.apk"), second]);
+  await until(() => text("link-notice").includes("Check this package."), "refusal shown");
+  assert(el("link-notice").scrollWidth <= el("link-notice").clientWidth, "a long refused filename leaves Dismiss in reach");
+  answer = null;
+  sendCopies([local, second, file("wrong-name.png")]);
+  await until(() => text("link-notice").includes("2 files attached"), "matching copies posted");
+  eq(copies().map(c => c.body.get("source_url")), [sources[0], apk, sources[0]], "only chosen files with unique exact names");
+  assert(opened === 3 && new Set(copies().map(c => c.body.get("request_id"))).size === 3 && copies().every(c =>
+    c.url === "/api/rooms/" + busy.id + "/files/" + post.id + "/artifacts" && c.headers["X-Tether-CSRF"] === "1" &&
+    [...c.body.keys()].join(",") === "request_id,source_url,files" && c.body.get("files").name === c.body.get("source_url").split("/").at(-1)),
+    "one multipart POST per copy, never a note or remote upload");
+  assert(post.text === delivery && busy.messages.length === 1 && draft.value === "Keep my draft" && !names().length, "text, messages, composer and tray untouched");
+  el("link-notice").querySelector("button").click();
+  const build = post.artifacts[0];
+  const photos = sources.map((source_url, i) => picture("converted-image-" + i + ".png", {source_url, expires_at:null}));
+  post.artifacts = [build, ...photos.slice().reverse()];
+  state();
+  hist.scrollTop = hist.scrollHeight;
+  const tiles = () => [...hist.querySelectorAll(".file-gallery .file-thumb")];
+  await until(() => tiles().length === 9 && tiles().every(b => b.querySelector("img").naturalWidth), "nine linked images");
+  assert(!menu() && hist.querySelector(".turn-body[data-folded]") && hist.querySelectorAll(".linked-file").length === 1
+    && !hist.querySelector(".file-remove") && tiles().every(b => b.offsetWidth >= 60 && b.offsetHeight >= 60), "gallery and download outside fold, no Remove or duplicate lists");
+  eq(tiles().map(b => b.getAttribute("aria-label")), photos.map(f => "View " + f.filename), "message order, even with converted names and reordered copies");
+  assert(hist.scrollWidth <= hist.clientWidth && hist.querySelector(".file-gallery").offsetHeight < 320, "compact gallery");
+  assert(!calls.slice(begin).some(c => c.method === "GET" && !c.url.endsWith("/preview")), "no automatic download");
+  // ---- linked file checks ----
+  const download = async (button, file) => {
+    const n = saved.length;
+    assert(button?.offsetWidth && !button.disabled && button.textContent === "Download", "visible Download");
+    button.click();
+    await until(() => saved.length > n, "saved " + file.filename);
+    eq([saved.at(-1).name, calls.at(-1).url], [file.filename, "/api/rooms/" + busy.id + "/files/" + file.id], "downloaded exact file");
+    elapse(10000);
+  };
+  await download(hist.querySelector(".linked-file .file-save"), build);
+  const firstImage = tiles()[0];
+  firstImage.click();
+  assert(shown("viewer-image") && text("viewer-title") === photos[0].filename, "full-size linked screenshot");
+  await download(el("viewer-save"), photos[0]);
+  click("viewer-close");
+  await until(() => doc.activeElement === firstImage, "return to gallery");
+  hist.querySelector(".turn .byline time a").click();
+  assert(hist.querySelector(".turn.linked .turn-body[data-folded]") && tiles()[0].offsetWidth, "jumping to the message keeps the gallery in reach");
+  hist.querySelector(".show-more").click();
+  eq([...hist.querySelectorAll(".prose a")].map(a => a.href), [apk, ...sources], "all source links remain usable");
+  click("show-work");
+  for (const id of ["recent-list", "reports-list"]) {
+    if (id === "reports-list") click("show-reports");
+    const area = el(id);
+    assert(area.querySelector("a").href === apk && area.querySelector(".report-source").dataset.message === post.id
+      && !area.querySelector(".file-remove") && !area.textContent.includes("Screenshots") && el("room-work").scrollWidth <= el("room-work").clientWidth, "one linked build with attribution in " + id);
+    await download(area.querySelector(".file-save"), build);
+  }
+  const count = saved.length;
+  hold = new Promise(done => go = done);
+  el("reports-list").querySelector(".file-save").click();
+  const replacement = stored(build.filename, PNG, {source_url:apk, expires_at:null});
+  post.artifacts[0] = replacement;
+  state();
+  go();
+  hold = null;
+  await wait(20);
+  assert(saved.length === count, "a replaced file cannot finish a stale download");
+  await download(el("reports-list").querySelector(".file-save"), replacement);
+  replacement.status = "removed";
+  delete replacement.id;
+  state();
+  assert(!el("reports-list").querySelector(".file-save") && el("reports-list").querySelector("a").href === apk, "Work retains the link after removal");
+  click("close-work");
+  assert(!hist.querySelector(".file-save") && hist.querySelector('a[href="' + apk + '"]'), "chat retains the link too");
+  tiles()[0].click();
+  photos[0].expires_at = new Date(Date.now() + 80).toISOString();
+  state();
+  await until(() => text("viewer-note").includes("expired"), "linked image expires in viewer");
+  assert(!shown("viewer-image") && el("viewer-save").disabled && urls.size === 8, "expired image released");
+  click("viewer-close");
+  post.text = "Work outcome: " + apk + " and " + sources[1];
+  post.artifacts = [build, photos[1]];
+  busy.messages.push(message("Thanks"));
+  state();
+  click("show-work");
+  assert(el("recent-list").querySelectorAll(".work-excerpt").length === 1 && el("recent-list").querySelectorAll(".file-save").length === 1,
+    "one labeled report keeps its build download beside other destinations");
+  click("close-work");
+  busy.messages = [message("A question about " + apk)];
+  state();
+  assert(!menu() && !urls.size, "no copies for owner messages, all thumbnails released");
+  assert(calls.slice(begin).every(c => c.mode === "same-origin" && c.credentials === "same-origin" && c.redirect === "error" &&
+    c.headers["X-Tether-Token"] === TOKEN && !/token|\?/.test(c.url) && c.method !== "DELETE"), "authenticated same-origin file helpers only");
+  for (const resource of w.performance.getEntriesByType("resource")) assert(resource.name.startsWith("blob:") || new URL(resource.name).origin === location.origin, "local resources only");
+  fill("");
 
   // ---- a room deleted during an upload ----
   busy.messages.push(message("", [picture("last.png")]));

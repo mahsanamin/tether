@@ -70,6 +70,48 @@ before saving them. Both input and output must fit the file and note limits.
 The name, size, preview and download reflect the saved PNG or JPEG.
 Other permitted files are download only. Tether never unpacks archives.
 
+## Share a copy of a linked build or screenshot
+
+An authenticated owner can add a private copy of a file that an agent
+or joined session linked in a retained message. The original message,
+byline and source link stay intact. The owner chooses the local file.
+Tether never downloads a URL on the owner's behalf or reads a project path.
+Only publish files you trust. A matching name does not prove the file is
+the same one the link points to.
+
+When `room_artifacts` is advertised, send a multipart POST to
+`/api/rooms/{room_id}/files/{message_id}/artifacts` with the same owner
+authentication and CSRF headers as for a file note. Supply a fresh
+`request_id`, one `source_url` and one `files` part. Use an exact HTTPS
+file URL from that message with a simple ASCII path, no credentials,
+query or fragment. The last path segment must match the uploaded name.
+For example, from a device signed in through Tailscale Serve, set
+`ORIGIN` to the private HTTPS origin and `ROOM` and `MESSAGE` to the
+IDs in the message link. Use the actual file and URL.
+
+```sh
+REQUEST_ID="$(uuidgen | tr '[:upper:]' '[:lower:]')"
+curl --fail-with-body -H "Origin: $ORIGIN" -H "X-Tether-CSRF: 1" \
+  -F "request_id=$REQUEST_ID" \
+  -F 'source_url=https://example.org/build/app.apk' -F 'files=@app.apk' \
+  "$ORIGIN/api/rooms/$ROOM/files/$MESSAGE/artifacts"
+```
+
+Success returns the existing message ID and an `artifact_id`. Retry an
+interrupted transfer with the original request ID and identical contents.
+Up to 20 distinct linked outputs can accompany one message, one copy per
+URL. To replace an available copy, remove it first. Removal or expiry
+allows a fresh share. The file size limit, photo processing and lifetimes
+are the same as for notes. Only this endpoint accepts a linked Android
+APK with a plain name and ZIP header. Treat it as an untrusted download.
+Tether does not verify the app signature, install it or preview it.
+
+Owner snapshots include an `artifacts` array on the original message.
+Each record is a room file with an additional `source_url`. Use the
+existing file ID routes for download, preview and confirmed removal.
+Members and providers see only the original message text. Publishing
+never starts a new turn or changes the room's saved work.
+
 ## Delivery and retries
 
 Success returns HTTP 200 with `request_id`, `room_id` and `message_id`.

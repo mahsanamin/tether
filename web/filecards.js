@@ -2,9 +2,10 @@
 // removal. Bytes come only through an authenticated request and live in a
 // temporary object URL. It is released when the message leaves the page, the
 // room changes, or the file expires or is removed.
-import { button, el, node, uuid } from "./dom.js?v=94";
-import { address, erase, isRaster, load, sizeText } from "./files.js?v=94";
-import { isUuid } from "./links.js?v=94";
+import { button, el, node, uuid } from "./dom.js?v=95";
+import { address, attachCopy, countText, erase, isRaster, load, sizeText } from "./files.js?v=95";
+import { isUuid } from "./links.js?v=95";
+import { linkedFiles, missingFiles, OUTPUTS } from "./reports.js?v=95";
 
 const AUTO = 2 * 1024 * 1024; // larger images load when they are opened
 const STATES = {
@@ -12,7 +13,7 @@ const STATES = {
   removed: "Removed", expired: "Expired", unavailable: "Not available",
 };
 
-// ctx: rooms(), supports(name), online(), isOpen(room), token(), when(iso),
+// ctx: room(), rooms(), supports(name), online(), isOpen(room), token(), when(iso),
 // refresh() for a new snapshot, notice(text).
 export function createFileCards(ctx) {
   const cards = new Set(), thumbs = new Map(); // file id to { url, state, stop }
@@ -31,14 +32,18 @@ export function createFileCards(ctx) {
   }
   // The same file in the newest snapshot. A removed file has no id any more,
   // so its place in the note finds it.
-  function current({ room, message, index }) {
-    const r = ctx.rooms().find(item => item.id === room), file = r?.messages.find(m => m.id === message)?.attachments?.[index];
+  function current(c) {
+    const r = ctx.rooms().find(item => item.id === c.room), post = r?.messages.find(m => m.id === c.message);
+    // A new copy can replace an expired one or move to another position.
+    const file = c.linked ? (Array.isArray(post?.artifacts) && post.artifacts.find(f => f?.id === c.file.id && f.source_url === c.file.source_url))
+      : post?.attachments?.[c.index];
     return { r, file, state: file ? stateOf(file) : "unavailable" };
   }
   const blocked = () => !ctx.online() ? "Offline" : !ctx.supports("room_files") ? "Room files are unavailable. Check your sign-in and server settings." : "";
   const gone = state => state === "expired" ? "This file has expired." : state === "removed" ? "This file was removed." : "This file is not available any more.";
   // Fetch one file and check that it is still offered once it arrived.
   async function fetched(c, preview, signal) {
+    if (c.linked && current(c).state !== "available") throw Error(gone("unavailable"));
     const { parts, type } = await load(address(c.room, c.file.id, preview), ctx.token(), c.file.size_bytes, signal);
     const { state } = current(c);
     if (state !== "available") throw Error(gone(state));
@@ -170,10 +175,65 @@ export function createFileCards(ctx) {
     }
     c.saving = false;
     // The message may have been drawn again during the download.
-    const now = [...cards].find(o => o.file.id === c.file.id && o.el.isConnected);
-    if (now && now !== c) now.note = c.note;
+    for (const other of cards) if (other.file.id === c.file.id) other.note = c.note;
     update();
   }
+
+  // ---------- owner copies of links in a message ----------
+  const input = el("artifact-input");
+  let picking, uploading = false;
+  function target(room, message) {
+    const r = ctx.room();
+    if (blocked() || !ctx.supports("room_artifacts") || !isUuid(room) || !isUuid(message) || r?.id !== room || !ctx.isOpen(r)) return;
+    return r.messages.find(m => m.id === message);
+  }
+  function choices(room, message) {
+    const post = target(room, message);
+    return !uploading && post && missingFiles(post);
+  }
+  input.onchange = async () => {
+    const files = [...input.files], chosen = picking;
+    input.value = "";
+    picking = null;
+    if (!chosen || !files.length || uploading) return;
+    const { room, message, names } = chosen, post = target(room, message);
+    if (!post) return ctx.notice("The message is no longer available for attachments.");
+    const kept = new Set((Array.isArray(post.artifacts) ? post.artifacts : []).map(f => f?.source_url));
+    const seen = new Set(), duplicates = new Set();
+    for (const f of files) (seen.has(f.name) ? duplicates : seen).add(f.name);
+    let done = 0, problem = "";
+    uploading = true;
+    try {
+      for (const file of files) {
+        const url = names.get(file.name), current = target(room, message);
+        if (!current) {
+          problem = "The room or message changed. Check the message before trying again.";
+          break;
+        }
+        if (!url || duplicates.has(file.name) || missingFiles(current).get(file.name) !== url) {
+          problem ||= "Choose one file per missing link with the exact same filename.";
+          continue;
+        }
+        if (!kept.has(url) && kept.size >= OUTPUTS) {
+          problem ||= "A message can hold up to " + OUTPUTS + " linked files.";
+          continue;
+        }
+        ctx.notice("Attaching “" + file.name + "”…");
+        try {
+          await attachCopy(room, message, url, file, ctx.token());
+          kept.add(url);
+          done++;
+        } catch (e) {
+          problem = "Could not confirm “" + file.name + "”. " + e.message;
+          if (["unconfirmed", "unauthorized", "not_found", "room_closed"].includes(e.code)) break;
+        }
+      }
+    } finally {
+      uploading = false;
+      if (ctx.online()) ctx.refresh();
+      ctx.notice(countText(done) + " attached." + (problem ? " " + countText(files.length - done) + " skipped or unconfirmed. " + problem : ""));
+    }
+  };
 
   // ---------- removal ----------
   function ask(c) {
@@ -234,7 +294,9 @@ export function createFileCards(ctx) {
 
   // ---------- cards ----------
   function card(file, room, message, index) {
-    const c = { file, room, message, index, el: node("li", null, "file-card"), note: "" }, info = node("div", null, "file-info");
+    const linked = index === undefined, tile = linked && file.preview;
+    const box = tile ? node("li", null, "linked-image") : linked ? node("div", null, "file-card linked-file") : node("li", null, "file-card");
+    const c = { file, room, message, index, linked, el: box, note: "" };
     const name = typeof file.filename === "string" && file.filename ? file.filename : "Unnamed file";
     if (file.preview === true && isUuid(file.id)) {
       c.thumb = button("", () => open(c), "file-thumb");
@@ -251,41 +313,57 @@ export function createFileCards(ctx) {
       c.thumb.append(c.img, c.hint);
       c.el.append(c.thumb);
     }
-    c.meta = node("small");
-    c.status = node("small", null, "file-note");
-    c.status.setAttribute("role", "status");
-    c.save = button("Download", () => save(c), "file-save");
-    c.save.setAttribute("aria-label", "Download " + name);
-    c.remove = button("Remove", () => ask(c), "file-remove");
-    c.remove.setAttribute("aria-label", "Remove " + name + " from the room");
-    const acts = node("div", null, "file-acts"), title = node("strong", name);
-    title.title = name;
-    acts.append(c.save, c.remove);
-    info.append(title, c.meta, c.status, acts);
-    c.el.append(info);
+    // Gallery tiles use the viewer's Download. Only note uploads can be removed.
+    if (!tile) {
+      c.meta = node("small");
+      c.status = node("small", null, "file-note");
+      c.status.setAttribute("role", "status");
+      c.save = button("Download", () => save(c), "file-save");
+      c.save.setAttribute("aria-label", "Download " + name);
+      const info = node("div", null, "file-info"), title = node("strong", name);
+      title.title = name;
+      info.append(title, c.meta, c.status);
+      box.append(info);
+      if (linked) box.append(c.save);
+      else {
+        const acts = node("div", null, "file-acts");
+        c.remove = button("Remove", () => ask(c), "file-remove");
+        c.remove.setAttribute("aria-label", "Remove " + name + " from the room");
+        acts.append(c.save, c.remove);
+        info.append(acts);
+      }
+    }
     cards.add(c);
+    if (linked) refreshCard(c); // Work can open without redrawing the room.
     if (c.thumb && file.size_bytes <= AUTO) watcher?.observe(c.thumb);
     return c.el;
   }
   function refreshCard(c) {
-    const state = stateOf(c.file), off = blocked(), r = ctx.rooms().find(item => item.id === c.room), live = state === "available";
+    const state = stateOf(c.file), off = blocked(), live = state === "available";
     c.el.dataset.status = state;
-    const end = !live ? STATES[state] : c.file.expires_at === null ? "No expiry" : "Expires " + ctx.when(c.file.expires_at);
-    const words = [sizeText(c.file.size_bytes), end].join(" · ");
-    if (c.meta.textContent !== words) c.meta.textContent = words;
-    c.save.hidden = !live;
-    c.save.disabled = !!off || !!c.saving;
-    c.remove.hidden = !["available", "missing"].includes(state) || !ctx.isOpen(r);
-    c.remove.disabled = !!off;
-    c.save.title = c.remove.title = off;
-    const note = live ? c.note : "";
-    if (c.status.textContent !== note) c.status.textContent = note;
+    if (c.linked) c.el.hidden = !live;
+    if (c.save) {
+      const end = !live ? STATES[state] : c.file.expires_at === null ? "No expiry" : "Expires " + ctx.when(c.file.expires_at);
+      const words = [sizeText(c.file.size_bytes), end].join(" · ");
+      if (c.meta.textContent !== words) c.meta.textContent = words;
+      c.save.hidden = !live;
+      c.save.disabled = !!off || !!c.saving;
+      c.save.title = off;
+      const note = live ? c.note : "";
+      if (c.status.textContent !== note) c.status.textContent = note;
+    }
+    if (c.remove) {
+      const r = ctx.rooms().find(item => item.id === c.room);
+      c.remove.hidden = !["available", "missing"].includes(state) || !ctx.isOpen(r);
+      c.remove.disabled = !!off;
+      c.remove.title = off;
+    }
     if (!live) forget(c.file.id);
     if (!c.thumb) return;
     c.thumb.hidden = !live;
     const entry = thumbs.get(c.file.id);
     c.thumb.disabled = !!off && entry?.state !== "ready";
-    c.thumb.title = entry?.state === "failed" ? entry.why : off;
+    c.thumb.title = entry?.state === "failed" ? entry.why : off || c.file.filename;
     if (entry?.state === "ready") {
       if (c.img.getAttribute("src") !== entry.url) c.img.src = entry.url;
     } else c.img.removeAttribute("src");
@@ -303,7 +381,7 @@ export function createFileCards(ctx) {
       }
     }
     const kept = new Set([...cards].map(c => c.file.id));
-    if (viewing?.card) kept.add(viewing.key);
+    if (viewing?.card && current(viewing.card).state === "available") kept.add(viewing.key);
     for (const id of thumbs.keys()) if (!kept.has(id)) forget(id);
     for (const c of cards) {
       refreshCard(c);
@@ -317,14 +395,33 @@ export function createFileCards(ctx) {
 
   return {
     update,
+    canAttach: (room, message) => !!choices(room, message)?.size,
+    attach(room, message) {
+      const names = choices(room, message);
+      if (!names?.size) return ctx.notice("No matching links need a copy in this message.");
+      picking = { room, message, names };
+      input.click();
+    },
+    download: (file, room, message) => card(file, room, message),
     // The files of a message, or null. The caller puts the list on the page
     // and calls update() after that.
     list(m, room) {
-      if (!Array.isArray(m.attachments) || !m.attachments.length) return null;
-      const list = node("ul", null, "turn-files");
-      list.setAttribute("aria-label", "Files in this note");
-      list.append(...m.attachments.flatMap((f, i) => f && typeof f === "object" ? [card(f, room.id, m.id, i)] : []));
-      return list;
+      const notes = Array.isArray(m.attachments) && m.attachments.length, files = linkedFiles(m);
+      if (!notes && !files.size) return null;
+      const out = document.createDocumentFragment();
+      if (notes) {
+        const list = node("ul", null, "turn-files");
+        list.setAttribute("aria-label", "Files in this note");
+        list.append(...m.attachments.flatMap((f, i) => f && typeof f === "object" ? [card(f, room.id, m.id, i)] : []));
+        out.append(list);
+      }
+      if (files.size) {
+        const gallery = node("ul", null, "file-gallery");
+        gallery.setAttribute("aria-label", "Images in this message. Open an image to view or download it.");
+        for (const f of files.values()) (f.preview ? gallery : out).append(card(f, room.id, m.id));
+        if (gallery.childElementCount) out.append(gallery);
+      }
+      return out;
     },
     view: show,
     // A picked file was removed or sent, so its preview goes too.

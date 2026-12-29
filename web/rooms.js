@@ -1,27 +1,27 @@
-import { createPrompts, promptCoverage } from "./prompts.js?v=94";
-import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=94";
-import { button, el, node, uuid, visibleViewport } from "./dom.js?v=94";
-import { createConversation } from "./conversation.js?v=94";
-import { createFileCards } from "./filecards.js?v=94";
-import { createTray } from "./filetray.js?v=94";
-import { agentTab, createDock, tabTarget } from "./dock.js?v=94";
-import { offersManagement } from "./management.js?v=94";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=94";
-import { isUuid, itemLink, linkTo } from "./links.js?v=94";
-import { createQuotes } from "./quotes.js?v=94";
-import { createMembers, sessionMark } from "./members.js?v=94";
-import { memberActivity, openWait } from "./records.js?v=94";
-import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=94";
-import { createReply } from "./reply.js?v=94";
-import { createReuse } from "./reuse.js?v=94";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=94";
-import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=94";
-import { createRoomMenu } from "./roommenu.js?v=94";
-import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=94";
-import { countText } from "./files.js?v=94";
-import { excerpt, prose, sender } from "./turns.js?v=94";
-import { usageOf } from "./usage.js?v=94";
-import { createWork, roomActions } from "./work.js?v=94";
+import { createPrompts, promptCoverage } from "./prompts.js?v=95";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=95";
+import { button, el, node, uuid, visibleViewport } from "./dom.js?v=95";
+import { createConversation } from "./conversation.js?v=95";
+import { createFileCards } from "./filecards.js?v=95";
+import { createTray } from "./filetray.js?v=95";
+import { agentTab, createDock, tabTarget } from "./dock.js?v=95";
+import { offersManagement } from "./management.js?v=95";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=95";
+import { isUuid, itemLink, linkTo } from "./links.js?v=95";
+import { createQuotes } from "./quotes.js?v=95";
+import { createMembers, sessionMark } from "./members.js?v=95";
+import { memberActivity, openWait } from "./records.js?v=95";
+import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=95";
+import { createReply } from "./reply.js?v=95";
+import { createReuse } from "./reuse.js?v=95";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=95";
+import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=95";
+import { createRoomMenu } from "./roommenu.js?v=95";
+import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=95";
+import { countText } from "./files.js?v=95";
+import { excerpt, prose, sender } from "./turns.js?v=95";
+import { usageOf } from "./usage.js?v=95";
+import { createWork, roomActions } from "./work.js?v=95";
 
 const chatAgents = r => (r?.agents || []).filter(a => a.kind !== "terminal");
 const lastAddressed = (r, id) => r.messages.findLast(post => post.recipient_id === id)?.id;
@@ -1589,7 +1589,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
     edit: (type, id) => edit(type, null, null, null, null, id),
   });
   roomMenu.trigger(el("room-more"), () => selected);
-  const cards = createFileCards({ rooms: () => rooms, supports, online, isOpen, token, when, refresh, notice });
+  const cards = createFileCards({ room, rooms: () => rooms, supports, online, isOpen, token, when, refresh, notice });
   const tray = createTray({
     room, supports, online, locked, isOpen, token, refresh, view: cards.view, unview: cards.unview,
     changed: () => render(),
@@ -2259,7 +2259,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
   }
 
   const work = createWork({
-    rooms: () => rooms, open: target => visit(target, true),
+    rooms: () => rooms, open: target => visit(target, true), files: cards,
     room, supports, online, locked, request, edit,
     live(p) {
       const host = machines.find(m => m.name === p.machine);

@@ -10,8 +10,8 @@ iframe {flex:none;border:0;height:844px;display:block}
 <div id="result">Running…</div>
 <div id="cases"></div>
 <script type="module">
-import { collect, scan } from "/web/reports.js?v=94";
-import { quoted, quoteText, shorten } from "/web/turns.js?v=94";
+import { collect, linkedFiles, missingFiles, scan } from "/web/reports.js?v=95";
+import { quoted, quoteText, shorten } from "/web/turns.js?v=95";
 const result = document.querySelector("#result");
 const source = await (await fetch("/web/index.html")).text();
 const assert = (ok, label) => { if (!ok) throw Error(label); };
@@ -20,6 +20,7 @@ const copy = value => JSON.parse(JSON.stringify(value));
 const wait = ms => new Promise(done => setTimeout(done, ms));
 const uid = (kind, n) => kind.repeat(8) + "-0000-4000-8000-" + String(n).padStart(12, "0");
 const F = "```", PULL = "https://github.com/example/project/pull/42";
+const APK = "https://github.com/example/project/blob/main/dist/game.apk";
 let serial = 0;
 const said = (text, name = "builder", id = uid("a", 1), extra = {}) => ({id:uid("b", ++serial), author:name, author_kind:"agent", author_id:id, agent_id:id, text,
   at:new Date(Date.UTC(2026, 0, 1, 9, serial)).toISOString(), ...extra});
@@ -70,6 +71,43 @@ function places() {
   const both = read(said("Work discarded: " + PULL + " and https://example.com/b, replaced"));
   eq(shape(both.results), [["discarded", ["builder"], 1], ["discarded", ["builder"], 1]], "every link of a report");
   eq(read(said(PULL + "\nmdnest://@team/a.page.md merged and shipped")).results, [], "the kind of link never makes a result");
+}
+
+function builds() {
+  const label = "[Install the build](" + APK + ")", shot = "https://example.org/images/first.png";
+  const post = said("Built the game.\nAPK:\n" + APK + "\nScreenshots:\n" + shot + "\nReview " + PULL);
+  const session = member("Try " + label + ".", 1), both = read(post, session);
+  eq(both.results.map(t => [t.state, t.now.map(e => [e.text, e.who.name, e.message])]),
+    [["outcome", [[label, "scout", session.id], [APK, "builder", post.id]]]], "one attributed result, no surrounding prose");
+  eq(both.links.map(t => t.key).sort(), [APK, shot, "pull:example/project#42"].sort(), "source links stay in Links");
+  eq(read(mine("Would you test " + APK + "?"), mine(label), said("No package attached")).results, [], "owner links are not results");
+  for (const text of ["> " + APK, "> said\n" + APK, "    " + label, "\t" + APK, "`" + APK + "`", "say `start\n" + APK + "\nend`",
+    F + "md\n" + label + "\n" + F, "~~~\n" + APK + "\n~~~", "See https://example.org/page?name=game.apk", "[game.apk](https://example.org/download)",
+    APK + "/notes", APK + ".txt", "https://user:pass@example.org/app.apk", "https://example.org/.apk", "http://example.org/app.apk", "Game.apk is ready."]) {
+    eq(read(said(text)).results, [], "no build: " + text);
+    eq(missingFiles(said(text)).size, 0, "no copy requested: " + text);
+  }
+  eq(read(said("> " + APK + "\n\n" + APK)).results.length, 1, "a quote cannot hide the author's own link");
+  eq(read(said(APK + "\n" + label), said("Work discarded: " + APK)).results[0].entries.map(e => e.kind),
+    ["outcome", "link", "discarded"], "one report per file and the discard stays in history");
+  for (const text of [APK + "\nWork discarded: " + label, "Work discarded: " + label + "\n" + APK]) {
+    eq(read(said(text)).results.map(t => [t.state, t.entries.length]), [["discarded", 1]], "explicit marker wins in either order");
+  }
+  eq(read(said(APK), member("Work discarded: " + APK, 1)).results[0].state, "mixed", "a second writer cannot discard the first report");
+  eq(read(said(APK.replace("apk", "AAB") + "?download=1")).results.length, 1, "a bundle link keeps its query");
+  const old = {author:"builder", agent_id:uid("a", 1), text:APK};
+  eq(read(old, {...old, author:"You"}).results[0].now.length, 1, "older owner messages also have an agent id");
+  const repeat = said(APK + "\n" + APK + "\n" + shot + "\nhttps://example.org/other/first.png");
+  eq([...missingFiles(repeat)], [["game.apk", APK]], "unique basename across destinations");
+  const file = {id:uid("f", 1), filename:"game.apk", status:"available", size_bytes:12, expires_at:null, preview:false, source_url:APK};
+  post.artifacts = [null, {...file, id:"../file"}, {...file, source_url:APK + ".other"}, {...file, size_bytes:-1}];
+  eq(linkedFiles(post).size, 0, "only valid copies of exact links");
+  post.artifacts = [file];
+  eq([...missingFiles(post)], [["first.png", shot]], "already covered or unrelated links excluded");
+  eq(linkedFiles(mine(APK, {artifacts:[file]})).size, 0, "a note cannot acquire linked controls");
+  const many = said(Array.from({length:105}, (_, i) => "https://example.org/" + i + ".apk").join("\n"));
+  many.artifacts = many.text.split("\n").map((source_url, i) => ({...file, source_url, id:uid("f", i)}));
+  assert(read(many).cut && read(many).results.length === 100 && linkedFiles(many).size === 20, "both limits apply");
 }
 
 function history() {
@@ -446,12 +484,23 @@ async function check(width, theme) {
   state();
   browse();
   assert(!el("copy-work").getClientRects().length && cards().length === 2 && card("from me").textContent.includes("Time not recorded") && card("no id").textContent.includes("cannot be opened"), "older records");
+  rooms[0].messages = [{id:uid("b", 901), author:"builder", agent_id:agent.id, text:APK, at:"2026-01-01T00:00:00Z"}];
+  state();
+  assert(cards().length === 1 && cards()[0].querySelector("a").href === APK && !cards()[0].querySelector(".file-save"), "old build link without a local copy");
+  click("reports-back");
+  assert(el("work-excerpts").querySelector("a").href === APK && !shown("work-recent"), "a standalone build in the latest update is clickable once");
+  rooms[0].messages[0].text = "Here is [your build](" + APK + ").\nMore instructions here.";
+  state();
+  assert(el("recent-list").querySelector("a").href === APK && text("recent-list").includes("your build (github.com)") && !text("recent-list").includes("instructions"), "a link inside the latest update still has a clickable outcome");
+  click("show-links");
+  assert(cards()[0].querySelector("a").href === APK && !outside.length, "original source, no fetch");
 }
 
 const theme = location.search === "?dark" ? "dark" : "light", widths = [390, 900, 1440];
 try {
   labels();
   places();
+  builds();
   history();
   bounded();
   // One at a time: frames side by side take the keyboard focus from each other.

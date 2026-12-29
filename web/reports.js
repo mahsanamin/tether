@@ -1,17 +1,18 @@
 // What the conversation of the open room says about results and links. It only
-// reads the messages this page already has. A result counts when someone wrote
-// a line that starts with "Work outcome:" or "Work discarded:". Nothing here
-// judges a text, opens or checks a link, saves, sends, or touches the details
-// the owner keeps.
-import { anchor, button, el, node } from "./dom.js?v=94";
-import { byline } from "./conversation.js?v=94";
-import { fragment } from "./links.js?v=94";
-import { blocks, clip, destinations, preview, prose, sender, shorten, splitQuote, spoken } from "./turns.js?v=94";
+// reads the messages this page already has. Besides explicit reports, agents
+// and joined sessions can share an Android build by linking the file itself.
+// Nothing here visits a link or changes the details the owner keeps.
+import { anchor, button, el, node } from "./dom.js?v=95";
+import { byline } from "./conversation.js?v=95";
+import { isRaster } from "./files.js?v=95";
+import { fragment, isUuid } from "./links.js?v=95";
+import { blocks, clip, destinations, preview, prose, sender, shorten, splitQuote, spoken } from "./turns.js?v=95";
 
 const REPORT = /^ {0,3}(?:[-*+•](?: {1,4}|\t))?Work (outcome|discarded):[ \t]*(\S[^\n]*)$/i;
 const QUOTE = /^[ \t]*(?:(?:[-*+•]|\d{1,9}[.)])[ \t]+)*>/;
 export const KEPT = 100; // messages a room keeps
 const MOST = 100; // reports and links read from one message
+export const OUTPUTS = 20; // linked files the server can keep with a message
 const TEXT = 400, PAGE = 20, WRITERS = 4, RECENT = 3;
 
 // ---------- reading one message ----------
@@ -58,17 +59,25 @@ const useful = d => !d.inert && (!d.address || /^mdnest:\/\/@?[^@:/]+(?:\/|$)/i.
 // { items, cut }: the reports and links of a message in the order written.
 export function scan(raw) {
   const whole = raw.replace(/\r\n?/g, "\n"), text = splitQuote(whole)?.text ?? whole;
-  const items = [], reported = new Set(), linked = new Set();
+  const items = [], reported = new Set(), linked = new Map();
   let cut = false, tilde = 0;
   function put(item) {
     const last = items.findLast(other => other.key === item.key);
-    if (item.kind !== "link" ? last?.kind === item.kind && last.words === item.words : linked.has(item.key + "\n" + item.dest.raw)) return;
+    let key;
+    if (item.kind === "link") {
+      key = item.key + "\n" + item.dest.raw;
+      const earlier = linked.get(key);
+      if (earlier) {
+        if (item.direct && !earlier.direct) Object.assign(earlier, item);
+        return;
+      }
+    } else if (last?.kind === item.kind && last.words === item.words) return;
     if (items.length >= MOST) {
       cut = true;
       return;
     }
     items.push(item);
-    if (item.kind === "link") linked.add(item.key + "\n" + item.dest.raw);
+    if (item.kind === "link") linked.set(key, item);
     else reported.add(item.key);
   }
   for (const part of blocks(text)) {
@@ -91,7 +100,8 @@ export function scan(raw) {
       const quoted = !!mark || quoting, starts = i > 0 || !part.from || text[part.from - 1] === "\n";
       const found = !quoted && starts && REPORT.test(seen[i]) && REPORT.exec(line);
       if (!found) {
-        for (const dest of destinations(seen[i])) if (useful(dest)) put({ kind: "link", key: identity(dest), dest, quoted });
+        const direct = !quoted && starts && !/^(?: {4}| {0,3}\t)/.test(line);
+        for (const dest of destinations(seen[i])) if (useful(dest)) put({ kind: "link", key: identity(dest), dest, quoted, direct });
         return;
       }
       const words = found[2].trim(), said = spoken(words);
@@ -104,6 +114,49 @@ export function scan(raw) {
   }
   return { items: items.filter(item => item.kind !== "link" || !reported.has(item.key)), cut };
 }
+
+function contributor(m) {
+  const { kind, id } = sender(m);
+  return !!id && (kind === "agent" || kind === "member");
+}
+function* sources(reading) {
+  for (const { dest, direct, kind } of reading.items) {
+    if ((direct || kind === "outcome") && dest?.url?.startsWith("https://")) yield dest.url;
+  }
+}
+// Match the exact URL in this message, never a filename, another post or a
+// normalized URL. A processed image may have a different name and format.
+export function linkedFiles(m, reading) {
+  const files = new Map();
+  if (!contributor(m) || !Array.isArray(m.artifacts) || !m.artifacts.length) return files;
+  const offered = new Map();
+  for (const f of m.artifacts.slice(0, OUTPUTS)) {
+    if (!isUuid(f?.id) || f.status !== "available" || typeof f.filename !== "string" || !f.filename
+      || !Number.isSafeInteger(f.size_bytes) || f.size_bytes <= 0
+      || !(f.preview === false || f.preview === true && isRaster(f.media_type))) continue;
+    offered.set(f.source_url, f);
+  }
+  for (const url of sources(reading || scan(m.text))) if (offered.has(url)) files.set(url, offered.get(url));
+  return files;
+}
+// A file picker supplies only the basename. Refuse ambiguous destinations,
+// even when one of two identically named files already has a copy.
+export function missingFiles(m) {
+  const names = new Map();
+  if (!contributor(m)) return names;
+  for (const url of new Set(sources(scan(m.text)))) {
+    const name = url.split("/").at(-1);
+    if (name.length > 120 || !/^https:\/\/[a-z0-9.-]+(?::\d{1,5})?\/(?:[a-z0-9_+~.-]+\/)*[a-z0-9_-][a-z0-9_.-]*\.(?:apk|png|jpe?g|gif|webp)$/i.test(url)) continue;
+    names.set(name, names.has(name) ? null : url);
+  }
+  const kept = Array.isArray(m.artifacts) ? m.artifacts : [];
+  for (const [name, url] of names) {
+    const old = kept.find(f => f?.source_url === url);
+    if (!url || (!old && kept.length >= OUTPUTS) || old?.status === "available" && (old.expires_at === null || Date.parse(old.expires_at) > Date.now())) names.delete(name);
+  }
+  return names;
+}
+const build = dest => /^https:\/\//i.test(dest?.url) && /\/[^/]+\.(apk|aab)$/i.test(new URL(dest.url).pathname);
 
 // ---------- the whole room ----------
 // The start of an id, long enough to differ from the others.
@@ -140,13 +193,20 @@ export function collect(r, scanned = new Map()) {
     kept.set(m.id || i, found);
     cut ||= found.cut;
     if (m.id && found.items.length) holding.add(m.id);
+    const files = linkedFiles(m, found), outputs = contributor(m) && new Set();
     for (const item of found.items) {
       if (!threads.has(item.key)) threads.set(item.key, { key: item.key, entries: [], now: new Map() });
       const t = threads.get(item.key), entry = { ...item, message: m.id, at: m.at, who: people[i], order: order++ };
-      if (item.kind !== "link") {
+      if (outputs && item.direct && build(item.dest) && !outputs.has(item.key)) {
+        outputs.add(item.key);
+        Object.assign(entry, { kind: "outcome", implicit: true, words: plain(item.dest.raw), text: item.dest.raw });
+      }
+      if (entry.kind !== "link") {
+        const file = files.get(item.dest?.url);
+        if (file && !file.preview && entry.kind === "outcome") entry.file = file;
         const before = t.now.get(entry.who.key);
-        entry.change = !before ? "" : before.kind !== item.kind ? (item.kind === "outcome" ? "restored" : "") : before.words === item.words ? "repeated" : "updated";
-        entry.alone = item.kind === "discarded" && !t.entries.some(e => e.kind === "outcome");
+        entry.change = !before ? "" : before.kind !== entry.kind ? (entry.kind === "outcome" ? "restored" : "") : before.words === entry.words ? "repeated" : "updated";
+        entry.alone = entry.kind === "discarded" && !t.entries.some(e => e.kind === "outcome");
         t.now.set(entry.who.key, entry);
       }
       t.entries.push(entry);
@@ -156,10 +216,14 @@ export function collect(r, scanned = new Map()) {
   for (const t of threads.values()) {
     const now = [...t.now.values()].sort((a, b) => b.order - a.order), kinds = new Set(now.map(e => e.kind));
     t.state = kinds.size > 1 ? "mixed" : now[0]?.kind || "link";
-    // A link is shown as last labeled, with the writer of that label.
-    t.now = now.length ? now : [t.entries.findLast(e => e.dest.label) || t.entries.at(-1)];
-    t.last = now[0]?.order ?? t.entries.at(-1).order;
-    (now.length ? results : links).push(t);
+    if (now.length) results.push({ ...t, now, last: now[0].order });
+    // Unmarked builds remain ordinary references in Links too. An explicit
+    // report still owns its thread, including any earlier mentions.
+    if (!now.length || t.entries.every(e => e.kind === "link" || e.implicit)) {
+      const entries = now.length ? t.entries.map(e => ({ ...e, kind: "link", change: "", file: undefined })) : t.entries;
+      const label = entries.findLast(e => e.dest.label) || entries.at(-1);
+      links.push({ key: t.key, entries, state: "link", now: [label], last: entries.at(-1).order });
+    }
   }
   const rank = { outcome: 0, mixed: 1, discarded: 2, link: 3 };
   for (const list of [results, links]) list.sort((a, b) => rank[a.state] - rank[b.state] || b.last - a.last);
@@ -232,6 +296,7 @@ export function createReports(ctx) {
       address.dir = "ltr";
       item.append(address);
     }
+    if (e.file) item.append(ctx.files.download(e.file, shown, e.message));
     item.append(source(e, key, KINDS[e.kind] + (e.change ? ", " + e.change : "")));
     const hint = e.inert ? "An address here is only text. Tether does not open it."
       : e.dest?.address ? "Select the address to copy it. Tether does not open it." : "";
@@ -262,20 +327,30 @@ export function createReports(ctx) {
     for (const t of results) {
       if (t.state !== "outcome" || recent.length === RECENT) break;
       const e = t.now[0], text = shorten(e.text, 140);
-      if (recent.some(item => item.message === e.message && item.text === text)) continue;
+      const same = recent.find(item => item.message === e.message && item.text === text);
+      if (same) {
+        // A labeled report can include both a build and other destinations.
+        if (e.file) same.files.push(e.file);
+        continue;
+      }
       const existing = e.message && excerpts.find(item => item.message === e.message && item.text);
       if (existing) {
         // A standalone report can serve both purposes. Use the same safe
         // renderer as the full list, never link part of a clipped address.
-        const line = REPORT.exec(messages.find(m => m.id === e.message).text.trimEnd());
-        if (line && shorten(line[2].trim(), TEXT) === e.text) {
+        const raw = messages.find(m => m.id === e.message).text.trimEnd(), line = REPORT.exec(raw);
+        if (e.implicit ? raw.trimStart() === e.text : line && shorten(line[2].trim(), TEXT) === e.text) {
           existing.report = true;
           existing.text = text;
+          if (e.file) (existing.files ??= []).push(e.file);
           continue;
         }
-        if (existing.text.includes(text)) continue;
+        // Leave the clickable build below instead of repeating it and the
+        // start of a long list of screenshots in a plain text excerpt.
+        const at = e.implicit ? existing.text.indexOf(text) : -1;
+        if (at > 0) existing.text = existing.text.slice(0, at).trimEnd() + " …";
+        if (!e.implicit && !e.file && existing.text.includes(text)) continue;
       }
-      recent.push({ text, report: true, who: e.who, at: e.at, message: e.message });
+      recent.push({ text, report: true, who: e.who, at: e.at, message: e.message, files: e.file ? [e.file] : [] });
     }
     function show(box, list, prefix) {
       const size = Math.max(box.childElementCount, list.length);
@@ -292,6 +367,7 @@ export function createReports(ctx) {
         if (e.label) item.append(node("h5", e.label));
         if (e.report) item.append(prose(e.text, naming));
         else if (e.text) item.append(node("p", e.text));
+        for (const file of e.files || []) item.append(ctx.files.download(file, shown, e.message));
         item.append(source(e, key, e.label && e.report ? "Reported outcome" : ""));
         if (old) old.replaceWith(item);
         else box.append(item);
@@ -392,7 +468,7 @@ export function createReports(ctx) {
         const text = GROUPS[group] + " (" + threads.filter(o => o.state === group).length + ")";
         place("group " + group, text, () => node("h5", text));
       }
-      place("thread " + t.key, JSON.stringify([t.state, t.entries.map(e => [e.kind, e.text, e.dest, e.quoted, e.change, e.alone, e.message, e.at, e.who])]), () => card(t));
+      place("thread " + t.key, JSON.stringify([t.state, t.entries.map(e => [e.kind, e.text, e.dest, e.quoted, e.change, e.alone, e.message, e.at, e.who, e.file])]), () => card(t));
     }
     while (at) {
       const gone = at;
@@ -445,8 +521,8 @@ export function createReports(ctx) {
     saved(r);
     const threads = found[tab], open = (r.status || "open") === "open";
     put(el("reports-title"), "From # " + r.title);
-    put(el("reports-about"), tab === "links" ? "Links mentioned in messages. Tether never visits them. Links in reports stay under Outcomes."
-      : "People and agents reported these results. Tether does not verify them or change your details.");
+    put(el("reports-about"), tab === "links" ? "Links mentioned in messages. Tether never visits them. Links in labeled reports stay under Outcomes."
+      : "Reported results and Android builds shared by agents and sessions. Tether does not verify them or change your details.");
     el("reports-empty").hidden = threads.length > 0;
     put(el("reports-empty"), tab === "links" ? (found.results.length ? "No other links in the messages kept here." : "No links in the messages kept here.")
       : "No results reported here." + (open ? " To report one, start a line in a message with “Work outcome:” or “Work discarded:”, then the result or its link." : ""));

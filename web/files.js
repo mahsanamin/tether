@@ -1,6 +1,7 @@
 // Files in room notes: limits, names, wording and the requests themselves.
 // Every request stays on this origin. Only send a configured token in a header.
-import { isUuid } from "./links.js?v=94";
+import { uuid } from "./dom.js?v=95";
+import { isUuid } from "./links.js?v=95";
 
 const STALL = 30000;
 const RASTER = /^image\/(png|jpeg|webp)$/;
@@ -82,7 +83,28 @@ export function fileHeaders(token, write = false) {
 }
 function send(url, token, extra) {
   return fetch(url, { mode: "same-origin", credentials: "same-origin", cache: "no-store", redirect: "error", ...extra,
-    headers: { ...fileHeaders(token, extra.method === "DELETE"), ...extra.headers } });
+    headers: { ...fileHeaders(token, extra.method === "DELETE" || extra.method === "POST"), ...extra.headers } });
+}
+// A copy belongs to an existing message. The URL is a form field only.
+export async function attachCopy(room, message, source, file, token) {
+  if (!isUuid(message)) throw Error("Not a room message");
+  const id = uuid(), form = new FormData(), stop = new AbortController();
+  form.append("request_id", id);
+  form.append("source_url", source);
+  form.append("files", file, file.name);
+  const timer = setTimeout(() => stop.abort(), 90000);
+  try {
+    const res = await send(address(room, message) + "/artifacts", token, { method: "POST", body: form, signal: stop.signal });
+    const body = parse(await res.text());
+    if (res.status === 200 && body?.request_id === id && body.room_id === room && body.message_id === message && isUuid(body.artifact_id)) return;
+    if (res.ok || res.status >= 500) throw Error("No clear answer");
+    throw new Refused(refusal(res.status, body));
+  } catch (e) {
+    if (e instanceof Refused) throw e;
+    throw new Refused({ code: "unconfirmed", text: "Upload not confirmed. Check the message before trying again." });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 // The bytes of one stored file. It fails unless all of them arrived.
 export async function load(url, token, size, signal) {

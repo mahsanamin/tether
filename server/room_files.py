@@ -4,6 +4,7 @@ import asyncio
 import hmac
 import json
 import logging
+import re
 import sqlite3
 
 from fastapi import Request, Response
@@ -125,11 +126,34 @@ async def _receipt(rooms: Rooms, rid: str) -> Data | None:
     return json.loads(rows[0][0]) if rows else None
 
 
+def _artifact_target(
+    room: Data, mid: str, source: str, upload_file: upload.Upload
+) -> Data:
+    """Match one supplied URL. It is never fetched or used as a path."""
+    message = next((m for m in room["messages"] if m["id"] == mid), None)
+    if not message or message.get("author_kind") not in ("agent", "member"):
+        raise Invalid("Choose a message from an agent or joined session.", "not_found")
+    if (
+        not re.fullmatch(
+            r"https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?/(?:[a-zA-Z0-9_+~.-]+/)*[a-zA-Z0-9_+~.-]+",
+            source,
+        )
+        or source.rsplit("/", 1)[1] != upload_file.filename
+        or not re.search(
+            r"(?<![^\s(<])" + re.escape(source) + r"(?=$|[\s)>]|[.,;!](?:\s|$))",
+            message["text"],
+        )
+    ):
+        raise Invalid("Use the exact HTTPS file link and filename from the message.")
+    return message
+
+
 async def _retry(
     store: Store,
     room: Data,
     saved: Data,
     file_id: str | None,
+    message_id: str | None,
     text: str,
     files: list[upload.Upload],
 ) -> Data:
@@ -141,13 +165,24 @@ async def _retry(
         saved.get("_action") != "room_files"
         or ack["room_id"] != room["id"]
         or ack.get("file_id") != file_id
+        or bool(ack.get("artifact_id")) != bool(message_id)
+        or (message_id and ack["message_id"] != message_id)
     ):
         raise stale
     message = next((m for m in room["messages"] if m["id"] == ack["message_id"]), None)
     if not message:
         raise stale
     entries = message["attachments"]
-    if file_id:
+    if message_id:
+        item = next((f for f in entries if f["id"] == ack["artifact_id"]), None)
+        if (
+            not item
+            or item.get("source_url") != text
+            or item.get("source_digest", item["digest"]) != files[0].source_digest
+            or await store.read(room["id"], item) is None
+        ):
+            raise stale
+    elif file_id:
         if not any(f["id"] == file_id and f.get("removed") for f in entries):
             raise stale
     else:
@@ -176,9 +211,10 @@ async def _commit(
         _authorize(rooms, request)
         original = _room(rooms, request)
         file_id = request.path_params.get("file_id")
+        message_id = request.path_params.get("message_id")
         saved = await _receipt(rooms, rid)
         if saved:
-            ack = await _retry(store, original, saved, file_id, text, files)
+            ack = await _retry(store, original, saved, file_id, message_id, text, files)
             return JSONResponse(ack, headers=HEADERS)
         room = members.stage(original)
         ack = dict(room_id=room["id"], request_id=rid)
@@ -195,10 +231,31 @@ async def _commit(
             )
             ack.update(message_id=message["id"], file_id=file_id)
         else:
-            ack["message_id"] = append(room, None, "You", text)
+            if message_id:
+                message = _artifact_target(room, message_id, text, files[0])
+                previous = message.get("attachments", [])
+                if any(
+                    f["source_url"] == text
+                    and store.public(room["id"], f)["status"] == "available"
+                    for f in previous
+                ):
+                    raise Invalid("This link already has a download.", "duplicate_file")
+                previous = [f for f in previous if f["source_url"] != text]
+                if len(previous) >= 20:
+                    raise Invalid("Share up to 20 outputs per message.", "limit")
+            else:
+                message_id = append(room, None, "You", text)
+                message = room["messages"][-1]
+                previous = []
+            ack["message_id"] = message_id
             await store.refresh(rooms.rooms)
             entries = await asyncio.to_thread(store.write, room["id"], files)
-            room["messages"][-1]["attachments"] = entries
+            if "message_id" in request.path_params:
+                entries[0]["source_url"] = text
+                ack["artifact_id"] = entries[0]["id"]
+            room["messages"][room["messages"].index(message)] = dict(
+                message, attachments=previous + entries
+            )
         try:
             await rooms._save(room, dict(_action="room_files", payload=ack))
         except (sqlite3.Error, OSError):
