@@ -1,16 +1,16 @@
-import { sameTab } from "./room-tabs.js?v=96";
-import { providerFix, providerNote } from "./agents.js?v=96";
-import { copyText, itemKey, linkTo } from "./links.js?v=96";
-import { button, node, visibleViewport } from "./dom.js?v=96";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=96";
-import { CONNECTOR_ARCHIVE, createPairing, hostProblem } from "./pairing.js?v=96";
-import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=96";
-import { createPrompts, promptCoverage } from "./prompts.js?v=96";
-import { createPhotos } from "./photos.js?v=96";
-import { attachTerminalHistory } from "./terminal-history.js?v=96";
-import { createTerminalText } from "./terminal-text.js?v=96";
-import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=96";
-import { serveOrigin } from "./signin.js?v=96";
+import { sameTab } from "./room-tabs.js?v=97";
+import { providerFix, providerNote } from "./agents.js?v=97";
+import { copyText, itemKey, linkTo } from "./links.js?v=97";
+import { button, node, visibleViewport } from "./dom.js?v=97";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=97";
+import { CONNECTOR_ARCHIVE, createPairing, hostProblem } from "./pairing.js?v=97";
+import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=97";
+import { createPrompts, promptCoverage } from "./prompts.js?v=97";
+import { createPhotos } from "./photos.js?v=97";
+import { attachTerminalHistory } from "./terminal-history.js?v=97";
+import { createTerminalText } from "./terminal-text.js?v=97";
+import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=97";
+import { serveOrigin } from "./signin.js?v=97";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -1180,11 +1180,22 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
     }
   }
 
+  function drawKeys() {
+    // Reserve the strip for the first Room fit. Shrinking the grid when the
+    // pin is confirmed can drop rows from the first alternate-screen write.
+    keysEl.hidden = !current || current.progress || (!current.roomTab && !typing);
+    keysEl.style.visibility = current?.stream ? "" : "hidden";
+    const locked = !current?.stream || !canType();
+    keysEl.setAttribute("aria-disabled", String(locked));
+    for (const key of keysEl.children) key.disabled = locked;
+  }
+
   function setReading(on) {
     reading = on;
     term.options.disableStdin = !canType();
     line.readOnly = !canType();
     keysEl.inert = on;
+    drawKeys();
     clipboard.update();
     photos.update();
     drawSend();
@@ -1315,7 +1326,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
     typeBtn.title = on ? "Turn typing off for this session" : "Turn typing on for this session";
     typeBtn.setAttribute("aria-description", typeBtn.title);
     typeBtn.classList.toggle("on", on);
-    keysEl.hidden = !on;
+    drawKeys();
     line.readOnly = !on;
     textForm.hidden = !on && !line.value;
     drawNote();
@@ -1663,7 +1674,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
     clipboard.update();
     photos.update();
     management.update();
-    if (typing) setTyping(false);
+    if (typing || !keysEl.hidden) setTyping(false);
     interrupted();
     disposeTerm();
   }
@@ -1831,6 +1842,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
       clipboard.update();
       typeBtn.disabled = current.progress || lastOpen.waitForOutput || (lastOpen.selected && !eligible(true));
       applyChoice();
+      drawKeys();
       drawMore();
       drawSend();
       refit();

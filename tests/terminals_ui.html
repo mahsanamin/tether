@@ -177,7 +177,9 @@ async function browser(server, width, theme, {local = new Map(), session = new M
       && c.text("term-session") + " on " + c.text("term-machine") === target
       && heading.getAttribute("aria-current") === (c.at() ? "true" : null);
   };
-  c.viewOnly = () => c.el("term-type").getAttribute("aria-pressed") === "false" && !c.shown("term-keys")
+  c.viewOnly = () => c.el("term-type").getAttribute("aria-pressed") === "false"
+    && (!c.shown("term-keys") || (c.shown("room-terminals") && c.shown("term-type") && c.streams.size === 1
+      && [...c.el("term-keys").children].every(key => key.disabled)))
     && (!c.shown("term-text") || (c.el("term-line").value && c.el("term-line").readOnly && c.el("term-send").disabled))
     && ![...c.streams.values()].some(s => s.typing);
   c.room = id => c.el("room-list").querySelector('[data-room="' + id + '"]').click();
@@ -195,6 +197,7 @@ async function browser(server, width, theme, {local = new Map(), session = new M
       else assert(doc.querySelector(".term-label").offsetWidth >= 120, label + ": squeezed Room name");
     }
     for (const n of doc.querySelectorAll("#room-terminals :is(button,select),.term-bar :is(button,summary),#term-text *,dialog[open] button")) {
+      if (n.closest("#term-keys") && n.dataset.key !== "Esc") continue; // The other keys scroll.
       const r = n.getBoundingClientRect();
       if (!r.width || (n.tagName !== "SUMMARY" && n.closest("details:not([open])"))) continue;
       assert(r.left >= -0.5 && r.right <= width + 0.5, label + ": cut off " + (n.id || n.textContent));
@@ -475,6 +478,14 @@ async function check(width, theme) {
   assert(!a.shown("term-attach") && !a.shown("term-manage") && !a.shown("term-room"), "no whole session controls");
   a.el("term-more").open = false;
   a.fits("terminal agent");
+  const strip = a.el("term-keys"), esc = strip.querySelector('[data-key="Esc"]');
+  assert(a.shown("term-keys") === phone && !a.shown("term-text"), "locked shortcuts only on a phone");
+  if (phone) {
+    assert(strip.getAttribute("aria-disabled") === "true" && strip.offsetHeight <= 68 && esc.disabled,
+      "the locked key strip stays on one line");
+    esc.click();
+    assert(!a.count("term_typing") && !a.count("term_input"), "a locked shortcut cannot enable typing");
+  }
   a.click("term-type");
   assert([...a.streams.values()][0].typing, "typing is one explicit grant");
   const stream = [...a.streams.keys()][0];
@@ -482,8 +493,18 @@ async function check(width, theme) {
   assert([...a.streams.keys()][0] === stream && [...a.streams.values()][0].typing, "unchanged room keeps the active stream");
   if (phone) {
     assert(a.shown("term-text") && a.shown("term-keys"), "text and keys with the grant");
-    for (const b of a.el("term-keys").children) assert(b.offsetHeight >= 42, "key size");
+    for (const b of strip.children) assert(!b.disabled && b.offsetHeight >= 42 && b.offsetWidth >= 44, "usable key size");
     assert(a.el("term-send").offsetHeight >= 42 && a.el("term-send").disabled, "nothing to send yet");
+    a.click("term-full");
+    strip.scrollLeft = strip.scrollWidth;
+    const box = esc.getBoundingClientRect();
+    assert(strip.scrollLeft > 0 && box.left >= 0 && box.right <= width && box.bottom <= a.w.innerHeight, "Esc stays in full screen");
+    esc.click();
+    eq(a.last("term_input"), {stream,data:"\x1b"}, "Esc goes only to the confirmed pin");
+    assert(a.keys.length === 1 && a.el("term-open").hasAttribute("data-full") && !a.count("term_open"),
+      "one Esc leaves the viewer in full screen");
+    a.keys.length = 0;
+    a.click("term-full");
   }
   a.fill("term-line", "ls -la\u001b\u0003\u0007");
   assert(!a.keys.length, "typing in the box sends nothing");
@@ -511,7 +532,7 @@ async function check(width, theme) {
   a.click("term-full");
   assert(a.shown("term-close") && a.text("term-close") === "Back to chat", "full screen has its own exit");
   a.click("term-close");
-  assert(!a.streams.size && !a.shown("room-terminals") && a.viewOnly() && a.el("draft").value === "Unsent words", "back releases only the view");
+  assert(!a.streams.size && !a.shown("room-terminals") && strip.hidden && a.viewOnly() && a.el("draft").value === "Unsent words", "back releases only the view");
   a.click("show-terminals");
   a.pick("@builder");
   assert(a.viewOnly(), "fresh explicit view");
@@ -560,7 +581,7 @@ async function check(width, theme) {
   // Global Terminals keeps its session controls. Progress remains read only.
   a.click("show-terminals");
   a.pick("@builder progress");
-  assert(a.at() === PROGRESS + " on studio" && !a.shown("term-type") && a.el("term-attach").hidden && a.viewOnly(), "progress cannot type or attach");
+  assert(a.at() === PROGRESS + " on studio" && !a.shown("term-type") && strip.hidden && a.el("term-attach").hidden && a.viewOnly(), "progress cannot type or attach");
   a.click("return-room");
   const recipient = a.text("send-to");
   a.click("show-work");
@@ -2588,12 +2609,19 @@ async function mobileScroll(theme) {
   a.room(R1);
   click("show-terminals");
   a.pick("@Designer");
+  assert(a.last("term_open_tab").rows === term.rows, "revealing Room keys preserves the requested grid height");
   await write(alt + mouse + lines("room-", 2200));
-  assert(swipe(60) && shown("term-history") && history.textContent.startsWith("room-200\n")
-    && history.textContent.endsWith("room-2199") && a.viewOnly() && !a.keys.length, "room alternate history is local and bounded");
+  assert(swipe(60) && shown("term-history") && history.textContent === lines("room-", 2000, 200).replaceAll("\r", "")
+    && a.viewOnly() && !a.keys.length, "room alternate history is local, complete and bounded");
   assert(!JSON.stringify([...a.local,...a.session]).includes("room-2199"), "no saved terminal output");
+  click("term-history-live");
+  click("term-type");
+  const esc = el("term-keys").querySelector('[data-key="Esc"]');
+  assert(!esc.disabled && swipe(60) && shown("term-history") && esc.disabled, "Room history locks shortcuts even with typing on");
+  esc.click();
+  assert(!a.keys.length, "Esc cannot send to the live prompt behind history");
   a.pick("@reviewer");
-  assert(!shown("term-history") && !history.textContent, "switching room agents clears history");
+  assert(!shown("term-history") && !history.textContent && esc.disabled && a.viewOnly(), "switching room agents clears history and the grant");
   await write(lines("normal-", 130));
   assert(swipe(70) && history.textContent.startsWith("normal-0\n") && !history.textContent.includes("room-"),
     "ordinary scrollback works in view only and stays separate");

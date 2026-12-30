@@ -42,8 +42,8 @@ html[data-terminal-scroll] #term-screen .xterm-screen {touch-action:pan-x pinch-
 #term-view .term-context {display:flex;min-width:0;flex:1}
 #term-view .term-label {flex:1 1 0}
 #term-view .term-label>span {max-width:100%}
-#term-view #term-type {
-  width:120px;min-height:44px;padding-inline:4px;
+#term-view #term-type {width:120px;min-height:44px;padding-inline:4px}
+#term-view #term-type,#room-terminals #term-type:not(.on) {
   color:var(--accent-strong);background:var(--accent-soft);border-color:var(--accent-line);font-weight:650;
 }
 #term-view #term-type:focus-visible {outline:2px solid var(--accent-strong)}
@@ -69,10 +69,20 @@ html[data-terminal-scroll] #term-screen .xterm-screen {touch-action:pan-x pinch-
 .term-btn:disabled {opacity:.55;cursor:default}
 .term-open[data-full] {position:fixed;inset:0;z-index:40;background:var(--surface);padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
 #term-text {display:flex;gap:8px;padding:8px 8px 0;border-top:1px solid var(--border);background:var(--surface)}
-#term-text+.term-keys {border-top:0}
-#term-line {flex:1;min-width:0;padding:8px 12px;border:1px solid var(--border);border-radius:9px;background:var(--surface-2);color:var(--text);font:16px var(--mono)}
+#term-text:not([hidden])+.term-keys {border-top:0}
+#term-text #term-line {flex:1;min-width:0;padding:8px 12px;border:1px solid var(--border);border-radius:9px;background:var(--surface-2);color:var(--text);font:16px var(--mono)}
 #term-text .term-btn {min-height:42px;color:var(--accent-strong)}
-.term-keys button {min-height:42px}
+/* Let the screen shrink above a phone keyboard. Keep Esc over the scrolling keys. */
+/* WebKit can add a horizontal scrollbar after the first grid fit. */
+.term-keys {flex:none;scroll-padding-left:60px;scrollbar-width:none}
+#term-keys::-webkit-scrollbar {display:none}
+#term-keys button[data-key] {min-width:44px;min-height:42px;white-space:nowrap}
+#term-keys [data-key="Esc"] {position:sticky;left:0;z-index:1;box-shadow:0 0 0 6px var(--surface)}
+#term-keys button:disabled {opacity:1;color:var(--muted);background:var(--surface);border-style:dashed;cursor:default}
+#term-keys[aria-disabled=true]::before {
+  content:"Locked";align-self:center;flex:none;white-space:nowrap;padding-inline:4px;
+  color:var(--muted);font-size:13px;font-weight:600;
+}
 /* A desk with a keyboard types straight into the terminal. */
 @media (hover:hover) and (pointer:fine) and (min-width:721px) {#term-text {display:none}}
 
