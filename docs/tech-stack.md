@@ -43,7 +43,8 @@ transcribes audio. Browser speech recognition is the default.
 ## Native deployment
 
 Run the server and optional clients with uv. The macOS installer renders
-launchd user agents using the checkout path. A routine on the server host
+launchd user agents using the checkout path. A `uv tool` install ships the UI
+in the wheel and keeps its config, database and uploads in `~/.tether`. A routine on the server host
 can use local attachment paths. Other machines need network access to
 the server and use attachment URLs.
 

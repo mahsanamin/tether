@@ -204,7 +204,7 @@ async def run(manager: Manager, capability: str) -> None:
 
 def local_url(url: str | None) -> str:
     if url is None:
-        port = config.load(Path(__file__).resolve().parent.parent)["server"]["port"]
+        port = config.load(config.home())["server"]["port"]
         url = f"ws://127.0.0.1:{port}/ws/terminal"
     address = re.fullmatch(
         r"ws://(?:127\.0\.0\.1|\[::1\]):([0-9]{1,5})/ws/terminal", url

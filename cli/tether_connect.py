@@ -18,7 +18,6 @@ import argparse
 import asyncio
 import json
 import os
-from pathlib import Path
 
 import websockets
 
@@ -35,8 +34,7 @@ def _resolve_token() -> str:
     try:
         from server import config as config_mod
 
-        root = Path(__file__).resolve().parent.parent
-        cfg_tok = config_mod.load(root)["server"]["auth_token"]
+        cfg_tok = config_mod.load(config_mod.home())["server"]["auth_token"]
         if cfg_tok and cfg_tok != "change-me":
             return cfg_tok
     except Exception:

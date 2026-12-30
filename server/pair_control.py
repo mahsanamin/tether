@@ -5,7 +5,7 @@ import re
 import stat
 from pathlib import Path
 
-from server import pairing
+from server import config, pairing
 from server import protocol as P
 
 MAX_MACHINES = 32
@@ -25,10 +25,7 @@ OPTIONS = {"machine", "host", "port", "create", "manage", "projects", "claude_pr
 
 
 def capability_path() -> Path:
-    db = (
-        os.environ.get("TETHER_DB")
-        or Path(__file__).resolve().parent.parent / "tether.db"
-    )
+    db = os.environ.get("TETHER_DB") or config.home() / "tether.db"
     return Path(f"{db}.pair-token")
 
 

@@ -42,8 +42,8 @@ from server.hub import Hub
 from server.room_file_store import Store as RoomFileStore
 from server.room_file_types import InvalidFile
 
-ROOT = Path(__file__).resolve().parent.parent
-WEB_DIR = ROOT / "web"
+ROOT = config_mod.home()
+WEB_DIR = config_mod.web_dir()
 DB_PATH = Path(os.environ.get("TETHER_DB") or (ROOT / "tether.db"))
 
 CFG = config_mod.load(ROOT)
@@ -73,6 +73,8 @@ hub.voice_provider = CFG["voice"]["provider"]
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # An installed copy may be starting for the first time, with no data folder.
+    await asyncio.to_thread(DB_PATH.parent.mkdir, 0o700, True, True)
     for warning in config_mod.validate(CFG, UPLOAD_DIR):
         print(f"[tether] WARNING: {warning}")
     await db.connect()

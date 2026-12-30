@@ -1273,7 +1273,8 @@ only the SSH manager. Do not load the templates directly.
   upload handling, host checks and terminal relay.
 - `cli/` contains the routine client, Zellij connector, SSH bridges and pairing helpers.
 - `routines/` contains separate executable clients.
-- `web/` contains the browser application and vendored terminal assets.
+- `web/` contains the browser application and vendored terminal assets. The
+  wheel ships a copy as `server/web/`.
 - `deploy/`, `scripts/` and `tests/` cover installation, operation and verification.
 
 ## 12. Limits

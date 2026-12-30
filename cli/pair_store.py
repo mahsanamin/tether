@@ -23,6 +23,7 @@ def manager_capability() -> str:
         return control.capability()
     except FileNotFoundError:
         path = control.capability_path()
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "wb") as file:
             file.write(secrets.token_hex(32).encode())

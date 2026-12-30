@@ -18,6 +18,45 @@ The browser remembers the token locally. Chat history lives in SQLite and
 uploads live on disk. The relay does not save terminal output in chat.
 Browser speech services and external routines may send data to their providers.
 
+## Install and update with uv
+
+To run Tether without a checkout, install it as a uv tool from this project's
+GitHub archive. Don't install `tether` from a package registry. That name
+belongs to an unrelated project.
+
+```sh
+uv tool install --no-config --python 3.12 'https://github.com/mahsanamin/tether/archive/refs/heads/main.zip'
+tether
+```
+
+This copy keeps `config.yaml`, `tether.db` and uploads in `~/.tether`, so an
+update leaves them in place. A checkout still keeps them beside the code.
+
+```sh
+tether --version
+tether update --check
+tether update
+```
+
+`tether update` installs the latest official `main` over the copy you ran it
+from. It doesn't start or restart anything, so restart running `tether` and
+`tether-term` processes yourself. It refuses checkouts, forks, installs with
+extra packages or uv settings, and SSH pairings. To replace a pairing, forget
+it in Tether and pair again.
+
+### Repair an install that crashes on start
+
+Older uv installs stop with `Directory '.../site-packages/web' does not exist`
+before they read any argument, so they can't update themselves. Run this once
+in the same account. It replaces the tool's commands.
+
+```sh
+uv tool install --no-config --reinstall --python 3.12 'https://github.com/mahsanamin/tether/archive/refs/heads/main.zip'
+```
+
+After that, use `tether update`. `refs/heads/main.zip` doesn't name a commit,
+so `tether --version` shows `unknown` until your first update pins one.
+
 ## Sign in with Tailscale Serve
 
 Use this option to open Tether with the Tailscale account on your device.
