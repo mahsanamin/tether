@@ -55,6 +55,12 @@ from websockets.headers import build_authorization_basic
 from cli import live_invite, zellij_focus, zellij_new_tab
 from cli.agent_tabs import Displays
 from cli.prompt_socket import PromptSocket, check_directory
+from cli.terminal_frames import (
+    MAX_FRAME,
+    MAX_HOLD_SECONDS,
+    SUPPORTED,
+    Frames,
+)
 from cli.terminal_identity import Instance, count_created, socket_directory, socket_root
 from cli.terminal_photos import Receiver
 from cli.tether_connect import TOKEN
@@ -157,6 +163,7 @@ class Attachment:
         os.close(slave)
         self.typing = False
         self.progress = False
+        self.zellij = False  # a Zellij client, which may ask about repaint markers
         self.session = ""
         self.instance: Instance | None = None
         self.closed = False
@@ -493,21 +500,14 @@ class Zellij:
     def attach(
         self, session: str, rows: int, cols: int, *, socket_root: str | None = None
     ) -> Attachment:
+        name, env = session, session_env()
         if socket_root:
-            return Attachment(
-                [self.binary, "attach", session],
-                rows,
-                cols,
-                dict(session_env(), ZELLIJ_SOCKET_DIR=socket_root),
-            )
-        if instance := self.owned.get(session):
-            return Attachment(
-                [self.binary, "attach", instance.control.name],
-                rows,
-                cols,
-                instance.environment(session_env()),
-            )
-        return Attachment([self.binary, "attach", session], rows, cols, session_env())
+            env = dict(env, ZELLIJ_SOCKET_DIR=socket_root)
+        elif instance := self.owned.get(session):
+            name, env = instance.control.name, instance.environment(env)
+        att = Attachment([self.binary, "attach", name], rows, cols, env)
+        att.zellij = True
+        return att
 
 
 def bind_prompt_socket(listener: socket.socket, path: Path) -> None:
@@ -947,32 +947,70 @@ class Connector:
         self.managing.add_done_callback(lambda t: t.cancelled() or t.exception())
 
     def _pump(self, sid: str, att: Attachment) -> None:
-        """Read what the program wrote and send it to tether, in order. When the
-        send queue is full, stop reading until it drains, so a slow link slows
-        the program's output instead of piling up memory here."""
+        """Read what the program wrote and send it to tether, in order, without
+        splitting a repaint. When the send queue is full, stop reading until it
+        drains, so a slow link slows the program's output instead of piling up
+        memory here."""
         loop = asyncio.get_running_loop()
-        queue: asyncio.Queue = asyncio.Queue(maxsize=MAX_PENDING_OUTPUT)
+        queue: asyncio.Queue = asyncio.Queue()
+        frames = Frames(negotiate=att.zellij)
+        limit = MAX_PENDING_OUTPUT * READ_CHUNK
+        pending = 0  # bytes queued and not yet sent
         paused = False
+        deadline: asyncio.TimerHandle | None = None
+
+        def put(data: bytes) -> None:
+            nonlocal paused, pending
+            queue.put_nowait(data)
+            pending += len(data)
+            if not paused and (queue.qsize() >= MAX_PENDING_OUTPUT or pending >= limit):
+                loop.remove_reader(att.master)
+                paused = True
+
+        def watch(restart: bool) -> None:
+            nonlocal deadline
+            if deadline and (restart or not frames.holding):
+                deadline.cancel()
+                deadline = None
+            if frames.holding and not deadline:
+                deadline = loop.call_later(MAX_HOLD_SECONDS, expired)
+
+        def expired() -> None:
+            nonlocal deadline
+            deadline = None
+            if att.closed:
+                return
+            if paused:
+                watch(False)  # the rest is waiting for us to read it
+            elif rest := frames.flush():
+                put(rest)
 
         def readable() -> None:
-            nonlocal paused
             try:
                 data = os.read(att.master, READ_CHUNK)
             except OSError:
                 data = b""
             if not data:
                 loop.remove_reader(att.master)
-                if not queue.full():
-                    queue.put_nowait(None)  # tells the sender to finish
+                if rest := frames.flush():
+                    queue.put_nowait(rest)
+                watch(False)
+                queue.put_nowait(None)  # tells the sender to finish
                 asyncio.ensure_future(self._ended(sid))
                 return
-            queue.put_nowait(data)
-            if queue.full():
-                loop.remove_reader(att.master)
-                paused = True
+            data, asked = frames.feed(data)
+            if asked:
+                # A fixed terminal capability reply to the Zellij client's own
+                # startup question. It is not browser input and the client
+                # reads it itself, so no pane receives it.
+                with contextlib.suppress(OSError):
+                    os.write(att.master, SUPPORTED)
+            if data:
+                put(data)
+            watch(bool(data))
 
         async def sender() -> None:
-            nonlocal paused
+            nonlocal paused, pending
             while True:
                 data = await queue.get()
                 if data is None:
@@ -981,7 +1019,12 @@ class Connector:
                     "term_output",
                     {"stream": sid, "data": base64.b64encode(data).decode()},
                 )
-                if paused and queue.qsize() <= MAX_PENDING_OUTPUT // 2:
+                pending -= len(data)
+                if (
+                    paused
+                    and queue.qsize() <= MAX_PENDING_OUTPUT // 2
+                    and pending <= limit // 2
+                ):
                     paused = False
                     if sid in self.streams:
                         loop.add_reader(att.master, readable)
@@ -1062,9 +1105,10 @@ class Connector:
                     )
                     while att.live():
                         data = await att.output()
-                        for pos in range(0, len(data), READ_CHUNK):
+                        # One render per message where it fits, so it paints whole.
+                        for pos in range(0, len(data), MAX_FRAME):
                             chunk = base64.b64encode(
-                                data[pos : pos + READ_CHUNK]
+                                data[pos : pos + MAX_FRAME]
                             ).decode()
                             await self.send(P.TERM_OUTPUT, dict(stream=sid, data=chunk))
         except TabUnavailable as exc:

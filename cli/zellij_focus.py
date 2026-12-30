@@ -21,6 +21,12 @@ if TYPE_CHECKING:
     from cli.tether_term import Attachment, Connector
 
 
+# Zellij 0.43 answers a client query by starting CLI work that can take over a
+# second on a busy computer. Only these servers get longer limits.
+LEGACY_CAPTURE_SECONDS = 3.0  # for each of the two waits in remember()
+LEGACY_RESTORE_SECONDS = 10.0  # stays under the browser's 15 second open wait
+
+
 UNAVAILABLE = (
     OSError,
     EOFError,
@@ -119,6 +125,11 @@ async def remember(conn: Connector, att: Attachment) -> Focus:
     await asyncio.sleep(max(0, att.last_input + 0.18 - time.monotonic()))
     async with asyncio.timeout(1.25) as deadline:
         directory, identity = await _binding(conn, att.session)
+        legacy_server = not directory.socket_id
+        if legacy_server:
+            deadline.reschedule(
+                asyncio.get_running_loop().time() + LEGACY_CAPTURE_SECONDS
+            )
         async with directory.client(att.session) as client:
             # The session may change while the CLI finishes exiting. Save
             # the layout with this map, then identify our row by subtraction.
@@ -135,7 +146,8 @@ async def remember(conn: Connector, att: Attachment) -> Focus:
                 raise ValueError("Session changed")
             deadline.reschedule(None)  # close() has its own subprocess timeout
             await att.stop()
-            deadline.reschedule(asyncio.get_running_loop().time() + 0.75)
+            wait = LEGACY_CAPTURE_SECONDS if legacy_server else 0.75
+            deadline.reschedule(asyncio.get_running_loop().time() + wait)
             while (after := await client.clients()).keys() == before.keys():
                 await asyncio.sleep(0.02)
             [own] = before.keys() - after.keys()
@@ -211,8 +223,12 @@ async def restore(
     """
     att = None
     try:
-        async with asyncio.timeout(4):
+        async with asyncio.timeout(4) as deadline:
             directory, identity = await _binding(conn, session)
+            if not directory.socket_id:
+                deadline.reschedule(
+                    asyncio.get_running_loop().time() + LEGACY_RESTORE_SECONDS
+                )
             if identity != saved.identity:
                 raise ValueError("Session replaced")
             async with (
