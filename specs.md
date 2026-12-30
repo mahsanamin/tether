@@ -560,6 +560,11 @@ Zellij sessions. It uses a PTY for whole sessions and the local Zellij socket
 for scoped tabs. The server keeps the list and relays bytes between a browser and the
 connector that owns the session. The connector requires explicit permission
 for new shell tabs, new sessions and management. Output is base64 text.
+A PTY returns a repaint in small pieces, so the connector sends each repaint in
+one output frame where it fits. To get repaint markers from Zellij it writes one
+fixed reply to the synchronized output question in the `zellij attach` client's
+startup handshake, also on view-only streams. No pane receives it. An
+unfinished repaint is released after 0.5 seconds or 128 KiB.
 Every stream starts with typing off. Only a `term_typing` request can enable
 input for that stream.
 
