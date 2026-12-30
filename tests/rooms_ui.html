@@ -1409,7 +1409,9 @@ async function check(width, theme) {
     };
     const opened = (machine,session,stream) => receive("term_opened",{machine,session,stream,
       ...session === progress || stream === "global" ? {} : {tab:tab(session)}});
-    const onlyView = () => type.getAttribute("aria-pressed") === "false" && el("term-keys").hidden;
+    const keys = el("term-keys"), esc = keys.querySelector('[data-key="Esc"]');
+    const onlyView = () => type.getAttribute("aria-pressed") === "false" &&
+      (keys.hidden || [...keys.children].every(key => key.disabled));
     const before = sent.length;
     publish(studio,lab);
     refresh();
@@ -1425,22 +1427,44 @@ async function check(width, theme) {
     assert(doc.activeElement === focus && focus === picker, "room updates keep keyboard focus on the selected terminal");
     assert(el("term-view").hidden && el("room-terminals").contains(el("term-open")) && el("return-room").offsetWidth, "in-room surface and way back");
     assert(!el("draft").offsetWidth && !el("history").offsetHeight, "terminal alone");
-    assert(type.disabled && type.hidden && onlyView() && el("term-note").textContent.includes("@reviewer"), "view-only agent identity");
+    assert(type.disabled && type.hidden && keys.hidden && onlyView() && el("term-note").textContent.includes("@reviewer"), "view-only agent identity");
     type.click();
     el("term-keys").firstChild.click();
     assert(last().type === "term_open", "progress sends no typing or keys");
     choose("@reviewer");
     assert(sent.at(-2).payload.stream === "p1" && last().payload.machine === "studio" && last().payload.session === "build", "pin replaces progress");
     opened("studio","build","s1");
+    const checkEsc = () => {
+      keys.scrollLeft = keys.scrollWidth;
+      const box = esc.getBoundingClientRect();
+      assert(keys.scrollLeft > 0 && box.left >= 0 && box.right <= width && box.top >= vv.offsetTop &&
+        box.bottom <= vv.offsetTop + vv.height && doc.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === esc,
+        "Esc stays reachable at the end of the strip");
+    };
+    if (width <= 720) {
+      assert(onlyView() && keys.offsetHeight >= 42 && keys.offsetHeight <= 68 && !type.disabled &&
+        type.textContent === "Enable typing" && !el("term-text").offsetHeight, "one locked row and an explicit typing action");
+      checkEsc();
+      const frames = sent.length;
+      esc.click();
+      assert(sent.length === frames, "locked Esc cannot grant typing or send input");
+    }
     click("term-type");
     assert(last().type === "term_typing" && last().payload.on && last().payload.stream === "s1", "explicit typing for one pin");
     if (width <= 720) {
-      viewport({height:414});
+      assert(!esc.disabled && parseFloat(w.getComputedStyle(el("term-line")).fontSize) >= 16, "phone text entry keeps its size");
+      viewport({height:414,offsetTop:32});
       assert(el("term-screen").offsetHeight > 110 && el("return-room").offsetHeight, "keyboard leaves the terminal and way back visible");
-      viewport({height:w.innerHeight});
+      checkEsc();
+      click("term-full");
+      checkEsc();
+      assert(el("term-full").offsetHeight && !el("term-tabs").offsetWidth, "full screen keeps the exit and the pinned tab");
+      click("term-full");
+      viewport({height:w.innerHeight,offsetTop:0});
     }
     choose("@builder");
-    assert(sent.at(-2).type === "term_close" && sent.at(-2).payload.stream === "s1" && last().payload.machine === "lab" && onlyView(), "same name on another host starts view only");
+    assert(sent.at(-2).type === "term_close" && sent.at(-2).payload.stream === "s1" && last().payload.machine === "lab" &&
+      w.getComputedStyle(keys).visibility === "hidden" && onlyView(), "same name on another host starts view only");
     const at = sent.length;
     choose("@reviewer");
     assert(sent.length === at && type.disabled, "wait for in-flight open");
@@ -1459,7 +1483,7 @@ async function check(width, theme) {
     opened("lab","build","l1");
     click("term-type");
     socket.dispatchEvent(new w.Event("close"));
-    assert(onlyView() && !el("term-open").offsetHeight, "drop all input on disconnect");
+    assert(onlyView() && keys.hidden && !el("term-open").offsetHeight, "drop all input on disconnect");
     receive("welcome",{legacy:false,terminals:{machines:[studio,lab]}});
     assert(last().type === "rooms_list", "recheck the room before reattaching");
     refresh();
@@ -1469,7 +1493,7 @@ async function check(width, theme) {
     click("term-type");
     pageHidden = true;
     doc.dispatchEvent(new w.Event("visibilitychange"));
-    assert(last().type === "term_close" && last().payload.stream === "l2" && onlyView(), "leaving the page stops typing and releases the stream");
+    assert(last().type === "term_close" && last().payload.stream === "l2" && keys.hidden && onlyView(), "leaving the page stops typing and releases the stream");
     pageHidden = false;
     doc.dispatchEvent(new w.Event("visibilitychange"));
     assert(last().type === "term_open_tab" && last().payload.machine === "lab" && last().payload.session === "build", "restore only the visible room session");
@@ -1508,7 +1532,7 @@ async function check(width, theme) {
       "new progress revokes only the existing global stream grant");
     type.click();
     el("term-keys").firstChild.click();
-    assert(onlyView() && type.disabled && type.hidden && sent.length === count + 1, "new progress blocks typing and keys in an already open global terminal");
+    assert(onlyView() && keys.hidden && type.disabled && type.hidden && sent.length === count + 1, "new progress blocks typing and keys in an already open global terminal");
     click("nav-rooms");
     fits();
   }

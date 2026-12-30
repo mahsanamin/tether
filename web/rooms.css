@@ -523,8 +523,6 @@ summary {cursor:pointer}
   .terminal-tools {padding:8px 12px}
   #workspace #room-agent-switch {font-size:16px;min-height:42px}
   #room-terminals .term-label {flex-basis:150px}
-  #room-terminals .term-keys {gap:4px;padding-inline:6px}
-  #room-terminals .term-keys button {padding:6px 7px;min-width:32px}
   #room-detail:has(#room-terminals:not([hidden])) .room-head {flex-wrap:nowrap}
   #room-detail:has(#room-terminals:not([hidden])) .room-actions {display:contents}
   #room-detail:has(#room-terminals:not([hidden])) :is(#rename-room,#delete-room,#toggle-agents,#roster) {display:none}

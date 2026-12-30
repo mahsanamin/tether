@@ -94,6 +94,7 @@ async function check(width, theme) {
     assert(r.left >= -1 && r.right <= width + 1 && r.bottom <= w.innerHeight + 1, label + " inside viewport");
     for (const field of node.querySelectorAll("input,button,select")) {
       if (field.closest("details:not([open])")) continue;
+      if (field.closest("#term-keys") && field.dataset.key !== "Esc") continue; // The other keys scroll.
       const box = field.getBoundingClientRect();
       assert(!box.width || box.left >= r.left - 1 && box.right <= r.right + 1, label + " " + field.id + " fits");
     }
@@ -164,7 +165,8 @@ async function check(width, theme) {
   const room = {id:"r",title:create.title,purpose:"live",status:"open",revision:0,agents:[idle(create.agent,"a")],messages:[],terminals:[]};
   rooms.push(room);
   state();
-  assert(opens().length === 1 && opens()[0].payload.tab.id === artist.id && el("term-type").disabled, "wait for exact stream");
+  assert(opens().length === 1 && opens()[0].payload.tab.id === artist.id && el("term-type").disabled &&
+    w.getComputedStyle(el("term-keys")).visibility === "hidden" && !el("term-keys").querySelector("button:enabled"), "wait for exact stream");
   confirm("unexpected",{...opens()[0].payload,tab:build});
   assert(last().type === "term_close" && last().payload.stream === "unexpected" && !shown("term-open") && text("room-terminal-empty").includes("verify"), "wrong tab released");
   click("return-room");
@@ -429,7 +431,7 @@ async function check(width, theme) {
   assert(last().type === "term_open_tab" && last().payload.tab.id === own.id &&
     last().payload.session === "Tools", "open the verified progress tab even when the title has a suffix");
   confirm("managed");
-  assert(!shown("term-type"), "no typing controls on managed progress");
+  assert(!shown("term-type") && el("term-keys").hidden, "no typing controls on managed progress");
   click("return-room");
   assert(!sent.some(m => ["room_send","room_answer","room_agent_start","term_open","term_input","term_typing","term_create"].includes(m.type)), "linking cannot dispatch, create a shell or grant typing");
 }
