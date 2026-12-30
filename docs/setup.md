@@ -25,7 +25,7 @@ GitHub archive. Don't install `tether` from a package registry. That name
 belongs to an unrelated project.
 
 ```sh
-uv tool install --no-config --python 3.12 'https://github.com/mahsanamin/tether/archive/refs/heads/main.zip'
+uv tool install --no-config --python 3.12 'https://github.com/mahsanamin/tether/archive/971516dd77448c453ce42e0adfac3bdfe30a1565.zip'
 tether
 ```
 
@@ -51,11 +51,12 @@ before they read any argument, so they can't update themselves. Run this once
 in the same account. It replaces the tool's commands.
 
 ```sh
-uv tool install --no-config --reinstall --python 3.12 'https://github.com/mahsanamin/tether/archive/refs/heads/main.zip'
+uv tool install --no-config --reinstall --python 3.12 'https://github.com/mahsanamin/tether/archive/971516dd77448c453ce42e0adfac3bdfe30a1565.zip'
 ```
 
-After that, use `tether update`. `refs/heads/main.zip` doesn't name a commit,
-so `tether --version` shows `unknown` until your first update pins one.
+After that, use `tether update`. If you installed from a moving archive such
+as `refs/heads/main.zip`, `tether --version` may show `unknown` until your
+first update pins a revision.
 
 ## Sign in with Tailscale Serve
 
