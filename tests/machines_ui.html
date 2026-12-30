@@ -97,7 +97,7 @@ async function check(width, theme) {
   const before = [sent.length, writes.length, fetched.length, w.location.href];
   const url = " --url 'ws://" + new URL(doc.baseURI).host + "/ws/terminal'";
   // Check the reviewed release independently of the app, including the isolated SSH install.
-  const archive = "https://github.com/mahsanamin/tether/archive/3a4a450a14a47ebfa8875defea30def2ec83f927.zip";
+  const archive = "https://github.com/mahsanamin/tether/archive/971516dd77448c453ce42e0adfac3bdfe30a1565.zip";
   const install = "zellij --version && uv tool install --python 3.12 '" + archive + "'";
   const tool = '"$(uv tool dir --bin)/tether-term"';
   const args = " --machine lab" + url;

@@ -13,6 +13,8 @@ import yaml
 
 from server import tailscale
 
+PACKAGE = Path(__file__).resolve().parent
+
 DEFAULTS: dict[str, Any] = {
     "server": {
         "bind": "127.0.0.1",
@@ -40,6 +42,24 @@ class _ConfigLoader(yaml.SafeLoader):
         if len(result) != len(node.value):
             raise ValueError("Duplicate key in config.yaml.")
         return result
+
+
+def home() -> Path:
+    """Where config.yaml, the database and uploads live.
+
+    A checkout keeps them beside the code. An installed wheel must not, because
+    reinstalling the tool replaces its whole environment.
+    """
+    checkout = PACKAGE.parent
+    if (checkout / "pyproject.toml").is_file():
+        return checkout
+    return Path.home() / ".tether"
+
+
+def web_dir() -> Path:
+    """The wheel ships the UI inside this package. A checkout keeps it in web/."""
+    packaged = PACKAGE / "web"
+    return packaged if packaged.is_dir() else PACKAGE.parent / "web"
 
 
 def load(root: Path) -> dict[str, Any]:

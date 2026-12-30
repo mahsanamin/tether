@@ -5,7 +5,7 @@ import { copyText, itemKey, itemLink } from "./links.js?v=97";
 import { requestId } from "./management.js?v=97";
 
 // Direct, manual SSH and paired installs must use the same reviewed connector.
-export const CONNECTOR_ARCHIVE = "https://github.com/mahsanamin/tether/archive/3a4a450a14a47ebfa8875defea30def2ec83f927.zip";
+export const CONNECTOR_ARCHIVE = "https://github.com/mahsanamin/tether/archive/971516dd77448c453ce42e0adfac3bdfe30a1565.zip";
 const idOK = id => typeof id === "string" && /^[0-9a-f]{32}$/.test(id);
 const keyOK = key => typeof key === "string" && /^ssh-ed25519 [A-Za-z0-9+/]{68}$/.test(key)
   && atob(key.slice(12)).startsWith("\0\0\0\x0bssh-ed25519\0\0\0 ");

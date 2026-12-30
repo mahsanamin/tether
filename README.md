@@ -145,6 +145,10 @@ paths of trusted projects before generating the command.
 
 ## Upgrading
 
+For a uv tool install, run `tether update`. If `tether` crashes about a
+missing `web` folder, [repair it once](docs/setup.md#repair-an-install-that-crashes-on-start).
+In a checkout, run `git pull && uv sync`.
+
 Legacy Chat, Taps and routine execution are off by default. History and queued
 tasks are preserved. Read the [migration guide](docs/terminal-migration.md)
 before opting back in. The legacy shell routine can execute message text
