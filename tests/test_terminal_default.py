@@ -25,7 +25,11 @@ def test_default_never_creates_a_chat(tmp_path):
     assert config.load(tmp_path)["server"]["legacy_routines"] is False
     with TestClient(app) as client, client.websocket_connect("/ws/ui") as ui:
         welcome = ui.receive_json()["payload"]
-        assert welcome == {"legacy": False, "terminals": {"machines": []}}
+        assert welcome == {
+            "legacy": False,
+            "terminals": {"machines": []},
+            "quota": True,
+        }
         assert not any(snapshot().values())
 
 

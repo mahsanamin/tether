@@ -16,6 +16,7 @@ legacy workflow, external routines interpret requests and do the work.
 |---|---|
 | Server storage, presentation and relay to the explicitly selected agent | Server process launches, command execution, shell access or model-based routing |
 | Connector launches of Codex CLI or Claude Code for owner-approved `--project` aliases using the fixed argument lists in [room_runner.py](../../cli/room_runner.py) | Arbitrary commands, shell wrappers, chat-derived flags or paths, or bypassing provider restrictions |
+| Connector reads of its own Codex and Claude Code account limits on request from the private UI, using the fixed commands in [quota.py](../../cli/quota.py), with no prompt and only numeric results relayed | Reading credential files, calling provider endpoints directly, spending or redeeming anything, changing login or config, or relaying account identities |
 | Prompt data on CLI stdin, read-only by default with explicit workspace write opt-in | Sending chat to a shell or terminal, or treating a follow-up as permission approval |
 | Connector-managed Zellij sessions and server relay of terminal bytes and session lists | Server attachment or session control, interpreting terminal bytes, or sending keys when linking a terminal |
 | Chat history, room records and attachments in SQLite and on disk | Persistent learned memory, preferences, skills or self-improvement |

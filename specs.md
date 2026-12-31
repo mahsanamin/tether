@@ -1059,6 +1059,31 @@ or connector loss the outcome is unconfirmed. Nothing is replayed.
 See [terminal management](docs/terminal-management.md) for validation,
 failure codes, compatibility and recovery.
 
+#### Account limits (`term_quota*`)
+
+A connector that can read its own account limits registers with `quota: true`,
+and the server's `welcome` carries `quota: true`. The browser sends
+`term_quota_get` `{refresh}`. The server answers with `term_quota` from memory
+and sends `term_quota_request` `{refresh}` to each such connector. The
+connector replies `term_quota` `{entries}`. The server copies only known fields
+and sends `term_quota` `{machines: [{name, here, supported, entries}]}` to
+browsers. `here` marks a connector on the server's own computer: a loopback
+socket with no forwarding header, not over SSH or a pairing. Nothing is stored.
+
+An entry has `provider`, `profile` (empty for the connector's default sign-in,
+or an advertised `--claude-profile` name) and `status`: `ok`, `stale`,
+`no_limits`, `signed_out`, `unsupported`, `missing_cli`, `profile_unavailable`,
+`disabled` or `error`. With `ok` or `stale` it also has `read_at`, `blocked`,
+`windows` (`group` of `session`, `weekly` or `other`, `name`, `minutes`, `used`
+percent and `resets_at`) and `resets` (`available` and `expires_at`, or null
+when the provider does not report free resets). Times are Unix seconds. There
+is no fallback from one computer, provider or profile to another.
+
+The connector runs `codex app-server` (`account/rateLimits/read`) and Claude
+Code's `get_usage` control request. Neither sends a prompt. It reuses a reading
+for 90 seconds, or 15 on refresh or after a window resets. `TETHER_QUOTA=off`
+on the connector turns this off, and `TETHER_PROVIDERS` applies.
+
 ### Task lifecycle
 
 ```mermaid

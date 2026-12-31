@@ -424,6 +424,9 @@ def frame(
     }
 
 
+TERM_QUOTA_GET = "term_quota_get"  # UI -> server: read every connector's limits
+TERM_QUOTA_REQUEST = "term_quota_request"  # server -> connector
+TERM_QUOTA = "term_quota"  # connector -> server, then server -> UI
 TERM_PROMPTS = "term_prompts"  # connector snapshot
 TERM_ANSWER = "term_answer"  # one UI answer to one connector
 

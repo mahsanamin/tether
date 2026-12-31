@@ -279,7 +279,7 @@
   #room-compose {margin:6px max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));padding:10px}
   #history,.room-page {padding:16px}
   .topbar {gap:6px}
-  #input-shortcut:not([hidden]) + .ready {display:none}
+  #input-shortcut:not([hidden]) ~ .ready {display:none}
   #workspace button,#room-modal button,#workspace .actions a {min-height:42px}
   #workspace #send-to {font-size:16px}
   #recipient-chips:not([hidden]) {display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}

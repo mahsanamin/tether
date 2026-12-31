@@ -30,6 +30,7 @@ from fastapi import WebSocket
 from server import protocol as P
 from server.agent_options import capabilities
 from server.prompts import matches, prompt
+from server.quota import entries as quota_entries
 from server.terminal_management import Management
 from server.terminal_photos import TerminalPhotos
 
@@ -86,6 +87,9 @@ class Machine:
     agent_options: bool = False
     claude_profiles: list[str] = field(default_factory=list)
     transport: str = "local"
+    quota: bool = False  # this connector can read its own account limits
+    here: bool = False  # it runs on the same computer as this server
+    quotas: list[dict] | None = None
     pair_id: str | None = None
     create: bool = False  # the owner allowed new sessions on the command line
     generation: str | None = None
@@ -152,6 +156,17 @@ class Creation:
                 stream=self.stream.id,
             )
         return dict(request=request)
+
+
+def _from_this_computer(ws: Any) -> bool:
+    """A loopback peer with no proxy in between. A proxy adds a forwarding header."""
+    client = getattr(ws, "client", None)
+    headers = getattr(ws, "headers", None) or {}
+    return bool(
+        client
+        and client.host in ("127.0.0.1", "::1")
+        and "x-forwarded-for" not in headers
+    )
 
 
 def _clean_sessions(raw: Any) -> list[dict[str, Any]]:
@@ -387,6 +402,23 @@ class TermRelay:
                 for m in sorted(self.machines.values(), key=lambda m: m.name.lower())
             ]
         }
+
+    def quota_payload(self) -> dict[str, Any]:
+        return {
+            "machines": [
+                {
+                    "name": m.name,
+                    "here": m.here,
+                    "supported": m.quota,
+                    "entries": m.quotas,
+                }
+                for m in sorted(self.machines.values(), key=lambda m: m.name.lower())
+            ]
+        }
+
+    async def broadcast_quota(self) -> None:
+        for ws in self._ui_sockets():
+            await self._send(ws, P.frame(P.TERM_QUOTA, self.quota_payload()))
 
     async def broadcast_machines(self) -> None:
         for ws in self._ui_sockets():
@@ -689,6 +721,10 @@ class TermRelay:
                 else [],
                 **capabilities(p),
                 transport="ssh" if p.get("transport") == "ssh" else "local",
+                quota=p.get("quota") is True,
+                here=p.get("transport", "local") == "local"
+                and "pair_id" not in p
+                and _from_this_computer(ws),
                 pair_id=p.get("pair_id"),
                 create=p.get("create") is True,
                 generation=generation,
@@ -702,6 +738,8 @@ class TermRelay:
             self.by_ws[ws] = name
             await self._send(ws, P.frame(P.TERM_REGISTERED, registration))
             await self.broadcast_machines()
+            if self.machines[name].quota:
+                await self.broadcast_quota()
             return
 
         name = self.by_ws.get(ws)
@@ -725,6 +763,12 @@ class TermRelay:
                         }
                 m.prompts = list(by_pane.values())
                 await self.broadcast_machines()
+            return
+
+        if type_ == P.TERM_QUOTA:
+            if m.quota:
+                m.quotas = quota_entries(p.get("entries"))
+                await self.broadcast_quota()
             return
 
         if type_ == P.TERM_SESSIONS:
@@ -824,8 +868,11 @@ class TermRelay:
 
     async def connector_disconnect(self, ws: WebSocket) -> None:
         if ws in self.by_ws:
+            read = self.machines[self.by_ws[ws]].quota
             await self._drop_machine(ws, "the machine disconnected")
             await self.broadcast_machines()
+            if read:
+                await self.broadcast_quota()
 
     # ---- browser side (frames arrive on /ws/ui, already admitted) ----
     async def ui_message(self, ws: WebSocket, type_: str, p: dict[str, Any]) -> None:
@@ -833,6 +880,14 @@ class TermRelay:
             return
         if type_ == P.TERM_LIST:
             await self._send(ws, P.frame(P.TERM_MACHINES, self.machines_payload()))
+            return
+
+        if type_ == P.TERM_QUOTA_GET:
+            await self._send(ws, P.frame(P.TERM_QUOTA, self.quota_payload()))
+            request = {"refresh": p.get("refresh") is True}
+            for m in list(self.machines.values()):
+                if m.quota:
+                    await self._send(m.ws, P.frame(P.TERM_QUOTA_REQUEST, request))
             return
 
         if type_ == P.TERM_PHOTO:

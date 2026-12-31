@@ -796,7 +796,45 @@ numbers that Codex or Claude Code reported for it.
 - Without this section, there is no reading. The agent has not replied, its last reply reported nothing, or the server or the connector is older. **Unknown** means a reading arrived but could not be used.
 - A reading belongs to one agent, not its name. A replacement starts empty. Invited sessions have none.
 
-This does not show how much of your account's quota is left.
+This does not show how much of your account's quota is left. See
+[Check remaining quota](#check-remaining-quota).
+
+## Check remaining quota
+
+The top bar shows the percentage **left** of each computer's Codex and Claude
+limits, for the 5 hour session and the week where the provider reports them.
+Tap it for every limit, the exact reset time, the time remaining and any free
+resets. It works beside a terminal, also in full screen.
+
+- The top bar follows the open terminal's computer, else the computer that
+  runs Tether. Choose another under **Computer**.
+- Each agent shows the limits of its own computer, CLI and Claude profile.
+- A joined session may be signed in to any account. Tether shows its
+  computer's default sign-in as a labelled reference. You can pick a reported
+  profile instead. The choice is kept in this browser.
+- Every computer reads its own sign-in. The default is whatever the connector
+  would use for a turn, so a connector started with `CLAUDE_CONFIG_DIR` reports
+  that directory's account. "No subscription limits" usually means that sign-in
+  is signed out or uses an API key.
+- Free resets are shown only when the provider reports them. Codex does.
+  Claude Code does not, so they read as unknown.
+- A reading is never filled in. After a reset time passes it reads unknown
+  until the next reading.
+
+Readings use the installed CLIs. They send no prompt, use no tokens and change
+nothing. To turn them off on a computer, set `TETHER_QUOTA=off` for its
+connector.
+
+### Update a computer that shows "update"
+
+Update the server first, then each connector, and restart it.
+
+- **uv tool install:** run `tether update`, then restart `tether-term`.
+- **Checkout:** run `git pull && uv sync`, then restart `tether-term`.
+- **Manual SSH:** update both the server's copy and the remote one, then
+  restart `tether-ssh`.
+- **Paired computer:** `tether update` leaves pairings alone. In Tether, forget
+  the computer and pair it again with the same project and profile paths.
 
 ## Read and reply in a room
 

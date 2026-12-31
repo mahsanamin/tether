@@ -200,6 +200,7 @@ class Bridge(Connector):
                     else {}
                 ),
                 "create": create,
+                "quota": payload.get("quota") is True,
                 "create_tabs": create and tabs and payload.get("create_tabs") is True,
                 "manage": self.allow_manage
                 and payload.get("create") is True

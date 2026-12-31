@@ -212,6 +212,7 @@ class Hub:
                     {
                         "legacy": False,
                         "terminals": self.term.machines_payload(),
+                        "quota": True,
                         **self.pairs.welcome(),
                     },
                 ),
@@ -234,6 +235,7 @@ class Hub:
                     "widgets": widgets,
                     "routines": self._routines_payload(),
                     "terminals": self.term.machines_payload(),
+                    "quota": True,
                     **self.pairs.welcome(),
                 },
                 session["id"],

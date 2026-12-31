@@ -55,6 +55,7 @@ from websockets.headers import build_authorization_basic
 from cli import live_invite, zellij_focus, zellij_new_tab
 from cli.agent_tabs import Displays
 from cli.prompt_socket import PromptSocket, check_directory
+from cli.quota import QuotaReader
 from cli.terminal_frames import (
     MAX_FRAME,
     MAX_HOLD_SECONDS,
@@ -570,6 +571,11 @@ class Connector:
         self.senders: dict[str, asyncio.Future] = {}
         self.known: set[str] = set()
         self.ws = None
+        self.quota = QuotaReader(
+            claude_profiles,
+            lambda: self.runner.profile_names() if self.runner else [],
+        )
+        self.quota_task: asyncio.Task | None = None
         self.allow_create = allow_create
         self.allow_tabs = (allow_tabs or allow_create) and bool(backend.binary)
         self.create_tabs = False
@@ -613,6 +619,9 @@ class Connector:
     async def send(self, type_: str, payload: dict) -> None:
         if self.ws is not None:
             await self.ws.send(json.dumps({"type": type_, "payload": payload}))
+
+    async def _publish_quota(self, refresh: bool) -> None:
+        await self.send(P.TERM_QUOTA, {"entries": await self.quota.read(refresh)})
 
     async def publish_sessions(self) -> None:
         if self.changing or self.creating_tab:
@@ -1144,7 +1153,14 @@ class Connector:
             ):
                 att.typing = False
                 return
-        if t in ("room_run", "room_cancel") and self.runner:
+        if t == P.TERM_QUOTA_REQUEST:
+            # A read takes seconds, so it must not stall terminal frames. One at
+            # a time is enough: its answer goes to every open browser.
+            if not self.quota_task or self.quota_task.done():
+                self.quota_task = asyncio.create_task(
+                    self._publish_quota(p.get("refresh") is True)
+                )
+        elif t in ("room_run", "room_cancel") and self.runner:
             await self.runner.handle(frame)
         elif t == P.ROOM_TAB_CREATE:
             await self.displays.create(p)
@@ -1315,6 +1331,7 @@ class Connector:
                         "room_tabs": bool(self.backend.binary),
                         "session_catalog": bool(self.backend.binary),
                         "token": "" if stdio else TOKEN,
+                        "quota": self.quota.enabled,
                         "projects": list(self.projects),
                         "providers": self.runner.providers if self.runner else [],
                         "agent_options": True,
@@ -1381,14 +1398,16 @@ class Connector:
             self.agent_tabs = False
             self.displays.ids.clear()
             self.photos.clear()
-            tasks = [t for t in (poller, self.creating, self.managing) if t]
+            tasks = [
+                t for t in (poller, self.creating, self.managing, self.quota_task) if t
+            ]
             if self.catalog:
                 tasks.extend(self.catalog.tasks)
                 self.catalog = None
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
-            self.creating = self.managing = None
+            self.creating = self.managing = self.quota_task = None
             self.creating_tab = False
             self.tab_requests.clear()
             self.generation = None

@@ -1,16 +1,17 @@
-import { sameTab } from "./room-tabs.js?v=98";
-import { providerFix, providerNote } from "./agents.js?v=98";
-import { copyText, itemKey, linkTo } from "./links.js?v=98";
-import { button, node, visibleViewport } from "./dom.js?v=98";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=98";
-import { CONNECTOR_ARCHIVE, createPairing, hostProblem } from "./pairing.js?v=98";
-import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=98";
-import { createPrompts, promptCoverage } from "./prompts.js?v=98";
-import { createPhotos } from "./photos.js?v=98";
-import { attachTerminalHistory } from "./terminal-history.js?v=98";
-import { createTerminalText } from "./terminal-text.js?v=98";
-import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=98";
-import { serveOrigin } from "./signin.js?v=98";
+import { sameTab } from "./room-tabs.js?v=99";
+import { providerFix, providerNote } from "./agents.js?v=99";
+import { copyText, itemKey, linkTo } from "./links.js?v=99";
+import { button, node, visibleViewport } from "./dom.js?v=99";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=99";
+import { CONNECTOR_ARCHIVE, createPairing, hostProblem } from "./pairing.js?v=99";
+import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=99";
+import { createPrompts, promptCoverage } from "./prompts.js?v=99";
+import { createPhotos } from "./photos.js?v=99";
+import { attachTerminalHistory } from "./terminal-history.js?v=99";
+import { createTerminalText } from "./terminal-text.js?v=99";
+import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=99";
+import { serveOrigin } from "./signin.js?v=99";
+import { drawQuota } from "./quota.js?v=99";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -791,9 +792,16 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
   const heading = field("term-heading"), title = field("session-title"), badge = field("term-current");
   const bar = openEl.querySelector(".term-bar"), controls = bar.querySelector(".term-controls");
   const menu = more.querySelector(".term-menu");
+  // Full screen hides the top bar, so the limits travel with the heading.
+  const limits = document.getElementById("quota-open"), pill = document.getElementById("status-pill");
   function placeHeading() {
     if (openEl.hasAttribute("data-full")) openEl.prepend(heading);
     else title.after(heading);
+  }
+  function placeLimits() {
+    if (!limits) return;
+    if (!openEl.hasAttribute("data-full")) pill.before(limits);
+    else (current?.roomTab ? bar : heading).append(limits);
   }
   function standaloneTools(open) {
     const filters = field("session-filters"), pref = field("typing-default");
@@ -813,6 +821,8 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
       filters.before(heading);
       filters.append(pref);
     }
+    placeLimits();
+    drawQuota();
   }
   search.addEventListener("input", renderPicker);
   const stars = createStars(() => {
@@ -1472,13 +1482,14 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
     openEl.toggleAttribute("data-full", on);
     if (current?.roomTab) closeBtn.hidden = !on;
     else if (current) placeHeading();
+    placeLimits();
     fullBtn.setAttribute("aria-pressed", String(on));
     fullBtn.textContent = on ? "Exit full screen" : "Full screen";
     more.open = false;
     for (const item of covered) item.inert = false;
     covered = [];
     if (on) for (let at = openEl; at !== document.body; at = at.parentElement) {
-      for (const other of at.parentElement.children) if (other !== at && !["photo-dialog", "term-clipboard"].includes(other.id) && !other.inert) {
+      for (const other of at.parentElement.children) if (other !== at && !["photo-dialog", "term-clipboard", "quota-dialog"].includes(other.id) && !other.inert) {
         other.inert = true;
         covered.push(other);
       }
@@ -2067,6 +2078,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
     },
     // Is the chosen session connected, or on its way?
     live: () => !!current && (!!current.stream || opening === current),
+    machine: () => current?.machine || "",
     onFrame,
     pairing,
     setMachines(payload) {
