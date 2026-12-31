@@ -170,7 +170,7 @@ async function check(width, theme) {
   confirm("unexpected",{...opens()[0].payload,tab:build});
   assert(last().type === "term_close" && last().payload.stream === "unexpected" && !shown("term-open") && text("room-terminal-empty").includes("verify"), "wrong tab released");
   click("return-room");
-  assert(!shown("room-send") && !shown("hold-agents") && text("history").includes("Enable typing"), "terminal-only room has no chat recipient");
+  assert(!shown("room-send") && !shown("hold-agents") && text("history").includes("turn typing on"), "terminal-only room has no chat recipient");
   assert(cards().length === 1 && !cards()[0].querySelector(".edit-agent,.duplicate-agent,.permission-agent"), "one real terminal agent");
   click("show-terminals");
   confirm("first");
@@ -312,7 +312,7 @@ async function check(width, theme) {
   if (width <= 1100) click("toggle-agents");
   features.pop(); state();
   type(el("draft"),"@Designer do not send this");
-  assert(el("room-send").disabled && text("draft-note").includes("Enable typing"), "no fake chat recipient");
+  assert(el("room-send").disabled && text("draft-note").includes("turn typing on"), "no fake chat recipient");
   click("room-send");
   type(el("draft"),"@helper keep me");
   assert(!el("room-send").disabled && text("send-to") === "To @helper", "chat routing stays independent");

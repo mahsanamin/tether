@@ -205,7 +205,7 @@ async function check(width, theme) {
   const shell = {...terminal,name:"shell",id:id(),tab:{name:"shell",id:"f".repeat(32)}};
   room.members.push(pending); room.agents.push(shell); state();
   blocked("@reviewer @visitor check", "@visitor");
-  blocked("@reviewer @shell check", "Enable typing");
+  blocked("@reviewer @shell check", "turn typing on");
   room.members.pop(); room.agents.pop();
   builder.paused = true; state();
   blocked("@MainSession @builder check", "Resume");

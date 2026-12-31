@@ -276,8 +276,14 @@ async function check(width) {
   const recent = [...b.d.querySelectorAll("#recent-sessions a")];
   assert(rows.length === 3 && recent.length === 2 && recent[0].href === rows[1].href && recent[1].href === rows[0].href,
     "picker and Recent agree on identical names on different computers");
-  const sidebar = [...b.d.querySelectorAll("#term-recent a")];
-  assert(sidebar.length === 2 && sidebar.every((a,i) => a.href === recent[i].href), "sidebar links preserve the same exact destinations");
+  assert(!b.d.querySelector("#term-starred a"), "the sidebar lists nothing before a star");
+  for (const host of ["desk", "studio"]) {
+    b.get('#session-machines [data-machine="' + host + '"]').click();
+    b.get('#term-pick [aria-label="Star build on ' + host + '"]').click();
+  }
+  const sidebar = [...b.d.querySelectorAll("#term-starred a")];
+  assert(sidebar.length === 2 && sidebar[0].href === rows[0].href && sidebar[1].href === rows[1].href,
+    "starred links preserve the same exact destinations");
   const sessionLink = rows[1].href, exitedLink = rows[2].href;
   for (const url of [machineLink,inputLink,promptLink,sessionLink,exitedLink]) {
     assert(!/private-token|build|studio|subject|pane|generation|project|\?/i.test(url), "no sensitive URL fields");

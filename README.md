@@ -46,7 +46,7 @@ Open [Tether on this Mac](http://127.0.0.1:4444). Look for `studio` in
   Choose **Create room** and send `@reader Read README.md. How do I connect my phone?`
 - **Open a terminal.** If needed, start `zellij --session demo` in another
   terminal. In **Terminals**, choose `studio` and open a session in view
-  only. Choose **Enable typing** to interact with it.
+  only. Select **Typing off** to turn typing on.
 
 ## Work in a room
 

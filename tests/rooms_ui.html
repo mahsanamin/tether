@@ -1443,7 +1443,7 @@ async function check(width, theme) {
     };
     if (width <= 720) {
       assert(onlyView() && keys.offsetHeight >= 42 && keys.offsetHeight <= 68 && !type.disabled &&
-        type.textContent === "Enable typing" && !el("term-text").offsetHeight, "one locked row and an explicit typing action");
+        type.textContent === "Typing off" && !el("term-text").offsetHeight, "one locked row and an explicit typing action");
       checkEsc();
       const frames = sent.length;
       esc.click();
@@ -1467,12 +1467,14 @@ async function check(width, theme) {
       w.getComputedStyle(keys).visibility === "hidden" && onlyView(), "same name on another host starts view only");
     const at = sent.length;
     choose("@reviewer");
-    assert(sent.length === at && type.disabled, "wait for in-flight open");
+    assert(sent.length === at && type.textContent === "Typing paused" && type.getAttribute("aria-pressed") === "false",
+      "wait for in-flight open");
     opened("lab","build","late");
     assert(sent.at(-2).type === "term_close" && sent.at(-2).payload.stream === "late" && last().payload.machine === "studio", "release stale open before attaching next");
     opened("studio","build","s2");
     receive("term_closed",{stream:"late"});
-    assert(onlyView() && !type.disabled && el("term-name").textContent.includes("studio"), "late close ignored");
+    assert(type.textContent === "Typing on" && !type.disabled && el("term-name").textContent.includes("studio"),
+      "late close ignored and the reviewer's own choice restored");
     choose("@builder");
     choose("@reviewer");
     receive("term_error",{message:"No longer listed"});
@@ -1489,8 +1491,7 @@ async function check(width, theme) {
     refresh();
     assert(last().type === "term_open_tab" && last().payload.machine === "lab" && last().payload.session === "build", "reopen the selected session only");
     opened("lab","build","l2");
-    assert(onlyView() && !type.disabled, "reconnect never restores typing");
-    click("term-type");
+    assert(type.textContent === "Typing on" && last().type !== "term_input", "reconnect restores the choice for this pin");
     pageHidden = true;
     doc.dispatchEvent(new w.Event("visibilitychange"));
     assert(last().type === "term_close" && last().payload.stream === "l2" && keys.hidden && onlyView(), "leaving the page stops typing and releases the stream");
@@ -1498,7 +1499,7 @@ async function check(width, theme) {
     doc.dispatchEvent(new w.Event("visibilitychange"));
     assert(last().type === "term_open_tab" && last().payload.machine === "lab" && last().payload.session === "build", "restore only the visible room session");
     opened("lab","build","l-visible");
-    assert(onlyView() && !type.disabled, "returning to the page never restores typing");
+    assert(type.textContent === "Typing on", "returning to the page restores the choice");
     select("second");
     assert(last().type === "term_close" && last().payload.stream === "l-visible" && el("room-terminals").hidden, "leaving a room detaches");
     click("show-terminals");

@@ -105,7 +105,7 @@ function serverFor(modern) {
 }
 
 const area = map => ({getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: k => map.delete(k)});
-async function browser(server, width, theme, {local = new Map(), session = new Map(), timed = false} = {}) {
+async function browser(server, width, theme, {local = new Map(), session = new Map(), timed = false, reload = false} = {}) {
   const frame = document.createElement("iframe");
   frame.width = width;
   document.querySelector("#cases").append(frame);
@@ -119,6 +119,8 @@ async function browser(server, width, theme, {local = new Map(), session = new M
   Object.defineProperty(w, "sessionStorage", {configurable:true, value:area(session)});
   const c = {sent:[], streams:new Map(), keys:[], slow:null, copied:null, local, session, w, doc, width};
   if (timed) c.clock = deadlines(w);
+  if (reload) Object.defineProperty(w.performance, "getEntriesByType", {configurable:true,
+    value: type => type === "navigation" ? [{type:"reload"}] : []});
   Object.defineProperty(w.navigator, "clipboard", {configurable:true, value:{writeText: text => (c.copied = text, Promise.resolve())}});
   let hidden = false, socket;
   c.socket = () => socket;
@@ -182,6 +184,7 @@ async function browser(server, width, theme, {local = new Map(), session = new M
       && [...c.el("term-keys").children].every(key => key.disabled)))
     && (!c.shown("term-text") || (c.el("term-line").value && c.el("term-line").readOnly && c.el("term-send").disabled))
     && ![...c.streams.values()].some(s => s.typing);
+  c.paused = () => c.viewOnly() && c.text("term-type") === "Typing paused" && !c.el("term-type").disabled;
   c.room = id => c.el("room-list").querySelector('[data-room="' + id + '"]').click();
   c.pick = label => {
     const p = c.el("room-agent-switch"), o = [...p.options].find(o => o.text === label);
@@ -318,7 +321,7 @@ async function streamRecovery(width, theme) {
   await output("WRONG", "unrelated");
   clock.fire(8000);
   assert(shown("term-retry") && !retry.disabled && a.viewOnly() && line.readOnly && line.value === "local line"
-    && el("term-type").disabled && el("term-send").disabled && !last("term_typing").on, "no output pauses blind typing");
+    && a.paused() && el("term-send").disabled && !last("term_typing").on, "no output pauses blind typing");
   const box = retry.getBoundingClientRect(), screen = el("term-screen").getBoundingClientRect();
   assert(box.height >= 42 && box.top >= screen.top && box.bottom <= screen.bottom
     && a.doc.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === retry, "recovery button is reachable");
@@ -351,7 +354,7 @@ async function streamRecovery(width, theme) {
     a.hide(true);
     a.hide(true);
     assert(clock.has(grace) && stream() === live && term.element.inert && term.options.disableStdin
-      && a.viewOnly() && line.readOnly && el("term-type").disabled, "hide immediately suspends local and remote input");
+      && a.paused() && line.readOnly, "hide immediately suspends local and remote input");
     eq(last("term_typing"), {stream:live,on:false}, "the retained stream loses its grant");
     await output("\x1b[?1004h");
     term.input("hidden");
@@ -440,11 +443,14 @@ async function streamRecovery(width, theme) {
   clock.fire(8000);
   click("term-retry");
   await output("ROOM");
-  assert(a.viewOnly() && count("term_open") === whole && count("term_open_tab") === 2
-    && last("term_open_tab").tab.id === pin.id && line.value === "draft for Designer", "a room retry is scoped and view only");
+  assert(!a.viewOnly() && count("term_open") === whole && count("term_open_tab") === 2
+    && last("term_typing").stream === stream() && last("term_open_tab").tab.id === pin.id
+    && line.value === "draft for Designer", "a room retry is scoped and restores the explicit choice");
   a.drop();
+  assert(a.viewOnly(), "a lost connection blocks room input");
   await a.join();
-  assert(a.viewOnly() && line.value === "draft for Designer", "only a freshly verified room pin gets its line back");
+  assert(!a.viewOnly() && line.value === "draft for Designer" && last("term_typing").stream === stream(),
+    "a freshly verified room pin gets its line and typing back");
   clock.fire(8000);
   s.room(R1).agents[2].tab = {...pin, id:"e".repeat(32)};
   s.sync();
@@ -547,17 +553,25 @@ async function check(width, theme) {
   assert(!a.streams.size && !a.shown("room-terminals"), "a late open after Back is immediately released");
   a.click("show-terminals");
   a.pick("@reviewer");
-  // Reconnect, a hidden page and history never bring typing back.
-  a.click("term-type");
+  // An explicit choice returns with the same pin, on a new verified stream.
+  const typingOn = () => [...a.streams.values()][0]?.typing && a.text("term-type") === "Typing on";
+  assert(typingOn(), "back and agent switches keep the reviewer's choice");
   a.drop();
   assert(a.viewOnly(), "a lost connection stops typing");
   await a.join();
-  assert(a.at() === "build on studio" && a.viewOnly() && a.text("term-note").includes("typing is off"), "the visible terminal says it was opened again");
-  a.click("term-type");
+  assert(a.at() === "build on studio" && typingOn(), "a reconnect to the same pin restores typing");
   a.hide(true);
   assert(!a.streams.size && a.viewOnly(), "a hidden page detaches");
   a.hide(false);
-  assert(a.viewOnly(), "coming back is view only");
+  assert(typingOn() && !a.keys.length, "coming back restores typing and replays nothing");
+  a.click("term-type");
+  assert(a.viewOnly() && a.text("term-type") === "Typing off", "explicit off");
+  a.drop();
+  await a.join();
+  assert(a.viewOnly() && a.text("term-note").includes("typing is off"), "off stays off after a reconnect");
+  a.hide(true);
+  a.hide(false);
+  assert(a.viewOnly(), "off stays off on return");
   const opens = a.count("term_open_tab");
   a.room(R2);
   assert(!a.streams.size && a.el("room-terminals").hidden, "changing rooms detaches");
@@ -845,112 +859,73 @@ async function terminalSidebar(width, theme) {
   studio.sessions.push({name:"old",exited:true}, {name:"busy",exited:false,changing:true},
     {name:"ambiguous",exited:false}, {name:"ambiguous",exited:false});
   studio.prompts = [{session:"shell",pane:"2",generation:1,kind:"subject",question:"Subject?",choices:[]}];
+  studio.sessions.push({name:"my-dec-booking",exited:false});
   const a = await browser(s, width, theme, {local}), {el, click, shown, count, computer} = a;
   const links = id => [...el(id).querySelectorAll(".term-shortcuts a")];
   const names = id => links(id).map(a => a.title);
+  const stars = () => [...el("term-starred").querySelector(".term-shortcuts").children].map(n => n.title);
+  const recent = () => [...el("recent-sessions").children].map(n => n.title);
   const drawer = () => { if (width <= 720) click("menu-btn"); };
+  const saved = ["build on lab","build on studio","build on off","old on studio",PROGRESS + " on studio","busy on studio","ambiguous on studio"];
   click("nav-terms");
   drawer();
-  eq(names("term-starred"), ["build on lab","build on studio"], "unique live stars across computers");
-  eq(names("term-recent"), ["shell on studio","logs on lab"], "Recent omits stars and repeats");
-  assert(shown("term-recents") === (width <= 720) && !shown("term-first"), "desktop browsing has one recent list");
+  eq(stars(), saved, "every explicit star keeps its saved place");
+  eq(names("term-starred"), ["build on lab","build on studio"], "only live, unambiguous stars open");
+  assert(el("term-starred").textContent.includes("off · Computer offline") && el("term-starred").textContent.includes("studio · Not running"),
+    "unavailable favorites say why");
+  eq(recent(), ["build on lab","shell on studio","logs on lab"], "recents are in the heading");
+  assert(shown("term-recents") || width <= 720, "desktop browsing shows recents above the list");
+  assert(!el("term-list").textContent.includes("my-dec-booking") && !el("term-list").textContent.includes("logs")
+    && !el("term-focus") && !el("term-live") && !el("term-recent"), "the sidebar suggests nothing");
   const [remote, here] = links("term-starred");
-  assert(remote.href !== here.href && remote.hash.startsWith("#terminals&session=") &&
-    remote.querySelector("small").textContent === "lab" && here.querySelector("small").textContent === "studio",
-    "same names have distinct links and visible computer labels");
+  assert(remote.href !== here.href && remote.hash.startsWith("#terminals&session="), "same names have distinct links");
   const subject = el("term-list").querySelector(".question input");
   subject.value = "Keep this draft";
-  const stale = links("term-recent")[1];
-  lab.sessions[1].exited = true;
+  const kept = links("term-starred")[0];
+  studio.sessions.push({name:"newest",exited:false});
   s.publish();
-  stale.click();
-  assert(!count("term_open") && names("term-recent").length === 1 && subject.isConnected && subject.value === "Keep this draft",
-    "updates retire stale links and preserve prompt input");
-  lab.sessions[1].exited = false;
-  s.publish();
-  const labDetails = computer("lab").nextElementSibling.href;
-  const studioDetails = computer("studio").nextElementSibling.href;
-  const logs = links("term-recent")[1];
-  logs.click();
-  assert(a.at() === "logs on lab" && a.viewOnly() && !el("sidebar").classList.contains("open") &&
-    shown("term-recents") && !shown("term-recent"), "a direct recent opens view only and preserves viewer tabs");
+  assert(links("term-starred")[0] === kept && subject.isConnected && subject.value === "Keep this draft",
+    "unrelated inventory rebuilds nothing");
+  eq(stars(), saved, "inventory updates keep the order");
+  links("term-starred")[1].click();
+  assert(a.at() === "build on studio" && a.viewOnly() && !el("sidebar").classList.contains("open"), "open a star");
   drawer();
-  const focused = el("focus-session"), details = el("focus-machine"), filter = el("find-live");
-  assert(!shown("term-computers") && !shown("session-machines") && !shown("term-starred") && shown("term-focus") &&
-    focused.title === a.at() && focused.hasAttribute("aria-current") && focused.href === logs.href &&
-    details.href === labDetails && details.textContent.includes("lab") && details.textContent.includes("SSH"),
-    "viewer replaces computers with the confirmed session and its own computer link");
-  eq(names("term-live"), ["build on studio", ODD + " on studio"], "only other live, unambiguous, non-recent sessions");
-  assert(links("term-live")[0].href === here.href && links("term-live")[0].hasAttribute("data-starred") &&
-    el("recent-sessions").querySelector("[data-starred]").href === remote.href, "stars and their exact destinations survive the switch");
+  eq(stars(), saved, "opening a session does not reorder or hide favorites");
+  assert(links("term-starred")[1].getAttribute("aria-current") === "true" && shown("session-machines") && shown("browse-sessions"),
+    "the current favorite is marked and computers stay available");
+  eq(recent(), ["build on lab","shell on studio","logs on lab"], "the heading skips the session on screen");
+  links("term-starred")[1].click();
+  assert(count("term_open") === 1 && !el("sidebar").classList.contains("open"), "the current favorite opens nothing again");
+  assert(shown("focus-star") && el("focus-star").getAttribute("aria-pressed") === "true", "the heading stars the current session");
   click("focus-star");
-  assert(el("focus-star").getAttribute("aria-pressed") === "true" && count("term_open") === 1, "pin current without attaching");
+  eq(stars(), saved.filter(n => n !== "build on studio"), "unstarring removes only that favorite");
   click("focus-star");
-  const extra = Array.from({length:35}, (_, i) => ({name:"job-" + i,exited:false}));
-  studio.sessions.push(...extra);
-  lab.sessions.push({name:"job-34",exited:false});
-  s.publish();
-  assert(links("term-live").length === 5 && names("term-live").includes("job-34 on lab") &&
-    a.text("term-live").includes("5 of 38") && shown("browse-sessions"), "a bounded set includes another computer");
-  const staleResult = links("term-live")[0];
-  filter.focus();
-  a.fill("find-live", "JOB-34");
-  staleResult.click();
-  eq(names("term-live"), ["job-34 on lab", "job-34 on studio"], "same name on two computers");
-  a.fill("find-live", "studio job-34");
-  s.publish();
-  assert(a.doc.activeElement === filter && names("term-live").join() === "job-34 on studio" &&
-    subject.isConnected && subject.value === "Keep this draft", "filter and Git draft survive unrelated snapshots");
-  a.key(filter, "ArrowDown");
-  assert(a.doc.activeElement === links("term-live")[0], "keyboard moves to a result without opening it");
-  const removed = a.doc.activeElement;
-  extra.at(-1).exited = true;
-  s.publish();
-  removed.click();
-  assert(!links("term-live").length && a.text("term-live").includes("No matching") && count("term_open") === 1 &&
-    !count("term_close") && !count("term_input") && !count("term_typing"), "stale choices and filtering never send keys or switch");
-  a.fill("find-live", "build studio");
-  a.key(links("term-live")[0], " ");
-  assert(a.at() === "build on studio" && a.viewOnly() && focused.hasAttribute("aria-current") && !filter.value &&
-    details.href === studioDetails && el("focus-star").getAttribute("aria-pressed") === "true" && !el("sidebar").classList.contains("open"),
-    "switch directly to a star on another computer");
+  assert(count("term_open") === 1 && stars().at(-1) === "build on studio", "a new star goes last without attaching");
   drawer();
-  assert(el("term-list").scrollWidth <= el("term-list").clientWidth && filter.offsetHeight >= (width <= 720 ? 42 : 32),
-    "the filter and long names fit in the scrolling sidebar");
-  click("browse-sessions");
-  assert(!a.at() && count("term_open") === 2 && computer("studio").getAttribute("aria-pressed") === "true" &&
-    shown("term-empty") && shown("session-machines") && !shown("term-focus") && !el("sidebar").classList.contains("open") &&
-    !focused.hasAttribute("aria-current") && !focused.href && !details.href,
-    "All sessions restores computer browsing without another attachment");
   computer("lab").click();
-  el("term-pick").querySelector('[aria-label="Star build on lab"]').click();
-  eq(names("term-starred"), ["build on studio"], "unstarring changes only the exact computer");
-  eq(names("term-recent"), ["logs on lab","build on lab","shell on studio"], "unstar restores the original recency order");
+  assert(!a.at() && computer("lab").getAttribute("aria-pressed") === "true" && shown("term-empty") && !count("term_input"),
+    "a computer switches the list from an open terminal");
   drawer();
+  assert(el("term-list").scrollWidth <= el("term-list").clientWidth, "long names fit in the sidebar");
   el("term-list").querySelector(".open-live").click();
   assert(a.at() === "shell on studio" && a.viewOnly() && a.text("term-pane").includes("2") &&
     !count("term_input") && !count("term_answer") && !count("term_typing"), "prompt inspection remains separate and view only");
   drawer();
-  focused.click();
-  s.publish();
-  s.sync();
-  assert(a.at() === "shell on studio" && a.viewOnly() && count("term_open") === 3 && !count("term_typing"),
-    "clicking the current prompt inspection cannot turn it into an ordinary selection");
+  click("browse-sessions");
+  assert(!a.at() && shown("term-empty"), "All sessions returns to browsing");
+  local.set("tether-starred", "[]");
+  a.w.dispatchEvent(new a.w.StorageEvent("storage", {key:"tether-starred"}));
   drawer();
-  details.click();
-  assert(shown("machines") && el("machines").querySelector("[data-linked]")?.textContent.includes("studio") &&
-    count("term_close") === 3 && !a.at(), "the persistent computer link follows only the current target");
-  click("nav-terms");
+  assert(shown("term-first") && el("term-first").textContent.includes("No starred terminals") && !links("term-list").length
+    && !el("term-list").textContent.includes("my-dec-booking"), "an empty sidebar falls back to nothing");
   s.machines = [{...lab, sessions:[]}];
   s.publish();
-  drawer();
   el("term-first").querySelector("button").click();
   assert(shown("create-dialog") && !count("term_create"), "an empty computer can offer creation without submitting it");
   click("create-cancel");
   s.machines = [];
   s.publish();
   drawer();
-  assert(shown("term-first") && !links("term-list").length, "offline targets never become shortcuts");
   el("term-first").querySelector("button").click();
   assert(shown("setup") && !count("term_create"), "the empty sidebar opens setup without creating a session");
   a.gone();
@@ -1706,7 +1681,6 @@ async function standalone(width, theme) {
   const a = await browser(s, width, theme), {el, click, shown, count, text, last} = a;
   const pick = (session, machine = "studio", list = "term-list") => {
     const item = () => el(list).querySelector('[aria-label="Open ' + session + ' on ' + machine + '"]');
-    if (!item() && shown("term-live")) a.fill("find-live", machine + " " + session);
     item().click();
   };
   const recent = () => [...el("recent-sessions").children];
@@ -1757,7 +1731,7 @@ async function standalone(width, theme) {
   pick("build", "lab", "term-pick");
   const before = count("term_open"), allowed = grants();
   pick("build", "lab");
-  assert(count("term_open") === before && el("term-type").disabled && a.viewOnly(), "same pending target opens once");
+  assert(count("term_open") === before && a.paused(), "same pending target opens once");
   a.receive("term_opened", {machine:"studio",session:"build",stream:"wrong"});
   assert(last("term_close").stream === "wrong" && grants() === allowed, "wrong computer does not enable typing");
   assert(a.identifies("build on lab") && text("term-note").includes("Opening"), "a pending choice is named but not marked live");
@@ -1776,8 +1750,8 @@ async function standalone(width, theme) {
     && !recent()[0].closest("[inert]"), "full screen keeps the other computer reachable");
   recent()[0].click();
   assert(last("term_open").viewer === viewer, "recent returns to the same viewer");
-  assert(a.identifies() && a.at() === "build on studio" && enabled() && !el("term-line").value && el("term-open").hasAttribute("data-full"),
-    "quick switch keeps full screen and clears previous text");
+  assert(a.identifies() && a.at() === "build on studio" && a.viewOnly() && !el("term-line").value && el("term-open").hasAttribute("data-full"),
+    "quick switch keeps full screen, clears previous text and honors the explicit off choice");
   eq(names(), ["build on lab"], "same name on a different machine stays distinct");
   click("term-full");
 
@@ -1796,7 +1770,7 @@ async function standalone(width, theme) {
   a.receive("term_error", {message:"Unavailable now"});
   s.sync();
   assert(a.identifies("project-2 on studio") && shown("term-note") && text("term-note") === "Unavailable now"
-    && a.viewOnly() && el("term-type").disabled, "failed choice keeps its error and no live marker");
+    && a.paused(), "failed choice keeps its error and no live marker");
   click("term-close");
   assert(!names().includes("project-2 on studio"), "no failed history");
   a.slow = true;
@@ -1899,9 +1873,9 @@ async function standalone(width, theme) {
   eq(names(), expected, "six most recent successful pairs");
   a.local.delete("tether-starred");
   a.w.dispatchEvent(new a.w.StorageEvent("storage",{key:"tether-starred"}));
-  const visible = () => width <= 720 ? recent() : [...el("term-recent").querySelectorAll("a")];
+  const visible = () => recent();
   eq(visible().map(a => a.title), expected, "all six links are in the visible shortcuts");
-  assert(shown("term-recents") === (width <= 720), "only phones need the picker strip");
+  assert(shown("term-recents"), "recents stay above the list");
   visible()[0].focus();
   a.key(a.doc.activeElement, "End");
   assert(a.doc.activeElement === visible().at(-1) && !a.at(), "End focuses without opening");
@@ -2376,8 +2350,8 @@ async function terminalText(width, theme) {
   assert(el("term-line").value === "keep this unsent line" && !a.keys.length, "same session keeps only the plain draft");
   click("term-close");
   pick("build");
-  click("term-type");
-  assert(!el("term-line").value, "even an explicit switch back to the same name starts empty");
+  assert(!a.viewOnly() && !el("term-line").value,
+    "an explicit switch back to the same name restores typing and starts empty");
 
   click("term-full");
   paste("one\r\ntwo\t\x1b\x03");
@@ -2419,7 +2393,7 @@ async function terminalText(width, theme) {
   eq(a.last("term_typing"), {stream,on:false}, "late progress revokes this exact stream at the relay");
   assert(!modal.open && !box.value && el("term-paste").hidden && a.viewOnly() && !a.keys.length, "progress revokes even a prepared paste");
   pick("build");
-  click("term-type");
+  assert(!a.viewOnly(), "the chosen session comes back with typing on");
   paste("not after a reconnect");
   a.drop();
   await a.join();
@@ -2476,6 +2450,146 @@ async function terminalText(width, theme) {
   await wait();
   emptyCopy();
   assert(term !== old && !attempts && !box.value && !a.keys.length, "switching views cancels the drag and any late copy fallback");
+  a.gone();
+}
+
+// An explicit choice belongs to one verified target in one browser tab.
+async function typingMemory(width, theme) {
+  const s = serverFor(true), studio = s.host("studio"), row = studio.sessions[0], session = new Map();
+  const tabs = row.room_tabs;
+  Object.assign(studio, {generation:"1".repeat(32)});
+  let a = await browser(s, width, theme, {session});
+  const typing = () => a.el("term-type").getAttribute("aria-pressed") === "true" && [...a.streams.values()][0]?.typing;
+  const off = () => a.viewOnly() && a.text("term-type") === "Typing off";
+  const open = (name, host = "studio") => a.global(name, host);
+  const fitsLabel = () => {
+    const b = a.el("term-type");
+    assert(b.scrollWidth <= b.clientWidth && b.offsetHeight < 52, width + ": label fits, " + b.textContent);
+  };
+  s.sync();
+  a.click("nav-terms");
+  open("build");
+  assert(off(), "typing starts off");
+  fitsLabel();
+  a.click("term-type");
+  assert(typing() && a.text("term-type") === "Typing on", "explicit on");
+  fitsLabel();
+  open("shell");
+  assert(off(), "an unrelated session gets no permission");
+  open("build");
+  assert(typing(), "switching sessions and back keeps the choice");
+  a.click("nav-rooms");
+  a.click("nav-terms");
+  open("build");
+  assert(typing(), "leaving the Terminals view and back keeps the choice");
+  assert(!a.keys.length, "nothing is replayed");
+
+  // Paused is visible, blocks input and can be turned off.
+  a.slow = true;
+  a.click("term-close");
+  open("build");
+  assert(a.paused(), "a pending open says paused and grants nothing");
+  fitsLabel();
+  a.click("term-type");
+  assert(off(), "selecting a paused button keeps typing off");
+  const [payload] = a.slow;
+  a.slow = null;
+  s.handle(a, {type:"term_open", payload});
+  assert(off(), "the cancelled restore never arrives");
+
+  // Off beats the default, and unchanged inventory writes nothing.
+  open("shell");
+  a.click("start-typing");
+  assert(typing(), "checking the preference grants the session on screen");
+  open("build");
+  assert(off(), "an explicit off choice wins over the default");
+  let writes = 0;
+  const set = a.w.sessionStorage.setItem;
+  a.w.sessionStorage.setItem = (k, v) => { if (k === "tether-terminal-typing") writes++; set(k, v); };
+  s.publish();
+  s.publish();
+  assert(!writes, "unchanged inventory does not write storage");
+  a.w.sessionStorage.setItem = set;
+  open("shell");
+  open("build");
+  assert(off(), "off survives leaving and returning");
+  a.click("start-typing");
+  a.click("term-type");
+  assert(typing(), "on again");
+
+  // A reload of this tab keeps the choice. A new tab does not.
+  a.gone();
+  a = await browser(s, width, theme, {session, reload:true});
+  s.sync();
+  a.click("nav-terms");
+  open("build");
+  assert(typing(), "a reload keeps the choice");
+  const copied = await browser(s, width, theme, {session:new Map(session)});
+  s.sync();
+  copied.click("nav-terms");
+  copied.global("build", "studio");
+  assert(copied.viewOnly(), "a copied or new tab starts without it");
+  copied.gone();
+
+  // A replaced connector is another target, and the old permission is gone.
+  const generation = studio.generation;
+  a.click("term-close");
+  studio.generation = "2".repeat(32);
+  s.publish();
+  open("build");
+  assert(off(), "a new generation gets no permission");
+  studio.generation = generation;
+  s.publish();
+  open("build");
+  assert(off(), "a returning old generation does not revive it");
+
+  // A Git prompt inspection never grants the full session.
+  studio.prompts = [{session:"shell",pane:"2",generation:1,question:"Proceed?",choices:["Yes","No"]}];
+  a.click("term-close");
+  s.publish();
+  a.el("term-pick").querySelector(".open-live").click();
+  a.click("term-type");
+  assert(typing(), "a manual tap in the inspection types there");
+  a.click("term-close");
+  open("shell");
+  assert(off(), "a preview cannot seed permission for the session");
+
+  // A room tab keeps its own choice across rooms, reloads and reconnects.
+  a.click("nav-rooms");
+  a.room(R1);
+  a.click("show-terminals");
+  a.pick("@reviewer");
+  assert(off(), "an unused room tab starts off");
+  a.click("term-type");
+  a.click("return-room");
+  a.click("show-terminals");
+  a.pick("@reviewer");
+  assert(typing(), "Back to chat and return keeps the choice");
+  fitsLabel();
+  a.pick("@builder");
+  assert(off(), "another tab of the same session gets no permission");
+  a.pick("@reviewer");
+  assert(typing(), "and the first tab is unchanged");
+  a.click("return-room");
+
+  // An incomplete report proves nothing. A tab reported gone is forgotten.
+  row.room_tabs = [];
+  s.publish();
+  row.room_tabs = tabs;
+  s.publish();
+  a.click("show-terminals");
+  a.pick("@reviewer");
+  assert(typing(), "a temporarily missing tab list keeps the choice");
+  a.click("return-room");
+  row.room_tabs = [tabs[0]];
+  row.tabs = [tabs[0].name];
+  s.publish();
+  row.room_tabs = tabs;
+  row.tabs = tabs.map(t => t.name);
+  s.publish();
+  a.click("show-terminals");
+  a.pick("@reviewer");
+  assert(off(), "a tab ID that reappears starts off");
   a.gone();
 }
 
@@ -2713,7 +2827,11 @@ async function standaloneTabs(width, theme) {
   rows()[0].click();
   assert(!("standalone" in last("term_open_tab")) && last("term_open_tab").tab.id === legacy.room_tabs[0].id && typing(), "legacy verified ID uses the existing scoped request");
   a.global("pipeline", "studio");
-  assert(![...a.streams.values()][0].tab && typing(), "full session clears the remembered tab without changing the preference");
+  assert(![...a.streams.values()][0].tab && a.viewOnly() && el("start-typing").checked,
+    "full session clears the remembered tab and keeps the explicit off choice over the default");
+  click("start-typing");
+  click("start-typing");
+  assert(typing(), "checking the preference again is an explicit opt in");
   click("start-typing");
   if (!typing()) click("term-type");
   click("term-tabs");
@@ -2887,6 +3005,7 @@ try {
     await typingIdentity(width, theme);
     await terminalText(width, theme);
   }
+  for (const width of [320,390,1440]) await typingMemory(width, theme);
   await storageOff(theme);
   result.textContent = "PASS · " + widths.join(", ") + ", session browser and sidebar, two browsers, new and old server, create, rename, end, typing, recents, clipboard and links · " + theme;
 } catch (e) { result.textContent = e + " " + e.stack; }

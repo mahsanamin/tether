@@ -1,9 +1,9 @@
 // The key resolves only on the connector that advertised this conversation.
 // Never select a replacement by provider, name, folder, or terminal alone.
-import { providerName } from "./agents.js?v=99";
-import { button, el, node, options } from "./dom.js?v=99";
-import { claimedTabs, liveSessions, roomTabs, sameTab, selectedSession, sessionOptions, tabKey } from "./room-tabs.js?v=99";
-import { expired } from "./session-chat.js?v=99";
+import { providerName } from "./agents.js?v=100";
+import { button, el, node, options } from "./dom.js?v=100";
+import { claimedTabs, liveSessions, roomTabs, sameTab, selectedSession, sessionOptions, tabKey } from "./room-tabs.js?v=100";
+import { expired } from "./session-chat.js?v=100";
 
 const matchesTab = (s, t) => s.machine === t.machine && s.terminal === t.session && sameTab(s.tab, t.tab);
 const location = s => s.tab ? s.terminal + " / " + s.tab.name + " / pane " + s.pane : "No verified terminal";

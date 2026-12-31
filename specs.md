@@ -653,22 +653,21 @@ and clears the picker filters. The browser remembers the chosen
 computer locally. This preference can preselect an eligible computer in
 the creation dialog. It never attaches a session or submits a request.
 
-The picker sidebar lists live starred sessions across computers, then recent
-sessions that are not already starred. Both use the picker's exact
-computer and session links. The browser remembers the six most recent
-successful choices in `localStorage`, keyed by computer and session.
-Shortcuts omit unavailable or exited sessions, pending changes and agent
-progress. The phone picker and the viewer show a horizontal **Recent**
-list that includes stars and skips the current session. A recent link
-replaces the current stream and keeps full screen.
+The sidebar lists only explicit stars, across computers, in the order they
+were added. An unavailable or exited star keeps its place without a link.
+Inventory updates add nothing to the sidebar, and it has no current, recent
+or suggested sessions. With no stars it says so. The browser remembers the
+six most recent successful choices in `localStorage`, keyed by computer and
+session. The horizontal **Recent** list above the picker and in the viewer
+heading includes stars, omits unavailable sessions and agent progress and
+skips the current session. A recent link replaces the current stream and
+keeps full screen.
 
-The standalone viewer sidebar replaces computer selection with the current
-session, its star and a link to its computer. **Other live sessions** shows
-up to five eligible alternatives across computers, prioritizing stars and
-skipping entries already in **Recent**. A session or computer name filter
-includes recent matches. Switching uses the same validated links and typing
-preference as the picker. Activating the current link leaves the stream and
-its typing state alone. Git prompt cards remain available in both views.
+While a session is open the heading has its star (inside **More** up to
+720 px) and the sidebar keeps the computer list. Choosing a computer detaches
+and lists its sessions. Choosing the current session in the sidebar leaves
+the stream and its typing state alone. Git prompt cards remain available in
+both views.
 Fresh links and history traversal preview the selected session. **Open**
 requires a unique live match and uses the same typing preference as the picker.
 
@@ -752,6 +751,19 @@ clear unsent text and preserve the current typing choice after verification.
 An explicit typing choice stays local to the active session in this
 browser tab and does not change the browser preference.
 
+**Typing choices.** The browser keeps each explicit on or off choice for one
+verified target: computer, session, managed identity, connector generation,
+pairing ID, photo epoch, transport and selected Zellij tab ID. It is held in
+memory and in `sessionStorage` bound to the viewer ID, so a reload keeps it
+and a new or copied browser tab does not. An "on" choice is removed when a
+report shows the session ended, the registration or identity changed or the
+exact tab gone. An incomplete report removes nothing. An "off" choice is
+kept, and it also declines the typing default for other views of the same
+session. Only an ordinary standalone session or a room tab can store a
+choice. Git prompt inspections, photo attachments, pane previews and resumed
+sessions cannot. The button reads **Typing off**, **Typing on** or **Typing
+paused**. Selecting a paused button stores "off".
+
 **New tab.** A direct connector offers `create_tabs` with
 `--allow-new-tabs` or `--allow-new-terminals`. Only the latter enables
 session creation. Manual and paired SSH bridges require their own new
@@ -809,8 +821,8 @@ visible, active stream. It checks the computer and session names plus any connec
 generation, pairing ID, photo epoch and managed session ID. Name-only
 connectors cannot distinguish replacements never observed leaving the list.
 Switching sessions, session changes or management cancel restoration.
-Room tabs, Git prompt inspections, resumed sessions and photo
-attachments get no automatic grant. No input is replayed. Only a desktop
+The default grants nothing to room tabs, Git prompt inspections, resumed
+sessions or photo attachments. A room tab restores only its own stored choice. No input is replayed. Only a desktop
 terminal that held focus can regain it on return.
 If an open stream becomes agent progress, the browser revokes its typing
 grant.
@@ -831,7 +843,8 @@ typing and offers **Reconnect** without closing the stream. Input may
 already have arrived. A late write can confirm the current stream. A
 replacement must produce output before typing can resume after this
 timeout. Subsequent silence never triggers a retry. A room retry also
-requires the same open room, agent and live pin, and starts view only.
+requires the same open room, agent and live pin, and restores only the choice
+stored for that tab.
 
 Short mobile viewports keep typing, Tabs and full screen on one row.
 The browser ignores collapsed visual viewports and clamps stale offsets.
@@ -1012,7 +1025,8 @@ including rename, end and new session creation, stay in Terminals.
   It refreshes quiet subscriptions and discards unrelated notices. Neither
   protocol puts typed text in command arguments or simulates navigation keys.
 
-Every room attachment starts view only. The relay rejects typing and input for
+Every room attachment starts view only, and the browser then restores only an
+explicit on choice stored for that exact tab. The relay rejects typing and input for
 progress, even if a client requests typing directly or the display is
 announced after a session opens. Both the reserved `room-` names with 16
 lowercase hexadecimal digits and the active machine and session pairs
