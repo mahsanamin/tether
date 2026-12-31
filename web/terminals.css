@@ -43,13 +43,15 @@ html[data-terminal-scroll] #term-screen .xterm-screen {touch-action:pan-x pinch-
 #term-view .term-label {flex:1 1 0}
 #term-view .term-label>span {max-width:100%}
 #term-view #term-type {width:120px;min-height:44px;padding-inline:4px}
-#term-view #term-type,#room-terminals #term-type:not(.on) {
-  color:var(--accent-strong);background:var(--accent-soft);border-color:var(--accent-line);font-weight:650;
+#term-view #term-type,#room-terminals #term-type {font-weight:650}
+#term-view #term-type:not(.on),#room-terminals #term-type:not(.on) {
+  color:var(--text);background:var(--surface);border-color:var(--border);
 }
+#term-view #term-type.paused,#room-terminals #term-type.paused {border-style:dashed;border-color:var(--warn)}
 #term-view #term-type:focus-visible {outline:2px solid var(--accent-strong)}
 #term-view #room-feedback {overflow-wrap:anywhere}
 #term-view #room-feedback button {min-height:42px;padding:6px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);cursor:pointer}
-#term-view #term-type.on {background:#116e4b;border-color:transparent;color:white}
+#term-view #term-type.on,#room-terminals #term-type.on {background:#116e4b;border-color:transparent;color:white}
 #term-type.on::before {content:"";display:inline-block;vertical-align:-1px;margin-right:6px;width:18px;height:11px;border-radius:10px;background:radial-gradient(circle at 12px 50%,white 3px,transparent 4px),#ffffff4d}
 .term-bar {position:relative;flex-wrap:wrap}
 .term-bar .term-label {flex:1 1 180px;min-width:0}
@@ -108,7 +110,6 @@ html[data-terminal-scroll] #term-screen .xterm-screen {touch-action:pan-x pinch-
 /* Picker */
 @media(min-width:721px) {
   #term-empty {max-width:clamp(936px,72vw,1180px)}
-  #term-empty #term-recents {display:none}
 }
 #session-filters {display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
 #session-filters #find-session {flex:1 1 260px;min-width:0;margin:0}
@@ -152,7 +153,7 @@ html[data-terminal-scroll] #term-screen .xterm-screen {touch-action:pan-x pinch-
 #term-recents {display:flex;align-items:center;gap:12px;min-width:0;flex:none}
 #term-recents>span {flex:none;font-size:12px;font-weight:600;color:var(--muted)}
 #term-empty #term-recents {margin-bottom:12px}
-#term-current:not([hidden]) + #term-recents {flex:1;gap:8px;padding-left:12px;border-left:1px solid var(--border)}
+#term-current:not([hidden]) ~ #term-recents {flex:1;gap:8px;padding-left:12px;border-left:1px solid var(--border)}
 :is(.topbar,#term-open) #recent-sessions {padding:2px 0}
 :is(.topbar,#term-open) #recent-sessions a {
   display:grid;grid-template-columns:minmax(0,1fr);gap:0;line-height:16px;
@@ -166,7 +167,7 @@ html[data-terminal-scroll] #term-screen .xterm-screen {touch-action:pan-x pinch-
 #recent-sessions a:focus-visible {outline:2px solid var(--accent-strong);outline-offset:-2px}
 #recent-sessions :is(span,small) {overflow:hidden;text-overflow:ellipsis}
 #recent-sessions small {flex-shrink:0;max-width:115px;font-size:12px;font-weight:450;color:var(--muted)}
-:is(#recent-sessions,#term-live) [data-starred] span::before {content:"★ ";color:var(--accent-strong)}
+#recent-sessions [data-starred] span::before {content:"★ ";color:var(--accent-strong)}
 /* Computer choices move above the list on phones. */
 #session-navigation {
   position:sticky;top:0;z-index:1;display:flex;align-items:center;flex-wrap:wrap;
@@ -214,31 +215,16 @@ html[data-terminal-scroll] #term-screen .xterm-screen {touch-action:pan-x pinch-
 #term-list > li {flex:none;min-width:0}
 #term-list h3 {margin:0 10px 5px;font-size:12px;line-height:18px;font-weight:650;color:var(--muted)}
 #term-list .questions {margin:0}
-.focus-session {
-  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
-  padding:4px 4px 4px 10px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);
-}
-.focus-session:has([aria-current]) {background:var(--accent-soft);border-color:var(--accent-line)}
-.focus-session a {min-width:0;font-size:14px;color:var(--text);text-decoration:none}
-.focus-session a:hover {text-decoration:underline;text-underline-offset:3px}
-#focus-session,#focus-machine span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#focus-session {font-weight:650;line-height:30px}
-#focus-session[aria-current] {color:var(--accent-strong)}
-#focus-star {grid-area:1/2/3/3;min-width:44px;min-height:44px;border:none;background:transparent;font-size:20px}
+#focus-star {flex:none;min-width:44px;min-height:44px;border:none;background:transparent;font-size:20px}
 #focus-star[aria-pressed=true] {color:var(--accent-strong)}
-#focus-star:hover {background:var(--surface)}
-#focus-machine {grid-column:1;display:flex;gap:6px;align-items:center;line-height:26px;font-size:13px}
-#focus-machine small {flex:none;color:var(--accent-strong);font-weight:600}
-#find-live {
-  width:100%;min-width:0;margin:2px 0 5px;padding:8px 10px;border:1px solid var(--border);
-  border-radius:8px;background:var(--bg);color:var(--text);font:14px var(--font);
-}
-#term-live p {margin:6px 10px 0;font-size:13px;line-height:1.5;color:var(--muted)}
-#term-live p:empty {display:none}
+.term-menu #focus-star {font-size:14px;text-align:left}
+.term-menu #focus-star::after {content:" Star session"}
+.term-menu #focus-star[aria-pressed=true]::after {content:" Starred"}
+.term-shortcut-off {display:grid;grid-template-columns:minmax(0,1fr);gap:2px;align-content:center;min-height:44px;padding:4px 10px;font-size:14px;font-weight:550;line-height:18px;color:var(--muted)}
+.term-shortcuts a[aria-current] {background:var(--accent-soft);color:var(--accent-strong)}
 #browse-sessions {width:100%;min-height:40px;margin-top:6px;color:var(--accent-strong)}
 @media(max-width:720px),(pointer:coarse) {
-  #find-live {font-size:16px;min-height:44px}
-  #focus-session,#focus-machine,#browse-sessions {line-height:44px;min-height:44px}
+  #browse-sessions {line-height:44px;min-height:44px}
 }
 #term-computers #session-machines {max-height:clamp(132px,30vh,264px);overflow-y:auto}
 #term-computers button {border-color:transparent;font-size:14px;text-align:left}
@@ -333,7 +319,7 @@ html[data-terminal-scroll] #term-screen .xterm-screen {touch-action:pan-x pinch-
   .topbar #term-heading {display:contents}
   .topbar #term-current {flex:1 1 0;max-width:360px}
   #term-open #term-current {max-width:100%}
-  #term-current:not([hidden]) + #term-recents {order:1;flex-basis:100%;padding-left:0;border-left:0}
+  #term-current:not([hidden]) ~ #term-recents {order:1;flex-basis:100%;padding-left:0;border-left:0}
 }
 /* Compact only the healthy connection pill. Its status text remains accessible. */
 @media(max-width:480px), (min-width:721px) and (max-width:1060px) {

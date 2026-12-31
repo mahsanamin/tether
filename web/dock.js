@@ -1,9 +1,9 @@
 // Rooms can show one agent at a time. A session-only link has no authority
 // to attach a tab. The owner must choose and save its target first.
-import { button, el, node, options } from "./dom.js?v=99";
-import { portrait } from "./identity.js?v=99";
-import { itemKey } from "./links.js?v=99";
-import { sameTab } from "./room-tabs.js?v=99";
+import { button, el, node, options } from "./dom.js?v=100";
+import { portrait } from "./identity.js?v=100";
+import { itemKey } from "./links.js?v=100";
+import { sameTab } from "./room-tabs.js?v=100";
 
 export function agentTab(a, progress) {
   return {
@@ -132,7 +132,8 @@ export function createDock(ctx) {
           if (start.isConnected && ctx.online() && listed(choice)) open(choice);
         }, "primary");
         start.disabled = !ready;
-        empty.replaceChildren(node("strong", title), node("p", ready ? "Opens view only."
+        empty.replaceChildren(node("strong", title), node("p", ready ? !choice.progress && !choice.readOnly && terms.typesAgain(choice.machine, choice.session, choice.tab)
+          ? "Typing turns on once the terminal is verified." : "Opens view only."
           : "This terminal is unavailable. Check the computer and tab."), start);
       } else empty.textContent = preview.agent ? "This agent terminal has changed or is no longer available."
         : items.length ? "Choose an agent to view its terminal." : "No agent terminals are available in this room.";

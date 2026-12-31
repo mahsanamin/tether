@@ -486,9 +486,7 @@ class Rooms:
 
     def _socket(self, agent: Data) -> WebSocket:
         if agent.get("kind") == "terminal":
-            raise Invalid(
-                "Use Enable typing in this agent's terminal.", "terminal_only"
-            )
+            raise Invalid("Turn typing on in this agent's terminal.", "terminal_only")
         machine = self.hub.term.machines.get(agent["machine"])
         if not machine:
             raise Invalid("Machine offline")
@@ -771,9 +769,7 @@ class Rooms:
             "room_agent_remove",
             "room_agent_terminal",
         ):
-            raise Invalid(
-                "Use Enable typing in this agent's terminal.", "terminal_only"
-            )
+            raise Invalid("Turn typing on in this agent's terminal.", "terminal_only")
         if kind in AGENT_CONTROLS:
             self._agent_control(kind, agent, data)
             if kind == "room_agent_resume":

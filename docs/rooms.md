@@ -209,11 +209,9 @@ sessions that computer reported. Choose ↗ beside the computer to see its
 details in **Machines**. This browser remembers your choice. Use the arrows
 to page through eight sessions at a time.
 
-In **Sessions**, open a session or choose ☆ beside it to add a shortcut. **Starred**
-and **Recent** show running sessions across computers. Check the computer
-name under each shortcut, especially if you use the same session name on
-two computers. A starred session appears just once in the sidebar, under
-**Starred**.
+In **Sessions**, open a session or choose ☆ beside it to keep it in the
+sidebar. Check the computer name under each entry, especially if you use the
+same session name on two computers.
 
 Search checks every computer, session and Zellij tab, including tabs outside
 the preview. Each word must match. Results show the computer alongside
@@ -221,16 +219,16 @@ the session name. Choose ☆ to list a session first. **Starred only** includes
 all computers. The star stays on this browser if the session goes offline,
 until you choose **Forget**. **Clear filters** returns to one computer.
 
-With a terminal open, the sidebar shows **Current session**. On a phone,
-open the navigation menu to see it. Choose ☆ to star the current session
-or the computer name to see its details in **Machines**.
+The sidebar lists only the sessions you starred, in the order you added
+them, under the computer list. It never suggests other sessions. A starred
+session that is offline or not running stays in its place and says why.
+Forget it from **Starred only** in **Sessions**, or choose ☆ again when it is
+running. With nothing starred, the sidebar says so.
 
-**Other live sessions** offers up to five shortcuts across computers,
-with stars first. It skips sessions already in the heading. Type a session
-or computer name to search all other live sessions, including recent ones.
-Use the down arrow to move from the filter to the first match. Choosing
-a result switches directly and clears the filter. Typing in the filter
-does not send keys to the terminal.
+With a terminal open, the heading names the current session and has its ☆. On
+a phone, the ☆ is in **More**. Open the navigation menu to reach your starred
+sessions and the computers. Choosing a computer leaves the session running
+and lists that computer's sessions.
 
 **Switch session** and the sidebar's **All sessions** leave the session
 running and return to the top of **Sessions** with the search and
@@ -243,9 +241,9 @@ full screen.
 
 **Recent** lists the last six sessions you successfully opened here, newest
 first. It skips the session on screen, unavailable sessions and agent
-progress. In a terminal, **Recent** moves to the heading and includes
-starred sessions. On a phone, you can also swipe across **Recent** above
-the session search. With a keyboard, use the arrows, Home or End, then
+progress and includes starred sessions. It sits above the session search,
+and in the heading while a terminal is open. On a phone, you can swipe across
+it. With a keyboard, use the arrows, Home or End, then
 Enter or Space. Switching this way keeps full screen.
 
 On Zellij **0.43.1**, **0.46.1** and **0.46.2**, each browser tab remembers
@@ -267,12 +265,24 @@ If tab IDs temporarily disappear, Tether pauses input and waits for the
 same verified tab. If the tab closed or changed, choose another in **Tabs**.
 A connector restart clears its saved whole-session focus.
 
-Typing starts off. **Enable typing** is on the left of the terminal toolbar
-on phones and desktops. Choose **Typing on** to turn it off. Either choice
-sticks to the running session you selected in this browser tab, even with
-the default off. Switching Zellij tabs, switching apps, reconnecting and
-refreshing all wait for a verified match before restoring typing. Switching
-sessions or opening a link in a new browser tab leaves that choice behind.
+Typing starts off. The button on the left of the terminal toolbar shows the
+state on phones and desktops:
+
+- **Typing off** (neutral): select it to type.
+- **Typing on** (green): select it to stop.
+- **Typing paused** (dashed outline): Tether is hidden, reconnecting or still
+  verifying the terminal. Input is blocked. Typing resumes by itself once the
+  same terminal is verified. Select the button to keep it off instead.
+
+Your choice belongs to one terminal: the computer, the running session and,
+when one is selected, the Zellij tab. It comes back when you return after
+switching apps, sessions or views, after a brief disconnect or a refresh, in
+Terminals and in a room. Turning typing off also stops **Start with typing
+on** from turning it back on for that session. Other sessions and other tabs
+get nothing from the choice. A new browser tab starts without it, and Tether
+forgets an "on" choice when it sees the session or tab end or change. A
+session without a verified ID that is replaced while this browser is
+disconnected cannot be told apart from the old one.
 
 On a short phone screen, **Recent** gives way to the terminal. **Tabs** and
 **Full screen** stay visible. Find **Switch session** and photo and chat
@@ -286,14 +296,14 @@ or switching sessions or Zellij tabs clears unsent text.
 If the terminal fails to open or shows **No output yet** after eight
 seconds, choose **Reconnect** in the terminal. You can also wait for the
 first output if you expect the program to be quiet. Reconnect checks the
-same session and tab again. A terminal opened from a room returns view
-only. Once output arrives, a quiet prompt can stay open indefinitely.
+same session and tab again. A terminal opened from a room restores only
+the choice you made for that tab. Once output arrives, a quiet prompt can stay open indefinitely.
 
 Check **Start with typing on** in **Sessions** to type when you choose a
 running session or create a new one on this browser. Checking it in **More**
 also enables typing now in the running session you opened in **Terminals**.
-Room tabs, Git prompt inspections, resumed sessions and sessions opened to
-share a photo start view only. Agent progress stays read only.
+Room tabs do not use this setting. Git prompt inspections, resumed sessions
+and sessions opened to share a photo start view only. Agent progress stays read only.
 
 ### Switch Zellij tabs
 
@@ -673,11 +683,11 @@ To use the tab elsewhere, remove the terminal agent or change its tab
 first. You can still view the tab in **Terminals**.
 
 - Choose **Open terminal** on the agent card or **Terminal** in the room header. With several targets, choose **Terminals** and select the agent. **Switch agent** changes the view.
-- Check the agent, tab, session and computer above the display. Use **Enable typing** to interact. On a phone, **Send text** sends the contents of the terminal text box. Press **Enter** separately.
+- Check the agent, tab, session and computer above the display. Select **Typing off** to turn typing on. On a phone, **Send text** sends the contents of the terminal text box. Press **Enter** separately.
 - **View progress** opens a chat agent's current turn read only. Temporary displays close after the turn. Dedicated tabs stay available.
 - [Drag down to read recent output](#read-recent-terminal-output) without enabling typing. Tap **Back to live** to follow the tab again.
 - **Full screen** covers the page. Use **Exit full screen** to return. Escape also works unless you are typing in the terminal.
-- **Back to chat** returns to the same draft and recipient. Switching agents or leaving releases the connection and typing grant. The process keeps running. Returning to a visible tab after a disconnect starts view only.
+- **Back to chat** returns to the same draft and recipient. Switching agents or leaving releases the connection and typing grant. The process keeps running. Returning to the same verified tab restores your typing choice.
 - **Change tab** on a terminal agent saves another tab on the same computer. **Remove** removes the member from the room and leaves the process running.
 
 ### When a tab is unavailable

@@ -1,29 +1,29 @@
-import { createPrompts, promptCoverage } from "./prompts.js?v=99";
-import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=99";
-import { button, el, node, same, uuid, visibleViewport } from "./dom.js?v=99";
-import { createConversation } from "./conversation.js?v=99";
-import { createFileCards } from "./filecards.js?v=99";
-import { createTray } from "./filetray.js?v=99";
-import { agentTab, createDock, tabTarget } from "./dock.js?v=99";
-import { offersManagement } from "./management.js?v=99";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=99";
-import { isUuid, itemLink, linkTo } from "./links.js?v=99";
-import { createQuotes } from "./quotes.js?v=99";
-import { createMembers, sessionMark } from "./members.js?v=99";
-import { queueHint, queueOf } from "./queue.js?v=99";
-import { addressedIds, memberActivity, openWait } from "./records.js?v=99";
-import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=99";
-import { createReply } from "./reply.js?v=99";
-import { createReuse } from "./reuse.js?v=99";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=99";
-import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=99";
-import { createRoomMenu } from "./roommenu.js?v=99";
-import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=99";
-import { countText } from "./files.js?v=99";
-import { excerpt, prose, sender } from "./turns.js?v=99";
-import { usageOf } from "./usage.js?v=99";
-import { quotaBadge, quotaSession } from "./quota.js?v=99";
-import { createWork, roomActions } from "./work.js?v=99";
+import { createPrompts, promptCoverage } from "./prompts.js?v=100";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=100";
+import { button, el, node, same, uuid, visibleViewport } from "./dom.js?v=100";
+import { createConversation } from "./conversation.js?v=100";
+import { createFileCards } from "./filecards.js?v=100";
+import { createTray } from "./filetray.js?v=100";
+import { agentTab, createDock, tabTarget } from "./dock.js?v=100";
+import { offersManagement } from "./management.js?v=100";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=100";
+import { isUuid, itemLink, linkTo } from "./links.js?v=100";
+import { createQuotes } from "./quotes.js?v=100";
+import { createMembers, sessionMark } from "./members.js?v=100";
+import { queueHint, queueOf } from "./queue.js?v=100";
+import { addressedIds, memberActivity, openWait } from "./records.js?v=100";
+import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=100";
+import { createReply } from "./reply.js?v=100";
+import { createReuse } from "./reuse.js?v=100";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=100";
+import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=100";
+import { createRoomMenu } from "./roommenu.js?v=100";
+import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=100";
+import { countText } from "./files.js?v=100";
+import { excerpt, prose, sender } from "./turns.js?v=100";
+import { usageOf } from "./usage.js?v=100";
+import { quotaBadge, quotaSession } from "./quota.js?v=100";
+import { createWork, roomActions } from "./work.js?v=100";
 
 const chatAgents = r => (r?.agents || []).filter(a => a.kind !== "terminal");
 const lastAddressed = (r, id) => r.messages.findLast(post => addressedIds(post).includes(id))?.id;
@@ -985,7 +985,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
     if (session?.attachment) return "Waiting for " + name + " to join chat. Check Join status or choose another recipient.";
     if (session?.terminal_agent_id) return name + " has not joined yet. Open Join room in Agents.";
     if (session) return name + " is an invited session. Wait for it to join or choose another recipient.";
-    if (room().agents.some(a => a.kind === "terminal" && matches(a))) return name + " is a terminal. Use Join room for chat or Enable typing in the terminal.";
+    if (room().agents.some(a => a.kind === "terminal" && matches(a))) return name + " is a terminal. Use Join room for chat or turn typing on in the terminal.";
     return name === "@" ? "Choose a name after @." : "Unknown recipient " + name + ". Check the spelling or choose a different recipient.";
   }
   function blockedReason(a) {
@@ -1269,7 +1269,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
       const change = button("Change tab", () => link(a), "attach");
       const remove = button("Remove", () => edit("room_agent_remove", a), "danger remove-agent");
       change.disabled = remove.disabled = locked();
-      let about = live ? "Use Enable typing in the terminal to talk to this process."
+      let about = live ? "Turn typing on in the terminal to talk to this process."
         : "Check the machine and tab, or choose a new tab.";
       if (chat.supported()) {
         const joined = m?.state === "joined";
@@ -1570,7 +1570,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
         r.agents.length === 1 ? "Join room" : "Choose a session", () => r.agents.length === 1 ? chat.show(a) : revealPeople());
     }
     else if (r.agents.length && !chatAgents(r).length) empty(history, "Terminal agents",
-      "Open a terminal and select Enable typing to interact with the running process. Room notes stay here.",
+      "Open a terminal and turn typing on to interact with the running process. Room notes stay here.",
       r.agents.length === 1 ? "Open @" + r.agents[0].name : "Choose an agent", () => dock.open());
     else if (r.agents.length && r.brief) empty(history, "Ready when you are", "Put the saved " + (r.purpose === "research" ? "question" : "brief")
       + " in the message box, check it and send it yourself.", "Use it in a message", () => openWork("brief-agent"));

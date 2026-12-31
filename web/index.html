@@ -7,25 +7,25 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=99"></script>
-    <meta name="app-version" content="98" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=99" />
-    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=99" />
-    <link rel="manifest" href="/manifest.webmanifest?v=99" crossorigin="use-credentials" />
+    <script src="/appearance.js?v=100"></script>
+    <meta name="app-version" content="100" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=100" />
+    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=100" />
+    <link rel="manifest" href="/manifest.webmanifest?v=100" crossorigin="use-credentials" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=99" />
-    <link rel="stylesheet" href="/style.css?v=99" />
-    <link rel="stylesheet" href="/rooms.css?v=99" />
-    <link rel="stylesheet" href="/workspace.css?v=99" />
-    <link rel="stylesheet" href="/conversation.css?v=99" />
-    <link rel="stylesheet" href="/terminals.css?v=99" />
-    <link rel="stylesheet" href="/members.css?v=99" />
-    <link rel="stylesheet" href="/files.css?v=99" />
-    <link rel="stylesheet" href="/reports.css?v=99" />
-    <link rel="stylesheet" href="/reply.css?v=99" />
-    <link rel="stylesheet" href="/photos.css?v=99" />
-    <link rel="stylesheet" href="/quota.css?v=99" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=100" />
+    <link rel="stylesheet" href="/style.css?v=100" />
+    <link rel="stylesheet" href="/rooms.css?v=100" />
+    <link rel="stylesheet" href="/workspace.css?v=100" />
+    <link rel="stylesheet" href="/conversation.css?v=100" />
+    <link rel="stylesheet" href="/terminals.css?v=100" />
+    <link rel="stylesheet" href="/members.css?v=100" />
+    <link rel="stylesheet" href="/files.css?v=100" />
+    <link rel="stylesheet" href="/reports.css?v=100" />
+    <link rel="stylesheet" href="/reply.css?v=100" />
+    <link rel="stylesheet" href="/photos.css?v=100" />
+    <link rel="stylesheet" href="/quota.css?v=100" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -82,21 +82,6 @@
         </div>
         <div id="terms-pane" class="pane" hidden>
           <ul id="term-list" class="term-list" aria-label="Terminal shortcuts">
-            <li id="term-focus" hidden>
-              <h3>Current session</h3>
-              <div class="focus-session">
-                <a id="focus-session" dir="auto"></a>
-                <button id="focus-star" type="button" class="term-btn term-star" hidden></button>
-                <a id="focus-machine"><span></span><small></small></a>
-              </div>
-            </li>
-            <li id="term-live" hidden>
-              <h3>Other live sessions</h3>
-              <input id="find-live" type="search" aria-label="Find a live session or computer" placeholder="Session or computer" autocomplete="off" spellcheck="false" />
-              <div class="term-shortcuts" role="group" aria-label="Other live sessions"></div>
-              <p role="status"></p>
-              <button type="button" class="term-btn" id="browse-sessions">All sessions</button>
-            </li>
             <li class="questions" hidden></li>
             <li id="term-computers" hidden>
               <h3>Computers</h3>
@@ -105,14 +90,13 @@
               <h3>Starred</h3>
               <div class="term-shortcuts" role="group" aria-label="Starred sessions"></div>
             </li>
-            <li id="term-recent" hidden>
-              <h3>Recent</h3>
-              <div class="term-shortcuts" role="group" aria-label="Recent sessions"></div>
-            </li>
             <li id="term-first" hidden>
-              <h3>Shortcuts</h3>
-              <p>Open a session or choose ☆ beside it to keep a shortcut here.</p>
+              <h3>Starred</h3>
+              <p>No starred terminals. Choose ☆ beside a session to keep it here.</p>
               <button type="button" class="term-btn">Find a session</button>
+            </li>
+            <li id="term-all" hidden>
+              <button type="button" class="term-btn" id="browse-sessions">All sessions</button>
             </li>
           </ul>
         </div>
@@ -894,6 +878,7 @@
                 <span id="term-session" dir="auto"></span>
                 <small id="term-machine" dir="auto"></small>
               </h2>
+              <button id="focus-star" type="button" class="term-btn term-star" hidden></button>
               <div id="term-recents" role="group" aria-label="Recent terminal sessions" hidden>
                 <span>Recent</span>
                 <div id="recent-sessions"></div>
@@ -944,7 +929,7 @@
               </button>
               <button id="term-room" class="term-btn" type="button" disabled>Create room</button>
               <button id="term-join-chat" class="term-btn" type="button" hidden>Join room</button>
-              <button id="term-type" class="term-btn" type="button" aria-pressed="false">Enable typing</button>
+              <button id="term-type" class="term-btn" type="button" aria-pressed="false">Typing off</button>
               <div class="term-controls">
                 <button id="term-tabs" class="term-btn" type="button" aria-haspopup="dialog" aria-controls="term-tabs-dialog" hidden>Tabs</button>
                 <button id="term-full" class="term-btn" type="button" aria-pressed="false">Full screen</button>
@@ -1189,8 +1174,8 @@
         <button type="button" class="term-btn" id="photo-share" disabled>Share files</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=99"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=99"></script>
-    <script type="module" src="/app.js?v=99"></script>
+    <script src="/vendor/xterm/xterm.js?v=100"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=100"></script>
+    <script type="module" src="/app.js?v=100"></script>
   </body>
 </html>

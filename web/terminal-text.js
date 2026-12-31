@@ -1,7 +1,7 @@
 // The terminal owns the text. Nothing here reads from, or writes to, chat.
-import { el } from "./dom.js?v=99";
-import { copyText } from "./links.js?v=99";
-import { attachTerminalMouse, listLinks } from "./terminal-links.js?v=99";
+import { el } from "./dom.js?v=100";
+import { copyText } from "./links.js?v=100";
+import { attachTerminalMouse, listLinks } from "./terminal-links.js?v=100";
 
 function visibleText(term) {
   const buffer = term.buffer.active;
@@ -54,7 +54,7 @@ export function createTerminalText({ current, typing, sendInput, desktop, snapsh
     copy.disabled = !current()?.stream;
     paste.hidden = !!current()?.progress;
     paste.disabled = !canPaste();
-    paste.title = paste.disabled ? "Enable typing to paste text" : "Review text before sending";
+    paste.title = paste.disabled ? "Turn typing on to paste text" : "Review text before sending";
     if (job && (document.hidden || !valid(job))) {
       clear();
       dialog.close();

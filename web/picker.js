@@ -1,6 +1,6 @@
 // Finding a session and remembering choices in this browser.
-import { button, el, node } from "./dom.js?v=99";
-import { itemKey, linkTo } from "./links.js?v=99";
+import { button, el, node } from "./dom.js?v=100";
+import { itemKey, linkTo } from "./links.js?v=100";
 
 // Every word must appear somewhere, in any order and in any part.
 export function matches(query, parts) {
@@ -72,11 +72,12 @@ export function createSessionBrowser({ stars, change, redraw, go }) {
 
   // Computer selection belongs to Sessions. Phones browse above the list.
   function switches(machines, selected, global, viewing) {
-    const inline = phone.matches;
+    // With a terminal open the list is hidden, so phones switch from the menu.
+    const inline = phone.matches && !viewing;
     if (inline && computers.contains(strip)) summary.after(strip);
     if (!inline && !computers.contains(strip)) computers.append(strip);
-    computers.hidden = viewing || inline || !machines.length;
-    strip.hidden = viewing || !machines.length || (inline && global);
+    computers.hidden = inline || !machines.length;
+    strip.hidden = !machines.length || (inline && global);
     summary.hidden = inline || global || !selected;
     const choices = machines.map(m => [m.name, m.pair_id, m.error ? "Unavailable" : m.reported === false ? "Checking" : m.sessions.length]);
     const chosen = !global && selected?.name;
@@ -230,122 +231,67 @@ export function createTypingDefault(changed) {
 export function createShortcuts({ stars, available, current, machines, choose, destination, go, onPicked }) {
   const key = "tether-recent-terminals", limit = 6;
   const strip = el("term-recents"), list = el("recent-sessions");
-  const starred = el("term-starred"), recent = el("term-recent");
-  const focus = el("term-focus"), name = el("focus-session"), host = el("focus-machine");
-  const star = el("focus-star"), live = el("term-live"), search = el("find-live");
-  const results = live.querySelector(".term-shortcuts"), maxResults = 5;
+  const starred = el("term-starred"), star = el("focus-star");
   const drawn = new Map();
   let pairs = readPairs(key, limit);
+  // Names are saved, so an unavailable entry stays in its place without a link.
   function links(box, targets) {
-    const items = targets.map(([machine, session]) => [machine, session, destination(machine, session),
-      (box === list || box === results) && stars.has(machine, session)]);
+    const t = current();
+    const items = targets.map(([machine, session]) => {
+      const m = machines().find(m => m.name === machine);
+      const ready = available(machine, session);
+      return [machine, session, ready ? destination(machine, session) : null,
+        ready ? "" : !m ? "Computer offline" : m.sessions.some(s => s.name === session && !s.exited) ? "Not available" : "Not running",
+        box === list && stars.has(machine, session), t?.machine === machine && t.session === session];
+    });
     const stamp = JSON.stringify(items);
     if (drawn.get(box) === stamp) return;
     drawn.set(box, stamp);
-    const focused = box.contains(document.activeElement) && document.activeElement.href;
-    box.replaceChildren(...items.map(([machine, session, to, pinned]) => {
-      const b = linkTo(node("a"), to, () => {
+    const focused = box.contains(document.activeElement) && document.activeElement.title;
+    box.replaceChildren(...items.map(([machine, session, to, state, pinned, here]) => {
+      // The current session is already on screen. Never open it again from
+      // here: a prompt inspection must not become an ordinary selection.
+      const b = to ? linkTo(node("a"), to, () => {
+        const now = current();
+        if (now?.machine === machine && now.session === session) return onPicked();
         if (b.isConnected && available(machine, session) && destination(machine, session).session === to.session) choose(machine, session);
-      });
+      }) : node("span", null, "term-shortcut-off");
       b.title = session + " on " + machine;
-      b.setAttribute("aria-label", (box === list ? "Switch to " : "Open ") + b.title);
+      if (to) b.setAttribute("aria-label", (box === list ? "Switch to " : "Open ") + b.title);
+      if (here) b.setAttribute("aria-current", "true");
       if (pinned) {
         b.setAttribute("data-starred", "");
         b.setAttribute("aria-description", "Starred");
       }
-      b.append(node("span", session), node("small", machine));
+      b.append(node("span", session), node("small", state ? machine + " · " + state : machine));
       return b;
     }));
     if (box === list) box.scrollLeft = 0;
-    if (focused) [...box.children].find(b => b.href === focused)?.focus({ preventScroll: true });
-  }
-  function context(t) {
-    if (focus.hidden || name.title !== t.session + " on " + t.machine) {
-      el("term-list").scrollTop = 0;
-      search.value = "";
-    }
-    const m = machines().find(m => m.name === t.machine);
-    name.textContent = t.session;
-    name.title = t.session + " on " + t.machine;
-    name.setAttribute("aria-label", "Open " + name.title);
-    if (t.stream) name.setAttribute("aria-current", "true");
-    else name.removeAttribute("aria-current");
-    // A link to the current view must never re-open a prompt inspection
-    // as an ordinary selection or restore a typing grant.
-    linkTo(name, destination(t.machine, t.session), onPicked);
-    host.querySelector("span").textContent = t.machine;
-    host.querySelector("small").textContent = (m?.transport === "ssh" ? "SSH " : "") + "↗";
-    computerLink(host, t.machine, m?.pair_id, go);
-    star.hidden = !available(t.machine, t.session);
-    if (!star.hidden) showStar(star, stars.has(t.machine, t.session), t.machine, t.session);
+    if (focused) [...box.children].find(b => b.title === focused)?.focus({ preventScroll: true });
   }
   star.onclick = () => {
     const t = current();
     if (t && available(t.machine, t.session)) stars.toggle(t.machine, t.session);
-  };
-  function quickSwitch(t, targets) {
-    if (t) context(t);
-    else if (!focus.hidden) {
-      name.removeAttribute("aria-current");
-      for (const link of [name, host]) {
-        link.removeAttribute("href");
-        link.removeAttribute("aria-label");
-        link.onclick = null;
-      }
-    }
-    live.hidden = focus.hidden = !t;
-    if (!t) {
-      search.value = "";
-      links(results, []);
-      return;
-    }
-    const query = search.value.trim();
-    const choices = [];
-    for (const m of machines()) {
-      let position = 0;
-      for (const s of m.sessions) {
-        if (t.machine === m.name && t.session === s.name) continue;
-        // Browse beyond the heading by default. An explicit search finds
-        // even a recent session scrolled out of view on a phone.
-        if (query ? !matches(query, [m.name, s.name]) : targets.some(p => samePair(p, m.name, s.name))) continue;
-        if (!available(m.name, s.name)) continue;
-        choices.push({ machine: m.name, session: s.name, pinned: stars.has(m.name, s.name), position: position++ });
-      }
-    }
-    // Stars first, then alternate computers so a busy host cannot fill the list.
-    choices.sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.position - b.position
-      || Number(b.machine === t.machine) - Number(a.machine === t.machine));
-    const total = choices.length;
-    links(results, choices.slice(0, maxResults).map(c => [c.machine, c.session]));
-    search.hidden = !total && !targets.length && !search.value && document.activeElement !== search;
-    live.querySelector("p").textContent = total > maxResults ? maxResults + " of " + total + " shown"
-      : total ? "" : query ? "No matching live sessions." : targets.length ? "Other sessions are in Recent." : "No other live sessions.";
-  }
-  search.oninput = draw;
-  search.onkeydown = e => {
-    if (e.isComposing || e.key !== "ArrowDown" || !results.firstChild) return;
-    e.preventDefault();
-    results.firstChild.focus();
   };
   el("browse-sessions").onclick = () => {
     if (!current()) return;
     onPicked();
     el("term-close").click();
   };
+  // Only explicit stars go in the sidebar, in the order they were added.
   function draw() {
     const t = current();
     const targets = pairs.filter(p => !samePair(p, t?.machine, t?.session) && available(...p));
     strip.hidden = !targets.length;
     links(list, targets);
-
-    quickSwitch(t, targets);
-    const saved = t ? [] : stars.list().filter(({ machine, session }) => available(machine, session));
-    const others = t ? [] : targets.filter(p => !stars.has(...p));
+    star.hidden = !t || !available(t.machine, t.session);
+    if (!star.hidden) showStar(star, stars.has(t.machine, t.session), t.machine, t.session);
+    const saved = stars.list();
     starred.hidden = !saved.length;
-    recent.hidden = !others.length;
     links(starred.querySelector("div"), saved.map(({ machine, session }) => [machine, session]));
-    links(recent.querySelector("div"), others);
-    el("term-first").hidden = !!t || !!saved.length || !!others.length;
+    el("term-first").hidden = !!saved.length;
+    el("term-first").querySelector("button").hidden = !!t;
+    el("term-all").hidden = !t;
   }
   function navigate(e) {
     if (e.key === " " && e.target.matches("a")) {
@@ -355,7 +301,7 @@ export function createShortcuts({ stars, available, current, machines, choose, d
     }
     moveAlong(e);
   }
-  for (const box of [list, starred.querySelector("div"), recent.querySelector("div"), results]) box.onkeydown = navigate;
+  for (const box of [list, starred.querySelector("div")]) box.onkeydown = navigate;
   addEventListener("storage", e => {
     if (e.key !== key && e.key !== null) return;
     pairs = readPairs(key, limit);
