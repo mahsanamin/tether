@@ -280,6 +280,21 @@ def _env() -> dict[str, str]:
     }
 
 
+def account_env(profile: Path | None) -> dict[str, str]:
+    """The environment a turn, or a quota read, uses for one Claude account."""
+    env = _env()
+    if profile is not None:
+        # Ambient credentials must not override a named account.
+        for key in (
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+        ):
+            env.pop(key, None)
+        env["CLAUDE_CONFIG_DIR"] = str(profile)
+    return env
+
+
 async def _stop(proc: asyncio.subprocess.Process) -> None:
     try:
         os.killpg(proc.pid, signal.SIGKILL)
@@ -361,16 +376,7 @@ async def _execute(
     *,
     resumed: bool = False,
 ) -> dict:
-    env = _env()
-    if profile is not None:
-        # Ambient credentials must not override a named account.
-        for key in (
-            "ANTHROPIC_API_KEY",
-            "ANTHROPIC_AUTH_TOKEN",
-            "CLAUDE_CODE_OAUTH_TOKEN",
-        ):
-            env.pop(key, None)
-        env["CLAUDE_CONFIG_DIR"] = str(profile)
+    env = account_env(profile)
     proc = await asyncio.create_subprocess_exec(
         *command,
         cwd=cwd,

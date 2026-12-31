@@ -1,11 +1,12 @@
-import { createRooms } from "./rooms.js?v=98";
-import { limitText, nameProblem } from "./files.js?v=98";
+import { createRooms } from "./rooms.js?v=99";
+import { limitText, nameProblem } from "./files.js?v=99";
 // tether chat client. One WebSocket, multiple sessions, images, voice notes,
 // live render, auto-reconnect. tether runs no LLM: this just sends and renders.
 
-import { createTerminals } from "./terminals.js?v=98";
-import { copyText, createAddress, linkTo, pageLink } from "./links.js?v=98";
-import { ensureSession, serveOrigin } from "./signin.js?v=98";
+import { createTerminals } from "./terminals.js?v=99";
+import { createQuota } from "./quota.js?v=99";
+import { copyText, createAddress, linkTo, pageLink } from "./links.js?v=99";
+import { ensureSession, serveOrigin } from "./signin.js?v=99";
 
 const proto = location.protocol === "https:" ? "wss" : "ws";
 
@@ -1417,6 +1418,7 @@ const terms = createTerminals({
   onChat: (...args) => rooms.joinChat(...args),
 });
 
+const quota = createQuota({ send: wsSend, terminal: () => terms.machine() });
 const rooms = createRooms(wsSend, { address, navigate, showView, openSidebar }, openLive, terms, ownerToken);
 
 // A sign-in from another tab counts at once. The page keeps its files and draft.
@@ -1546,6 +1548,7 @@ function disconnect(socket) {
   retry();
   terms.reset();
   rooms.reset();
+  quota.reset();
   renderStatus();
 }
 function recover(socket) {
@@ -1610,6 +1613,7 @@ async function connect() {
       rooms.welcome(p.terminals);
       terms.setMachines(p.terminals);
       terms.reopen();
+      quota.welcome(p.quota);
       showChat(true);
       if (!legacy) return;
       voiceMode = p.voice || "browser";
@@ -1627,9 +1631,14 @@ async function connect() {
     } else if (typeof f.type === "string" && f.type.startsWith("pair_")) {
       terms.onFrame(f);
       if (f.type === "pair_state") rooms.drawMachines();
+    } else if (f.type === "term_quota") {
+      quota.frame(p);
     } else if (typeof f.type === "string" && f.type.startsWith("term_")) {
       terms.onFrame(f);
-      if (f.type === "term_machines") rooms.machines(p);
+      if (f.type === "term_machines") {
+        rooms.machines(p);
+        quota.computers(p.machines || []);
+      }
     } else if (typeof f.type === "string" && f.type.startsWith("room")) {
       rooms.frame(f.type, p);
     } else if (f.type === "routines") {

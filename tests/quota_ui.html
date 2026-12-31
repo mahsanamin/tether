@@ -1,0 +1,230 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Account limit checks</title>
+<!-- Serve the repository locally and open /tests/quota_ui.html. Every reading comes from a stub server. No provider, terminal or credential is used. -->
+<style>
+body {font:16px system-ui;margin:8px}
+iframe {border:0;height:844px;display:block}
+#cases {display:flex;gap:10px}
+iframe {flex:none}
+</style>
+<div id="result">Running…</div>
+<div id="cases"></div>
+<script type="module">
+const result = document.querySelector("#result");
+const source = await (await fetch("/web/index.html")).text();
+const assert = (ok, label) => { if (!ok) throw Error(label); };
+const has = (text, part, label) => assert(text.includes(part), label + ": " + part + " is not in " + text);
+const lacks = (text, part, label) => assert(!text.includes(part), label + ": " + part + " is in " + text);
+const copy = value => JSON.parse(JSON.stringify(value));
+const uid = (kind, n) => kind.repeat(8) + "-0000-4000-8000-" + String(n).padStart(12, "0");
+const tick = () => new Promise(done => setTimeout(done, 30));
+const now = Math.floor(Date.now() / 1000);
+
+const win = (group, used, extra) => ({group, name:"", minutes:group === "session" ? 300 : 10080, used, resets_at:now + 7500, ...extra});
+const read = (provider, profile, windows, extra) => ({provider, profile, status:"ok", read_at:now, blocked:false, resets:null, windows, ...extra});
+const HOST_ENTRIES = [
+  read("codex", "", [win("weekly", 32)], {resets:{available:2, expires_at:[now + 86400]}}),
+  read("claude", "", [win("session", 25.6), win("weekly", 99.6), win("weekly", 100, {name:"Fable"})]),
+  read("claude", "work", [win("session", 40, {resets_at:now - 60}), win("weekly", 10)]),
+];
+const REMOTE_ENTRIES = [read("codex", "", [win("session", 91)]), {provider:"claude", profile:"", status:"signed_out"}];
+const QUOTA = [
+  {name:"studio", here:true, supported:true, entries:HOST_ENTRIES},
+  {name:"laptop", here:false, supported:true, entries:REMOTE_ENTRIES},
+  {name:"attic", here:false, supported:false, entries:null},
+];
+const HOST = {transport:"local",sessions:[],prompts:[],reported:true,agent_options:true,claude_profiles:["work"],projects:["api"],providers:["codex","claude"],create:false};
+const worker = (n, name, extra) => ({id:uid("a", n), name, machine:"studio", project:"api", provider:"claude", model:"", permission:"read-only",
+  state:"idle", session:null, terminal:"", paused:false, start_from:"recent", ...extra});
+const agents = [worker(1, "Host"), worker(2, "Work", {claude_profile:"work"}), worker(3, "Far", {machine:"laptop", provider:"codex"}),
+  worker(4, "Signed", {machine:"laptop"}), worker(5, "Gone", {machine:"cellar", provider:"codex"}), worker(6, "Old", {machine:"attic"}),
+  worker(7, "Other", {claude_profile:"missing"})];
+const invited = (n, name, extra) => ({id:uid("d", n), name, kind:"claude", start_from:"latest", state:"joined", read_id:null, lead:false, ...extra});
+agents.push(worker(8, "Linked", {kind:"terminal", provider:"", terminal:"work", tab:{id:1,name:"main"}}));
+const linkedMember = invited(1, "Linked", {terminal_agent_id:uid("a", 8)});
+const room = {purpose:"general",brief:"",source_url:"",machine:"",project:"",intent:"",context:"",now:"",next:"",links:[],outcomes:[],revision:0,status:"open",
+  terminals:[],live_source:null,read_id:null,id:uid("c", 1),title:"Limits",agents,messages:[],members:[linkedMember],agent_requests:[],agent_decisions:[],member_progress:[]};
+
+async function browser(width, theme, offered) {
+  const frame = document.createElement("iframe");
+  frame.width = width;
+  document.querySelector("#cases").append(frame);
+  await new Promise(done => { frame.onload = done; frame.src = location.pathname + "?frame"; });
+  const w = frame.contentWindow, doc = frame.contentDocument, root = doc.documentElement;
+  root.innerHTML = source.replaceAll('="/', '="/web/').replace(/<script[^>]*><\/script>/g, "").replace(/^[\s\S]*?<html[^>]*>/, "");
+  await Promise.all([...root.querySelectorAll("link[rel=stylesheet]")].map(l => l.sheet || new Promise(done => l.onload = done)));
+  root.dataset.theme = theme;
+  const area = map => ({getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: k => map.delete(k)});
+  for (const name of ["localStorage", "sessionStorage"]) Object.defineProperty(w, name, {configurable:true, value:area(new Map())});
+  const b = {sent:[], width, doc, phone:width <= 720};
+  const receive = (type, payload) => b.socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload:copy(payload)})}));
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      super();
+      b.socket = this;
+      queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
+    }
+    send(data) {
+      const f = JSON.parse(data);
+      if (f.type === "ping") return receive("pong", {});
+      b.sent.push(f);
+      if (f.type === "term_open") receive("term_opened", {stream:"s1", machine:f.payload.machine, session:f.payload.session});
+    }
+  };
+  w.fetch = () => new Promise(() => {});
+  b.el = id => doc.getElementById(id);
+  b.receive = receive;
+  for (const src of ["/web/vendor/xterm/xterm.js", "/web/vendor/xterm/addon-fit.js", "/web/app.js"]) {
+    const script = doc.createElement("script");
+    if (src.endsWith("app.js")) script.type = "module";
+    script.src = src;
+    const started = new Promise(done => script.onload = done);
+    doc.body.append(script);
+    await started;
+  }
+  await tick();
+  receive("welcome", {legacy:false, ...(offered ? {quota:true} : {}), terminals:{machines:[{...HOST,name:"studio"},{...HOST,name:"laptop",sessions:[{name:"work",tabs:["main"],exited:false}]}]}});
+  receive("rooms_state", {rooms:[room]});
+  await tick();
+  b.asked = () => b.sent.filter(f => f.type === "term_quota_get");
+  b.badge = name => b.el("agents").querySelector('[data-agent="' + agents.find(a => a.name === name).id + '"] .quota-badge');
+  b.pick = name => { const s = b.el("quota-machine"); s.value = name; s.dispatchEvent(new w.Event("change")); };
+  b.shown = () => [...b.el("quota-open").querySelectorAll(".quota-full,.quota-short,.quota-tiny")].find(n => n.getClientRects().length)?.textContent || "";
+  return b;
+}
+
+async function check(theme) {
+  const old = await browser(390, theme, false);
+  assert(old.el("quota-open").hidden && !old.asked().length, "an older server is neither shown nor asked");
+  for (const width of [320, 360, 1440]) {
+    const b = await browser(width, theme, true);
+    assert(b.asked().length === 1 && b.asked()[0].payload.refresh === false, "one background request");
+    b.receive("term_quota", {machines:QUOTA});
+    await tick();
+    const chip = b.el("quota-open");
+    assert(!chip.hidden && b.shown(), "chip is shown");
+    has(chip.textContent, "studio", "the server's computer is the default");
+    has(b.shown(), "Codex week 68% left", "percent left");
+    // The exhausted model limit stays visible, and almost empty is not zero.
+    has(b.shown(), b.phone ? "Claude Fable 0% left" : "0% Fable", "exhausted limit is not hidden");
+    for (const span of chip.querySelectorAll(".quota-full span,.quota-short span,.quota-tiny span")) if (span.getClientRects().length) {
+      const box = span.getBoundingClientRect(), edge = chip.getBoundingClientRect();
+      assert(box.left >= edge.left && box.right <= edge.right, width + " clips " + span.textContent);
+    }
+    if (!b.phone) has(b.shown(), "week <1%", "no misleading rounding");
+    assert(b.doc.documentElement.scrollWidth <= width, width + " does not scroll sideways");
+    assert(chip.getBoundingClientRect().right <= width, width + " chip fits");
+    const title = b.el("session-title");
+    assert(title.scrollWidth <= title.clientWidth, width + " keeps the page title " + title.clientWidth + "/" + title.scrollWidth + " beside a chip " + chip.clientWidth);
+    assert(chip.getBoundingClientRect().height <= 44, "no taller header");
+
+    b.doc.querySelector('[data-room]')?.click();
+    await tick();
+    if (b.phone) b.el("toggle-agents").click();
+    has(b.badge("Host").textContent, "session 74% · week <1%", "default account");
+    has(b.badge("Work").textContent, "session ? · week 90%", "a reset window is unknown, not full");
+    has(b.badge("Far").textContent, "session 9%", "the agent's own computer");
+    has(b.badge("Signed").textContent, "unavailable", "signed out");
+    has(b.badge("Gone").textContent, "offline", "offline");
+    has(b.badge("Old").textContent, "update Tether on attic", "older connector");
+    has(b.badge("Other").textContent, "unavailable", "no fallback to another profile");
+
+    // A joined session: the computer's numbers, labelled as a reference only.
+    has(b.badge("Linked").textContent, "Machine default · session 74%", "reference");
+    b.badge("Linked").click();
+    await tick();
+    const first = () => b.el("quota-body").querySelector(".quota-account");
+    has(b.el("quota-body").textContent, "not verified", "no claim of ownership");
+    assert(first().dataset.account === "claude/", "the asked account is first");
+    has(first().textContent, "74.4% left", "one decimal");
+    has(first().textContent, "25.6% used", "used complements left");
+    has(first().textContent, "just now", "fresh");
+    const choose = b.el("quota-body").querySelector("#quota-profile");
+    choose.value = "work";
+    choose.dispatchEvent(new (b.doc.defaultView.Event)("change"));
+    assert(first().dataset.account === "claude/work", "picked profile moves first");
+    has(b.badge("Linked").textContent, "Profile work (your pick)", "remembered");
+    b.el("quota-close").click();
+
+    const style = b.doc.defaultView.getComputedStyle(b.badge("Far"));
+    assert(style.borderTopWidth === "0px" && style.fontWeight === "400", "a badge reads as text: " + style.borderTopWidth + " " + style.fontWeight);
+    b.badge("Far").click();
+    await tick();
+    const body = b.el("quota-body");
+    assert(b.el("quota-dialog").open && b.asked().at(-1).payload.refresh === true, "details refresh");
+    has(body.textContent, "9% left", "remote remaining");
+    has(body.textContent, "91% used", "remote used");
+    has(body.textContent, "in 2 h 5 min", "time remaining");
+    has(body.textContent, "Free resets: unknown", "unknown resets");
+    has(body.textContent, "Signed out", "remote status");
+    lacks(body.textContent, "68% left", "no host numbers for a remote agent");
+    b.pick("studio");
+    has(body.textContent, "Free resets: 2 available", "offered resets");
+    has(body.textContent, "profile work", "named profile");
+    has(body.textContent, "Refresh for the new reading", "reset passed");
+    assert(body.querySelector('a[href="https://claude.ai/settings/usage"]'), "official page");
+    assert(b.el("quota-dialog").getBoundingClientRect().width <= width && body.scrollWidth <= body.clientWidth, width + " dialog fits");
+    b.pick("attic");
+    has(body.textContent, "tether update", "update path");
+    b.pick("studio");
+    b.receive("term_quota", {machines:[{...QUOTA[0], entries:[{...HOST_ENTRIES[0], status:"stale"}]}]});
+    await tick();
+    has(body.textContent, "last attempt to read failed", "stale");
+    b.el("quota-close").click();
+    assert(!b.el("quota-dialog").open, "closes");
+    // A terminal: the chip follows its computer, in the page and in full screen.
+    b.receive("term_quota", {machines:QUOTA});
+    b.pick("");
+    b.el("nav-terms").click();
+    await tick();
+    const computer = [...b.el("session-machines").querySelectorAll("button")].find(n => n.dataset.machine === "laptop");
+    if (computer.getAttribute("aria-pressed") !== "true") computer.click();
+    b.el("term-pick").querySelector('[aria-label="Open work on laptop"]').click();
+    await tick();
+    const inside = () => {
+      const box = chip.getBoundingClientRect();
+      assert(box.width > 0 && box.left >= 0 && box.right <= width, width + " chip on screen " + JSON.stringify(box));
+      has(chip.textContent, "laptop", "follows the terminal");
+      has(b.shown(), "9% left", "the tightest limit stays readable");
+      for (const id of ["term-session", "term-machine"]) {
+        const name = b.el(id);
+        assert(name.clientWidth > 0 && name.scrollWidth <= name.clientWidth, width + " keeps the terminal name " + id + " " + name.clientWidth + "/" + name.scrollWidth);
+      }
+    };
+    inside();
+    // A waiting question adds its shortcut beside the limits.
+    b.receive("term_machines", {machines:[{...HOST,name:"studio"},{...HOST,name:"laptop",sessions:[{name:"work",tabs:["main"],exited:false}],
+      prompts:[{session:"work",pane:"2",generation:1,question:"Proceed?",choices:["Yes","No"]}]}]});
+    await tick();
+    assert(b.el("input-shortcut").getClientRects().length, "the question shortcut is shown");
+    inside();
+    assert(b.doc.documentElement.scrollWidth <= width, width + " does not scroll with a question");
+    if (location.search.includes("shot=term") && width === 360) return;
+    b.el("term-full").click();
+    await tick();
+    assert(b.el("term-open").contains(chip), "travels into full screen");
+    inside();
+    if (location.search.includes("shot=full") && width === 360) return;
+    chip.click();
+    assert(!b.el("quota-dialog").inert, "details work in full screen");
+    b.el("quota-close").click();
+    b.el("term-full").click();
+    assert(!b.el("term-open").contains(chip), "returns to the top bar");
+    const other = b.sent.filter(f => !["hello","rooms_list","room_mark_read","term_list","term_quota_get","term_open","term_close","term_resize","term_typing"].includes(f.type));
+    assert(!other.length, "read only: " + JSON.stringify(other));
+  }
+}
+
+const params = new URLSearchParams(location.search), theme = params.has("dark") ? "dark" : "light";
+if (!params.has("frame")) {
+  try {
+    await check(theme);
+    result.textContent = "PASS · 320, 360, 1440, host, remote, profiles, old and offline · " + theme;
+  } catch (e) {
+    result.textContent = "FAIL " + (e.stack || e);
+  }
+}
+</script>

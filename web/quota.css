@@ -1,0 +1,89 @@
+/* Account limits: a top bar chip, its details and a line on each agent. */
+#quota-open {
+  display:inline-flex;align-items:center;gap:8px;min-width:0;max-width:52%;min-height:34px;margin-left:auto;
+  padding:3px 10px;border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface-2);
+  color:var(--text);font:inherit;font-size:12.5px;line-height:1.3;cursor:pointer;white-space:nowrap;overflow:hidden;
+}
+#quota-open[hidden] {display:none}
+#quota-open:not([hidden]) + #status-pill {margin-left:0}
+#quota-open[data-state=quota-low] {border-color:var(--warn)}
+#quota-open[data-state=quota-empty] {border-color:var(--danger)}
+.quota-where {flex:0 1 auto;min-width:0;max-width:12ch;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+.quota-full {display:flex;gap:10px;min-width:0;overflow:hidden}
+.quota-short {display:none;flex-wrap:wrap;column-gap:8px;min-width:0}
+.quota-full .quota-low,.quota-short .quota-low {color:var(--warn)}
+.quota-full .quota-empty,.quota-short .quota-empty,.quota-why.quota-empty {color:var(--danger)}
+#quota-open.compact .quota-full {display:none}
+#quota-open.compact .quota-short {display:flex}
+.quota-short > span,.quota-tiny > span {white-space:nowrap}
+.quota-tiny {display:none;flex-direction:column;align-items:flex-end;line-height:1.15}
+.quota-tiny .quota-low {color:var(--warn)}
+.quota-tiny .quota-empty {color:var(--danger)}
+.quota-session {padding-top:10px;font-size:13.5px}
+.quota-session p {margin:0 0 6px}
+.quota-session label {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+/* Narrower bars show each account's tightest limit. */
+@media(max-width:1180px) {
+  .quota-full {display:none}
+  .quota-short {display:flex}
+}
+/* On a phone the chip keeps its width, stacks its providers and leaves the
+   healthy connection pill as a dot. */
+@media(max-width:720px) {
+  #quota-open {flex:none;max-width:44vw;flex-direction:column;align-items:flex-end;justify-content:center;gap:0;padding:2px 6px;font-size:10.5px;min-height:40px;border-radius:10px}
+  .quota-where {font-size:9.5px;line-height:1.15;max-width:100%}
+  .quota-short,#quota-open.compact .quota-short {flex-direction:column;align-items:flex-end;line-height:1.2}
+  .topbar:has(#quota-open:not([hidden])) {gap:4px;padding-inline:8px 4px}
+  .topbar:has(#quota-open:not([hidden])) .icon-btn {padding-inline:5px}
+  .topbar:has(#quota-open:not([hidden])) #status-pill.ready {flex:none;width:7px;padding:0;border:0;overflow:hidden}
+  .topbar:has(#quota-open:not([hidden])) #status-pill.ready::before {flex:none}
+  .topbar:has(#quota-open:not([hidden])) #photo-open span {display:none}
+}
+/* Beside a terminal's name and a waiting question, only the tightest limit. */
+@media(max-width:480px) {
+  .topbar:has(#term-heading):has(#input-shortcut:not([hidden])) .quota-short {display:none}
+  .topbar:has(#term-heading):has(#input-shortcut:not([hidden])) .quota-tiny {display:flex}
+}
+@media(max-width:340px) {
+  .topbar:has(#term-heading) .quota-short {display:none}
+  .topbar:has(#term-heading) .quota-tiny {display:flex}
+}
+#term-heading > #quota-open {flex:0 1 auto}
+
+#quota-dialog {
+  width:min(520px,calc(100vw - 20px));max-height:min(86dvh,720px);padding:0;border:1px solid var(--border);
+  border-radius:var(--r-lg);background:var(--surface);color:var(--text);box-shadow:var(--shadow-modal);
+}
+#quota-dialog[open] {display:flex;flex-direction:column}
+#quota-dialog::backdrop {background:#060b1399}
+#quota-dialog header,#quota-dialog footer {display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:12px 16px}
+#quota-dialog header {border-bottom:1px solid var(--border)}
+#quota-dialog header h2 {flex:1;margin:0;font-size:17px}
+#quota-dialog header label {order:3;flex-basis:100%;display:flex;align-items:center;gap:8px;font-size:13px}
+#quota-dialog select {flex:1;min-width:0;min-height:38px}
+#quota-dialog footer {border-top:1px solid var(--border);font-size:12px;color:var(--muted)}
+#quota-dialog footer span {flex:1 1 200px}
+#quota-body {overflow-y:auto;padding:4px 16px 12px;overscroll-behavior:contain}
+.quota-account {display:flex;flex-direction:column;gap:8px;padding:12px 0;border-bottom:1px solid var(--border-soft)}
+.quota-account.picked {margin-inline:-8px;padding-inline:8px;background:var(--accent-soft);border-radius:var(--r-sm)}
+.quota-account h3 {margin:0;font-size:14.5px}
+.quota-account p {margin:0;font-size:13.5px;line-height:1.45}
+.quota-account small {color:var(--muted);font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+.quota-account a {font-size:13px;color:var(--accent-strong)}
+.quota-window {display:flex;flex-direction:column;gap:3px}
+.quota-line {display:flex;justify-content:space-between;gap:10px;font-size:14px}
+.quota-window progress {width:100%;height:8px;accent-color:var(--accent)}
+.quota-window.quota-low progress {accent-color:var(--warn)}
+.quota-window.quota-low b {color:var(--warn)}
+.quota-window.quota-empty b {color:var(--danger)}
+
+/* A quiet line of text, above the room's button styles. */
+#layout button.quota-badge {
+  align-self:flex-start;max-width:100%;min-height:28px;padding:2px 0;border:0;border-radius:4px;
+  background:transparent;box-shadow:none;color:var(--muted);font:inherit;font-size:12.5px;font-weight:400;
+  line-height:1.4;text-align:start;text-decoration:underline;text-underline-offset:3px;cursor:pointer;
+}
+#layout button.quota-badge[hidden] {display:none}
+#layout button.quota-badge:disabled {opacity:1;cursor:default;text-decoration:none}
+#layout button.quota-badge[data-state=quota-low] {color:var(--warn)}
+#layout button.quota-badge[data-state=quota-empty] {color:var(--danger)}

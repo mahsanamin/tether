@@ -1,28 +1,29 @@
-import { createPrompts, promptCoverage } from "./prompts.js?v=98";
-import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=98";
-import { button, el, node, same, uuid, visibleViewport } from "./dom.js?v=98";
-import { createConversation } from "./conversation.js?v=98";
-import { createFileCards } from "./filecards.js?v=98";
-import { createTray } from "./filetray.js?v=98";
-import { agentTab, createDock, tabTarget } from "./dock.js?v=98";
-import { offersManagement } from "./management.js?v=98";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=98";
-import { isUuid, itemLink, linkTo } from "./links.js?v=98";
-import { createQuotes } from "./quotes.js?v=98";
-import { createMembers, sessionMark } from "./members.js?v=98";
-import { queueHint, queueOf } from "./queue.js?v=98";
-import { addressedIds, memberActivity, openWait } from "./records.js?v=98";
-import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=98";
-import { createReply } from "./reply.js?v=98";
-import { createReuse } from "./reuse.js?v=98";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=98";
-import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=98";
-import { createRoomMenu } from "./roommenu.js?v=98";
-import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=98";
-import { countText } from "./files.js?v=98";
-import { excerpt, prose, sender } from "./turns.js?v=98";
-import { usageOf } from "./usage.js?v=98";
-import { createWork, roomActions } from "./work.js?v=98";
+import { createPrompts, promptCoverage } from "./prompts.js?v=99";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=99";
+import { button, el, node, same, uuid, visibleViewport } from "./dom.js?v=99";
+import { createConversation } from "./conversation.js?v=99";
+import { createFileCards } from "./filecards.js?v=99";
+import { createTray } from "./filetray.js?v=99";
+import { agentTab, createDock, tabTarget } from "./dock.js?v=99";
+import { offersManagement } from "./management.js?v=99";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=99";
+import { isUuid, itemLink, linkTo } from "./links.js?v=99";
+import { createQuotes } from "./quotes.js?v=99";
+import { createMembers, sessionMark } from "./members.js?v=99";
+import { queueHint, queueOf } from "./queue.js?v=99";
+import { addressedIds, memberActivity, openWait } from "./records.js?v=99";
+import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=99";
+import { createReply } from "./reply.js?v=99";
+import { createReuse } from "./reuse.js?v=99";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=99";
+import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=99";
+import { createRoomMenu } from "./roommenu.js?v=99";
+import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=99";
+import { countText } from "./files.js?v=99";
+import { excerpt, prose, sender } from "./turns.js?v=99";
+import { usageOf } from "./usage.js?v=99";
+import { quotaBadge, quotaSession } from "./quota.js?v=99";
+import { createWork, roomActions } from "./work.js?v=99";
 
 const chatAgents = r => (r?.agents || []).filter(a => a.kind !== "terminal");
 const lastAddressed = (r, id) => r.messages.findLast(post => addressedIds(post).includes(id))?.id;
@@ -1235,6 +1236,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
     change.append(picture);
     return change;
   }
+  const addQuota = (card, line) => line && card.append(line);
   function agentCard(a) {
     const card = node("article", null, "agent-card");
     accent(card, a);
@@ -1257,6 +1259,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
       head.append(editablePortrait(profile), identity,
         node("span", activity ? memberLabels[activity] : live ? "Terminal" : "Unavailable", "state " + (activity || state)));
       card.append(head);
+      if (isOpen(room())) addQuota(card, quotaSession(a.machine, m?.state === "joined" ? m.kind : "", m?.id));
       if (!isOpen(room())) {
         if (m) card.append(people.linked(room(), m, a));
         return card;
@@ -1299,6 +1302,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
     if (waits) pill.setAttribute("aria-label", badge + ". Go to the question from @" + a.name);
     head.append(editablePortrait(a), identity, pill);
     card.append(head);
+    if (isOpen(room())) addQuota(card, quotaBadge(a));
     if (a.role) {
       const role = node("div", a.role, "agent-role");
       role.title = a.role;
