@@ -506,6 +506,8 @@ class RoomRunner:
         self.claude_profiles = (claude_profiles or {}) if found["claude"].native else {}
         self.active: dict[str, tuple[str, asyncio.Task]] = {}
         self.seen: deque[tuple[str, str]] = deque(maxlen=2048)
+        # Turns that finished and are only sending their result.
+        self.reporting: set[asyncio.Task] = set()
 
     def profile_names(self) -> list[str]:
         return [
@@ -534,7 +536,9 @@ class RoomRunner:
         if (agent, run) in self.seen or (current and current[0] == run):
             return
         self.seen.append((agent, run))
-        if current:
+        # The server can send a queued turn as soon as it reads the result,
+        # before the finished task has left the active list.
+        if current and current[1] not in self.reporting:
             await self.send(
                 "room_event", {**ids, "state": "error", "error": "Agent busy"}
             )
@@ -543,6 +547,7 @@ class RoomRunner:
         self.active[agent] = (run, task)
 
         def finished(done: asyncio.Task) -> None:
+            self.reporting.discard(done)
             if self.active.get(agent) == (run, done):
                 del self.active[agent]
             if not done.cancelled():
@@ -551,7 +556,7 @@ class RoomRunner:
         task.add_done_callback(finished)
 
     async def disconnect(self) -> None:
-        tasks = [task for _, task in self.active.values()]
+        tasks = {task for _, task in self.active.values()} | self.reporting
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -672,4 +677,5 @@ class RoomRunner:
             event = {"state": "error", "error": reason}
         else:
             event = {"state": "idle", **result}
+        self.reporting.add(asyncio.current_task())
         await self.send("room_event", {**ids, "session": None, **event})

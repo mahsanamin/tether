@@ -168,8 +168,6 @@ def test_run_and_retries(tmp_path):
             assert run["resume_id"] is None and run["permission"] == "read-only"
             assert run["model"] == ""
             assert datetime.fromisoformat(ui.room["messages"][0]["at"]).tzinfo == UTC
-            await hub.ui_message(ui, request("room_send", **ids, text="busy"))
-            assert ui.frames[-1]["type"] == "room_error"
             event = dict(agent_id=ids["agent_id"], run_id=run["run_id"])
             final = dict(**event, state="idle", text="OK", resume_id="resume-1")
             await hub.rooms.event(Socket(), final)

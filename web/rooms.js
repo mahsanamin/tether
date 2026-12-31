@@ -1,27 +1,28 @@
-import { createPrompts, promptCoverage } from "./prompts.js?v=97";
-import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=97";
-import { button, el, node, same, uuid, visibleViewport } from "./dom.js?v=97";
-import { createConversation } from "./conversation.js?v=97";
-import { createFileCards } from "./filecards.js?v=97";
-import { createTray } from "./filetray.js?v=97";
-import { agentTab, createDock, tabTarget } from "./dock.js?v=97";
-import { offersManagement } from "./management.js?v=97";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=97";
-import { isUuid, itemLink, linkTo } from "./links.js?v=97";
-import { createQuotes } from "./quotes.js?v=97";
-import { createMembers, sessionMark } from "./members.js?v=97";
-import { addressedIds, memberActivity, openWait } from "./records.js?v=97";
-import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=97";
-import { createReply } from "./reply.js?v=97";
-import { createReuse } from "./reuse.js?v=97";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=97";
-import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=97";
-import { createRoomMenu } from "./roommenu.js?v=97";
-import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=97";
-import { countText } from "./files.js?v=97";
-import { excerpt, prose, sender } from "./turns.js?v=97";
-import { usageOf } from "./usage.js?v=97";
-import { createWork, roomActions } from "./work.js?v=97";
+import { createPrompts, promptCoverage } from "./prompts.js?v=98";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=98";
+import { button, el, node, same, uuid, visibleViewport } from "./dom.js?v=98";
+import { createConversation } from "./conversation.js?v=98";
+import { createFileCards } from "./filecards.js?v=98";
+import { createTray } from "./filetray.js?v=98";
+import { agentTab, createDock, tabTarget } from "./dock.js?v=98";
+import { offersManagement } from "./management.js?v=98";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=98";
+import { isUuid, itemLink, linkTo } from "./links.js?v=98";
+import { createQuotes } from "./quotes.js?v=98";
+import { createMembers, sessionMark } from "./members.js?v=98";
+import { queueHint, queueOf } from "./queue.js?v=98";
+import { addressedIds, memberActivity, openWait } from "./records.js?v=98";
+import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=98";
+import { createReply } from "./reply.js?v=98";
+import { createReuse } from "./reuse.js?v=98";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=98";
+import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=98";
+import { createRoomMenu } from "./roommenu.js?v=98";
+import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=98";
+import { countText } from "./files.js?v=98";
+import { excerpt, prose, sender } from "./turns.js?v=98";
+import { usageOf } from "./usage.js?v=98";
+import { createWork, roomActions } from "./work.js?v=98";
 
 const chatAgents = r => (r?.agents || []).filter(a => a.kind !== "terminal");
 const lastAddressed = (r, id) => r.messages.findLast(post => addressedIds(post).includes(id))?.id;
@@ -487,10 +488,12 @@ export function createRooms(send, navigation, openLive, terms, token) {
     const blocked = life ? ["room_delete", "room_close", "room_archive"].includes(operation) && formRoom()?.agents.some(mustStop)
       : operation === "appearance" ? !supports(target.sessionMember ? "room_member_update" : "room_agent_appearance")
         || (target.sessionMember && agent?.state !== "joined")
-      : editing ? agent?.state !== "idle" : changing ? agent?.state !== "idle" || agent.paused : agent && mustStop(agent);
+      : editing ? agent?.state !== "idle" || queueOf(agent).length : changing ? agent?.state !== "idle" || agent.paused || queueOf(agent).length
+      : agent && (mustStop(agent) || (operation === "room_agent_remove" && queueOf(agent).length));
     const parked = bar.waiting ? "Close this window to open the link." : "";
     const warning = renamed ? "Now called “" + formRoom().title + "” in another browser. Rename replaces that title."
       : !blocked ? "" : operation === "appearance" ? "Appearance editing is unavailable."
+      : queueOf(agent).length ? "Run or remove @" + target.name + "'s queued messages first."
       : editing || changing ? "Wait until @" + target.name + " is ready" + (agent?.paused ? " and not paused" : "") + " before you save."
       : "Stop active agents first, including any awaiting input or confirmation.";
     el("room-submit").disabled = locked() || !!blocked || !!problem || (choosing && !some);
@@ -521,6 +524,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
     return "";
   }
   const unsupported = (type, payload) => (ANNOUNCED.has(type) && !supports(type))
+    || (type.startsWith("room_queue_") && !supports("room_queue"))
     || (payload.attach && !supports("room_attach_session"))
     || (!supportsTabs() && ((payload.agent || payload).tab || (payload.agent || payload).kind === "terminal"))
     || (!supports("room_agent_identity") && needsIdentity(payload.agent || payload))
@@ -895,7 +899,10 @@ export function createRooms(send, navigation, openLive, terms, token) {
   }
   function pickable(a) {
     if (a.sessionMember) return a.state === "joined" && supports("room_member_message");
-    return a.kind !== "terminal" && !displayIssue(a) && !a.paused && ["idle", "error", "question"].includes(status(a));
+    const ready = ["idle", "error", "question"];
+    // A busy agent takes a follow-up only on a server that can queue it.
+    if (supports("room_queue")) ready.push("working", "waiting");
+    return a.kind !== "terminal" && !displayIssue(a) && !a.paused && ready.includes(status(a));
   }
   // A note only goes into the room. Its own button is the only way to add one.
   const noteText = () => quotes.add(draft.value.trim());
@@ -1014,7 +1021,9 @@ export function createRooms(send, navigation, openLive, terms, token) {
       : blocked && text ? blockedReason(blocked)
       : over > 0 ? "Too long to send by " + over + " characters." : "";
     el("room-send").disabled = locked() || !isOpen(room()) || !text || !!error;
+    const queued = text && supports("room_queue") ? queueHint(to) : "";
     el("draft-note").textContent = error || (!text && draft.value.trim() ? "Write a message."
+      : queued ? queued
       : !many && first?.sessionMember ? "Posts @" + first.name + " in this room. " + openWait(room(), first, online()).text
         + (memberState(room(), first) ? "" : " The session must read or wait to reply.") : "");
     return { to, text };
@@ -1307,10 +1316,10 @@ export function createRooms(send, navigation, openLive, terms, token) {
     const usage = usageOf(a, room().messages);
     if (usage) details.append(usage);
     card.append(details);
-    if (a.paused) card.append(node("div", ["working", "waiting"].includes(state) ? "Pausing. It finishes this turn first."
-      : state === "question" ? "Paused. Resume it to answer." : "Paused. Resume it to send messages. Resuming sends nothing.", "agent-reason"));
+    if (a.paused) card.append(node("div", pausedNote(a, state), "agent-reason"));
     const signIn = claudeSignIn(a, state);
-    if (badge === "Unavailable" && !a.tab_error && (!signIn || state !== "error")) card.append(node("div", unavailableReason(a, state), "agent-reason"));
+    // A held queue says what happened and what to do, without "send again".
+    if (badge === "Unavailable" && !a.tab_error && !a.queue_hold && (!signIn || state !== "error")) card.append(node("div", unavailableReason(a, state), "agent-reason"));
     if (signIn) card.append(signIn);
     else if (a.error) card.append(node("div", a.error, "agent-error"));
     if (!isOpen(room())) return card;
@@ -1322,7 +1331,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
       if (a.tab_error) {
         const retry = button("Retry tab", () => request("room_agent_update",
           { room_id: selected, agent_id: a.id, zellij_session: a.zellij_session }));
-        retry.disabled = locked() || a.state !== "idle";
+        retry.disabled = locked() || a.state !== "idle" || !!queueOf(a).length;
         actions.append(retry);
       }
     }
@@ -1350,8 +1359,9 @@ export function createRooms(send, navigation, openLive, terms, token) {
     copy.disabled = locked();
     if (chooser.supported()) {
       const change = button("Edit", () => edit("room_agent_update", a), "edit-agent");
-      change.disabled = locked() || a.state !== "idle";
-      change.title = a.state === "idle" ? "Edit agent identity" : "Edit when the agent is ready";
+      change.disabled = locked() || a.state !== "idle" || !!queueOf(a).length;
+      change.title = queueOf(a).length ? "Run or remove its queued messages first"
+        : a.state === "idle" ? "Edit agent identity" : "Edit when the agent is ready";
       if (canCreate && !a.terminal && !a.zellij_session) {
         change.textContent = "Add terminal";
         change.title = "Choose a Zellij session for a dedicated progress tab";
@@ -1361,13 +1371,16 @@ export function createRooms(send, navigation, openLive, terms, token) {
     if (supports("room_agent_permission")) {
       const write = a.permission === "workspace-write";
       const change = button(write ? "Make read only" : "Allow edits", () => edit("room_agent_permission", a), "permission-agent");
-      change.disabled = locked() || a.state !== "idle" || a.paused || state === "offline";
-      change.title = change.disabled ? "Permission can change when the agent is ready and not paused" : "";
+      change.disabled = locked() || a.state !== "idle" || a.paused || state === "offline" || !!queueOf(a).length;
+      change.title = queueOf(a).length ? "Run or remove its queued messages first"
+        : change.disabled ? "Permission can change when the agent is ready and not paused" : "";
       less.push(change);
     }
     const remove = button("Remove", () => edit("room_agent_remove", a), "danger remove-agent");
-    remove.disabled = locked();
+    remove.disabled = locked() || !!queueOf(a).length;
+    if (queueOf(a).length) remove.title = "Run or remove its queued messages first";
     less.push(copy, remove);
+    if (queueOf(a).length) card.append(queueList(a, state));
     if (!supports("room_agent_pause")) {
       actions.append(...less, control);
       card.append(actions);
@@ -1390,6 +1403,38 @@ export function createRooms(send, navigation, openLive, terms, token) {
     more.append(node("summary", "More"), rest);
     card.append(actions, more);
     return card;
+  }
+  // Resume continues a waiting queue, so never promise that it sends nothing.
+  function pausedNote(a, state) {
+    const n = queueOf(a).length, queued = plural(n, "queued message");
+    const after = !n ? "" : a.queue_hold ? " The queue stays held until you choose Run next." : " Then its " + queued + " can run.";
+    if (["working", "waiting"].includes(state)) return "Pausing. It finishes this turn first." + (n ? " Queued messages wait." : "");
+    if (state === "question") return "Paused. Resume it to answer." + after;
+    if (!n) return "Paused. Resume it to send messages. Resuming sends nothing.";
+    return a.queue_hold ? "Paused. Resuming runs nothing." + after : "Paused. Resuming runs its " + queued + ".";
+  }
+  function queueList(a, state) {
+    const box = node("section", null, "agent-queue"), list = node("ol");
+    box.setAttribute("aria-label", "Queued messages for @" + a.name);
+    box.append(node("h5", "Queued (" + a.queue.length + ")"));
+    if (a.queue_hold) box.append(node("div", "Queue held. " + a.queue_hold + " Check the project, then run or remove.", "agent-error"));
+    a.queue.forEach((e, i) => {
+      const item = node("li"), remove = button("Remove", () => request("room_queue_remove",
+        { room_id: selected, agent_id: a.id, message_id: e.message_id }), "remove-queued");
+      remove.disabled = locked();
+      remove.setAttribute("aria-label", "Remove queued message " + (i + 1) + " for @" + a.name);
+      item.append(node("span", e.text), remove);
+      list.append(item);
+    });
+    box.append(list);
+    if (a.queue_hold) {
+      const run = button("Run next", () => request("room_queue_run", { room_id: selected, agent_id: a.id }), "run-queued");
+      run.disabled = locked() || a.paused || !["idle", "error"].includes(state);
+      run.setAttribute("aria-label", "Run next queued message for @" + a.name);
+      run.title = !run.disabled ? "" : a.paused ? "Resume the agent first" : state === "question" ? "Reply to its question first" : "The agent must be available. Start it if it is stopped.";
+      box.append(run);
+    }
+    return box;
   }
   // Hold every agent of the room, one confirmed request after another. It stops
   // at the first refusal or lost connection and never resumes anything.
@@ -1447,7 +1492,9 @@ export function createRooms(send, navigation, openLive, terms, token) {
     });
     return [["working", "working"], ["sending", "sending"], ["sent", "sent"], ["reading", "picked up"], ["waiting", "awaiting reply"],
       ["ready", "ready"], ["invited", "invited"], ["failed", "delivery unconfirmed"], ["paused", "paused"], ["stopped", "stopped"], ["check", "to check"], ["offline", "offline"]]
-      .map(([id, label]) => [duties.filter(d => d === id).length, label]).filter(([n]) => n).map(([n, label]) => n + " " + label);
+      .map(([id, label]) => [duties.filter(d => d === id).length, label])
+      .concat([false, true].map(held => [r.agents.reduce((n, a) => n + (!!a.queue_hold === held ? queueOf(a).length : 0), 0), held ? "held in queue" : "queued"]))
+      .filter(([n]) => n).map(([n, label]) => n + " " + label);
   }
   // Paused and stopped agents take no messages, so they sit in their own group.
   let agentFocus;

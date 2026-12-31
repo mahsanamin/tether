@@ -820,10 +820,41 @@ Reloading this tab restores the selection if everyone is still in the room.
 Unsent text stays in memory only.
 
 If a name is unknown or someone is unavailable, correct the name, remove
-it or wait until they are ready. Tether keeps the whole draft. If your
+it or wait until they are ready. A working agent is not a reason to wait:
+[send now and it queues](#send-while-an-agent-is-working). Tether keeps the whole draft. If your
 server doesn't support multiple recipients, update Tether or choose one
 recipient. After a connection loss, check the room before retrying.
 Tether never resends a message automatically.
+
+### Send while an agent is working
+
+Press **Send** as usual, with Enter or the button. Your message appears in the
+room at once, marked **Queued for @name · next** or with its position, such as
+**#2**. The **Message #** on each of your messages is the order Tether received
+it, and the agent's answer carries the same number as **Reply #**. Positions
+and numbers stay the same after a reload.
+
+The agent takes one queued message at a time, after it finishes the current
+turn. Each turn sees the room as it was when you sent that message, plus the
+results of earlier turns. It does not see messages you sent later. Other
+agents, joined sessions and group messages keep working. In a group message,
+free agents start now and busy ones queue.
+
+- If the agent asks a question, the queue waits until you use **Reply** on
+  that question. Ordinary messages queue behind the others.
+- **Pause** holds the queue. **Resume** continues it, unless the queue is
+  also held. Then choose **Run next**.
+- After a failed or stopped turn, a disconnect or a Tether restart, the queue
+  is **held**. Check the project, then open **Agents** and choose **Run next**,
+  or **Remove** the messages you no longer want. A stopped agent needs
+  **Start** first. **Run next** releases the queue, which then continues in order.
+- While delivery is unconfirmed, nothing else is sent until the result arrives.
+- A removed message stays in the room, marked **Not sent to @name**.
+
+An agent holds up to 20 queued messages. While it has any, you can't remove
+it, change its permission, or use **Edit** for its role or progress session.
+Icon, color and the pinned tab shortcut can still change.
+Update the server and connectors together.
 
 ### Message actions
 
@@ -1236,6 +1267,7 @@ process may still be running.
 - Each [addressed](#address-a-room-message) managed chat agent gets a turn in its own provider session. A joined session reads its mentions in the room. You can follow [each session's status](#join-room-from-a-running-session) independently. Managed agents receive up to 12 recent messages, each limited to 2,000 characters. The room retains the latest 100 messages in SQLite. Provider transcripts can last longer.
 - Read only is the default. Codex uses its sandbox without interactive approvals. Claude uses restricted file tools and adds Edit and Write for workspace write. Use separate OS accounts for stronger isolation. Keep credentials out of messages.
 - An agent can flag a question by starting its final reply with `[NEEDS_INPUT]`. The question appears in a card above the message box in its room, with a reply box and **See in chat**. **Needs input** on the agent card takes you to it. Answer it there or in [**Needs input**](needs-input.md), which lists flagged questions from open rooms and opt-in Git editor prompts. Both boxes share one draft, and either sends the same follow-up. **Dismiss** asks first, then stops the agent without an answer. It takes no new messages until you choose **Start**. If the agent has an available pinned tab or a progress view, a button on the card opens it. Ordinary questions remain in the conversation. This does not approve CLI permissions or detect arbitrary shell prompts.
+- A message sent while the agent is working [waits in its queue](#send-while-an-agent-is-working) and runs once.
 - **Stop** requests cancellation and disables new messages until **Start**. Changes already made can remain on disk. A dropped browser connection leaves a run alone. An interrupted connector run is never automatically replayed. Check the project before retrying.
 
 If a turn shows **Delivery unconfirmed**, the agent may already be working.

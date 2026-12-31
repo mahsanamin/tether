@@ -1,0 +1,185 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Room queue UI checks</title>
+<!-- Serve the repository locally and open /tests/queue_ui.html. No server credentials required. -->
+<style>
+body {font:16px system-ui;background:#aaa;margin:8px}
+iframe {border:0;height:800px;display:block;transform-origin:top left}
+#cases {display:flex;gap:10px}
+</style>
+<div id="result">Running…</div>
+<div id="cases"></div>
+<script type="module">
+const result = document.querySelector("#result");
+const source = await (await fetch("/web/index.html")).text();
+const assert = (ok, label) => { if (!ok) throw Error(label); };
+async function check(width, theme) {
+  const frame = document.createElement("iframe");
+  frame.width = width;
+  const scaled = width > 400 ? 0.55 : 0.83;
+  frame.style.transform = "scale(" + scaled + ")";
+  const box = document.createElement("div");
+  box.style.width = width * scaled + "px";
+  box.append(frame);
+  document.querySelector("#cases").append(box);
+  const loaded = new Promise(resolve => frame.onload = resolve);
+  frame.srcdoc = source.replaceAll('="/', '="/web/').replace(/<script type="module"[^>]*><\/script>/, "");
+  await loaded;
+  const w = frame.contentWindow, doc = frame.contentDocument;
+  for (const sheet of doc.styleSheets) for (const rule of sheet.cssRules) {
+    if (rule.media?.mediaText.includes("prefers-color-scheme")) rule.media.mediaText = theme === "light" ? "all" : "not all";
+  }
+  const appearance = doc.getElementById("appearance");
+  for (const mode of ["dark","light",theme]) {
+    appearance.value = mode;
+    appearance.dispatchEvent(new w.Event("change"));
+    assert(doc.documentElement.dataset.theme === mode, "appearance");
+  }
+  // A stub visual viewport, so a phone keyboard can be simulated.
+  const vv = new w.EventTarget();
+  Object.assign(vv, {width, height:w.innerHeight, offsetTop:0, offsetLeft:0, scale:1});
+  Object.defineProperty(w, "visualViewport", {value:vv, configurable:true});
+  const viewport = changes => {
+    Object.assign(vv, changes);
+    vv.dispatchEvent(new w.Event("resize"));
+    vv.dispatchEvent(new w.Event("scroll"));
+  };
+  // Wait for one real rendering update. Scroll events, animation frames and
+  // resize observers all run in it, in that order, so the task queued from the
+  // frame callback runs after the app's observers. Never resolve on a timer
+  // instead: a slow cold load would then read layout before the frame. A tab
+  // in the background renders no frames, so say that rather than hang.
+  const tick = () => new Promise((resolve, reject) => {
+    const stuck = setTimeout(() => reject(Error("no rendered frame, keep this tab visible")), 10000);
+    w.requestAnimationFrame(() => setTimeout(() => { clearTimeout(stuck); resolve(); }));
+  });
+  // Frames of one page share localStorage, so each frame gets its own. In the
+  // 720 px frame the read positions cannot be stored at all. (The sign-in
+  // token, outside Rooms, still needs storage, so only that key fails.)
+  const storageOn = width !== 720, store = new Map();
+  const refuse = k => {
+    if (!storageOn && k === "tether-last-read") throw new w.DOMException("Storage disabled", "SecurityError");
+  };
+  const storage = {
+    getItem: k => { refuse(k); return store.has(k) ? store.get(k) : null; },
+    setItem: (k, v) => { refuse(k); store.set(k, String(v)); },
+    removeItem: k => store.delete(k),
+  };
+  Object.defineProperty(w, "localStorage", {configurable:true, get: () => storage});
+  // Page visibility is set by the checks, not by where this window is.
+  let pageHidden = false;
+  Object.defineProperty(doc, "hidden", {configurable:true, get: () => pageHidden});
+  const readMap = () => JSON.parse(store.get("tether-last-read") || "{}");
+  let socket;
+  const sent = [];
+  w.WebSocket = class extends w.EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() {
+      super();
+      socket = this;
+      queueMicrotask(() => this.dispatchEvent(new w.Event("open")));
+    }
+    send(data) {
+      const f = JSON.parse(data);
+      if (f.type === "ping") return receive("pong", {});
+      sent.push(f);
+    }
+  };
+  const script = doc.createElement("script");
+  script.type = "module";
+  script.src = "/web/app.js";
+  const started = new Promise(resolve => script.onload = resolve);
+  doc.body.append(script);
+  await started;
+  const receive = (type, payload) => socket.dispatchEvent(new w.MessageEvent("message", {data:JSON.stringify({type,payload})}));
+  const last = () => sent.at(-1);
+  const el = id => doc.getElementById(id);
+  const click = id => el(id).click();
+  const fill = (id, value) => {
+    el(id).value = value;
+    el(id).dispatchEvent(new w.Event("input"));
+  };
+  const fits = () => assert(doc.documentElement.scrollWidth === width, "viewport overflow");
+  const tab = name => ({name,id:(name === "shell" ? "a" : "b").repeat(32)});
+  const session = name => ({name,tabs:[name],room_tabs:[tab(name)],exited:false});
+  const tabChoice = (machine, name) => JSON.stringify([machine,name,tab(name).id,name]);
+  const tabRows = field => [...field.querySelectorAll('[role="option"]')];
+  const pinned = field => field.querySelector('[aria-selected="true"]')?.value;
+  const pickTab = (field, name) => tabRows(field).find(row => row.value === tabChoice("studio", name)).click();
+  const machine = {name:"studio",room_tabs:true,sessions:[session("code"),session("shell")],providers:["codex"],projects:["demo"],prompts:[]};
+  const welcome = () => receive("welcome",{legacy:false,terminals:{machines:[machine]}});
+  welcome();
+  assert(last().type === "rooms_list", "initial sync");
+  const agent = {id:"1",name:"reviewer",machine:"studio",project:"demo",provider:"codex",permission:"read-only",model:"",state:"working",paused:false};
+  const room = {id:"a",title:"Demo",status:"open",agents:[agent],messages:[
+    {id:"m1",author:"You",author_id:"owner",author_kind:"owner",agent_id:"1",text:"one",turn:1,at:"2026-01-01T10:00:00Z"},
+    {id:"m2",author:"You",author_id:"owner",author_kind:"owner",agent_id:"1",text:"two",turn:2,at:"2026-01-01T10:01:00Z"}]};
+  let features = ["room_tabs","room_queue","room_agent_pause","room_agent_resume"];
+  const state = changes => {
+    Object.assign(agent, {state:"working",paused:false,queue:undefined,queue_hold:undefined}, changes);
+    receive("rooms_state",{features,rooms:[JSON.parse(JSON.stringify(room))]});
+  };
+  const queue = [{message_id:"m2",text:"two"}];
+  const tags = () => [...doc.querySelectorAll(".turn-queue")].map(n => n.textContent).join("|");
+  const card = () => el("agents").querySelector(".agent-card").textContent;
+  const reply = () => receive(last().type === "room_error" ? "room_error" : "room_ack", {request_id:last().payload.request_id});
+  state({});
+  click("nav-rooms");
+  el("room-list").firstChild.firstChild.click();
+  await tick();
+
+  // A busy agent takes a follow-up by keyboard or button.
+  fill("draft","three");
+  assert(!el("room-send").disabled && el("draft-note").textContent.includes("This message queues next"), "busy send queues");
+  el("draft").dispatchEvent(new w.KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));
+  if (!w.matchMedia("(pointer: coarse)").matches) assert(last().type === "room_send", "enter sends to a busy agent");
+  else click("room-send");
+  assert(last().payload.text === "three", "queued text");
+  reply();
+
+  state({queue});
+  assert(tags() === "Queued for @reviewer · next", "position " + tags());
+  assert([...doc.querySelectorAll(".turn-seq")].map(n => n.textContent).join() === "Message #1,Message #2", "receipt numbers");
+  for (const line of doc.querySelectorAll("article.turn .byline strong")) {
+    assert(line.getBoundingClientRect().height < 48, "byline squeezed");
+  }
+  fits();
+
+  state({state:"idle",paused:true,queue});
+  assert(card().includes("Resuming runs its 1 queued message.") && !card().includes("sends nothing"), "resume warns");
+  state({state:"idle",paused:true});
+  assert(card().includes("Resuming sends nothing."), "no queue keeps the old promise");
+  state({state:"idle",paused:true,queue,queue_hold:"The agent was stopped."});
+  assert(card().includes("Resuming runs nothing. The queue stays held until you choose Run next."), "held resume");
+  assert(el("agents").querySelector(".run-queued").disabled, "paused cannot run");
+
+  state({state:"error",queue,queue_hold:"The last turn failed.",error:"Run failed"});
+  assert(tags() === "Queued for @reviewer · next · held", "held tag " + tags());
+  assert(card().split("Run failed").length === 2, "one failure line");
+  el("agents").querySelector(".run-queued").click();
+  assert(last().type === "room_queue_run" && last().payload.agent_id === "1", "run next is sent");
+  reply();
+  el("agents").querySelector(".remove-queued").click();
+  assert(last().type === "room_queue_remove" && last().payload.message_id === "m2", "remove is sent");
+  reply();
+  room.messages[1].withdrawn = ["1"];
+  state({state:"idle"});
+  assert(tags() === "Not sent to @reviewer", "removed tag " + tags());
+
+  // An older server cannot queue, so a busy agent still blocks Send.
+  features = ["room_tabs"];
+  welcome();
+  state({});
+  fill("draft","four");
+  assert(el("room-send").disabled && el("draft-note").textContent.includes("is working"), "old server blocks");
+  fits();
+}
+try {
+  const theme = location.search === "?dark" ? "dark" : "light";
+  const widths = [390,1440];
+  await Promise.all(widths.map(width => check(width,theme)));
+  result.textContent = "PASS · " + widths.join(", ") + " · " + theme;
+} catch (e) { result.textContent = e + " " + e.stack; }
+document.title = result.textContent.slice(0, 120);
+</script>

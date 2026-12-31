@@ -249,6 +249,25 @@ lists and broadcasts retain the `{rooms}` payload.
   `room_delete` takes `room_id` and removes the room with its message history.
   Both reject active turns, pending questions and unconfirmed delivery.
   Replaying a request ID returns its saved receipt even after deletion.
+- With the `room_queue` feature, `room_send` and `room_send_many` accept a
+  working agent, or one that already has queued messages. The message is
+  posted and acknowledged at once and saved in the agent's queue, at most 20.
+  Paused, stopped and unconfirmed agents still refuse. The owner `rooms_state`
+  gives each agent `queue` (`message_id` and a 200 character `text` preview,
+  in order) and `queue_hold`. Messages carry `turn`, the receipt number that a
+  reply shares with its request, and `withdrawn`, the agent IDs it was removed
+  for. History snapshots are never published.
+  Each entry keeps the history that preceded it and gains only the results of
+  earlier turns, so later posts never enter its prompt. The server sends the
+  head after an `idle` result without a question, or on `room_agent_resume`.
+  It saves the entry's removal before writing `room_run`, so a lost write
+  leaves the turn unconfirmed and is never repeated. An error, stop,
+  disconnect, restart, close or unavailable machine holds the queue.
+  `room_queue_run` (`room_id`, `agent_id`) releases it.
+  `room_queue_remove` also takes `message_id`. `room_answer` runs ahead of the
+  queue. A queued agent refuses removal, permission changes and
+  `room_agent_update` for anything but icon and color. `room_agent_terminal`
+  can still change its tab shortcut.
 - `room_send` targets one chat agent. `room_answer` also checks the question ID.
   A mutation carries a request UUID and receives `room_ack` or `room_error`.
   A managed agent may prepend an [appearance line](docs/agent-options.md)
@@ -1294,7 +1313,8 @@ an open tab. The supplied background installer uses macOS launchd.
 ## 13. Delivery semantics
 
 A room turn requires an online connector. Request UUIDs prevent automatic
-duplicate dispatch. An interrupted write or send timeout leaves the turn unconfirmed and blocks
+duplicate dispatch. Queued messages are saved with the room and sent once, in
+receipt order per agent. An interrupted write or send timeout leaves the turn unconfirmed and blocks
 new sends until a matching result or explicit Stop. A disconnect or restart
 cannot prove that external edits stopped. Inspect the project before retrying.
 

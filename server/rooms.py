@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from server import agent_tabs, room_attach, session_chat
+from server import agent_tabs, room_attach, room_queue, session_chat
 from server import protocol as P
 from server import room_members as members
 from server.agent_options import (
@@ -53,6 +53,7 @@ PERMISSIONS = ("read-only", "workspace-write")
 AGENT_CONTROLS = ("room_agent_pause", "room_agent_resume", "room_agent_permission")
 FEATURES = (
     "room_send_many",
+    "room_queue",
     *RECORD_ACTIONS,
     *AGENT_CONTROLS,
     "room_agent_add_terminal",
@@ -78,6 +79,7 @@ ACTIONS = (
     "room_send",
     "room_send_many",
     "room_answer",
+    *room_queue.ACTIONS,
 )
 HISTORY = 100
 DISPATCH_TIMEOUT = 5
@@ -143,6 +145,7 @@ def append(
     text: str,
     *,
     member_id: str | None = None,
+    turn: int | None = None,
 ) -> str:
     messages = room["messages"]
     aid = agent["id"] if agent else None
@@ -156,6 +159,7 @@ def append(
             agent_id=aid,
             text=text,
             at=P.now_iso(),
+            **({"turn": turn} if turn else {}),
         )
     )
     del messages[:-HISTORY]
@@ -253,22 +257,6 @@ def new_agent(data: Data, messages: list[Data]) -> Data:
     return agent
 
 
-def context_for(agent: Data, messages: list[Data]) -> list[Data]:
-    recent = messages[-12:]
-    start = agent.get("start_from", "recent")
-    boundary = agent.get("history_after") if start == "latest" else start
-    # Only an existing id can be saved. Once it ages out of this window,
-    # everything still in the window is newer.
-    for i, message in enumerate(recent):
-        if message["id"] == boundary:
-            offset = i + 1 if start == "latest" else i
-            recent = recent[offset:]
-            break
-    return [
-        dict(author=m["author"], text=m["text"][:2000]) for m in recent if m["text"]
-    ]
-
-
 class Rooms:
     def __init__(self, hub: Hub):
         self.hub = hub
@@ -363,6 +351,16 @@ class Rooms:
                 if agent["state"] in ACTIVE:
                     agent.update(state="error", session=None, error="Run interrupted")
                     await self._save(room)
+                # A queue only continues on its own after a turn this process
+                # saw finish. A question or pause still waits for the owner.
+                if (
+                    agent.get("queue")
+                    and not agent.get("queue_hold")
+                    and not agent["paused"]
+                    and agent["state"] in ("idle", "error", "offline")
+                ):
+                    room_queue.hold(agent, room_queue.RESTARTED)
+                    await self._save(room)
         self.loaded = True
 
     async def _save(
@@ -432,14 +430,7 @@ class Rooms:
                 ],
                 "member_progress": members.progress(room),
                 **({"member_intents": members.intents(room)} if enabled else {}),
-                "agents": [
-                    {
-                        k: v
-                        for k, v in a.items()
-                        if k not in ("resume_id", "history_after", "_tab_request")
-                    }
-                    for a in room["agents"]
-                ],
+                "agents": [room_queue.public(a) for a in room["agents"]],
             }
             for room in self.rooms
         ]
@@ -715,6 +706,8 @@ class Rooms:
         if kind in ("room_delete", "room_close", "room_archive"):
             for agent in agents:
                 self._require_inactive(agent)
+                if kind != "room_delete":
+                    room_queue.hold(agent, room_queue.CLOSED)
             if any(run.room_id == room["id"] for run in self.runs.values()):
                 raise Invalid("Stop active runs first", "room_active")
         if kind == "room_delete":
@@ -768,6 +761,12 @@ class Rooms:
                 # This path cannot edit a role, retarget a tab or disturb a run.
                 agent.update(presentation(data))
                 return room, None
+        if agent.get("queue") and kind in (
+            "room_agent_update",
+            "room_agent_permission",
+        ):
+            # Queued messages run with the settings they were sent under.
+            raise Invalid("Run or remove its queued messages first.", "agent_queued")
         if agent.get("kind") == "terminal" and kind not in (
             "room_agent_remove",
             "room_agent_terminal",
@@ -777,7 +776,14 @@ class Rooms:
             )
         if kind in AGENT_CONTROLS:
             self._agent_control(kind, agent, data)
+            if kind == "room_agent_resume":
+                try:
+                    return room, self._next(room, agent)
+                except Invalid as exc:
+                    room_queue.hold(agent, str(exc))
             return room, None
+        if kind in room_queue.ACTIONS:
+            return room, self._queue_control(kind, room, agent, data)
         if kind == "room_agent_update":
             if agent["state"] != "idle" or not self._inactive(agent):
                 raise Invalid(
@@ -805,6 +811,8 @@ class Rooms:
             return room, None
         if kind == "room_agent_remove":
             self._require_inactive(agent)
+            if agent.get("queue"):
+                raise Invalid("Remove its queued messages first.", "agent_queued")
             if member := session_chat.linked(room, aid):
                 members.remove(room, member, "revocation")
             agents.remove(agent)
@@ -835,6 +843,7 @@ class Rooms:
                 question=None,
                 question_id=None,
             )
+            room_queue.hold(agent, room_queue.STOPPED)
             if run:
                 return room, (
                     run.ws,
@@ -846,11 +855,85 @@ class Rooms:
             self._require_inactive(agent)
             agent.update(state="idle", error=None, session=None)
             return room, None
-        if kind not in ("room_send", "room_answer"):
+        if kind == "room_send":
+            queued = self._queues(agent)
+            turn = room.get("turns", 0) + 1
+            dispatch = None if queued else self._turn(room, agent, data)
+            message_id = append(room, agent, "You", data.get("text"), turn=turn)
+            if queued:
+                self._enqueue(room, agent, data, message_id, turn)
+            else:
+                agent["turn"] = turn
+            room["turns"] = turn
+            return room, dispatch
+        if kind != "room_answer":
             raise Invalid("Unknown room request")
-        dispatch = self._turn(room, agent, data, answer=kind == "room_answer")
-        append(room, agent, "You", data["text"])
+        # An answer continues the turn that asked, ahead of anything queued.
+        dispatch = self._turn(room, agent, data, answer=True)
+        turn = agent.get("turn", 0)
+        append(room, agent, "You", data["text"], turn=turn)
+        room_queue.remember(room, turn, room["messages"][-1])
         return room, dispatch
+
+    def _queues(self, agent: Data) -> bool:
+        """A new message waits behind a running turn or an earlier message."""
+        return bool(agent.get("queue")) or agent["state"] in ACTIVE
+
+    def _enqueue(
+        self, room: Data, agent: Data, data: Data, message_id: str, turn: int
+    ) -> None:
+        # The same refusals as an immediate turn, apart from being busy.
+        if agent["paused"]:
+            raise Invalid("Resume the agent first.", "agent_paused")
+        if agent["state"] == "unconfirmed":
+            raise Invalid(UNCONFIRMED)
+        if agent["state"] == "stopped":
+            raise Invalid("Start the agent first")
+        self._socket(agent)
+        text = field(data, "text", 32768)
+        # The post itself is last. Its history is everything before it.
+        items = room_queue.history(agent, room["messages"][:-1], waiting=True)
+        room_queue.add(agent, message_id, turn, text, items)
+
+    def _next(self, room: Data, agent: Data) -> Dispatch | None:
+        """Take the head of an idle, released queue. A refusal keeps the entry."""
+        if (
+            not agent.get("queue")
+            or agent.get("queue_hold")
+            or agent["paused"]
+            or agent["state"] != "idle"
+            or not self._inactive(agent)
+        ):
+            return None
+        entry, *rest = agent["queue"]
+        ws = self._socket(agent)
+        frame = self._frame(
+            room, agent, entry["text"], room_queue.context(entry["context"])
+        )
+        agent.update(queue=rest, turn=entry["turn"])
+        return ws, frame
+
+    def _queue_control(
+        self, kind: str, room: Data, agent: Data, data: Data
+    ) -> Dispatch | None:
+        extra = data.keys() - {"request_id", "room_id", "agent_id"}
+        if kind == "room_queue_remove":
+            if extra != {"message_id"}:
+                raise Invalid("Choose a queued message.", "invalid_request")
+            room_queue.remove(room, agent, data["message_id"])
+            return None
+        if extra or not agent.get("queue"):
+            raise Invalid("Nothing is queued.", "stale_request")
+        self._available(agent)
+        if agent["state"] == "stopped":
+            raise Invalid("Start the agent first")
+        if agent["state"] == "question":
+            raise Invalid("Reply to its question first.", "agent_question")
+        if not self._inactive(agent):
+            raise Invalid("Agent is busy")
+        room_queue.release(agent)
+        agent.update(state="idle", error=None, session=None)
+        return self._next(room, agent)
 
     def _available(self, agent: Data) -> WebSocket:
         if agent["paused"]:
@@ -875,6 +958,10 @@ class Rooms:
             ) != agent.get("question_id"):
                 raise Invalid("This question has changed. Check Needs input.")
         text = field(data, "text", 32768)
+        items = room_queue.history(agent, room["messages"])
+        return ws, self._frame(room, agent, text, room_queue.context(items))
+
+    def _frame(self, room: Data, agent: Data, text: str, context: list[Data]) -> Data:
         payload = {
             k: agent[k]
             for k in ("project", "provider", "model", "permission", "resume_id")
@@ -889,12 +976,12 @@ class Rooms:
             agent_id=agent["id"],
             run_id=str(uuid4()),
             text=text,
-            context=context_for(agent, room["messages"]),
+            context=context,
         )
         agent.update(
             state="working", session=None, error=None, question=None, question_id=None
         )
-        return ws, P.frame("room_run", payload)
+        return P.frame("room_run", payload)
 
     def _group(
         self, room: Data, data: Data, ack: Data, allow_members: bool
@@ -920,17 +1007,30 @@ class Rooms:
             )
         prefix = " ".join("@" + recipients[i]["name"] for i in ids)
         text = members.plain_text(prefix + " " + members.plain_text(data["text"]))
-        runs = []
+        runs, waiting = [], []
+        turn = room.get("turns", 0) + 1
         for target in ids:
             if members.member_in(room, target):
                 continue
             agent = recipients[target]
+            if self._queues(agent):
+                waiting.append(agent)
+                continue
             try:
                 runs.append(self._turn(room, agent, data))
             except Invalid as exc:
                 raise Invalid(f"@{agent['name']}: {exc}", exc.code) from exc
-        ack.update(message_id=append(room, None, "You", text), recipient_ids=ids)
+            agent["turn"] = turn
+        ack.update(
+            message_id=append(room, None, "You", text, turn=turn), recipient_ids=ids
+        )
         room["messages"][-1]["recipient_ids"] = ids
+        room["turns"] = turn
+        for agent in waiting:
+            try:
+                self._enqueue(room, agent, data, ack["message_id"], turn)
+            except Invalid as exc:
+                raise Invalid(f"@{agent['name']}: {exc}", exc.code) from exc
         return runs
 
     async def ui_message(self, ws: WebSocket, kind: str, data: Data) -> None:
@@ -1090,6 +1190,21 @@ class Rooms:
         await self._save(
             room, dict(uncertain, _action="room_send_many") if grouped else uncertain
         )
+        await self._deliver(room, turns)
+        failed = [
+            f["payload"]["agent_id"]
+            for _, f in turns
+            if agents[f["payload"]["agent_id"]]["state"] == "unconfirmed"
+        ]
+        if not failed:
+            return P.frame("room_ack", ack)
+        if grouped:
+            uncertain["payload"]["uncertain_ids"] = failed
+        return uncertain
+
+    async def _deliver(self, room: Data, turns: list[Dispatch]) -> None:
+        """Write saved turns. One that cannot be confirmed stays unconfirmed."""
+        agents = {a["id"]: a for a in room["agents"]}
         # Independent connections can progress together. Serialize each socket's
         # writes within a single deadline so a slow connector cannot hold the room.
         batches: dict[WebSocket, list[Data]] = {}
@@ -1123,16 +1238,6 @@ class Rooms:
         async with asyncio.TaskGroup() as tasks:
             for ws, frames in batches.items():
                 tasks.create_task(bounded(ws, frames))
-        failed = [
-            f["payload"]["agent_id"]
-            for _, f in turns
-            if agents[f["payload"]["agent_id"]]["state"] == "unconfirmed"
-        ]
-        if not failed:
-            return P.frame("room_ack", ack)
-        if grouped:
-            uncertain["payload"]["uncertain_ids"] = failed
-        return uncertain
 
     async def event(self, ws: WebSocket, payload: Data) -> None:
         if not isinstance(payload, dict):
@@ -1173,7 +1278,9 @@ class Rooms:
                     appearance = payload.get("appearance")
                     if appearance_error(appearance) is None:
                         agent.update(appearance)
-                    message_id = append(room, agent, agent["name"], text)
+                    turn = agent.get("turn", 0)
+                    message_id = append(room, agent, agent["name"], text, turn=turn)
+                    room_queue.remember(room, turn, room["messages"][-1])
                     raw = payload.get("usage")
                     # A resumed CLI total may include more than this invocation.
                     cost = None
@@ -1205,7 +1312,23 @@ class Rooms:
             if state not in ACTIVE:
                 agent["session"] = None
                 self.runs.pop(aid)
-            if agent != before:
+            if agent["state"] == "error":
+                room_queue.hold(agent, room_queue.FAILED)
+            elif agent["state"] == "stopped":
+                room_queue.hold(agent, room_queue.STOPPED)
+            dispatch = None
+            if state == "idle":
+                try:
+                    dispatch = self._next(room, agent)
+                except Invalid as exc:
+                    room_queue.hold(agent, str(exc))
+            if dispatch:
+                # One write commits the reply and takes the entry. A restart
+                # from here leaves an unconfirmed turn, never a second run.
+                agent.update(state="unconfirmed", error=UNCONFIRMED)
+                await self._save(room)
+                await self._deliver(room, [dispatch])
+            if agent != before or dispatch:
                 await self._save(room)
                 await self._publish()
 
@@ -1226,6 +1349,7 @@ class Rooms:
                         agent.update(
                             state="offline", session=None, error="Machine disconnected"
                         )
+                        room_queue.hold(agent, room_queue.OFFLINE)
                         dirty = changed = True
                 if dirty:
                     await self._save(room)
