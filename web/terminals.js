@@ -1,16 +1,16 @@
-import { sameTab } from "./room-tabs.js?v=97";
-import { providerFix, providerNote } from "./agents.js?v=97";
-import { copyText, itemKey, linkTo } from "./links.js?v=97";
-import { button, node, visibleViewport } from "./dom.js?v=97";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=97";
-import { CONNECTOR_ARCHIVE, createPairing, hostProblem } from "./pairing.js?v=97";
-import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=97";
-import { createPrompts, promptCoverage } from "./prompts.js?v=97";
-import { createPhotos } from "./photos.js?v=97";
-import { attachTerminalHistory } from "./terminal-history.js?v=97";
-import { createTerminalText } from "./terminal-text.js?v=97";
-import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=97";
-import { serveOrigin } from "./signin.js?v=97";
+import { sameTab } from "./room-tabs.js?v=98";
+import { providerFix, providerNote } from "./agents.js?v=98";
+import { copyText, itemKey, linkTo } from "./links.js?v=98";
+import { button, node, visibleViewport } from "./dom.js?v=98";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=98";
+import { CONNECTOR_ARCHIVE, createPairing, hostProblem } from "./pairing.js?v=98";
+import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=98";
+import { createPrompts, promptCoverage } from "./prompts.js?v=98";
+import { createPhotos } from "./photos.js?v=98";
+import { attachTerminalHistory } from "./terminal-history.js?v=98";
+import { createTerminalText } from "./terminal-text.js?v=98";
+import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=98";
+import { serveOrigin } from "./signin.js?v=98";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.

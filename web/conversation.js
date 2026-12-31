@@ -2,11 +2,12 @@
 // folding, previews of linked messages, the message menu, and where the reader
 // is. A message already on screen is never rebuilt for unrelated news, so a
 // selection, focus or an open fold survives. It shows messages. It never sends.
-import { accent, portrait, tone } from "./identity.js?v=97";
-import { button, el, node, same } from "./dom.js?v=97";
-import { copyText, isUuid, linkTo, roomLink } from "./links.js?v=97";
-import { sessionMark } from "./members.js?v=97";
-import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=97";
+import { accent, portrait, tone } from "./identity.js?v=98";
+import { button, el, node, same } from "./dom.js?v=98";
+import { queueNotes } from "./queue.js?v=98";
+import { copyText, isUuid, linkTo, roomLink } from "./links.js?v=98";
+import { sessionMark } from "./members.js?v=98";
+import { authorOf, body, messageLinks, preview as glance, roomAnchor, sender, splitQuote } from "./turns.js?v=98";
 
 const LONG_CHARS = 1600, LONG_LINES = 20, GAP = 5 * 60000, NEAR = 64;
 
@@ -170,6 +171,15 @@ export function createConversation(ctx) {
       head.append(by, tools);
       item.append(head);
     } else item.append(by, tools);
+    // The order the server received it, which a reply shares with its message,
+    // then where it is waiting. A row of its own, so a phone can wrap it.
+    const meta = [...(m.turn ? [node("span", (self ? "Message #" : "Reply #") + m.turn, "turn-seq")] : []),
+      ...(self ? queueNotes(m, r).map(text => node("span", text, "turn-tag turn-queue")) : [])];
+    if (meta.length) {
+      const line = node("div", null, "turn-meta");
+      line.append(...meta);
+      item.append(line);
+    }
     item.append(content);
     const files = ctx.files?.list(m, r);
     // Several standalone image links can take screens of space on a phone.
@@ -238,14 +248,14 @@ export function createConversation(ctx) {
         return line;
       } });
       const joined = !!last && !starts && today === day && same(sender(last), sender(m)) && last.author === m.author
-        && last.agent_id === m.agent_id && last.recipient_id === m.recipient_id && same(last.recipient_ids, m.recipient_ids)
+        && last.agent_id === m.agent_id && last.turn === m.turn && last.recipient_id === m.recipient_id && same(last.recipient_ids, m.recipient_ids)
         && Math.abs(date(m) - date(last)) < GAP;
       const key = m.id || "at " + i, old = rows.get(key);
       const targets = old?.text === m.text ? old.targets : messageLinks((sender(m).kind === "owner" && splitQuote(m.text)?.text) || m.text);
       const links = targets.map(preview), named = old?.text === m.text ? old.named : /#room=/i.test(m.text);
       const { label: by, tag, agent } = byline(m, r);
       list.push({ key, text: m.text, targets, named,
-        sig: JSON.stringify([by, tag, agent && [agent.icon, tone(agent)], m.at, joined, links.map(p => p.key), named && titles(m.text), m.attachments, m.artifacts]),
+        sig: JSON.stringify([by, tag, agent && [agent.icon, tone(agent)], m.at, joined, m.turn, queueNotes(m, r), links.map(p => p.key), named && titles(m.text), m.attachments, m.artifacts]),
         make: () => build(m, key, r, joined, links) });
       last = m;
       day = today;

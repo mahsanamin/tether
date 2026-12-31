@@ -571,3 +571,10 @@ summary {cursor:pointer}
   #setup .pair-instructions #connector-command {max-height:5.7em}
   #setup .pair-instructions :is(#pair-connect,#copy-command) {width:100%}
 }
+.agent-queue {margin-top:8px;font-size:13px}
+.agent-queue h5 {margin:0 0 4px;font-size:12px;color:var(--muted)}
+.agent-queue ol {margin:0 0 6px;padding-left:20px}
+.agent-queue li > span {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.turn>.turn-meta {grid-column:2;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-width:0;line-height:1.4}
+.turn-meta .turn-seq {color:var(--muted);font-size:11px;white-space:nowrap}
+.turn-meta .turn-queue {flex:0 1 auto;font-weight:600}
