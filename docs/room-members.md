@@ -36,6 +36,7 @@ These actions leave the work details revision alone.
 | `room_session_invite` | `agent_id`, `tab_id`, `name`, `kind`, optional `start_from` | Reserve a pending member for the saved live terminal tab. Return `member_id`. |
 | `room_create` with `room_attach_session` support | `title`, `attach: {machine, key}` | Save a room and a pending member for one listed conversation. Save a terminal shortcut only for a verified tab. |
 | `room_session_invite` with `room_attach_session` support | `attach: {machine, key}`, optional `agent_id` | Invite the selected conversation into this room. Return `member_id` and the shortcut's `agent_id` if there is a verified tab. |
+| `room_session_invite` with `room_session_rejoin` support | Either form above plus `replace` | Renew one expired invitation. Return the new `member_id`. |
 | `room_session_confirm` | `member_id`, `code` | Accept an exact pending comparison code. The session must still join. |
 | `room_member_message` | `member_id`, `text` | Validate a joined member, prepend its @name and post as You. Return `member_id` and `message_id`. |
 | `room_member_update` | `member_id`, `icon` or `color` or both | Change a joined member's [appearance](#member-appearance) if it has no linked terminal agent. Return `member_id` and the supplied fields. |
@@ -95,8 +96,17 @@ If any room already has a terminal agent for that tab, the server returns
 
 Only **Join room** on an existing shortcut includes its `agent_id`.
 It must match the selected room, machine, session and exact tab, with no
-current invitation or membership. The shortcut keeps its ID and name.
+unexpired invitation or membership. The shortcut keeps its ID and name.
 The room keeps its title, settings, revision and messages.
+
+An invitation expires after 15 minutes if unused. `replace` names that expired
+member. The server removes it and saves a new one with a new ID in the same
+change, keeping the name, app and history boundary. It refuses a joined or
+unexpired member, a different login (other than the configured pair), a changed
+name, app, history choice or tab, and, for a delivered invitation, a different
+conversation or a pasted prompt. Without `replace`, a new invitation for the same
+session or tab also drops the expired one in that room. Expired invitations in
+other rooms do not block it. Old credentials never work again.
 
 The room, invitation and request receipt are committed together before a
 single `term_session_invite`. Retrying the request returns the receipt without

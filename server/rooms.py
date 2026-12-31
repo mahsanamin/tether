@@ -447,7 +447,7 @@ class Rooms:
                 *FEATURES,
                 *(("room_note",) if enabled or membership else ()),
                 *(members.FEATURES if enabled else ()),
-                *(session_chat.ACTIONS if enabled else ()),
+                *((*session_chat.ACTIONS, session_chat.REJOIN) if enabled else ()),
                 *((room_attach.FEATURE,) if enabled else ()),
             ]
             if enabled:
@@ -1107,6 +1107,13 @@ class Rooms:
                 removed = session_chat.linked(previous, ack["agent_id"])
             else:
                 removed = None
+            # A renewal drops the expired invitation and its pairing request.
+            replaced = set()
+            if kind == "room_session_invite":
+                previous = find(self.rooms, room["id"], "room")
+                replaced = {m["id"] for m in previous["members"]} - {
+                    m["id"] for m in room["members"]
+                }
             before = agent_tabs.bindings(
                 None if kind == "room_create" else find(self.rooms, room["id"], "room")
             )
@@ -1138,6 +1145,8 @@ class Rooms:
             elif removed and not members.member_in(room, removed["id"]):
                 closing.update(self.detach_members(room["id"], removed["id"]))
                 self.chat_proposals.pop(removed["id"], None)
+            for mid in replaced:
+                self.chat_proposals.pop(mid, None)
             try:
                 await self._send(ws, reply)
             finally:

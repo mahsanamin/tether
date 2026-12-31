@@ -2,11 +2,11 @@
 // reads the messages this page already has. Besides explicit reports, agents
 // and joined sessions can share an Android build by linking the file itself.
 // Nothing here visits a link or changes the details the owner keeps.
-import { anchor, button, el, node } from "./dom.js?v=100";
-import { byline } from "./conversation.js?v=100";
-import { isRaster } from "./files.js?v=100";
-import { fragment, isUuid } from "./links.js?v=100";
-import { blocks, clip, destinations, preview, prose, sender, shorten, splitQuote, spoken } from "./turns.js?v=100";
+import { anchor, button, el, node } from "./dom.js?v=101";
+import { byline } from "./conversation.js?v=101";
+import { isRaster } from "./files.js?v=101";
+import { fragment, isUuid } from "./links.js?v=101";
+import { blocks, clip, destinations, preview, prose, sender, shorten, splitQuote, spoken } from "./turns.js?v=101";
 
 const REPORT = /^ {0,3}(?:[-*+•](?: {1,4}|\t))?Work (outcome|discarded):[ \t]*(\S[^\n]*)$/i;
 const QUOTE = /^[ \t]*(?:(?:[-*+•]|\d{1,9}[.)])[ \t]+)*>/;

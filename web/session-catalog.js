@@ -1,9 +1,9 @@
 // The key resolves only on the connector that advertised this conversation.
 // Never select a replacement by provider, name, folder, or terminal alone.
-import { providerName } from "./agents.js?v=100";
-import { button, el, node, options } from "./dom.js?v=100";
-import { claimedTabs, liveSessions, roomTabs, sameTab, selectedSession, sessionOptions, tabKey } from "./room-tabs.js?v=100";
-import { expired } from "./session-chat.js?v=100";
+import { providerName } from "./agents.js?v=101";
+import { button, el, node, options } from "./dom.js?v=101";
+import { claimedTabs, liveSessions, roomTabs, sameTab, selectedSession, sessionOptions, tabKey } from "./room-tabs.js?v=101";
+import { expired } from "./session-chat.js?v=101";
 
 const matchesTab = (s, t) => s.machine === t.machine && s.terminal === t.session && sameTab(s.tab, t.tab);
 const location = s => s.tab ? s.terminal + " / " + s.tab.name + " / pane " + s.pane : "No verified terminal";
@@ -11,15 +11,19 @@ const label = n => n + (n === 1 ? " session" : " sessions");
 const active = { idle: "Idle", busy: "Busy", unknown: "Activity unknown" };
 
 const shortcut = (s, a) => a?.kind === "terminal" && matchesTab(s, { machine: a.machine, session: a.terminal, tab: a.tab });
+const holds = (s, r, m) => m.attachment?.id === s.id ||
+  !!m.terminal_agent_id && r.agents.some(a => a.id === m.terminal_agent_id && shortcut(s, a));
+// Its own room keeps the saved tab of an expired invitation, so it can be offered there.
+const lapsed = (s, r) => !!r?.members?.some(m => expired(m) && holds(s, r, m));
 function membership(s, rooms) {
   for (const r of rooms) {
-    const member = r.members?.find(m => m.attachment?.id === s.id ||
-      m.terminal_agent_id && r.agents.some(a => a.id === m.terminal_agent_id && shortcut(s, a)));
+    // An expired invitation holds nothing. The server replaces it on the next one.
+    const member = r.members?.find(m => !expired(m) && holds(s, r, m));
     if (member) return { room: r.id, title: r.title, member, exact: member.attachment?.id === s.id };
   }
 }
 function status({ title, member, exact }) {
-  const label = member.state === "joined" ? "Already joined" : expired(member) ? "Invitation expired" : "Invitation pending";
+  const label = member.state === "joined" ? "Already joined" : "Invitation pending";
   return (exact ? "" : "Saved tab · ") + label + " · @" + member.name + " in “" + title + "”";
 }
 
@@ -42,6 +46,7 @@ export function createSessionCatalog(form, ctx) {
     const found = rows().filter(s => matchesTab(s, t));
     if (found.length === 1) return found[0];
   }
+  const byId = id => supported() ? rows().find(s => s.id === id) : undefined;
   function problem() {
     if (!on()) return "";
     if (!supported()) return "Update the Tether server to attach a running session.";
@@ -54,7 +59,7 @@ export function createSessionCatalog(form, ctx) {
     }
     const match = membership(s, ctx.rooms());
     if (match) return status(match) + ".";
-    if (!existing?.agent_id && claimedTabs(ctx.rooms()).has(tabKey(s))) {
+    if (!existing?.agent_id && !lapsed(s, ctx.room()) && claimedTabs(ctx.rooms()).has(tabKey(s))) {
       return "This tab is already saved in a room. Use Join room on its terminal agent.";
     }
     if (existing) {
@@ -199,7 +204,8 @@ export function createSessionCatalog(form, ctx) {
       : !machine.value || s.machine === machine.value);
     const taken = claimedTabs(ctx.rooms());
     const available = all.map(s => ({ ...s, match: membership(s, ctx.rooms()) }))
-      .filter(s => s.match ? adding && s.match.room === ctx.room()?.id : !taken.has(tabKey(s)));
+      .filter(s => s.match ? adding && s.match.room === ctx.room()?.id
+        : !taken.has(tabKey(s)) || adding && lapsed(s, ctx.room()));
     const excluded = all.length - available.length;
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
     const results = (current ? tabRows(all, available) : available).filter(s => {
@@ -251,7 +257,7 @@ export function createSessionCatalog(form, ctx) {
     focus();
   };
   return {
-    on, supported, problem, forTab, focus,
+    on, supported, problem, forTab, byId, focus,
     open(t, add = false, session) {
       adding = add;
       current = session;
