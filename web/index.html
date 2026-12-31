@@ -7,25 +7,25 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=101"></script>
-    <meta name="app-version" content="101" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=101" />
-    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=101" />
-    <link rel="manifest" href="/manifest.webmanifest?v=101" crossorigin="use-credentials" />
+    <script src="/appearance.js?v=102"></script>
+    <meta name="app-version" content="102" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=102" />
+    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=102" />
+    <link rel="manifest" href="/manifest.webmanifest?v=102" crossorigin="use-credentials" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=101" />
-    <link rel="stylesheet" href="/style.css?v=101" />
-    <link rel="stylesheet" href="/rooms.css?v=101" />
-    <link rel="stylesheet" href="/workspace.css?v=101" />
-    <link rel="stylesheet" href="/conversation.css?v=101" />
-    <link rel="stylesheet" href="/terminals.css?v=101" />
-    <link rel="stylesheet" href="/members.css?v=101" />
-    <link rel="stylesheet" href="/files.css?v=101" />
-    <link rel="stylesheet" href="/reports.css?v=101" />
-    <link rel="stylesheet" href="/reply.css?v=101" />
-    <link rel="stylesheet" href="/photos.css?v=101" />
-    <link rel="stylesheet" href="/quota.css?v=101" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=102" />
+    <link rel="stylesheet" href="/style.css?v=102" />
+    <link rel="stylesheet" href="/rooms.css?v=102" />
+    <link rel="stylesheet" href="/workspace.css?v=102" />
+    <link rel="stylesheet" href="/conversation.css?v=102" />
+    <link rel="stylesheet" href="/terminals.css?v=102" />
+    <link rel="stylesheet" href="/members.css?v=102" />
+    <link rel="stylesheet" href="/files.css?v=102" />
+    <link rel="stylesheet" href="/reports.css?v=102" />
+    <link rel="stylesheet" href="/reply.css?v=102" />
+    <link rel="stylesheet" href="/photos.css?v=102" />
+    <link rel="stylesheet" href="/quota.css?v=102" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -932,13 +932,13 @@
               <button id="term-type" class="term-btn" type="button" aria-pressed="false">Typing off</button>
               <div class="term-controls">
                 <button id="term-tabs" class="term-btn" type="button" aria-haspopup="dialog" aria-controls="term-tabs-dialog" hidden>Tabs</button>
+                <button id="term-copy" class="term-btn" type="button" aria-haspopup="dialog" aria-controls="term-clipboard" aria-label="Copy / Links" title="Copy / Links" disabled>Copy<span class="copy-wide"> / Links</span></button>
                 <button id="term-full" class="term-btn" type="button" aria-pressed="false">Full screen</button>
                 <button id="term-close" class="term-btn" type="button" title="Choose another session. This one keeps running.">Switch session</button>
                 <details id="term-more">
                   <summary class="term-btn">More</summary>
                   <div class="term-menu">
                     <div class="term-text-tools">
-                      <button id="term-copy" class="term-btn" type="button" aria-haspopup="dialog" disabled>Copy &amp; links</button>
                       <button id="term-paste" class="term-btn" type="button" aria-haspopup="dialog" disabled>Paste text</button>
                     </div>
                     <div id="term-manage" hidden>
@@ -1122,9 +1122,16 @@
         <span id="clipboard-target"></span>
       </div>
       <div class="clipboard-body">
+        <div id="clipboard-views" role="group" aria-label="What to copy" hidden>
+          <button type="button" class="term-btn" data-view="links">Links</button>
+          <button type="button" class="term-btn" data-view="lines">Lines</button>
+          <button type="button" class="term-btn" data-view="text">Select text</button>
+        </div>
+        <p id="clipboard-scope" hidden></p>
         <textarea id="clipboard-text" rows="9" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="clipboard-note"></textarea>
         <p id="clipboard-note" role="status"></p>
         <div id="clipboard-links" hidden></div>
+        <div id="clipboard-lines" hidden></div>
       </div>
       <div class="clipboard-actions">
         <button type="button" class="term-btn" id="clipboard-cancel" autofocus>Close</button>
@@ -1174,8 +1181,8 @@
         <button type="button" class="term-btn" id="photo-share" disabled>Share files</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=101"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=101"></script>
-    <script type="module" src="/app.js?v=101"></script>
+    <script src="/vendor/xterm/xterm.js?v=102"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=102"></script>
+    <script type="module" src="/app.js?v=102"></script>
   </body>
 </html>

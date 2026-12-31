@@ -1,6 +1,6 @@
 // Keep only rendered text from this attachment. Zellij paints over rows in
 // place, often in the alternate buffer where xterm has no scrollback.
-import { el } from "./dom.js?v=101";
+import { el } from "./dom.js?v=102";
 
 const LIMIT = 2000;
 const lineText = line => line?.translateToString(true).trimEnd().slice(0, 2048) ?? "";
@@ -92,6 +92,7 @@ function outputHistory(term) {
   const resize = term.onResize(() => capture(true));
   return {
     capture, reset,
+    past: () => past,
     rows: () => past.concat(screen).slice(-LIMIT),
     blankRows: () => past.length ? Math.max(0, term.rows - screen.length) : 0,
     dispose() {
@@ -216,7 +217,14 @@ export function attachTerminalHistory(term, { active, remote, reading }) {
     history.reset();
   });
   return {
-    capture: history.capture, back,
+    capture: history.capture, past: history.past, back,
+    // The paused text being reviewed, and any part of it that is highlighted.
+    frozen: () => panel.hidden ? null : text.textContent.split("\n"),
+    selection() {
+      const range = window.getSelection();
+      return !panel.hidden && !range.isCollapsed && text.contains(range.anchorNode) && text.contains(range.focusNode)
+        ? range.toString() : "";
+    },
     snapshot() {
       if (panel.hidden) return null;
       const selection = window.getSelection();

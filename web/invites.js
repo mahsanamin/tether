@@ -1,8 +1,8 @@
 // Invitations as data: the address a session connects to, the private file, the
 // setup commands and the prompts. Everything that can be copied is fixed text
 // plus checked ids and names. Room titles, messages and secrets never enter it.
-import { unique } from "./agents.js?v=101";
-import { isUuid } from "./links.js?v=101";
+import { unique } from "./agents.js?v=102";
+import { isUuid } from "./links.js?v=102";
 
 const LOCAL = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const NAME = /^[A-Za-z0-9_-]{1,32}$/;
