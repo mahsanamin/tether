@@ -20,10 +20,16 @@ if TYPE_CHECKING:
     from server.rooms import Rooms
 
 ACTIONS = ("room_session_invite", "room_session_confirm", "room_member_message")
+# room_session_invite accepts "replace" to renew one expired invitation.
+REJOIN = "room_session_rejoin"
 # A deployed checkout's CLI also works when the agent is in another project.
 # Only publish a fixed executable, never a path from a room or a connector.
 _BIN = Path(sys.prefix) / "bin" / "tether-room"
 CLI = str(_BIN) if _BIN.is_absolute() and _BIN.is_file() else "tether-room"
+
+
+# A renewed invitation can read exactly what the expired one could.
+KEPT = ("start_from", "history_after")
 
 
 def login_digest(value: str) -> str:
@@ -37,6 +43,31 @@ def login(ws: WebSocket) -> str:
 
 def linked(room: Data, aid: str) -> Data | None:
     return next((m for m in room["members"] if m.get("terminal_agent_id") == aid), None)
+
+
+def expired(member: Data) -> bool:
+    """Only a running-session invitation expires. It can never be used again."""
+    return (
+        member["state"] == "invited"
+        and "invited_by" in member
+        and member["join_until"] <= time()
+    )
+
+
+def renewable(rooms: Rooms, member: Data, actor: str) -> bool:
+    """Expired, and renewed by the login that invited or its configured pair."""
+    if not expired(member):
+        return False
+    inviter = member["invited_by"]
+    return actor == inviter or {actor, inviter} == rooms.shared_owner_logins
+
+
+def replaceable(rooms: Rooms, room: Data, mid: object, actor: str) -> Data:
+    """The exact expired invitation the owner asked to renew."""
+    member = members.member_in(room, mid)
+    if not member or not renewable(rooms, member, actor):
+        raise Invalid("This invitation changed. Check the room.", "stale_request")
+    return member
 
 
 def _saved_target(room: Data, aid: str, tab: str) -> Data | None:
@@ -68,15 +99,35 @@ def target(rooms: Rooms, room: Data, aid: str, tab: str) -> Data:
 
 def reserve(rooms: Rooms, room: Data, data: Data, actor: str) -> str:
     fields = {"request_id", "room_id", "agent_id", "tab_id", "name", "kind"}
-    if data.keys() - {"start_from"} != fields:
+    if data.keys() - {"start_from", "replace"} != fields:
         raise Invalid("Check the session and chat name.", "invalid_member")
     agent = target(rooms, room, data["agent_id"], data["tab_id"])
-    if linked(room, agent["id"]):
-        raise Invalid("Check the existing chat invitation.", "stale_request")
+    old = None
+    if "replace" in data:
+        old = replaceable(rooms, room, data["replace"], actor)
+        # An invitation Tether delivered is never renewed as a pasted prompt.
+        if (
+            "attachment" in old
+            or old.get("terminal_agent_id") != agent["id"]
+            or any(
+                data.get(k, "latest") != old.get(k)
+                for k in ("name", "kind", "start_from")
+            )
+        ):
+            raise Invalid("This invitation changed. Check the room.", "stale_request")
+    if stale := linked(room, agent["id"]):
+        if not renewable(rooms, stale, actor):
+            raise Invalid("Check the existing chat invitation.", "stale_request")
+        members.remove(room, stale, "revocation")
     invite = {k: data[k] for k in ("name", "kind", "start_from") if k in data}
+    if old:
+        # The boundary may name a message. Keep the original one, not a new one.
+        invite.pop("start_from", None)
     # A terminal shortcut and its own participant can share one display name.
     # They never share an ID. No managed agent can use either name.
     mid = members.invite(room, invite, terminal_id=agent["id"])
+    if old:
+        room["members"][-1].update(members.select(old, KEPT))
     room["members"][-1].update(
         terminal_agent_id=agent["id"],
         tab_id=data["tab_id"],
@@ -132,7 +183,7 @@ def public(rooms: Rooms, room: Data, member: Data) -> Data:
 def check_pending(rooms: Rooms, room: Data, member: Data) -> None:
     if member["state"] != "invited" or member["join_until"] <= time():
         raise Invalid(
-            "The invitation expired. Revoke it and try again.", "stale_request"
+            "The invitation expired. Choose Join again in the room.", "stale_request"
         )
     row = room_attach.check(rooms, member) if "attachment" in member else None
     if "terminal_agent_id" in member:

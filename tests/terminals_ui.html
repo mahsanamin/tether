@@ -765,6 +765,9 @@ async function sessionBrowser(width, theme) {
     "the sidebar does not repeat session names or tab previews");
   assert(strip.querySelectorAll(".term-machine a[href*='#machines&machine=']").length === 4, "each computer has a details link");
   assert(shown("term-first") && text("term-first").includes("☆"), "the empty sidebar explains starring");
+  const order = () => [...el("term-list").children].map(n => n.id || n.className);
+  assert(order().join() === "term-starred,questions,term-computers" && el("term-starred").contains(el("term-first"))
+    && el("term-starred").contains(el("term-all")), "starred first with All sessions, computers last");
   el("term-first").querySelector("button").click();
   assert(a.doc.activeElement === el("find-session"), "the first step focuses session search");
   computer("studio").focus();
@@ -877,6 +880,8 @@ async function terminalSidebar(width, theme) {
   assert(shown("term-recents") || width <= 720, "desktop browsing shows recents above the list");
   assert(!el("term-list").textContent.includes("my-dec-booking") && !el("term-list").textContent.includes("logs")
     && !el("term-focus") && !el("term-live") && !el("term-recent"), "the sidebar suggests nothing");
+  const tabbable = [...el("term-list").querySelectorAll("a[href],button,input,textarea")].filter(n => n.offsetParent);
+  assert(tabbable[0] === links("term-starred")[0], "keyboard order starts with the stars");
   const [remote, here] = links("term-starred");
   assert(remote.href !== here.href && remote.hash.startsWith("#terminals&session="), "same names have distinct links");
   const subject = el("term-list").querySelector(".question input");

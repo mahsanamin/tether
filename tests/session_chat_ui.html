@@ -270,6 +270,73 @@ async function check(width, theme) {
     && last().payload.tab_id === build.id && last().payload.kind === "codex", "explicit invitation with detected provider");
   assert(!sent.some(f => ["term_input","term_typing","room_agent_permission","room_run","room_send"].includes(f.type)),
     "selection and joining never enable typing, send keys or request a managed turn");
+
+  // An expired manual invitation is renewed from the terminal's Join room.
+  features.push("room_session_rejoin", "room_attach_session");
+  const lapsed = {id:id(),kind:"codex",name:"Build",terminal_agent_id:builder.id,state:"invited",start_from:"latest",join_until:1};
+  ack(last(),{room_id:next.id,member_id:lapsed.id});
+  next.members = [lapsed];
+  state();
+  click("join-close");
+  const reopen = () => {
+    click("nav-terms");
+    open();
+    click("term-join-chat");
+    assert(el("join-chat").open && text("join-title") === "Join room again?" && shown("join-again") && !shown("join-copy")
+      && !shown("join-name") && !el("session-rooms").open, "the expired invitation offers one direct action");
+    assert(text("join-status").startsWith("Your terminal is still running. The unused invitation timed out after 15 minutes.")
+      && text("join-where").includes(next.title) && text("join-where").includes("Build"), "one reason, the room and the tab");
+    assert(doc.activeElement === el("join-again"), "Join again has focus");
+    fits("join-chat");
+  };
+  const before = invites().length;
+  reopen();
+  assert(invites().length === before, "opening sends nothing");
+  click("join-again");
+  click("join-again");
+  const manualAgain = last().payload;
+  assert(invites().length === before + 1 && manualAgain.replace === lapsed.id && manualAgain.room_id === next.id &&
+    manualAgain.agent_id === builder.id && manualAgain.tab_id === build.id && manualAgain.name === "Build" &&
+    manualAgain.kind === "codex" && manualAgain.start_from === "latest" && !manualAgain.attach, "one renewal with the same identity");
+  const second = {...lapsed,id:id(),join_until:Date.now()/1000+900};
+  ack(last(),{room_id:next.id,member_id:second.id});
+  assert(el("join-chat").open, "the dialog waits for the snapshot");
+  next.members = [second];
+  state();
+  assert(el("join-chat").open && shown("join-copy") && text("join-copy") === "Copy join prompt" && !shown("join-again")
+    && el("join-prompt").value.includes(second.id) && !el("join-prompt").value.includes(lapsed.id)
+    && text("join-instructions").includes("paste it into the running Codex conversation"), "a new prompt with its destination");
+  assert(doc.activeElement === el("join-copy"), "the new prompt is next");
+  click("join-close");
+
+  // The same expired record with one verified conversation on the tab is delivered by Tether.
+  second.join_until = 1;
+  state();
+  const thread = {key:"e".repeat(32),id:"f".repeat(32),name:"Build",provider:"codex",folder:"work",status:"idle",updated:1,
+    terminal:"Games",tab:build,pane:0};
+  machine.conversations = [thread];
+  publish({[tab.id]:"claude",[build.id]:"codex"});
+  reopen();
+  assert(text("join-status").includes("sends a new one"), "says Tether will send it");
+  const count = invites().length;
+  click("join-again");
+  const auto = last().payload;
+  assert(invites().length === count + 1 && auto.replace === second.id && auto.agent_id === builder.id &&
+    auto.attach.key === thread.key && auto.attach.machine === "studio" && !auto.name, "automatic delivery for the verified tab");
+  const third = {...second,id:id(),join_until:Date.now()/1000+900,attachment:{machine:"studio",id:thread.id,status:"requested"}};
+  ack(last(),{room_id:next.id,member_id:third.id,agent_id:builder.id});
+  next.members = [third];
+  state();
+  assert(el("join-chat").open && !shown("join-again") && !shown("join-copy") && !shown("join-prompt")
+    && text("join-instructions").includes("Invitation sent"), "no prompt to paste after automatic delivery");
+
+  // A delivered invitation never moves to another conversation or becomes a paste.
+  third.join_until = 1;
+  machine.conversations = [{...thread,id:"9".repeat(32)}];
+  state();
+  publish({[tab.id]:"claude",[build.id]:"codex"});
+  assert(el("join-chat").open && !shown("join-again") && !shown("join-copy")
+    && text("join-status").includes("same conversation"), "another conversation is not invited");
 }
 try {
   const theme = location.search === "?dark" ? "dark" : "light";

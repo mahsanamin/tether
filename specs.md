@@ -368,6 +368,10 @@ Both requests require the owner and save a pending member
 with the receipt before notifying the connector once. The browser selects
 room chat. Only the separate Terminal only option opens a tab on save.
 A CLI claim must still match the selected conversation.
+An unused invitation times out after 15 minutes. With `room_session_rejoin`,
+`room_session_invite` takes `replace` to renew it with the same name, app and
+history boundary and a new member ID. See
+[the member protocol](docs/room-members.md#running-session-enrollment).
 Only a successful `room_join` enables messaging. A connector result, a
 comparison code or a saved shortcut alone leaves the invitation pending.
 
@@ -653,8 +657,10 @@ and clears the picker filters. The browser remembers the chosen
 computer locally. This preference can preselect an eligible computer in
 the creation dialog. It never attaches a session or submits a request.
 
-The sidebar lists only explicit stars, across computers, in the order they
-were added. An unavailable or exited star keeps its place without a link.
+The sidebar starts with Starred: only explicit stars, across computers, in the order they
+were added, with **All sessions** in the same group while a session is open.
+Pending questions follow and Computers come last. Keyboard focus follows that
+order. An unavailable or exited star keeps its place without a link.
 Inventory updates add nothing to the sidebar, and it has no current, recent
 or suggested sessions. With no stars it says so. The browser remembers the
 six most recent successful choices in `localStorage`, keyed by computer and
@@ -664,7 +670,7 @@ skips the current session. A recent link replaces the current stream and
 keeps full screen.
 
 While a session is open the heading has its star (inside **More** up to
-720 px) and the sidebar keeps the computer list. Choosing a computer detaches
+720 px) and the sidebar keeps the computer list below the stars. Choosing a computer detaches
 and lists its sessions. Choosing the current session in the sidebar leaves
 the stream and its typing state alone. Git prompt cards remain available in
 both views.

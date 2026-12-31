@@ -244,7 +244,8 @@ async def owner_retry(
         if (
             not member
             or "attachment" not in member
-            or data.keys() != ATTACH_FIELDS[action] | {"request_id", "attach"}
+            or data.keys() - {"replace"}
+            != ATTACH_FIELDS[action] | {"request_id", "attach"}
             or data["attach"] != select(member["attachment"], ("machine", "key"))
             or (
                 "title" in data

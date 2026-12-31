@@ -1,29 +1,29 @@
-import { createPrompts, promptCoverage } from "./prompts.js?v=100";
-import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=100";
-import { button, el, node, same, uuid, visibleViewport } from "./dom.js?v=100";
-import { createConversation } from "./conversation.js?v=100";
-import { createFileCards } from "./filecards.js?v=100";
-import { createTray } from "./filetray.js?v=100";
-import { agentTab, createDock, tabTarget } from "./dock.js?v=100";
-import { offersManagement } from "./management.js?v=100";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=100";
-import { isUuid, itemLink, linkTo } from "./links.js?v=100";
-import { createQuotes } from "./quotes.js?v=100";
-import { createMembers, sessionMark } from "./members.js?v=100";
-import { queueHint, queueOf } from "./queue.js?v=100";
-import { addressedIds, memberActivity, openWait } from "./records.js?v=100";
-import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=100";
-import { createReply } from "./reply.js?v=100";
-import { createReuse } from "./reuse.js?v=100";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=100";
-import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=100";
-import { createRoomMenu } from "./roommenu.js?v=100";
-import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=100";
-import { countText } from "./files.js?v=100";
-import { excerpt, prose, sender } from "./turns.js?v=100";
-import { usageOf } from "./usage.js?v=100";
-import { quotaBadge, quotaSession } from "./quota.js?v=100";
-import { createWork, roomActions } from "./work.js?v=100";
+import { createPrompts, promptCoverage } from "./prompts.js?v=101";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=101";
+import { button, el, node, same, uuid, visibleViewport } from "./dom.js?v=101";
+import { createConversation } from "./conversation.js?v=101";
+import { createFileCards } from "./filecards.js?v=101";
+import { createTray } from "./filetray.js?v=101";
+import { agentTab, createDock, tabTarget } from "./dock.js?v=101";
+import { offersManagement } from "./management.js?v=101";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=101";
+import { isUuid, itemLink, linkTo } from "./links.js?v=101";
+import { createQuotes } from "./quotes.js?v=101";
+import { createMembers, sessionMark } from "./members.js?v=101";
+import { queueHint, queueOf } from "./queue.js?v=101";
+import { addressedIds, memberActivity, openWait } from "./records.js?v=101";
+import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=101";
+import { createReply } from "./reply.js?v=101";
+import { createReuse } from "./reuse.js?v=101";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=101";
+import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=101";
+import { createRoomMenu } from "./roommenu.js?v=101";
+import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=101";
+import { countText } from "./files.js?v=101";
+import { excerpt, prose, sender } from "./turns.js?v=101";
+import { usageOf } from "./usage.js?v=101";
+import { quotaBadge, quotaSession } from "./quota.js?v=101";
+import { createWork, roomActions } from "./work.js?v=101";
 
 const chatAgents = r => (r?.agents || []).filter(a => a.kind !== "terminal");
 const lastAddressed = (r, id) => r.messages.findLast(post => addressedIds(post).includes(id))?.id;
@@ -124,7 +124,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
   // Keep unsent text out of persistent shared storage. Never replay on reconnect.
   const drafts = new Map(), answers = new Map();
   const saved = () => drafts.get(selected) || {};
-  const invited = (r, id) => r?.members?.find(m => m.id === id && m.attachment && m.state === "invited");
+  const invited = (r, id) => r?.members?.find(m => m.id === id && m.attachment && m.state === "invited" && !expired(m));
   let attachedId;
   // A single ID stays compatible with existing tabs. Never persist a draft.
   const recipientKey = id => "tether-recipient:" + id;
@@ -561,7 +561,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
       if (["stale_request", "invalid_start_from", "name_conflict", "stale_revision", "stale_permission", "room_closed", "invalid_transition", "terminal_conflict", "session_unavailable", "session_in_room"].includes(p.code)) refresh();
       return finish((pending.before || "") + (p.message || "Request failed. Try again."));
     }
-    const { type: action, payload, raw, done, quote, focus, direct, joinChat } = pending;
+    const { type: action, payload, raw, done, quote, focus, direct, joinChat, stay } = pending;
     const here = !bar.waiting && !wanted && !document.hidden && (direct
       ? view === "terminals" && bar.current === direct && !document.querySelector("dialog[open]")
       : view === "rooms" && (modal.open || focus));
@@ -585,7 +585,8 @@ export function createRooms(send, navigation, openLive, terms, token) {
     }
     modal.close();
     finish(warning);
-    if (bar.waiting) return;
+    // Join again keeps its own dialog open, wherever the owner started it.
+    if (stay || bar.waiting) return;
     if (payload.attach) {
       if (p.room_id && p.member_id) {
         attachedId = p.member_id;
@@ -982,6 +983,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
     const matches = a => a.name.toLowerCase() === name.slice(1).toLowerCase();
     const session = room().members?.find(matches);
     if (session?.state === "joined") return name + " is an invited session. Update Tether to message it or add a note instead.";
+    if (expired(session)) return "The invitation for " + name + " expired. Choose Join again or another recipient.";
     if (session?.attachment) return "Waiting for " + name + " to join chat. Check Join status or choose another recipient.";
     if (session?.terminal_agent_id) return name + " has not joined yet. Open Join room in Agents.";
     if (session) return name + " is an invited session. Wait for it to join or choose another recipient.";
@@ -1273,14 +1275,15 @@ export function createRooms(send, navigation, openLive, terms, token) {
         : "Check the machine and tab, or choose a new tab.";
       if (chat.supported()) {
         const joined = m?.state === "joined";
-        const join = button(joined ? "Message @" + m.name : m?.attachment ? m.join_code ? "Compare code" : "Join status" : "Join room", () => {
+        const join = button(joined ? "Message @" + m.name : expired(m) && supports("room_session_rejoin") ? "Join again"
+          : m?.attachment ? m.join_code ? "Compare code" : "Join status" : "Join room", () => {
           if (join.isConnected) joined ? messageSession(m) : chat.show(a);
         }, joined ? "message-session" : "join-chat");
         join.disabled = locked() || (!joined && !live && !m?.attachment);
         actions.append(join);
         if (joined) about = "Joined as @" + m.name + ". " + openWait(room(), m, online()).text;
-        else if (m?.attachment) about = attachmentStatus(m);
-        else if (m) about = expired(m) ? "Invitation expired. Revoke it in Chat settings." : "Pending · @" + m.name + " has not joined chat.";
+        else if (m?.attachment) about = attachmentStatus(m, supports("room_session_rejoin"));
+        else if (m) about = expired(m) ? attachmentStatus(m, supports("room_session_rejoin")) : "Pending · @" + m.name + " has not joined chat.";
         else if (live) about = "Join room from the running Codex or Claude Code session. Terminal access stays separate.";
       }
       actions.append(view, change, remove);
@@ -1557,8 +1560,9 @@ export function createRooms(send, navigation, openLive, terms, token) {
   function introduce(r) {
     const invited = r.members?.findLast(m => m.attachment && m.state === "invited");
     if (!isOpen(r)) empty(history, "No messages", "This room is " + statusOf(r) + ". Nothing was written in it.");
-    else if (invited && !recipients(r).length) empty(history, "Waiting for a session", attachmentStatus(invited),
-      invited.join_code ? "Compare code" : "Join status", () => chat.attachment(invited));
+    else if (invited && !recipients(r).length) empty(history, "Waiting for a session",
+      attachmentStatus(invited, supports("room_session_rejoin")),
+      invited.join_code ? "Compare code" : expired(invited) && supports("room_session_rejoin") ? "Join again" : "Join status", () => chat.attachment(invited));
     else if (recipients(r).length && !chatAgents(r).length) empty(history, "Message a joined session",
       "Send a mention in this room. The session must read or wait for messages to reply.");
     else if (chat.supported() && r.agents.length && !chatAgents(r).length) {
@@ -1602,6 +1606,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
   };
   const chat = createSessionChat({
     ...memberContext, settings: () => chatSettings, live: a => dock.listed(agentTab(a, false)),
+    conversation: (a, m) => a ? setup.catalog.forTab(agentTab(a, false)) : setup.catalog.byId(m.attachment?.id),
     review(a) {
       const conversation = setup.catalog.forTab(agentTab(a, false));
       if (!conversation) return false;
@@ -2038,8 +2043,10 @@ export function createRooms(send, navigation, openLive, terms, token) {
     banner.hidden = !invitation || (!r.messages.length && !recipients(r).length);
     if (!banner.hidden) {
       const trigger = banner.querySelector("button"), joined = invitation.state === "joined";
-      banner.querySelector("span").textContent = joined ? "@" + invitation.name + " joined this room. Send a message here." : attachmentStatus(invitation);
-      trigger.textContent = joined ? "Message @" + invitation.name : invitation.join_code ? "Compare code" : "Join status";
+      banner.querySelector("span").textContent = joined ? "@" + invitation.name + " joined this room. Send a message here."
+        : attachmentStatus(invitation, supports("room_session_rejoin"));
+      trigger.textContent = joined ? "Message @" + invitation.name : expired(invitation) && supports("room_session_rejoin") ? "Join again"
+        : invitation.join_code ? "Compare code" : "Join status";
       trigger.disabled = locked();
       trigger.onclick = () => joined ? messageSession(invitation) : chat.attachment(invitation);
     }

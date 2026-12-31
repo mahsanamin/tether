@@ -1,6 +1,6 @@
 // Finding a session and remembering choices in this browser.
-import { button, el, node } from "./dom.js?v=100";
-import { itemKey, linkTo } from "./links.js?v=100";
+import { button, el, node } from "./dom.js?v=101";
+import { itemKey, linkTo } from "./links.js?v=101";
 
 // Every word must appear somewhere, in any order and in any part.
 export function matches(query, parts) {
@@ -231,7 +231,7 @@ export function createTypingDefault(changed) {
 export function createShortcuts({ stars, available, current, machines, choose, destination, go, onPicked }) {
   const key = "tether-recent-terminals", limit = 6;
   const strip = el("term-recents"), list = el("recent-sessions");
-  const starred = el("term-starred"), star = el("focus-star");
+  const shortcuts = el("term-starred").querySelector(".term-shortcuts"), star = el("focus-star");
   const drawn = new Map();
   let pairs = readPairs(key, limit);
   // Names are saved, so an unavailable entry stays in its place without a link.
@@ -287,8 +287,8 @@ export function createShortcuts({ stars, available, current, machines, choose, d
     star.hidden = !t || !available(t.machine, t.session);
     if (!star.hidden) showStar(star, stars.has(t.machine, t.session), t.machine, t.session);
     const saved = stars.list();
-    starred.hidden = !saved.length;
-    links(starred.querySelector("div"), saved.map(({ machine, session }) => [machine, session]));
+    shortcuts.hidden = !saved.length;
+    links(shortcuts, saved.map(({ machine, session }) => [machine, session]));
     el("term-first").hidden = !!saved.length;
     el("term-first").querySelector("button").hidden = !!t;
     el("term-all").hidden = !t;
@@ -301,7 +301,7 @@ export function createShortcuts({ stars, available, current, machines, choose, d
     }
     moveAlong(e);
   }
-  for (const box of [list, starred.querySelector("div")]) box.onkeydown = navigate;
+  for (const box of [list, shortcuts]) box.onkeydown = navigate;
   addEventListener("storage", e => {
     if (e.key !== key && e.key !== null) return;
     pairs = readPairs(key, limit);

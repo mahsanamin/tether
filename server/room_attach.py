@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from server import protocol as P
 from server import room_members as members
+from server import session_chat
 from server.room_records import Data, Invalid, new_room
 
 if TYPE_CHECKING:
@@ -58,7 +59,8 @@ def reserve(
 ) -> Data:
     """Stage one membership and its optional shortcut in the chosen room."""
     fields = members.ATTACH_FIELDS[action(data, creating=room is None)]
-    if data.keys() != fields | {"request_id", "attach"}:
+    optional = {"replace"} if room else set()
+    if data.keys() - optional != fields | {"request_id", "attach"}:
         raise Invalid("Choose a running session and a room.", "invalid_request")
     selection = data["attach"]
     row = resolve(rooms, selection)
@@ -69,17 +71,48 @@ def reserve(
         room and any(a["id"] == aid and same_tab(a, name, row) for a in room["agents"])
     ):
         raise Invalid("Check the saved session and its tab.", "session_unavailable")
+    old = None
+    if "replace" in data:
+        old = session_chat.replaceable(rooms, room, data["replace"], actor)
+        saved = old.get("terminal_agent_id")
+        if (
+            old["kind"] != kind
+            or saved != aid
+            # The same conversation, never whatever now runs on the saved tab.
+            or ("attachment" in old and old["attachment"]["id"] != row["id"])
+        ):
+            raise Invalid("This invitation changed. Check the room.", "stale_request")
+    stale: list[Data] = [old] if old else []
     for other in rooms.rooms:
         pins = {a["id"] for a in other["agents"] if same_tab(a, name, row)}
-        if any(
-            m.get("attachment", {}).get("id") == row["id"]
-            or m.get("terminal_agent_id") in pins
-            for m in other["members"]
-        ):
-            raise Invalid(
-                "This session already has a room invitation or membership.",
-                "session_in_room",
-            )
+        for m in other["members"]:
+            if (
+                m.get("attachment", {}).get("id") != row["id"]
+                and m.get("terminal_agent_id") not in pins
+            ):
+                continue
+            # An expired invitation holds nothing. Only this room drops its own.
+            here = room is not None and other["id"] == room["id"]
+            if not (
+                session_chat.renewable(rooms, m, actor)
+                if here
+                else session_chat.expired(m)
+            ):
+                raise Invalid(
+                    "This session already has a room invitation or membership.",
+                    "session_in_room",
+                )
+            if here and m["id"] != (old or {}).get("id"):
+                stale.append(m)
+    for m in stale:
+        # Keep the saved shortcut of the invitation being dropped.
+        if room and not aid and m.get("terminal_agent_id"):
+            if any(
+                a["id"] == m["terminal_agent_id"] and same_tab(a, name, row)
+                for a in room["agents"]
+            ):
+                aid = m["terminal_agent_id"]
+        members.remove(room, members.member_in(room, m["id"]), "revocation")
 
     shortcut = None
     if "tab" in row:
@@ -99,14 +132,22 @@ def reserve(
     }
     taken.update(members.RESERVED)
     slot = 1
-    while (alias := P.session_alias(kind, row.get("tab"), slot)).lower() in taken:
+    while (
+        (alias := P.session_alias(kind, row.get("tab"), slot)).lower() in taken
+        # The connector derives the chat name, so a renewal must reach the old one.
+        or (old and alias != old["name"])
+    ):
         if slot == P.MAX_SESSION_SLOT:
+            if old:
+                raise Invalid("The tab was renamed.", "session_unavailable")
             raise Invalid("No available alias for this session.", "limit")
         slot += 1
     if shortcut and not aid:
         aid = rooms._add_agent(room, dict(shortcut, name=alias))
     mid = members.invite(room, dict(name=alias, kind=kind), terminal_id=aid)
     member = room["members"][-1]
+    if old:
+        member.update(members.select(old, session_chat.KEPT))
     member.update(
         attachment=dict(selection, id=row["id"], status="unconfirmed", slot=slot),
         invited_by=actor,

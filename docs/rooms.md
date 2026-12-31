@@ -616,8 +616,20 @@ and live tab both match. The running app may still ask to run the command.
 
 If asked to pair, open **Compare code** and choose **Confirm match** only
 if the running session shows that code. The CLI retries for three minutes.
-An invitation expires after 15 minutes. If delivery is unconfirmed, check
-the original session before revoking the invitation and trying again.
+An unused invitation expires after 15 minutes. Only that one-time invitation
+times out. Your terminal and agent keep running. If delivery is unconfirmed,
+check the original session before revoking the invitation and trying again.
+
+To renew an expired invitation, choose **Join room** or **Join again** and then
+**Join again** in the dialog. It keeps the room, the chat name, the app and
+the history choice, and nothing is sent until you choose it. When the tab has
+one verified conversation that gives the same name, Tether sends the new
+invitation to it. Otherwise a pasted-prompt invitation gives you a new prompt
+for **Copy join prompt**. An invitation that Tether delivered only goes to the
+same conversation again. If that is not running, revoke it in Chat settings
+to invite another one. The old invitation and its prompt stay invalid. An
+expired invitation no longer hides its session from **All sessions** in its
+own room.
 
 After **Joined**, choose **Message**, pick the session beside **Send** or
 start with its @name. You can [address several recipients](#address-a-room-message)
@@ -638,7 +650,7 @@ or loses access, when you disconnect, or after 15 minutes.
 For a verified tab without a provider address, the older manual invitation
 is still available. Check the suggested name from the tab, edit it if
 needed, and check the detected app or choose it yourself. **Create
-join prompt** and **Copy prompt** let you paste the invitation into the
+join prompt** and **Copy join prompt** let you paste the invitation into the
 agent conversation yourself. Never paste it into a shell. If the tab
 cannot be verified, [check the tab](#when-a-tab-is-unavailable) first.
 
