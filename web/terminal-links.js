@@ -1,21 +1,14 @@
 // Terminal output is untrusted. Use the same URL checks as the room client,
 // including for hyperlinks with a display label (OSC 8).
-import { anchor, linkProblem, node } from "./dom.js?v=101";
-import { trimLink } from "./turns.js?v=101";
+import { linkProblem } from "./dom.js?v=102";
+import { trimLink } from "./turns.js?v=102";
 
-function* urls(text) {
-  for (const match of text.matchAll(/https?:\/\/[^\s<>"`]+/gi)) {
+export function* urls(text) {
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"`\u2500-\u257f]+/gi)) {
     if (match.index && /[\w.@:/\\]/.test(text[match.index - 1])) continue;
     const url = trimLink(match[0]);
     if (!linkProblem(url)) yield { url, start: match.index };
   }
-}
-
-export function listLinks(box, text) {
-  const links = new Set();
-  for (const { url } of urls(text)) links.add(url);
-  box.hidden = !links.size;
-  if (links.size) box.replaceChildren(node("strong", "Links on screen"), ...[...links].map(anchor));
 }
 
 // xterm uses one-based buffer coordinates. A URL may span soft wraps, and

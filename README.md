@@ -104,7 +104,7 @@ Join the network on your phone and open the Mac's private HTTPS address or
 In **Terminals**, pick the computer above the session list. Use
 [**Tabs**](docs/rooms.md#switch-zellij-tabs) to switch tabs or **Show full session**
 to see split panes. With typing off, drag down to read earlier output and
-tap **Back to live** to catch up. You can [copy text, paste and open links](docs/rooms.md#copy-text-paste-and-open-links).
+tap **Back to live** to catch up. You can use **Copy / Links** to [copy text, paste and open links](docs/rooms.md#copy-text-paste-and-open-links).
 On a direct connector, `--allow-new-tabs` enables [**Tabs → New tab**](docs/rooms.md#start-a-shell-tab).
 `--allow-new-terminals` also allows new sessions.
 

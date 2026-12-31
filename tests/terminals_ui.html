@@ -2205,6 +2205,156 @@ async function typingIdentity(width, theme) {
   a.gone();
 }
 
+// The Copy / Links panel: what it lists, what it covers and what it never mixes.
+async function terminalCopy(width, theme) {
+  const s = serverFor(true);
+  const [api, tests] = s.host("studio").sessions[0].room_tabs;
+  s.host("studio").sessions[0].session_tabs = [api, tests];
+  const a = await browser(s, width, theme);
+  const {w, el, click, shown, text} = a;
+  const Terminal = w.Terminal, opened = [];
+  let term;
+  w.Terminal = class extends Terminal {
+    constructor(options) { super(options); term = this; }
+  };
+  w.open = (...args) => opened.push(args);
+  const wait = () => new Promise(resolve => setTimeout(resolve));
+  const write = async data => {
+    const stream = [...a.streams.keys()][0];
+    a.receive("term_output", {stream, data:btoa(String.fromCharCode(...new TextEncoder().encode(data)))});
+    await new Promise(resolve => term.write("", resolve));
+  };
+  const values = id => [...el(id).querySelectorAll(".copy-value")].map(v => v.textContent);
+  const links = () => values("clipboard-links");
+  const view = () => ["links","lines","text"].find(n => shown(n === "text" ? "clipboard-text" : "clipboard-" + n));
+  const open = () => { click("term-copy"); assert(el("term-clipboard").open, "panel opens in one press"); };
+  const close = () => click("clipboard-cancel");
+  const tab = id => { click("term-tabs"); el("term-tabs-list").querySelector('[value="' + id + '"]').click(); };
+
+  click("nav-terms");
+  a.global("shell", "studio");
+  assert(shown("term-copy") && !el("term-copy").closest("#term-more"), "the action is in the terminal bar");
+  const visible = label => {
+    a.fits(label);
+    for (const control of a.doc.querySelectorAll("#term-open .term-bar :is(button,summary)")) {
+      if (!control.getClientRects().length || control.closest(".term-menu")) continue;
+      const box = control.getBoundingClientRect();
+      assert(box.left >= 0 && box.right <= width && control.scrollWidth <= control.clientWidth + 1,
+        width + " " + label + ": clipped " + (control.id || control.textContent) + " " + Math.round(box.left) + "-" + Math.round(box.right));
+    }
+  };
+  visible("copy action");
+  open();
+  assert(!links().length && !values("clipboard-lines").length && text("clipboard-scope") === "No output from this terminal yet.",
+    "nothing is listed before this terminal draws");
+  close();
+  await write("plain words only\r\njavascript:alert(1) https://user:pass@example.test https://");
+  open();
+  assert(view() === "lines" && !links().length, "lines come first when there is no usable link");
+  eq(values("clipboard-lines")[1], "plain words only", "newest line first");
+  assert(text("clipboard-scope").startsWith("This session · Current screen."), "unverified scope is named");
+  el("clipboard-lines").querySelectorAll("button")[1].click();
+  await wait();
+  assert(a.copied === "plain words only" && text("clipboard-note") === "Copied."
+    && el("clipboard-lines").querySelectorAll("[data-copied]").length === 1, "one press copies a line and marks it");
+  close();
+  await write("\x1b[2J\x1b[H    indented code");
+  open();
+  el("clipboard-lines").querySelector("button").click();
+  await wait();
+  eq(a.copied, "    indented code", "indentation is kept");
+  close();
+
+  // Rows painted one by one carry no wrap mark. A guess is offered for copying only.
+  const cols = term.cols, head = "https://example.test/", cut = head + "a".repeat(cols - head.length);
+  await write("\x1b[2J\x1b[H" + cut + "\x1b[2;1Htail/end\x1b[4;1H");
+  open();
+  eq(links(), [cut, cut + "tail/end"], "the original stays beside the guess");
+  eq([...el("clipboard-links").querySelectorAll("a")].map(x => x.textContent), [cut], "a guess can never be opened");
+  assert(text("clipboard-links").includes("Possible wrapped link. Check before using."), "the guess is labelled");
+  el("clipboard-links").querySelectorAll("button")[1].click();
+  await wait();
+  assert(a.copied === cut + "tail/end" && !opened.length, "the guess can be copied");
+  close();
+
+  // Two panes side by side. Borders are not part of a link, and panes never merge.
+  const left = "https://a.io/", pane = 18, other = "https://b.io/";
+  const full = left + "b".repeat(pane - left.length);
+  await write("\x1b[2J\x1b[H│" + full + "│" + other + " │\x1b[2;1H│" + "rest".padEnd(pane) + "│unrelated     │");
+  open();
+  eq(links().sort(), [full, full + "rest", other].sort(), "each pane joins only its own column range");
+  close();
+  await write("\x1b[2J\x1b[H" + full + "│\x1b[2;5Hshifted│");
+  open();
+  eq(links(), [full], "a different pane layout is never joined");
+  close();
+
+  // A blocked clipboard leaves the exact value selected.
+  const clipboard = w.navigator.clipboard;
+  Object.defineProperty(w.navigator, "clipboard", {configurable:true, value:{writeText: () => Promise.reject(Error("denied"))}});
+  w.document.execCommand = () => false;
+  open();
+  el("clipboard-links").querySelector("button").click();
+  await wait();
+  assert(w.getSelection().toString() === full && text("clipboard-note").includes("blocked"), "blocked clipboard selects the link");
+  close();
+  Object.defineProperty(w.navigator, "clipboard", {configurable:true, value:clipboard});
+
+  // A highlight opens alone and copies exactly.
+  term.select(0, 0, 5);
+  open();
+  assert(view() === "text" && el("clipboard-text").value === "https", "only the highlighted text");
+  click("clipboard-confirm");
+  await wait();
+  assert(a.copied === "https", "exact selection");
+  close();
+  term.clearSelection();
+
+  // Verified tabs keep their own links. Sessions and tabs never mix.
+  click("term-close");
+  a.global("build", "studio");
+  tab(api.id);
+  await write("https://api.test/one");
+  open();
+  eq(links(), ["https://api.test/one"], "no link from the other session");
+  assert(text("clipboard-scope").startsWith("Tab: api server ·"), "verified tab is named");
+  close();
+  tab(tests.id);
+  assert(!el("term-clipboard").open, "switching closes the panel");
+  open();
+  assert(!links().length && !values("clipboard-lines").length, "nothing stale right after a switch");
+  close();
+  await write("https://tests.test/two");
+  open();
+  eq(links(), ["https://tests.test/two"], "only this tab's links");
+  close();
+  tab(api.id);
+  await write("\x1b[2J\x1b[Hback again");
+  open();
+  eq(links(), ["https://api.test/one"], "a link seen earlier in this tab is still offered");
+  eq(values("clipboard-lines"), ["back again"], "lines are only what is drawn now");
+  assert(!a.keys.length && !opened.length, "nothing sent and nothing opened");
+  close();
+  click("term-full");
+  visible("full screen with copy action and tabs");
+  click("term-full");
+  visible("tab with copy action");
+  click("term-full");
+  open();
+  assert(!el("term-clipboard").inert, "the panel works in full screen");
+  close();
+  click("term-full");
+  click("term-close");
+  click("nav-rooms");
+  a.room(R1);
+  click("show-terminals");
+  a.pick("@Designer");
+  visible("Room terminal");
+  click("term-full");
+  visible("Room terminal in full screen");
+  a.gone();
+}
+
 // Use the real xterm renderer, with a local clipboard and no navigation.
 async function terminalText(width, theme) {
   const s = serverFor(true), a = await browser(s, width, theme);
@@ -2216,7 +2366,8 @@ async function terminalText(width, theme) {
   };
   w.open = (...args) => opened.push(args);
   const pick = name => a.global(name, "studio");
-  const tool = id => { el("term-more").open = true; click("term-" + id); };
+  const tool = id => { if (id === "paste") el("term-more").open = true; click("term-" + id); };
+  const view = name => el("clipboard-views").querySelector('[data-view="' + name + '"]').click();
   const box = el("clipboard-text"), modal = el("term-clipboard"), send = el("clipboard-confirm");
   const wait = () => new Promise(resolve => setTimeout(resolve));
   const paste = value => {
@@ -2239,9 +2390,11 @@ async function terminalText(width, theme) {
   tool("copy");
   assert(modal.open && box.readOnly && box.value.includes(long) && text("clipboard-target") === "build on studio", "selectable screen, soft wraps joined");
   const links = [...el("clipboard-links").querySelectorAll("a")];
-  eq(links.map(a => a.textContent), [url, local, long], "web links only, balanced punctuation and no login");
+  eq(links.map(a => a.textContent), [long, local, url], "web links only, newest first, balanced punctuation and no login");
+  assert(!el("clipboard-links").hidden && box.hidden, "links come first");
   assert(links.every(a => a.target === "_blank" && a.relList.contains("noopener") && a.relList.contains("noreferrer")), "link isolation");
   assert(!opened.length && !a.keys.length, "showing text never opens a link or sends input");
+  view("text");
   box.setSelectionRange(0,8);
   send.click();
   await wait();
@@ -2698,6 +2851,9 @@ async function mobileScroll(theme) {
   click("term-copy");
   assert(el("clipboard-text").value.includes("ROW_0") && !el("clipboard-text").value.includes("ROW_75"),
     "copy reads the visible history, not the hidden live terminal");
+  const listed = el("clipboard-lines").textContent;
+  assert(listed.includes("ROW_0") && !listed.includes("ROW_" + (70 + term.rows - 2))
+    && el("clipboard-scope").textContent.includes("Paused history"), "lines come from the paused history only");
   click("clipboard-cancel");
   click("term-history-live");
   assert(!shown("term-history") && !history.textContent && !term.element.inert && a.viewOnly()
@@ -3010,6 +3166,7 @@ try {
     await typingIdentity(width, theme);
     await terminalText(width, theme);
   }
+  for (const width of [320,390,1440]) await terminalCopy(width, theme);
   for (const width of [320,390,1440]) await typingMemory(width, theme);
   await storageOff(theme);
   result.textContent = "PASS · " + widths.join(", ") + ", session browser and sidebar, two browsers, new and old server, create, rename, end, typing, recents, clipboard and links · " + theme;

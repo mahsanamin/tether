@@ -101,8 +101,23 @@ html[data-terminal-scroll] #term-screen .xterm-screen {touch-action:pan-x pinch-
 #clipboard-text {display:block;width:100%;max-height:40dvh;resize:vertical;border:1px solid var(--border);border-radius:9px;background:var(--surface-2);padding:10px 12px;font:16px/1.45 var(--mono);user-select:text;-webkit-user-select:text}
 #clipboard-text:read-only {font-size:14px}
 #clipboard-note {margin:10px 0 0;color:var(--muted);font-size:13px}
-#clipboard-links {display:grid;grid-template-columns:minmax(0,1fr);margin-top:12px}
-#clipboard-links a {display:flex;align-items:center;min-height:44px;padding-block:6px;border-bottom:1px solid var(--border-soft);color:var(--accent-strong);direction:ltr;unicode-bidi:isolate}
+#clipboard-views {display:flex;gap:6px;margin-bottom:8px}
+#clipboard-views[hidden],#clipboard-scope[hidden],#clipboard-text[hidden],#clipboard-confirm[hidden] {display:none}
+#clipboard-views .term-btn {flex:1;min-height:44px}
+#clipboard-views [aria-pressed=true] {background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-strong);font-weight:650}
+#clipboard-scope {margin:0 0 6px;color:var(--muted);font-size:13px}
+#clipboard-note:empty {display:none}
+#clipboard-links:not([hidden]),#clipboard-lines:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr);margin-top:8px}
+.copy-item {display:grid;gap:4px;padding-block:6px;border-bottom:1px solid var(--border-soft)}
+.copy-item small {color:var(--warn)}
+.copy-row {display:flex;align-items:center;gap:6px}
+.copy-row .term-btn {flex:none;display:flex;align-items:center;justify-content:center;min-height:44px;min-width:64px;text-decoration:none;color:var(--accent-strong)}
+a.copy-value {display:flex;align-items:center;min-height:44px;color:var(--accent-strong);text-underline-offset:3px}
+.copy-value {flex:1;min-width:0;direction:ltr;unicode-bidi:isolate;overflow-wrap:anywhere;white-space:pre-wrap;font:13px/1.45 var(--mono);user-select:text;-webkit-user-select:text}
+.copy-line {display:block;min-height:44px;padding:8px 2px;border:0;border-bottom:1px solid var(--border-soft);background:none;color:var(--text);text-align:left;cursor:pointer}
+.copy-line[data-copied]::after {content:"Copied ✓";display:block;color:var(--accent-strong);font-weight:650;font-size:13px}
+.copy-line:hover {background:var(--surface-2)}
+.copy-empty {color:var(--muted)}
 .clipboard-actions {justify-content:flex-end;padding:12px 18px;border-top:1px solid var(--border-soft)}
 .clipboard-actions .term-btn {min-height:44px}
 #clipboard-confirm {background:#116e4b;color:white;border-color:transparent}
@@ -382,6 +397,15 @@ html[data-terminal-scroll] #term-screen .xterm-screen {touch-action:pan-x pinch-
   #term-view .term-bar {gap:4px;padding-inline:6px}
   #term-view .term-bar .term-btn {padding-inline:6px;font-size:12px}
 }
+/* Five controls share one row on a phone. Wrap rather than push More away. */
+@media(max-width:430px) {
+  #term-view .term-controls {flex-wrap:wrap;gap:4px}
+  #term-view .term-bar .term-controls .term-btn {padding-inline:5px;font-size:12px}
+  #term-view .term-controls #term-more>summary::after {display:none}
+}
+/* A short label where the bar is narrow. The accessible name stays in full. */
+@media(max-width:720px) {.copy-wide {display:none}}
+#term-open[data-compact] .copy-wide {display:none}
 
 /* Mobile keyboards may shrink only the visual viewport. Keep the session
    name and the primary controls above the terminal at short heights. */

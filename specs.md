@@ -862,8 +862,14 @@ selects text locally in xterm, even when Zellij requests mouse reports.
 Only a click can send the application a primary button press and release.
 Cmd+C, Ctrl+Shift+C and Ctrl+C copy just the selection. With no selection
 only Ctrl+C sends an interrupt, and only while typing is on. Manual copy
-fallback selects the same text. **More** > **Copy & links** opens the
-screen snapshot. Only an explicit click or tap opens a validated HTTP(S)
+fallback selects the same text. **Copy / Links** in the terminal bar lists
+links, lines and selectable text, read in the browser from the rows this
+attachment has drawn. While paused history is shown, it reads only that
+history. A link joined across rows without a wrap mark is a guess that can
+be copied and never opened. For a verified tab, the page remembers found
+links in memory (16 tabs, 50 links each), only when the panel opens or the
+tab is left. There is no background scan. Only an explicit click or tap
+opens a validated HTTP(S)
 destination in an isolated new tab. The clipboard preview
 belongs to one live stream. It replaces line breaks and tabs with spaces
 and removes other control characters. It sends one `term_input` only on

@@ -42,7 +42,7 @@ export function roomTarget(text) {
 
 // Copy text. Private HTTP pages may have no clipboard, so fall back to the
 // older command. False means the person has to copy it by hand.
-export async function copyText(text, canFallback = () => true) {
+export async function copyText(text, canFallback = () => true, host = document.body) {
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -58,7 +58,7 @@ export async function copyText(text, canFallback = () => true) {
   box.value = text;
   box.readOnly = true;
   box.style.cssText = "position:fixed;top:0;opacity:0";
-  document.body.append(box);
+  host.append(box); // an open modal makes the rest of the page inert
   box.select();
   let done = false;
   document.addEventListener("copy", exact);

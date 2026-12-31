@@ -339,7 +339,7 @@ On a phone, drag down on the terminal to read earlier lines with typing
 off. This works in a full session, an individual tab and a pinned room tab.
 Swipe up to the bottom or tap **Back to live** to see the latest output.
 While **History** is open, the text stays still as new output arrives.
-You can select text or use **More**, then **Copy & links**. Terminal input
+You can select text or press **Copy / Links**. Terminal input
 pauses and your unsent line stays in place.
 
 The browser keeps up to 2,000 rows of plain text in memory from the
@@ -388,15 +388,40 @@ or Ctrl+C. This works in Zellij and in view only. With nothing selected,
 Cmd+C and Ctrl+Shift+C do nothing. Ctrl+C still interrupts the running
 program when typing is on.
 
-On a phone or to copy the whole visible screen, choose **More**, then
-**Copy & links**. You can select part of the text or copy it all.
+Press **Copy / Links** in the terminal bar (**Copy** on a phone). It works in
+Terminals, in a room terminal and in full screen.
 
-Click or tap an HTTP or HTTPS link to open it in a new tab. Drag over a
-link to select its text without opening it. **Copy & links**
-also lists web addresses visible on screen. Check the destination before
-opening links from unfamiliar output. If the new tab hides Tether, returning
-can reopen the same session. Unsent text can stay in the phone's input
-box, but nothing is sent. Switching sessions clears that box.
+- **Links** lists the web addresses, newest first. **Copy** copies one. Press
+  the address itself to open it in a new tab. Addresses with a login in them,
+  and anything that is not HTTP or HTTPS, are left out.
+- **Lines** lists the text, newest first, with indentation kept. Tap a line to
+  copy it.
+- **Select text** shows the screen in a box, so you can copy all or part.
+
+If you highlight text first, the panel opens with that text alone. If the
+browser blocks copying, the value is selected for your device's own Copy
+command.
+
+The panel says what it covers. It reads the current screen, plus scrollback
+or the history this page has on screen where there is some. While you read
+paused history on a phone, it lists that history and not the live screen
+behind it. In a tab chosen through **Tabs** or pinned to a room, the panel
+names the tab and can list links remembered from it (up to 50 for each of 16
+tabs). Links are remembered only when you open the panel there and when you
+leave the tab, so output that scrolled away in between can be missed. Nothing
+watches in the background. In a full session, Zellij can change tabs without
+Tether knowing, so nothing is remembered and history may include another tab.
+Everything is read in your browser and forgotten when you reload.
+
+Zellij often draws a long address as separate rows. Where an address runs to
+the edge of its pane, the panel also offers a **Possible wrapped link**. It is
+a guess, so it can only be copied. Check it before using it.
+
+Click or tap an HTTP or HTTPS link in the terminal to open it in a new tab.
+Drag over a link to select its text without opening it. Check the destination
+before opening links from unfamiliar output. If the new tab hides Tether,
+returning can reopen the same session. Unsent text can stay in the phone's
+input box, but nothing is sent. Switching sessions clears that box.
 
 With typing on, paste into the terminal or choose **More**, then **Paste text**.
 If the browser cannot read the clipboard, paste into the preview yourself.

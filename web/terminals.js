@@ -1,17 +1,17 @@
-import { sameTab } from "./room-tabs.js?v=101";
-import { providerFix, providerNote } from "./agents.js?v=101";
-import { copyText, itemKey, linkTo } from "./links.js?v=101";
-import { button, node, visibleViewport } from "./dom.js?v=101";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=101";
-import { CONNECTOR_ARCHIVE, createPairing, hostProblem } from "./pairing.js?v=101";
-import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=101";
-import { createPrompts, promptCoverage } from "./prompts.js?v=101";
-import { createPhotos } from "./photos.js?v=101";
-import { attachTerminalHistory } from "./terminal-history.js?v=101";
-import { createTerminalText } from "./terminal-text.js?v=101";
-import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=101";
-import { serveOrigin } from "./signin.js?v=101";
-import { drawQuota } from "./quota.js?v=101";
+import { sameTab } from "./room-tabs.js?v=102";
+import { providerFix, providerNote } from "./agents.js?v=102";
+import { copyText, itemKey, linkTo } from "./links.js?v=102";
+import { button, node, visibleViewport } from "./dom.js?v=102";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=102";
+import { CONNECTOR_ARCHIVE, createPairing, hostProblem } from "./pairing.js?v=102";
+import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=102";
+import { createPrompts, promptCoverage } from "./prompts.js?v=102";
+import { createPhotos } from "./photos.js?v=102";
+import { attachTerminalHistory } from "./terminal-history.js?v=102";
+import { createTerminalText } from "./terminal-text.js?v=102";
+import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=102";
+import { serveOrigin } from "./signin.js?v=102";
+import { drawQuota } from "./quota.js?v=102";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.
@@ -1221,7 +1221,12 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
 
   // ---------- terminal ----------
   const clipboard = createTerminalText({
-    current: () => current, typing: canType, sendInput, desktop, snapshot: () => historyView?.snapshot(),
+    current: () => current, typing: canType, sendInput, desktop, history: () => historyView,
+    // The connector confirmed this tab when it opened this stream.
+    verifiedTab: () => {
+      const tab = current?.roomTab?.tab || current?.tab;
+      return tab?.id ? { name: tab.name, key: JSON.stringify([tabKey(current), tab.id, tab.name]) } : null;
+    },
   });
   const inventory = t => terminalTabs(hostFor(t.machine), t.session);
   const tabKey = t => JSON.stringify([t.machine, t.session, t.identity, ...registrationFields.map(k => t[k])]);
@@ -1783,6 +1788,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
   }
 
   function release() {
+    clipboard.keep();
     cancelHiddenViewer();
     clearTimeout(streamTimer);
     clearTimeout(resizeTimer);
@@ -2076,6 +2082,7 @@ export function createTerminals({ send, reconnect, onPicked, address, navigate, 
   // only the unsent line in its original field. Never buffer keystrokes.
   function pauseViewer(waitingTabs = false) {
     if (management.confirming()) return detachForChange();
+    clipboard.keep();
     cancelHiddenViewer();
     clearTimeout(streamTimer);
     if (typing) lastOpen.refocus = desktop.matches && screenEl.contains(document.activeElement);

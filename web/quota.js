@@ -1,7 +1,7 @@
 // Account limits each computer's own connector reports for its Codex and Claude
 // Code sign-ins. Percentages are what is left. Nothing here fills a gap: a
 // missing, old or reset reading is said to be missing, old or reset.
-import { button, node } from "./dom.js?v=101";
+import { button, node } from "./dom.js?v=102";
 
 const PROVIDERS = { codex: "Codex", claude: "Claude" };
 const SOURCES = { codex: "Codex CLI", claude: "Claude Code" };
