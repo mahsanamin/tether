@@ -151,7 +151,7 @@ async function check(width, theme) {
   state({state:"idle",paused:true});
   assert(card().includes("Resuming sends nothing."), "no queue keeps the old promise");
   state({state:"idle",paused:true,queue,queue_hold:"The agent was stopped."});
-  assert(card().includes("Resuming runs nothing. The queue stays held until you choose Run next."), "held resume");
+  assert(card().includes("Resuming runs nothing. The queue stays held until you run it."), "held resume");
   assert(el("agents").querySelector(".run-queued").disabled, "paused cannot run");
 
   state({state:"error",queue,queue_hold:"The last turn failed.",error:"Run failed"});
@@ -166,6 +166,84 @@ async function check(width, theme) {
   room.messages[1].withdrawn = ["1"];
   state({state:"idle"});
   assert(tags() === "Not sent to @reviewer", "removed tag " + tags());
+
+  // A full held queue on an agent that is available again.
+  features = [...features, "room_send_now"];
+  welcome();
+  const full = Array.from({length:20}, (_, i) => ({message_id:"q" + i, text:"held " + i}));
+  const held = {state:"offline", queue:full, queue_hold:"The machine disconnected."};
+  const now = () => el("room-send-now");
+  const note = () => el("draft-note").textContent;
+  const enter = () => el("draft").dispatchEvent(new w.KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));
+  const coarse = w.matchMedia("(pointer: coarse)").matches;
+  state(held);
+  assert(el("draft").value === "" && !now().hidden && now().disabled && el("room-send").hidden, "empty draft shows one button");
+  fits();
+  fill("draft","fresh");
+  assert(!now().hidden && !now().disabled && now().classList.contains("primary"), "send now offered");
+  assert(el("room-send").hidden && el("room-send").disabled, "full hides add to queue");
+  assert(note() === "@reviewer has 20 messages on hold after a disconnect. Send now sends only this message.", "note " + note());
+  assert(!note().includes("#21"), "no impossible position");
+  const review = () => el("held-review").querySelector("button");
+  const first = review();
+  fill("draft","fresh one");
+  state(held);
+  assert(review() === first && first.textContent === "Review @reviewer's 20 held messages", "review button stays");
+  fits();
+  if (coarse) now().click(); else enter();
+  assert(last().type === "room_send" && last().payload.send_now === true && last().payload.text === "fresh one", "send now is sent");
+  assert(el("room-send").hidden, "still one button while sending");
+  reply();
+  assert(el("room-send").hidden && !now().hidden, "still one button after sending");
+  review().click();
+  // Checked at once: the other width's frame can take focus a moment later.
+  assert(doc.activeElement.tagName === "H5", "review focuses the heading");
+  await tick();
+  const run = el("agents").querySelector(".run-queued");
+  assert(run.textContent === "Run all 20 in order" && !run.disabled, "run all label " + run.textContent);
+
+  // Not full: both choices, and Send now leads.
+  state({...held, queue});
+  fill("draft","fresh");
+  assert(!el("room-send").hidden && el("room-send").textContent === "Add to queue" && !el("room-send").classList.contains("primary"), "add to queue is second");
+  el("room-send").click();
+  assert(last().type === "room_send" && !("send_now" in last().payload), "add to queue is a plain send");
+  reply();
+
+  // Every other gate keeps Send now off.
+  for (const [change, words] of [[{paused:true}, "paused"], [{state:"stopped"}, "Stopped"], [{state:"question"}, "question"], [{state:"working"}, "busy"], [{state:"unconfirmed"}, "unconfirmed"]]) {
+    state({...held, ...change});
+    fill("draft","blocked");
+    assert(now().disabled && el("room-send").hidden && note().includes(words), words + ": " + note());
+  }
+
+  // A hidden Send now never takes Enter.
+  state({state:"idle"});
+  fill("draft","plain");
+  assert(now().hidden && now().disabled && !now().classList.contains("primary") && el("held-review").hidden, "hidden when nothing is held");
+  assert(el("room-send").textContent === "Send ↑" && el("room-send").classList.contains("primary"), "normal send");
+  if (coarse) el("room-send").click(); else enter();
+  assert(last().type === "room_send" && !("send_now" in last().payload) && last().payload.text === "plain", "plain enter");
+  reply();
+
+  // Plain Enter to an invited session is unchanged too.
+  room.members = [{id:"s1",name:"scout",kind:"codex",state:"joined",start_from:"latest",lead:false,read_id:null}];
+  features = [...features, "room_member_message"];
+  welcome();
+  state({state:"idle"});
+  fill("draft","@scout hello");
+  assert(now().hidden && !now().classList.contains("primary"), "no send now for a session");
+  if (coarse) el("room-send").click(); else enter();
+  assert(last().type === "room_member_message" && !("send_now" in last().payload), "session enter " + last().type);
+  reply();
+  room.members = [];
+
+  // An older server: no Send now, and a full queue is still said truthfully.
+  features = ["room_tabs","room_queue"];
+  welcome();
+  state(held);
+  fill("draft","fresh");
+  assert(now().hidden && el("room-send").disabled && note().includes("The queue is full.") && !note().includes("#21"), "old server full " + note());
 
   // An older server cannot queue, so a busy agent still blocks Send.
   features = ["room_tabs"];

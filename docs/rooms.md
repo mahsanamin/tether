@@ -928,13 +928,28 @@ free agents start now and busy ones queue.
 - If the agent asks a question, the queue waits until you use **Reply** on
   that question. Ordinary messages queue behind the others.
 - **Pause** holds the queue. **Resume** continues it, unless the queue is
-  also held. Then choose **Run next**.
+  also held. Then run it from **Agents**.
 - After a failed or stopped turn, a disconnect or a Tether restart, the queue
-  is **held**. Check the project, then open **Agents** and choose **Run next**,
-  or **Remove** the messages you no longer want. A stopped agent needs
-  **Start** first. **Run next** releases the queue, which then continues in order.
+  is **held**. Held messages never run, move or disappear on their own. The
+  composer says how many are held and why.
 - While delivery is unconfirmed, nothing else is sent until the result arrives.
 - A removed message stays in the room, marked **Not sent to @name**.
+
+#### Send a new message while older ones are held
+
+When the agent is available again, **Send now** starts only the message you
+are writing. The held messages stay where they are, in order, and are left out
+of that turn's history. **Add to queue** puts the new message behind them
+instead. Enter follows the highlighted button. With 20 messages already held,
+only **Send now** is shown.
+
+**Send now** is off while the agent is paused, stopped, offline, busy, waiting
+for an answer or has unconfirmed delivery. With several recipients it starts
+for all of them or for none.
+
+To work through the held messages, choose **Review** under the composer. Check
+the project, then **Run all** in order, or **Remove** the messages you no
+longer want. A stopped agent needs **Start** first.
 
 An agent holds up to 20 queued messages. While it has any, you can't remove
 it, change its permission, or use **Edit** for its role or progress session.

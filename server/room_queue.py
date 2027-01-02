@@ -57,7 +57,12 @@ def context(items: list[Data]) -> list[Data]:
 def add(agent: Data, message_id: str, turn: int, text: str, items: list[Data]) -> None:
     queue = agent.get("queue", [])
     if len(queue) >= LIMIT:
-        raise Invalid("The queue is full. Wait or remove a message.", "queue_full")
+        next_step = (
+            "Run or remove a held message, or use Send now."
+            if agent.get("queue_hold")
+            else "Wait or remove a message."
+        )
+        raise Invalid(f"The queue is full ({LIMIT} waiting). {next_step}", "queue_full")
     entry = dict(message_id=message_id, turn=turn, text=text, context=items)
     agent["queue"] = [*queue, entry]
 

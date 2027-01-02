@@ -69,6 +69,7 @@ def test_two_websockets_discover_features_and_share_ssh_session(
             "room_update",
             "room_send_many",
             "room_queue",
+            "room_send_now",
             "room_terminal_link",
             "room_terminal_replace",
             "room_terminal_unlink",

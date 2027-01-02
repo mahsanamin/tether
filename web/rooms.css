@@ -343,6 +343,10 @@ summary {cursor:pointer}
 #workspace .actions .terminal-link {color:var(--accent-strong);background:var(--accent-soft);border-color:transparent;overflow-wrap:anywhere}
 #workspace .actions .attach {color:var(--accent-strong)}
 #draft-note:empty {display:none}
+#send-actions {display:flex;gap:8px;margin-left:auto}
+#held-review {display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+#held-review[hidden] {display:none}
+#held-review button {padding:4px 10px;font-size:12px}
 .setup-guide {padding:16px 0;border-top:1px solid var(--border)}
 .setup-guide summary {font-weight:600}
 #terminal-picker {width:min(94vw,580px);max-height:92dvh;padding:20px;border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-modal)}
