@@ -1,7 +1,7 @@
 // What the Copy / Links panel lists, read from this terminal's own rows.
 // Everything stays in this page's memory. Nothing is sent, fetched or stored.
-import { anchor, button, linkProblem, node } from "./dom.js?v=102";
-import { urls } from "./terminal-links.js?v=102";
+import { anchor, button, linkProblem, node } from "./dom.js?v=103";
+import { urls } from "./terminal-links.js?v=103";
 
 const MAX_LINES = 200, MAX_LINKS = 50, MAX_TABS = 16, MAX_JOIN = 20;
 const BORDER = /[│┃]/;

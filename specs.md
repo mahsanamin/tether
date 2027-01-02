@@ -264,6 +264,13 @@ lists and broadcasts retain the `{rooms}` payload.
   leaves the turn unconfirmed and is never repeated. An error, stop,
   disconnect, restart, close or unavailable machine holds the queue.
   `room_queue_run` (`room_id`, `agent_id`) releases it.
+  With the `room_send_now` feature, `send_now: true` on `room_send` or
+  `room_send_many` starts the new message beside a held queue. The held
+  entries, their order and `queue_hold` do not change and stay out of that
+  turn's history. Every chosen agent starts now or the whole request is
+  refused: paused, stopped, unconfirmed, offline, busy, `question` or a queue
+  that is not held. It never falls back to queueing. Without the field,
+  behavior is unchanged, so older clients keep working.
   `room_queue_remove` also takes `message_id`. `room_answer` runs ahead of the
   queue. A queued agent refuses removal, permission changes and
   `room_agent_update` for anything but icon and color. `room_agent_terminal`

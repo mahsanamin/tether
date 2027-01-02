@@ -1,8 +1,8 @@
 // Only public names and capabilities go through the owner socket. Paths are
 // shell-quoted by the setup form and appear only in the target command.
-import { button, el, node } from "./dom.js?v=102";
-import { copyText, itemKey, itemLink } from "./links.js?v=102";
-import { requestId } from "./management.js?v=102";
+import { button, el, node } from "./dom.js?v=103";
+import { copyText, itemKey, itemLink } from "./links.js?v=103";
+import { requestId } from "./management.js?v=103";
 
 // Direct, manual SSH and paired installs must use the same reviewed connector.
 export const CONNECTOR_ARCHIVE = "https://github.com/mahsanamin/tether/archive/422ed1bbf83bea5f981a15bb9cfa2688ab268702.zip";

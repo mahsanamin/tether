@@ -7,25 +7,25 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Tether</title>
-    <script src="/appearance.js?v=102"></script>
-    <meta name="app-version" content="102" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=102" />
-    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=102" />
-    <link rel="manifest" href="/manifest.webmanifest?v=102" crossorigin="use-credentials" />
+    <script src="/appearance.js?v=103"></script>
+    <meta name="app-version" content="103" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=103" />
+    <link rel="apple-touch-icon" type="image/png" sizes="180x180" href="/apple-touch-icon.png?v=103" />
+    <link rel="manifest" href="/manifest.webmanifest?v=103" crossorigin="use-credentials" />
     <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=102" />
-    <link rel="stylesheet" href="/style.css?v=102" />
-    <link rel="stylesheet" href="/rooms.css?v=102" />
-    <link rel="stylesheet" href="/workspace.css?v=102" />
-    <link rel="stylesheet" href="/conversation.css?v=102" />
-    <link rel="stylesheet" href="/terminals.css?v=102" />
-    <link rel="stylesheet" href="/members.css?v=102" />
-    <link rel="stylesheet" href="/files.css?v=102" />
-    <link rel="stylesheet" href="/reports.css?v=102" />
-    <link rel="stylesheet" href="/reply.css?v=102" />
-    <link rel="stylesheet" href="/photos.css?v=102" />
-    <link rel="stylesheet" href="/quota.css?v=102" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=103" />
+    <link rel="stylesheet" href="/style.css?v=103" />
+    <link rel="stylesheet" href="/rooms.css?v=103" />
+    <link rel="stylesheet" href="/workspace.css?v=103" />
+    <link rel="stylesheet" href="/conversation.css?v=103" />
+    <link rel="stylesheet" href="/terminals.css?v=103" />
+    <link rel="stylesheet" href="/members.css?v=103" />
+    <link rel="stylesheet" href="/files.css?v=103" />
+    <link rel="stylesheet" href="/reports.css?v=103" />
+    <link rel="stylesheet" href="/reply.css?v=103" />
+    <link rel="stylesheet" href="/photos.css?v=103" />
+    <link rel="stylesheet" href="/quota.css?v=103" />
   </head>
   <body class="terminal-only">
     <svg width="0" height="0" aria-hidden="true" style="position:absolute">
@@ -186,9 +186,10 @@
                     <div class="room-row">
                       <button type="button" id="send-to" aria-haspopup="listbox" aria-controls="mention-list" aria-expanded="false"></button>
                       <span id="note-actions" hidden><button type="button" id="attach-files">Attach</button><input type="file" id="room-file-input" aria-label="Files for your note" multiple hidden /><button type="button" id="add-note" aria-describedby="note-hint">Add note</button></span>
-                      <button class="primary" id="room-send">Send ↑</button>
+                      <span id="send-actions"><button type="button" id="room-send-now" title="Start this message now. Held messages stay queued." hidden>Send now</button><button class="primary" id="room-send">Send ↑</button></span>
                     </div>
                     <div id="draft-note" role="status"></div>
+                    <div id="held-review" role="group" aria-label="Held messages" hidden></div>
                     <small id="note-hint" hidden></small>
                   </form>
                   <div id="room-closed" hidden><span id="room-closed-text"></span><button type="button" id="room-reopen">Reopen</button></div>
@@ -1181,8 +1182,8 @@
         <button type="button" class="term-btn" id="photo-share" disabled>Share files</button>
       </div>
     </dialog>
-    <script src="/vendor/xterm/xterm.js?v=102"></script>
-    <script src="/vendor/xterm/addon-fit.js?v=102"></script>
-    <script type="module" src="/app.js?v=102"></script>
+    <script src="/vendor/xterm/xterm.js?v=103"></script>
+    <script src="/vendor/xterm/addon-fit.js?v=103"></script>
+    <script type="module" src="/app.js?v=103"></script>
   </body>
 </html>

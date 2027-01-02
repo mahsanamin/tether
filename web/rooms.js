@@ -1,29 +1,29 @@
-import { createPrompts, promptCoverage } from "./prompts.js?v=102";
-import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=102";
-import { button, el, node, same, uuid, visibleViewport } from "./dom.js?v=102";
-import { createConversation } from "./conversation.js?v=102";
-import { createFileCards } from "./filecards.js?v=102";
-import { createTray } from "./filetray.js?v=102";
-import { agentTab, createDock, tabTarget } from "./dock.js?v=102";
-import { offersManagement } from "./management.js?v=102";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=102";
-import { isUuid, itemLink, linkTo } from "./links.js?v=102";
-import { createQuotes } from "./quotes.js?v=102";
-import { createMembers, sessionMark } from "./members.js?v=102";
-import { queueHint, queueOf } from "./queue.js?v=102";
-import { addressedIds, memberActivity, openWait } from "./records.js?v=102";
-import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=102";
-import { createReply } from "./reply.js?v=102";
-import { createReuse } from "./reuse.js?v=102";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=102";
-import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=102";
-import { createRoomMenu } from "./roommenu.js?v=102";
-import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=102";
-import { countText } from "./files.js?v=102";
-import { excerpt, prose, sender } from "./turns.js?v=102";
-import { usageOf } from "./usage.js?v=102";
-import { quotaBadge, quotaSession } from "./quota.js?v=102";
-import { createWork, roomActions } from "./work.js?v=102";
+import { createPrompts, promptCoverage } from "./prompts.js?v=103";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=103";
+import { button, el, node, same, uuid, visibleViewport } from "./dom.js?v=103";
+import { createConversation } from "./conversation.js?v=103";
+import { createFileCards } from "./filecards.js?v=103";
+import { createTray } from "./filetray.js?v=103";
+import { agentTab, createDock, tabTarget } from "./dock.js?v=103";
+import { offersManagement } from "./management.js?v=103";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=103";
+import { isUuid, itemLink, linkTo } from "./links.js?v=103";
+import { createQuotes } from "./quotes.js?v=103";
+import { createMembers, sessionMark } from "./members.js?v=103";
+import { fullOf, heldOf, nowProblem, queueHint, queueOf } from "./queue.js?v=103";
+import { addressedIds, memberActivity, openWait } from "./records.js?v=103";
+import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=103";
+import { createReply } from "./reply.js?v=103";
+import { createReuse } from "./reuse.js?v=103";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=103";
+import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=103";
+import { createRoomMenu } from "./roommenu.js?v=103";
+import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=103";
+import { countText } from "./files.js?v=103";
+import { excerpt, prose, sender } from "./turns.js?v=103";
+import { usageOf } from "./usage.js?v=103";
+import { quotaBadge, quotaSession } from "./quota.js?v=103";
+import { createWork, roomActions } from "./work.js?v=103";
 
 const chatAgents = r => (r?.agents || []).filter(a => a.kind !== "terminal");
 const lastAddressed = (r, id) => r.messages.findLast(post => addressedIds(post).includes(id))?.id;
@@ -526,6 +526,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
   }
   const unsupported = (type, payload) => (ANNOUNCED.has(type) && !supports(type))
     || (type.startsWith("room_queue_") && !supports("room_queue"))
+    || (payload.send_now && !supports("room_send_now"))
     || (payload.attach && !supports("room_attach_session"))
     || (!supportsTabs() && ((payload.agent || payload).tab || (payload.agent || payload).kind === "terminal"))
     || (!supports("room_agent_identity") && needsIdentity(payload.agent || payload))
@@ -930,12 +931,44 @@ export function createRooms(send, navigation, openLive, terms, token) {
     const agents = recipients(room()), over = noteTools(!agents.length);
     if (!agents.length) {
       displayRecipients([]);
+      offerNow([]);
       quotes.render([], true);
       el("room-send").disabled = true;
       el("draft-note").textContent = !online() ? "Offline. Draft kept in this tab." : over > 0 ? "Too long to add by " + over + " characters." : tray.problem();
       return;
     }
     return routed(agents, edited, over);
+  }
+  // A held queue gets its own Send now, and a way straight to the backlog.
+  // Returns the held agents among the chosen ones.
+  function offerNow(to) {
+    const held = to.filter(a => !a.sessionMember && heldOf(a));
+    const button = el("room-send-now");
+    button.hidden = !held.length || !supports("room_send_now");
+    button.disabled = true;
+    button.classList.remove("primary");
+    el("room-send").classList.add("primary");
+    el("room-send").textContent = button.hidden ? "Send ↑" : "Add to queue";
+    const review = el("held-review");
+    review.hidden = !held.length;
+    const key = JSON.stringify(held.map(a => [a.id, a.name, heldOf(a)]));
+    if (review.dataset.key === key) return held;
+    review.dataset.key = key;
+    review.replaceChildren(...held.map(a => {
+      const open = node("button", "Review @" + a.name + "'s " + plural(heldOf(a), "held message"));
+      open.type = "button";
+      open.onclick = () => reviewQueue(a.id);
+      return open;
+    }));
+    return held;
+  }
+  function reviewQueue(id) {
+    showPerson(selected, "agent", id);
+    const card = [...el("agents").querySelectorAll(".agent-card")].find(c => c.dataset.agent === id);
+    const queue = card?.querySelector(".agent-queue");
+    queue?.scrollIntoView({ block: "nearest" });
+    // The heading, so a stray key press never removes or runs anything.
+    queue?.querySelector("h5")?.focus({ preventScroll: true });
   }
   function displayRecipients(to) {
     const many = to.length > 1, one = many ? null : to[0];
@@ -975,6 +1008,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
   function withFiles(over, to) {
     quotes.render([], true);
     displayRecipients(to);
+    offerNow([]);
     el("room-send").disabled = true;
     el("draft-note").textContent = !online() ? "Offline. Draft and files kept in this tab." : over > 0 ? "Too long to add by " + over + " characters."
       : tray.problem() || "No agent gets files. Choose Add note, or remove the files to send a message" + (to.length ? " to " + to.map(a => "@" + a.name).join(", ") : "") + ".";
@@ -1023,9 +1057,25 @@ export function createRooms(send, navigation, openLive, terms, token) {
       : many && !supports("room_send_many") ? "This server cannot send to multiple recipients. Update Tether or choose one recipient."
       : blocked && text ? blockedReason(blocked)
       : over > 0 ? "Too long to send by " + over + " characters." : "";
-    el("room-send").disabled = locked() || !isOpen(room()) || !text || !!error;
-    const queued = text && supports("room_queue") ? queueHint(to) : "";
-    el("draft-note").textContent = error || (!text && draft.value.trim() ? "Write a message."
+    const queues = supports("room_queue");
+    const full = queues && to.some(a => !a.sessionMember && fullOf(a));
+    el("room-send").disabled = locked() || !isOpen(room()) || !text || !!error || full;
+    const held = offerNow(shown);
+    // Send now starts for every chosen agent, or for none.
+    const problem = !supports("room_send_now") ? null
+      : to.filter(a => !a.sessionMember).map(a => nowProblem(a, status(a))).find(Boolean) || "";
+    const now = el("room-send-now");
+    now.disabled = now.hidden || locked() || !isOpen(room()) || !text || !!error || problem !== "";
+    // A full held queue takes nothing more, whatever the draft, so Add to queue
+    // stays away and the buttons do not move while typing or sending.
+    const closed = !now.hidden && to.some(a => heldOf(a) && fullOf(a));
+    el("room-send").hidden = closed;
+    // Beside a held queue, starting the new message is the main action.
+    now.classList.toggle("primary", closed || !now.disabled);
+    el("room-send").classList.toggle("primary", now.disabled);
+    const queued = queues && (text || (held.length && !draft.value.trim())) ? queueHint(to, problem) : "";
+    const backlog = error && blocked && heldOf(blocked) ? " Its " + plural(heldOf(blocked), "held message") + " stay queued." : "";
+    el("draft-note").textContent = (error && error + backlog) || (!text && draft.value.trim() ? "Write a message."
       : queued ? queued
       : !many && first?.sessionMember ? "Posts @" + first.name + " in this room. " + openWait(room(), first, online()).text
         + (memberState(room(), first) ? "" : " The session must read or wait to reply.") : "");
@@ -1160,23 +1210,29 @@ export function createRooms(send, navigation, openLive, terms, token) {
     // Without an agent there is nothing to send to, so Enter is a new line.
     if (e.key === "Enter" && !e.shiftKey && recipients(room()).length && !matchMedia("(pointer: coarse)").matches) {
       e.preventDefault();
-      el("room-compose").requestSubmit();
+      // Enter follows the primary button.
+      if (el("room-send-now").classList.contains("primary")) el("room-send-now").click();
+      else el("room-compose").requestSubmit();
     }
   };
   el("room-compose").onsubmit = e => {
     e.preventDefault();
+    post("room-send");
+  };
+  el("room-send-now").onclick = () => post("room-send-now", { send_now: true });
+  function post(control, mode) {
     const result = compose();
-    if (el("room-send").disabled) return;
+    if (el(control).disabled) return;
     // Only the person's own draft is read for a recipient. A quote is added after.
     const { to, text } = result, ids = to.map(a => a.id);
     remember(ids);
-    const data = { room_id: selected, text: quotes.add(text) };
+    const data = { room_id: selected, text: quotes.add(text), ...mode };
     const after = new Map(to.filter(a => a.sessionMember).map(a => [a.id, lastAddressed(room(), a.id)]));
     const extra = { quote: quotes.current(), after, to };
     if (ids.length > 1) request("room_send_many", { ...data, recipient_ids: ids }, extra);
     else if (to[0].sessionMember) request("room_member_message", { ...data, member_id: ids[0] }, extra);
     else request("room_send", { ...data, agent_id: ids[0] }, extra);
-  };
+  }
   el("add-note").onclick = () => {
     compose();
     if (el("add-note").disabled || !isOpen(room())) return;
@@ -1414,7 +1470,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
   // Resume continues a waiting queue, so never promise that it sends nothing.
   function pausedNote(a, state) {
     const n = queueOf(a).length, queued = plural(n, "queued message");
-    const after = !n ? "" : a.queue_hold ? " The queue stays held until you choose Run next." : " Then its " + queued + " can run.";
+    const after = !n ? "" : a.queue_hold ? " The queue stays held until you run it." : " Then its " + queued + " can run.";
     if (["working", "waiting"].includes(state)) return "Pausing. It finishes this turn first." + (n ? " Queued messages wait." : "");
     if (state === "question") return "Paused. Resume it to answer." + after;
     if (!n) return "Paused. Resume it to send messages. Resuming sends nothing.";
@@ -1423,7 +1479,9 @@ export function createRooms(send, navigation, openLive, terms, token) {
   function queueList(a, state) {
     const box = node("section", null, "agent-queue"), list = node("ol");
     box.setAttribute("aria-label", "Queued messages for @" + a.name);
-    box.append(node("h5", "Queued (" + a.queue.length + ")"));
+    const heading = node("h5", "Queued (" + a.queue.length + ")");
+    heading.tabIndex = -1;
+    box.append(heading);
     if (a.queue_hold) box.append(node("div", "Queue held. " + a.queue_hold + " Check the project, then run or remove.", "agent-error"));
     a.queue.forEach((e, i) => {
       const item = node("li"), remove = button("Remove", () => request("room_queue_remove",
@@ -1435,9 +1493,10 @@ export function createRooms(send, navigation, openLive, terms, token) {
     });
     box.append(list);
     if (a.queue_hold) {
-      const run = button("Run next", () => request("room_queue_run", { room_id: selected, agent_id: a.id }), "run-queued");
+      const label = a.queue.length > 1 ? "Run all " + a.queue.length + " in order" : "Run held message";
+      const run = button(label, () => request("room_queue_run", { room_id: selected, agent_id: a.id }), "run-queued");
       run.disabled = locked() || a.paused || !["idle", "error"].includes(state);
-      run.setAttribute("aria-label", "Run next queued message for @" + a.name);
+      run.setAttribute("aria-label", label + " for @" + a.name);
       run.title = !run.disabled ? "" : a.paused ? "Resume the agent first" : state === "question" ? "Reply to its question first" : "The agent must be available. Start it if it is stopped.";
       box.append(run);
     }
@@ -1530,7 +1589,7 @@ export function createRooms(send, navigation, openLive, terms, token) {
     }
     // A redraw must not drop keyboard focus out of the panel.
     if (agentFocus) [...box.querySelectorAll(".agent-card")].find(c => c.dataset.agent === agentFocus[0])
-      ?.querySelectorAll("button,summary,a").forEach(b => { if (b.textContent === agentFocus[1]) b.focus({ preventScroll: true }); });
+      ?.querySelectorAll("button,summary,a,h5").forEach(b => { if (b.textContent === agentFocus[1]) b.focus({ preventScroll: true }); });
     el("hold-agents").hidden = !isOpen(r) || !supports("room_agent_pause") || r.agents.filter(holdable).length < 2;
     el("hold-agents").disabled = locked();
     const waits = r.agents.filter(a => duty(a) === "question"), summary = el("agent-summary"), parts = workload(r);

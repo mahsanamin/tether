@@ -1,17 +1,17 @@
-import { sameTab } from "./room-tabs.js?v=102";
-import { providerFix, providerNote } from "./agents.js?v=102";
-import { copyText, itemKey, linkTo } from "./links.js?v=102";
-import { button, node, visibleViewport } from "./dom.js?v=102";
-import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=102";
-import { CONNECTOR_ARCHIVE, createPairing, hostProblem } from "./pairing.js?v=102";
-import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=102";
-import { createPrompts, promptCoverage } from "./prompts.js?v=102";
-import { createPhotos } from "./photos.js?v=102";
-import { attachTerminalHistory } from "./terminal-history.js?v=102";
-import { createTerminalText } from "./terminal-text.js?v=102";
-import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=102";
-import { serveOrigin } from "./signin.js?v=102";
-import { drawQuota } from "./quota.js?v=102";
+import { sameTab } from "./room-tabs.js?v=103";
+import { providerFix, providerNote } from "./agents.js?v=103";
+import { copyText, itemKey, linkTo } from "./links.js?v=103";
+import { button, node, visibleViewport } from "./dom.js?v=103";
+import { createManagement, identity, offersManagement, requestId, sameIdentity } from "./management.js?v=103";
+import { CONNECTOR_ARCHIVE, createPairing, hostProblem } from "./pairing.js?v=103";
+import { attachCommand, createShortcuts, createSessionBrowser, createStars, createTypingDefault, showStar } from "./picker.js?v=103";
+import { createPrompts, promptCoverage } from "./prompts.js?v=103";
+import { createPhotos } from "./photos.js?v=103";
+import { attachTerminalHistory } from "./terminal-history.js?v=103";
+import { createTerminalText } from "./terminal-text.js?v=103";
+import { createTerminalTabs, terminalTabs } from "./terminal-tabs.js?v=103";
+import { serveOrigin } from "./signin.js?v=103";
+import { drawQuota } from "./quota.js?v=103";
 // Terminals view: lists the zellij sessions each connected machine reports, and
 // opens one in the browser with xterm.js. Each stream starts view only.
 // tether only relays the bytes; the tether-term connector on the machine attaches.

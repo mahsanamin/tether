@@ -3,9 +3,10 @@
 import asyncio
 from collections import deque
 from pathlib import Path
+from types import SimpleNamespace
 
 from cli.room_runner import RoomRunner
-from tests.test_rooms import ADD, peers, request, setup
+from tests.test_rooms import ADD, Socket, peers, request, setup
 
 
 def agent_in(ui, aid):
@@ -341,5 +342,122 @@ def test_connector_accepts_the_next_turn_while_reporting(monkeypatch) -> None:
         assert "busy" not in sent[1]["error"]
         release.set()
         await runner.disconnect()
+
+    asyncio.run(check())
+
+
+async def held_after_disconnect(hub, ui, connector, count=20):
+    """A full held queue on an agent whose machine has come back."""
+    ids = await setup(hub, ui)
+    await say(hub, ui, ids, "running")
+    for i in range(count):
+        await say(hub, ui, ids, f"old {i}")
+    hub.term.machines.pop("box")
+    await hub.rooms.disconnect(connector)
+    back = Socket()
+    hub.term.machines["box"] = SimpleNamespace(
+        ws=back, projects=["demo"], providers=["codex"]
+    )
+    return ids, back
+
+
+def test_send_now_starts_beside_a_full_held_queue(tmp_path: Path):
+    async def check():
+        async with peers(tmp_path / "db") as (hub, ui, other, connector):
+            ids, back = await held_after_disconnect(hub, ui, connector)
+            aid = ids["agent_id"]
+            old = [f"old {i}" for i in range(20)]
+            held = agent_in(ui, aid)
+            assert held["state"] == "offline" and held["queue_hold"]
+            assert queued(ui, aid) == old and not runs(back)
+
+            # A plain send, as an older client makes it, never becomes #21.
+            await refused(hub, ui, "room_send", "queue_full", **ids, text="fresh")
+            assert "(20 waiting)" in ui.frames[-1]["payload"]["message"]
+            assert "Send now" in ui.frames[-1]["payload"]["message"]
+            assert queued(ui, aid) == old and not runs(back)
+
+            fresh = await say(hub, ui, ids, "fresh", send_now=True)
+            await hub.ui_message(other, fresh)  # a retry runs nothing more
+            [run] = runs(back)
+            assert run["text"] == "fresh"
+            assert [m["text"] for m in run["context"]] == ["running"]
+            assert queued(ui, aid) == old and agent_in(ui, aid)["queue_hold"]
+
+            await refused(
+                hub, ui, "room_send", "agent_busy", **ids, text="x", send_now=True
+            )
+            await finish(hub, back, run, "done")
+            assert len(runs(back)) == 1 and queued(ui, aid) == old
+            assert agent_in(ui, aid)["queue_hold"]
+
+            # Resuming is the owner's explicit choice and keeps FIFO order.
+            await hub.ui_message(ui, request("room_queue_run", **ids))
+            assert runs(back)[-1]["text"] == "old 0"
+            assert "fresh" not in [m["text"] for m in runs(back)[-1]["context"]]
+            await finish(hub, back, runs(back)[-1], "R0")
+            assert runs(back)[-1]["text"] == "old 1"
+
+    asyncio.run(check())
+
+
+def test_send_now_respects_every_other_gate(tmp_path: Path):
+    async def check():
+        async with peers(tmp_path / "db") as (hub, ui, other, connector):
+            ids, back = await held_after_disconnect(hub, ui, connector, 2)
+            aid = ids["agent_id"]
+
+            async def no(code=None, value=True):
+                await refused(
+                    hub, ui, "room_send", code, **ids, text="x", send_now=value
+                )
+                assert queued(ui, aid) == ["old 0", "old 1"] and not runs(back)
+
+            await no("invalid_request", "yes")
+            await no("invalid_request", False)
+            await hub.ui_message(ui, request("room_agent_pause", **ids))
+            await no("agent_paused")
+            await hub.ui_message(ui, request("room_agent_resume", **ids))
+            assert not runs(back)
+            await hub.ui_message(ui, request("room_agent_stop", **ids))
+            await no()
+            await hub.ui_message(ui, request("room_agent_start", **ids))
+
+            stored = hub.rooms.rooms[0]["agents"][0]
+            stored.update(state="unconfirmed")
+            await no()
+            stored.update(state="question", question="Which?", question_id="q" * 36)
+            await no("agent_question")
+            stored.update(state="idle", question=None, question_id=None)
+            hub.term.machines.pop("box")
+            await no()
+
+    asyncio.run(check())
+
+
+def test_send_now_to_several_agents_is_all_or_nothing(tmp_path: Path):
+    async def check():
+        async with peers(tmp_path / "db") as (hub, ui, other, connector):
+            ids, back = await held_after_disconnect(hub, ui, connector)
+            aid, room_id = ids["agent_id"], ids["room_id"]
+            add = request("room_agent_add", room_id=room_id, **{**ADD, "name": "G"})
+            await hub.ui_message(ui, add)
+            green = ui.room["agents"][1]["id"]
+            both = dict(room_id=room_id, recipient_ids=[green, aid], text="both")
+            posts = len(ui.room["messages"])
+
+            await refused(hub, ui, "room_send_many", "queue_full", **both)
+            await hub.ui_message(ui, request("room_agent_pause", **ids))
+            await refused(
+                hub, ui, "room_send_many", "agent_paused", **both, send_now=True
+            )
+            assert not runs(back) and len(ui.room["messages"]) == posts
+            await hub.ui_message(ui, request("room_agent_resume", **ids))
+
+            await hub.ui_message(ui, request("room_send_many", **both, send_now=True))
+            assert [r["agent_id"] for r in runs(back)] == [green, aid]
+            assert len(queued(ui, aid)) == 20 and not queued(ui, green)
+            context = [m["text"] for m in runs(back)[1]["context"]]
+            assert not any(t.startswith("old ") for t in context)
 
     asyncio.run(check())

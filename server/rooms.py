@@ -54,6 +54,7 @@ AGENT_CONTROLS = ("room_agent_pause", "room_agent_resume", "room_agent_permissio
 FEATURES = (
     "room_send_many",
     "room_queue",
+    "room_send_now",
     *RECORD_ACTIONS,
     *AGENT_CONTROLS,
     "room_agent_add_terminal",
@@ -852,7 +853,7 @@ class Rooms:
             agent.update(state="idle", error=None, session=None)
             return room, None
         if kind == "room_send":
-            queued = self._queues(agent)
+            queued = self._queues(agent, self._send_now(data))
             turn = room.get("turns", 0) + 1
             dispatch = None if queued else self._turn(room, agent, data)
             message_id = append(room, agent, "You", data.get("text"), turn=turn)
@@ -871,9 +872,28 @@ class Rooms:
         room_queue.remember(room, turn, room["messages"][-1])
         return room, dispatch
 
-    def _queues(self, agent: Data) -> bool:
-        """A new message waits behind a running turn or an earlier message."""
-        return bool(agent.get("queue")) or agent["state"] in ACTIVE
+    def _send_now(self, data: Data) -> bool:
+        if "send_now" not in data:
+            return False
+        if data["send_now"] is not True:
+            raise Invalid("Send now takes only true.", "invalid_request")
+        return True
+
+    def _queues(self, agent: Data, now: bool) -> bool:
+        """A new message waits behind a running turn or an earlier message.
+
+        Send now starts it beside a held queue, or refuses. It never releases,
+        reorders or drops what is held.
+        """
+        if not now:
+            return bool(agent.get("queue")) or agent["state"] in ACTIVE
+        if agent["state"] in ACTIVE:
+            raise Invalid("Agent is busy", "agent_busy")
+        if agent["state"] == "question":
+            raise Invalid("Reply to its question first.", "agent_question")
+        if agent.get("queue") and not agent.get("queue_hold"):
+            raise Invalid("Its queue is not held.", "queue_not_held")
+        return False
 
     def _enqueue(
         self, room: Data, agent: Data, data: Data, message_id: str, turn: int
@@ -990,7 +1010,8 @@ class Rooms:
                 (m["id"], m) for m in room["members"] if m["state"] == "joined"
             )
         if (
-            data.keys() != {"room_id", "request_id", "recipient_ids", "text"}
+            data.keys() - {"send_now"}
+            != {"room_id", "request_id", "recipient_ids", "text"}
             or not isinstance(ids, list)
             or len(ids) < 2
             or not all(members.uuid_string(i) for i in ids)
@@ -1003,16 +1024,17 @@ class Rooms:
             )
         prefix = " ".join("@" + recipients[i]["name"] for i in ids)
         text = members.plain_text(prefix + " " + members.plain_text(data["text"]))
+        now = self._send_now(data)
         runs, waiting = [], []
         turn = room.get("turns", 0) + 1
         for target in ids:
             if members.member_in(room, target):
                 continue
             agent = recipients[target]
-            if self._queues(agent):
-                waiting.append(agent)
-                continue
             try:
+                if self._queues(agent, now):
+                    waiting.append(agent)
+                    continue
                 runs.append(self._turn(room, agent, data))
             except Invalid as exc:
                 raise Invalid(f"@{agent['name']}: {exc}", exc.code) from exc
