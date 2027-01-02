@@ -52,7 +52,9 @@ export function queueHint(to, problem = null) {
     if (a.queue_hold) {
       const after = AFTER[a.queue_hold];
       const held = name + " has " + count(waiting) + " on hold" + (after ? " " + after + "." : ". " + a.queue_hold);
-      if (problem === "") return held + " Send now sends only this message.";
+      if (problem === "") return held + (a.queue_away || a.queue_hold === "The last turn failed."
+        ? " Send now sends this message first. The held ones follow if it succeeds."
+        : " Send now sends only this message.");
       const limit = full ? " The queue is full." : " Send adds this as #" + (waiting + 1) + ".";
       return held + limit + (problem ? " " + problem : " Run or remove them in Agents.");
     }

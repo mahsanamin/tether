@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from cli.room_runner import RoomRunner
+from server import room_queue
 from tests.test_rooms import ADD, Socket, peers, request, setup
 
 
@@ -387,13 +388,10 @@ def test_send_now_starts_beside_a_full_held_queue(tmp_path: Path):
             await refused(
                 hub, ui, "room_send", "agent_busy", **ids, text="x", send_now=True
             )
+            # The successful turn ends the hold and keeps FIFO order.
             await finish(hub, back, run, "done")
-            assert len(runs(back)) == 1 and queued(ui, aid) == old
-            assert agent_in(ui, aid)["queue_hold"]
-
-            # Resuming is the owner's explicit choice and keeps FIFO order.
-            await hub.ui_message(ui, request("room_queue_run", **ids))
             assert runs(back)[-1]["text"] == "old 0"
+            assert "queue_hold" not in agent_in(ui, aid)
             assert "fresh" not in [m["text"] for m in runs(back)[-1]["context"]]
             await finish(hub, back, runs(back)[-1], "R0")
             assert runs(back)[-1]["text"] == "old 1"
@@ -406,6 +404,8 @@ def test_send_now_respects_every_other_gate(tmp_path: Path):
         async with peers(tmp_path / "db") as (hub, ui, other, connector):
             ids, back = await held_after_disconnect(hub, ui, connector, 2)
             aid = ids["agent_id"]
+            # A real failure: resuming or reconnecting alone must not run these.
+            hub.rooms.rooms[0]["agents"][0]["queue_hold"] = room_queue.FAILED
 
             async def no(code=None, value=True):
                 await refused(
@@ -440,6 +440,8 @@ def test_send_now_to_several_agents_is_all_or_nothing(tmp_path: Path):
         async with peers(tmp_path / "db") as (hub, ui, other, connector):
             ids, back = await held_after_disconnect(hub, ui, connector)
             aid, room_id = ids["agent_id"], ids["room_id"]
+            # A real failure: resuming or reconnecting alone must not run these.
+            hub.rooms.rooms[0]["agents"][0]["queue_hold"] = room_queue.FAILED
             add = request("room_agent_add", room_id=room_id, **{**ADD, "name": "G"})
             await hub.ui_message(ui, add)
             green = ui.room["agents"][1]["id"]

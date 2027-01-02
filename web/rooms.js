@@ -1,29 +1,29 @@
-import { createPrompts, promptCoverage } from "./prompts.js?v=103";
-import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=103";
-import { button, el, node, same, uuid, visibleViewport } from "./dom.js?v=103";
-import { createConversation } from "./conversation.js?v=103";
-import { createFileCards } from "./filecards.js?v=103";
-import { createTray } from "./filetray.js?v=103";
-import { agentTab, createDock, tabTarget } from "./dock.js?v=103";
-import { offersManagement } from "./management.js?v=103";
-import { accent, needsIdentity, portrait, tone } from "./identity.js?v=103";
-import { isUuid, itemLink, linkTo } from "./links.js?v=103";
-import { createQuotes } from "./quotes.js?v=103";
-import { createMembers, sessionMark } from "./members.js?v=103";
-import { fullOf, heldOf, nowProblem, queueHint, queueOf } from "./queue.js?v=103";
-import { addressedIds, memberActivity, openWait } from "./records.js?v=103";
-import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=103";
-import { createReply } from "./reply.js?v=103";
-import { createReuse } from "./reuse.js?v=103";
-import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=103";
-import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=103";
-import { createRoomMenu } from "./roommenu.js?v=103";
-import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=103";
-import { countText } from "./files.js?v=103";
-import { excerpt, prose, sender } from "./turns.js?v=103";
-import { usageOf } from "./usage.js?v=103";
-import { quotaBadge, quotaSession } from "./quota.js?v=103";
-import { createWork, roomActions } from "./work.js?v=103";
+import { createPrompts, promptCoverage } from "./prompts.js?v=104";
+import { agentProblem, createChooser, keepHelp, machineReason, providerHelp, providerName, providerNote, ready as usable } from "./agents.js?v=104";
+import { button, el, node, same, uuid, visibleViewport } from "./dom.js?v=104";
+import { createConversation } from "./conversation.js?v=104";
+import { createFileCards } from "./filecards.js?v=104";
+import { createTray } from "./filetray.js?v=104";
+import { agentTab, createDock, tabTarget } from "./dock.js?v=104";
+import { offersManagement } from "./management.js?v=104";
+import { accent, needsIdentity, portrait, tone } from "./identity.js?v=104";
+import { isUuid, itemLink, linkTo } from "./links.js?v=104";
+import { createQuotes } from "./quotes.js?v=104";
+import { createMembers, sessionMark } from "./members.js?v=104";
+import { fullOf, heldOf, nowProblem, queueHint, queueOf } from "./queue.js?v=104";
+import { addressedIds, memberActivity, openWait } from "./records.js?v=104";
+import { attachmentStatus, createSessionChat, expired, linkedSession } from "./session-chat.js?v=104";
+import { createReply } from "./reply.js?v=104";
+import { createReuse } from "./reuse.js?v=104";
+import { createRoomList, roomTag, statusOf } from "./roomlist.js?v=104";
+import { createTabPicker, firstTabSession, roomTabs, sameTab } from "./room-tabs.js?v=104";
+import { createRoomMenu } from "./roommenu.js?v=104";
+import { createSetup, liveNames, PURPOSES, terminalAgent } from "./setup.js?v=104";
+import { countText } from "./files.js?v=104";
+import { excerpt, prose, sender } from "./turns.js?v=104";
+import { usageOf } from "./usage.js?v=104";
+import { quotaBadge, quotaSession } from "./quota.js?v=104";
+import { createWork, roomActions } from "./work.js?v=104";
 
 const chatAgents = r => (r?.agents || []).filter(a => a.kind !== "terminal");
 const lastAddressed = (r, id) => r.messages.findLast(post => addressedIds(post).includes(id))?.id;
@@ -1470,11 +1470,12 @@ export function createRooms(send, navigation, openLive, terms, token) {
   // Resume continues a waiting queue, so never promise that it sends nothing.
   function pausedNote(a, state) {
     const n = queueOf(a).length, queued = plural(n, "queued message");
-    const after = !n ? "" : a.queue_hold ? " The queue stays held until you run it." : " Then its " + queued + " can run.";
+    const held = a.queue_hold && !a.queue_away;
+    const after = !n ? "" : held ? " The queue stays held until you run it." : " Then its " + queued + " can run.";
     if (["working", "waiting"].includes(state)) return "Pausing. It finishes this turn first." + (n ? " Queued messages wait." : "");
     if (state === "question") return "Paused. Resume it to answer." + after;
     if (!n) return "Paused. Resume it to send messages. Resuming sends nothing.";
-    return a.queue_hold ? "Paused. Resuming runs nothing." + after : "Paused. Resuming runs its " + queued + ".";
+    return held ? "Paused. Resuming runs nothing." + after : "Paused. Resuming runs its " + queued + ".";
   }
   function queueList(a, state) {
     const box = node("section", null, "agent-queue"), list = node("ol");
@@ -1482,7 +1483,10 @@ export function createRooms(send, navigation, openLive, terms, token) {
     const heading = node("h5", "Queued (" + a.queue.length + ")");
     heading.tabIndex = -1;
     box.append(heading);
-    if (a.queue_hold) box.append(node("div", "Queue held. " + a.queue_hold + " Check the project, then run or remove.", "agent-error"));
+    const next = a.queue_away ? " It continues by itself when the agent is ready. You can also run or remove."
+      : a.queue_hold === "The last turn failed." ? " Check the project, then run or remove. A successful new message also continues it."
+      : " Check the project, then run or remove.";
+    if (a.queue_hold) box.append(node("div", "Queue held. " + a.queue_hold + next, "agent-error"));
     a.queue.forEach((e, i) => {
       const item = node("li"), remove = button("Remove", () => request("room_queue_remove",
         { room_id: selected, agent_id: a.id, message_id: e.message_id }), "remove-queued");

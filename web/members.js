@@ -1,15 +1,15 @@
 // Invited sessions of a room: who they are, what they last read, the agents
 // they suggest and how to invite another one. Every change is one choice by the
 // person here. Nothing a session writes can approve, resume or start anything.
-import { portrait } from "./identity.js?v=103";
-import { quotaSession } from "./quota.js?v=103";
-import { providerName } from "./agents.js?v=103";
-import { button, el, node, same } from "./dom.js?v=103";
-import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=103";
-import { copyText, isUuid, itemLink } from "./links.js?v=103";
-import { decided, openWait, unread } from "./records.js?v=103";
-import { excerpt, sender } from "./turns.js?v=103";
-import { serveOrigin } from "./signin.js?v=103";
+import { portrait } from "./identity.js?v=104";
+import { quotaSession } from "./quota.js?v=104";
+import { providerName } from "./agents.js?v=104";
+import { button, el, node, same } from "./dom.js?v=104";
+import { address, commands, joinPrompt, keepRecent, KINDS, nameProblem, newSecret, pruneRecent, recent, saveFile } from "./invites.js?v=104";
+import { copyText, isUuid, itemLink } from "./links.js?v=104";
+import { decided, openWait, unread } from "./records.js?v=104";
+import { excerpt, sender } from "./turns.js?v=104";
+import { serveOrigin } from "./signin.js?v=104";
 
 const count = (n, what) => n + " " + what + (n === 1 ? "" : "s");
 
