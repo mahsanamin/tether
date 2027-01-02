@@ -58,6 +58,7 @@ class Hub:
             self.rooms.invalidate_terminals,
             self.rooms.session_origin,
             self.rooms.tabs.report,
+            self.rooms.ready,
         )
 
     # ---- send helpers ----

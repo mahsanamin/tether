@@ -51,4 +51,7 @@ def _fresh_hub():
     for d in (hub.term.machines, hub.term.by_ws, hub.term.streams):
         d.clear()
     hub.term.creations.clear()
+    # Rooms loads once per process. Forget what an earlier database held.
+    hub.rooms.loaded = False
+    hub.rooms.rooms.clear()
     yield

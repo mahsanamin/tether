@@ -117,7 +117,7 @@ async function check(width, theme) {
     {id:"m2",author:"You",author_id:"owner",author_kind:"owner",agent_id:"1",text:"two",turn:2,at:"2026-01-01T10:01:00Z"}]};
   let features = ["room_tabs","room_queue","room_agent_pause","room_agent_resume"];
   const state = changes => {
-    Object.assign(agent, {state:"working",paused:false,queue:undefined,queue_hold:undefined}, changes);
+    Object.assign(agent, {state:"working",paused:false,queue:undefined,queue_hold:undefined,queue_away:undefined}, changes);
     receive("rooms_state",{features,rooms:[JSON.parse(JSON.stringify(room))]});
   };
   const queue = [{message_id:"m2",text:"two"}];
@@ -152,6 +152,8 @@ async function check(width, theme) {
   assert(card().includes("Resuming sends nothing."), "no queue keeps the old promise");
   state({state:"idle",paused:true,queue,queue_hold:"The agent was stopped."});
   assert(card().includes("Resuming runs nothing. The queue stays held until you run it."), "held resume");
+  state({state:"idle",paused:true,queue,queue_hold:"The machine disconnected.",queue_away:true});
+  assert(card().includes("Resuming runs its 1 queued message.") && card().includes("continues by itself") && !card().includes("runs nothing"), "resume continues an away queue");
   assert(el("agents").querySelector(".run-queued").disabled, "paused cannot run");
 
   state({state:"error",queue,queue_hold:"The last turn failed.",error:"Run failed"});
@@ -184,6 +186,9 @@ async function check(width, theme) {
   assert(el("room-send").hidden && el("room-send").disabled, "full hides add to queue");
   assert(note() === "@reviewer has 20 messages on hold after a disconnect. Send now sends only this message.", "note " + note());
   assert(!note().includes("#21"), "no impossible position");
+  state({...held, queue_away:true});
+  assert(note() === "@reviewer has 20 messages on hold after a disconnect. Send now sends this message first. The held ones follow if it succeeds.", "away note " + note());
+  state(held);
   const review = () => el("held-review").querySelector("button");
   const first = review();
   fill("draft","fresh one");

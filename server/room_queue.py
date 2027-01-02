@@ -18,6 +18,8 @@ STOPPED = "The agent was stopped."
 OFFLINE = "The machine disconnected."
 RESTARTED = "Tether restarted."
 CLOSED = "The room was closed."
+# The target was only away. The last two are refusals saved by older servers.
+AWAY = (OFFLINE, RESTARTED, "Machine offline", "Project or provider unavailable")
 
 
 def history(agent: Data, messages: list[Data], *, waiting: bool = False) -> list[Data]:
@@ -85,14 +87,35 @@ def remember(room: Data, turn: int, message: Data) -> None:
             agent["queue"] = entries
 
 
-def hold(agent: Data, reason: str) -> None:
-    """Nothing more runs until the owner asks."""
-    if agent.get("queue"):
-        agent["queue_hold"] = reason
+def hold(agent: Data, reason: str, *, wait: bool = False) -> None:
+    """Nothing more runs until the owner asks, the target returns or a turn works.
+
+    `wait` marks a refusal by an unavailable target. Losing the connection never
+    replaces a stop, a failure or a closed room.
+    """
+    if not agent.get("queue"):
+        return
+    if reason in (OFFLINE, RESTARTED) and agent.get("queue_hold") and not away(agent):
+        return
+    release(agent)
+    agent["queue_hold"] = reason
+    if wait:
+        agent["queue_wait"] = True
+
+
+def away(agent: Data) -> bool:
+    """Held only until the target is ready again."""
+    return bool(agent.get("queue_wait")) or agent.get("queue_hold") in AWAY
+
+
+def recovers(agent: Data) -> bool:
+    """A successful new turn also ends a hold left by an earlier failure."""
+    return away(agent) or agent.get("queue_hold") == FAILED
 
 
 def release(agent: Data) -> None:
     agent.pop("queue_hold", None)
+    agent.pop("queue_wait", None)
 
 
 def remove(room: Data, agent: Data, message_id: object) -> None:
@@ -120,8 +143,18 @@ def public(agent: Data) -> Data:
     result = {
         k: v
         for k, v in agent.items()
-        if k not in ("resume_id", "history_after", "_tab_request", "turn", "queue")
+        if k
+        not in (
+            "resume_id",
+            "history_after",
+            "_tab_request",
+            "turn",
+            "queue",
+            "queue_wait",
+        )
     }
+    if away(agent):
+        result["queue_away"] = True
     if agent.get("queue"):
         result["queue"] = [
             dict(message_id=e["message_id"], text=e["text"][:200])

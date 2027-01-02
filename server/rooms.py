@@ -36,7 +36,7 @@ from server.room_records import (
     new_room,
     with_defaults,
 )
-from server.terminals import MACHINE_RE, SESSION_RE
+from server.terminals import MACHINE_RE, SESSION_RE, Machine
 
 if TYPE_CHECKING:
     from server.hub import Hub
@@ -352,13 +352,15 @@ class Rooms:
                 if agent["state"] in ACTIVE:
                     agent.update(state="error", session=None, error="Run interrupted")
                     await self._save(room)
-                # A queue only continues on its own after a turn this process
-                # saw finish. A question or pause still waits for the owner.
+                # Waiting entries stay until the connector is ready again.
+                # A question or an idle pause still waits for the owner.
                 if (
                     agent.get("queue")
                     and not agent.get("queue_hold")
-                    and not agent["paused"]
-                    and agent["state"] in ("idle", "error", "offline")
+                    and (
+                        agent["state"] in ("error", "offline")
+                        or (agent["state"] == "idle" and not agent["paused"])
+                    )
                 ):
                     room_queue.hold(agent, room_queue.RESTARTED)
                     await self._save(room)
@@ -775,9 +777,9 @@ class Rooms:
             self._agent_control(kind, agent, data)
             if kind == "room_agent_resume":
                 try:
-                    return room, self._next(room, agent)
+                    return room, self._continue(room, agent)
                 except Invalid as exc:
-                    room_queue.hold(agent, str(exc))
+                    room_queue.hold(agent, str(exc), wait=True)
             return room, None
         if kind in room_queue.ACTIONS:
             return room, self._queue_control(kind, room, agent, data)
@@ -928,6 +930,57 @@ class Rooms:
         )
         agent.update(queue=rest, turn=entry["turn"])
         return ws, frame
+
+    def _continue(self, room: Data, agent: Data) -> Dispatch | None:
+        """Take the next entry of a ready agent, ending a hold for its absence.
+
+        Nothing changes unless a turn starts. Stops, failures, questions and
+        unconfirmed delivery are left for the owner.
+        """
+        trial = dict(agent)
+        if room_queue.away(trial) and trial["state"] in ("idle", "offline", "error"):
+            room_queue.release(trial)
+            trial.update(state="idle", error=None, session=None)
+        dispatch = self._next(room, trial)
+        if dispatch:
+            agent.clear()
+            agent.update(trial)
+        return dispatch
+
+    async def ready(self, machine: Machine) -> None:
+        """A connector registered or reported. Continue what waited for it."""
+        async with self.lock:
+            # A replaced or departed registration proves nothing.
+            if self.hub.term.machines.get(machine.name) is not machine:
+                return
+            if not machine.projects:
+                return
+            await self._load()
+            changed = False
+            for room in self.rooms:
+                if room["status"] != "open":
+                    continue
+                turns, dirty = [], False
+                for agent in room["agents"]:
+                    if agent["machine"] != machine.name or not agent.get("queue"):
+                        continue
+                    try:
+                        if dispatch := self._continue(room, agent):
+                            agent.update(state="unconfirmed", error=UNCONFIRMED)
+                            turns.append(dispatch)
+                    except Invalid as exc:
+                        if not agent.get("queue_hold"):
+                            room_queue.hold(agent, str(exc), wait=True)
+                            dirty = True
+                if turns:
+                    # Saved as unconfirmed first, so nothing can run it twice.
+                    await self._save(room)
+                    await self._deliver(room, turns)
+                if turns or dirty:
+                    await self._save(room)
+                    changed = True
+            if changed:
+                await self._publish()
 
     def _queue_control(
         self, kind: str, room: Data, agent: Data, data: Data
@@ -1345,10 +1398,12 @@ class Rooms:
                 room_queue.hold(agent, room_queue.STOPPED)
             dispatch = None
             if state == "idle":
+                if agent["state"] == "idle" and room_queue.recovers(agent):
+                    room_queue.release(agent)
                 try:
                     dispatch = self._next(room, agent)
                 except Invalid as exc:
-                    room_queue.hold(agent, str(exc))
+                    room_queue.hold(agent, str(exc), wait=True)
             if dispatch:
                 # One write commits the reply and takes the entry. A restart
                 # from here leaves an unconfirmed turn, never a second run.

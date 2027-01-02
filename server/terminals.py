@@ -209,6 +209,7 @@ class TermRelay:
         invalidate: Invalidate | None = None,
         session_origin: Callable[[], str | None] | None = None,
         agent_report: Callable[[Machine, dict | None], Awaitable[None]] | None = None,
+        ready: Callable[[Machine], Awaitable[None]] | None = None,
     ):
         self._send = send
         self._ui_sockets = ui_sockets
@@ -216,6 +217,7 @@ class TermRelay:
         self.invalidate = invalidate
         self.session_origin = session_origin
         self.agent_report = agent_report
+        self.ready = ready
         self.management = Management(self)
         self.photos = TerminalPhotos(self)
         self.machines: dict[str, Machine] = {}
@@ -360,6 +362,8 @@ class TermRelay:
         await self.broadcast_machines()
         if m.agent_tabs and m.complete and self.agent_report:
             await self.agent_report(m, None)
+        if self.ready:
+            await self.ready(m)
 
     # ---- state the browser sees ----
     def machines_payload(self) -> dict[str, Any]:
@@ -740,6 +744,8 @@ class TermRelay:
             await self.broadcast_machines()
             if self.machines[name].quota:
                 await self.broadcast_quota()
+            if self.ready:
+                await self.ready(self.machines[name])
             return
 
         name = self.by_ws.get(ws)
